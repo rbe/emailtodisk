@@ -1,0 +1,254 @@
+"""Read/write ``analysis.json``, with a migration path.
+
+``analysis.json`` is a *versioned artifact, not a cache*. Re-extracting a large
+mailbox is hours of local inference, so a schema tweak must never be a reason
+to throw the old output away. Hence:
+
+- every file carries ``schema_version``;
+- ``MIGRATIONS`` maps a version to a function that upgrades a raw dict by
+  exactly one version, and ``load()`` applies them in sequence and rewrites the
+  upgraded file in place;
+- a file from a *newer* schema than this code understands is refused with a
+  clear message rather than silently misread;
+- an unreadable file raises ``AnalysisReadError`` so the batch can report it
+  and carry on, instead of crashing on message 200.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+import json
+from pathlib import Path
+from typing import Any
+
+from email_to_disk.analysis.schema import (
+    SCHEMA_VERSION,
+    EmailAnalysis,
+    analysis_from_dict,
+    analysis_to_dict,
+)
+
+ANALYSIS_FILENAME = "analysis.json"
+
+
+class AnalysisStoreError(Exception):
+    """Base class for problems reading a stored analysis."""
+
+
+class AnalysisReadError(AnalysisStoreError):
+    """The file exists but could not be read or parsed."""
+
+
+class FutureSchemaVersionError(AnalysisStoreError):
+    """The file was written by a newer version of this pipeline."""
+
+
+Migration = Callable[[dict[str, Any]], dict[str, Any]]
+
+# version -> function upgrading a raw dict from that version to version+1.
+#
+# Ships intentionally near-empty: the machinery is here so that the *next*
+# schema change is a five-line addition rather than a redesign. The one entry
+# below handles pre-versioned files (no ``schema_version`` key at all, read as
+# version 0), which is also what keeps the registry honestly exercised.
+MIGRATIONS: dict[int, Migration] = {}
+
+
+def register_migration(from_version: int) -> Callable[[Migration], Migration]:
+    def decorator(func: Migration) -> Migration:
+        if from_version in MIGRATIONS:
+            raise ValueError(f"A migration from version {from_version} is already registered")
+        MIGRATIONS[from_version] = func
+        return func
+
+    return decorator
+
+
+@register_migration(0)
+def _migrate_0_to_1(data: dict[str, Any]) -> dict[str, Any]:
+    """Pre-versioned file -> version 1.
+
+    Version 0 means "no ``schema_version`` key". Fill in the fields version 1
+    requires, preserving whatever was already there; ``analysis_from_dict``
+    supplies the rest of the defaults.
+    """
+    upgraded = dict(data)
+    upgraded["schema_version"] = 1
+    upgraded.setdefault("participants", [])
+    upgraded.setdefault("events", [])
+    upgraded.setdefault("action_items", [])
+    upgraded.setdefault("strategy", "prose" if upgraded.get("gist") else "structured")
+    upgraded.setdefault("folder", "")
+    return upgraded
+
+
+@register_migration(1)
+def _migrate_1_to_2(data: dict[str, Any]) -> dict[str, Any]:
+    """Version 1 -> 2: records carry a verification reason, the file a summary.
+
+    Version 1 *discarded* records that failed verification, so a v1 file holds
+    only survivors. The counts reconstructed here therefore describe what is
+    left, not what the model produced, and are marked ``legacy: true`` so a
+    100%-verified summary from a migrated file is not mistaken for evidence
+    that the model behaved. Re-run with ``--force`` to get true counts.
+    """
+    upgraded = dict(data)
+    upgraded["schema_version"] = 2
+
+    total = 0
+    verified = 0
+    unverified = 0
+    for key in ("events", "action_items"):
+        records = upgraded.get(key)
+        if records is None:
+            continue
+        if not isinstance(records, list):
+            print(f"⚠️  Migration to schema 2: '{key}' is {type(records).__name__}, not a list - ignoring it.")
+            upgraded[key] = []
+            continue
+        migrated = []
+        for record in records:
+            if not isinstance(record, dict):
+                # Junk cannot be migrated into a record. Mapping it to {} let
+                # the dataclass defaults fill it in - including verified=True -
+                # so a v1 file's junk became empty *verified* events that the
+                # renderer printed and that inflated the verified count.
+                print(f"⚠️  Migration to schema 2: dropping a '{key}' entry that is not an object.")
+                continue
+            record = dict(record)
+            is_verified = bool(record.get("verified", True))
+            record.setdefault("verification_reason", "" if is_verified else "quote")
+            total += 1
+            verified += 1 if is_verified else 0
+            unverified += 0 if is_verified else 1
+            migrated.append(record)
+        upgraded[key] = migrated
+
+    upgraded.setdefault(
+        "verification",
+        {
+            "total": total,
+            "verified": verified,
+            "unverified": unverified,
+            "low_confidence": 0,
+            "missing_sources": [],
+            "legacy": True,
+        },
+    )
+    return upgraded
+
+
+def analysis_path(email_dir: Path) -> Path:
+    return Path(email_dir) / ANALYSIS_FILENAME
+
+
+def save(email_dir: Path, analysis: EmailAnalysis) -> Path:
+    """Write ``analysis.json`` atomically, so an interrupt cannot truncate it."""
+    target = analysis_path(email_dir)
+    payload = analysis_to_dict(analysis)
+    payload["schema_version"] = SCHEMA_VERSION
+    tmp = target.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(target)
+    return target
+
+
+def load(email_dir: Path, *, upgrade_in_place: bool = True) -> EmailAnalysis | None:
+    """Load ``analysis.json``, upgrading an older file on the way.
+
+    Returns None when there is no file. Raises ``AnalysisReadError`` when there
+    is one but it cannot be read, and ``FutureSchemaVersionError`` when it was
+    written by a newer pipeline than this one.
+    """
+    target = analysis_path(email_dir)
+    if not target.exists():
+        return None
+
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise AnalysisReadError(f"Could not read {target}: {e}") from e
+
+    if not isinstance(raw, dict):
+        raise AnalysisReadError(f"Could not read {target}: expected a JSON object")
+
+    version = raw.get("schema_version", 0)
+    if not isinstance(version, int) or isinstance(version, bool):
+        raise AnalysisReadError(
+            f"Could not read {target}: schema_version is {version!r}, expected an integer"
+        )
+
+    if version > SCHEMA_VERSION:
+        raise FutureSchemaVersionError(
+            f"{target} has schema_version {version}, but this build of email_to_disk "
+            f"only understands up to {SCHEMA_VERSION}. Refusing to read it rather than "
+            f"risk misinterpreting it - upgrade email_to_disk, or move the file aside."
+        )
+
+    migrated = version < SCHEMA_VERSION
+    while version < SCHEMA_VERSION:
+        migration = MIGRATIONS.get(version)
+        if migration is None:
+            raise AnalysisReadError(
+                f"{target} has schema_version {version}, but no migration from that "
+                f"version is registered (need one for every step up to {SCHEMA_VERSION})."
+            )
+        raw = migration(raw)
+        new_version = raw.get("schema_version")
+        if not isinstance(new_version, int) or new_version <= version:
+            raise AnalysisReadError(
+                f"Migration from schema_version {version} of {target} did not advance "
+                f"the version (got {new_version!r})."
+            )
+        version = new_version
+
+    analysis = analysis_from_dict(raw)
+    if migrated and upgrade_in_place:
+        save(email_dir, analysis)
+    return analysis
+
+
+def load_quietly(email_dir: Path) -> EmailAnalysis | None:
+    """``load`` that reports a problem and returns None instead of raising.
+
+    Read-only callers use this: one corrupt file must not take down a run over
+    thousands of messages. **Anything that may later write must use
+    ``load_for_update`` instead** - None here means "nothing usable came back",
+    which is not the same as "nothing is there".
+    """
+    try:
+        return load(email_dir)
+    except AnalysisStoreError as e:
+        print(f"⚠️  Skipping stored analysis: {e}")
+        return None
+
+
+def load_for_update(email_dir: Path) -> tuple[EmailAnalysis | None, bool]:
+    """Load a stored analysis, and say whether overwriting it is safe.
+
+    Returns ``(analysis, writable)``. ``writable`` is False when a file exists
+    but could not be read - a newer ``schema_version``, corrupt JSON, a
+    permissions or mount problem.
+
+    This exists because the distinction is load-bearing and ``load_quietly``
+    cannot express it. ``load()`` refuses to *read* a newer-schema file
+    precisely so it cannot be misinterpreted; a caller that then reads None as
+    "not analyzed yet" and saves over it has turned the guard inside out -
+    refusing to read became licence to destroy, and the artifact the store
+    calls "a versioned artifact, not a cache" was replaced by a downgraded one.
+    """
+    try:
+        return load(email_dir), True
+    except AnalysisStoreError as e:
+        print(f"⚠️  {e}")
+        return None, False
+
+
+def load_all(email_dirs: list[Path]) -> list[EmailAnalysis]:
+    """Every readable stored analysis, in the order the directories were given."""
+    found = []
+    for email_dir in email_dirs:
+        analysis = load_quietly(email_dir)
+        if analysis is not None:
+            found.append(analysis)
+    return found

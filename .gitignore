@@ -1,0 +1,13 @@
+# App
+Mailbox_v*/
+config.json
+.testdata/
+
+*.egg-info/
+
+# Claude
+.claude/settings.local.json
+
+# IntellIJ
+.idea/
+*.iml

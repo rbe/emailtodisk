@@ -1,0 +1,667 @@
+"""Extractor registry, per-format extraction, and the extraction driver.
+
+No network, no real mailbox, no Ollama. Tesseract is always mocked - CI must
+not need a working ``tesseract``/poppler install - but MarkItDown runs for
+real against genuinely generated PDFs, DOCX, XLSX, CSV and HTML, since that is
+local and offline.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+import re
+
+from email_to_disk.extractors import (
+    ExtractionResult,
+    ExtractorRegistry,
+    ImageExtractor,
+    OfficeExtractor,
+    PdfExtractor,
+    PlainTextExtractor,
+    build_default_registry,
+    convert_file,
+    default_registry,
+    is_pipeline_output,
+    run_extraction,
+)
+from email_to_disk.extractors import driver as driver_mod
+from email_to_disk.extractors import image as image_mod
+from email_to_disk.extractors import pdf as pdf_mod
+from email_to_disk.settings import PipelineSettings
+from email_to_disk.storage import MailboxStorage
+import pytest
+
+from tests.fixtures.documents import (
+    make_corrupt_pdf,
+    make_docx,
+    make_html,
+    make_large_document_text,
+    make_large_text_pdf,
+    make_scanned_pdf,
+    make_text_pdf,
+    make_txt,
+    make_xlsx,
+    make_zero_byte_file,
+)
+
+
+def make_settings(tmp_path: Path, **overrides) -> PipelineSettings:
+    """Settings pinned to tmp_path, isolated from config.json and the environment."""
+    layer = {"output_dir": tmp_path}
+    layer.update(overrides)
+    return PipelineSettings.resolve(config_file=None, env={}, overrides=layer)
+
+
+class FakeTesseract:
+    """Stand-in for the ``pytesseract`` module. Never shells out to anything."""
+
+    def __init__(self, page_texts: list[str] | str):
+        self.page_texts = [page_texts] if isinstance(page_texts, str) else list(page_texts)
+        self.languages: list[str | None] = []
+        self.call_count = 0
+
+    def image_to_string(self, image, lang=None):
+        self.languages.append(lang)
+        index = image if isinstance(image, int) else self.call_count
+        self.call_count += 1
+        if index >= len(self.page_texts):
+            return ""
+        return self.page_texts[index]
+
+
+@pytest.fixture
+def mock_pdf_ocr(monkeypatch):
+    """Install a fake Tesseract + page rasteriser for the PDF extractor."""
+
+    def install(page_texts: list[str] | str, *, raises: Exception | None = None) -> FakeTesseract:
+        fake = FakeTesseract(page_texts)
+        if raises is not None:
+            def boom(_path):
+                raise raises
+            monkeypatch.setattr(pdf_mod, "convert_from_path", boom)
+        else:
+            n = len(fake.page_texts)
+            monkeypatch.setattr(pdf_mod, "convert_from_path", lambda _path: list(range(n)))
+        monkeypatch.setattr(pdf_mod, "pytesseract", fake)
+        return fake
+
+    return install
+
+
+@pytest.fixture
+def mock_image_ocr(monkeypatch):
+    def install(text: str) -> FakeTesseract:
+        fake = FakeTesseract(text)
+        monkeypatch.setattr(image_mod, "pytesseract", fake)
+        return fake
+
+    return install
+
+
+def write_png(path: Path, text: str = "scan") -> Path:
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", (240, 80), color="white")
+    ImageDraw.Draw(image).text((10, 30), text, fill="black")
+    image.save(path, format="PNG")
+    return path
+
+
+# ---------------------------------------------------------------------------
+# Registry
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "filename,expected",
+    [
+        ("report.pdf", "pdf"),
+        ("REPORT.PDF", "pdf"),
+        ("report.docx", "office"),
+        ("sheet.xlsx", "office"),
+        ("deck.pptx", "office"),
+        ("notes.txt", "plain"),
+        ("table.csv", "plain"),
+        ("page.html", "plain"),
+        ("page.htm", "plain"),
+        ("scan.png", "image"),
+        ("scan.JPG", "image"),
+        ("scan.tiff", "image"),
+    ],
+)
+def test_registry_dispatches_by_suffix(filename, expected):
+    extractor = default_registry().for_path(Path("/mailbox/2024-01/mail") / filename)
+    assert extractor is not None
+    assert extractor.name == expected
+
+
+def test_registry_returns_none_for_unknown_suffix():
+    assert default_registry().for_path(Path("/mailbox/archive.zip")) is None
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "report.pdf.md",
+        "report.md",
+        "MASTER_TIMELINE.md",
+        "summary.md",
+        "email.eml",
+        "message_body.txt",
+        "message_body.html",
+        "export_metadata.json",
+        "export_state.json",
+        "conversion_history.json",
+        "pdf_conversion_history.json",
+        ".DS_Store",
+    ],
+)
+def test_registry_refuses_pipeline_outputs(filename):
+    registry = default_registry()
+    path = Path("/mailbox/2024-01/mail") / filename
+    assert is_pipeline_output(path)
+    assert registry.for_path(path) is registry.skip_extractor
+
+
+def test_skip_extractor_returns_a_skipped_result(tmp_path):
+    registry = default_registry()
+    path = tmp_path / "report.pdf.md"
+    result = registry.for_path(path).extract(path, make_settings(tmp_path))
+    assert result.status == "skipped"
+    assert not result.ok
+    assert "pipeline output" in result.error_message
+
+
+def test_registry_rejects_duplicate_name_and_suffix():
+    registry = ExtractorRegistry()
+    registry.register(PdfExtractor())
+    with pytest.raises(ValueError, match="already registered"):
+        registry.register(PdfExtractor())
+
+    class OtherPdf(PdfExtractor):
+        name = "pdf2"
+
+    with pytest.raises(ValueError, match="already claimed"):
+        registry.register(OtherPdf())
+    registry.register(OtherPdf(), override=True)
+    assert registry.for_path(Path("a.pdf")).name == "pdf2"
+
+
+def test_registry_suffixes_cover_every_registered_extractor():
+    registry = build_default_registry()
+    assert registry.names() == ("image", "office", "pdf", "plain")
+    for extractor in (PdfExtractor(), OfficeExtractor(), PlainTextExtractor(), ImageExtractor()):
+        assert set(extractor.suffixes) <= registry.suffixes()
+
+
+def test_registering_a_new_format_is_one_line():
+    class RtfExtractor(PdfExtractor):
+        name = "rtf"
+        suffixes = (".rtf",)
+
+    registry = build_default_registry()
+    registry.register(RtfExtractor())
+    assert ".rtf" in registry.suffixes()
+    assert registry.for_path(Path("memo.rtf")).name == "rtf"
+
+
+# ---------------------------------------------------------------------------
+# PDF extractor - the two-attempt behaviour
+# ---------------------------------------------------------------------------
+
+
+def test_pdf_uses_text_layer_without_ocr(tmp_path, monkeypatch):
+    def fail(*_args, **_kwargs):
+        raise AssertionError("OCR must not run when a text layer exists")
+
+    monkeypatch.setattr(pdf_mod, "convert_from_path", fail)
+
+    path = tmp_path / "text.pdf"
+    path.write_bytes(make_text_pdf())
+    result = PdfExtractor().extract(path, make_settings(tmp_path))
+
+    assert result.ok
+    assert result.used_ocr is False
+    assert result.extractor == "pdf"
+    assert "MARKER-0001" in result.text
+
+
+def test_pdf_falls_back_to_ocr_when_text_layer_is_empty(tmp_path, mock_pdf_ocr):
+    fake = mock_pdf_ocr(["Scanned page one MARKER-0001", "", "Scanned page three"])
+
+    path = tmp_path / "scan.pdf"
+    path.write_bytes(make_scanned_pdf("Scanned MARKER-0001"))
+    result = PdfExtractor().extract(path, make_settings(tmp_path, **{"extraction.ocr_lang": "fra"}))
+
+    assert result.ok
+    assert result.used_ocr is True
+    assert result.page_count == 3
+    assert fake.languages == ["fra", "fra", "fra"]
+    # Blank pages are dropped, and the marker numbering follows the SOURCE page.
+    assert "<!-- Page 1 (OCR) -->" in result.text
+    assert "<!-- Page 2 (OCR) -->" not in result.text
+    assert "<!-- Page 3 (OCR) -->" in result.text
+    assert "MARKER-0001" in result.text
+
+
+def test_pdf_reports_failure_when_ocr_finds_nothing(tmp_path, mock_pdf_ocr):
+    mock_pdf_ocr(["   ", ""])
+    path = tmp_path / "blank.pdf"
+    path.write_bytes(make_scanned_pdf(" "))
+    result = PdfExtractor().extract(path, make_settings(tmp_path))
+
+    assert not result.ok
+    assert result.used_ocr is True
+    assert result.error_message == "OCR executed but no readable text was detected"
+
+
+def test_corrupt_pdf_returns_failure_not_exception(tmp_path, mock_pdf_ocr):
+    mock_pdf_ocr([], raises=RuntimeError("Unable to get page count"))
+    path = tmp_path / "corrupt.pdf"
+    path.write_bytes(make_corrupt_pdf())
+
+    result = PdfExtractor().extract(path, make_settings(tmp_path))
+    assert not result.ok
+    assert "OCR Error" in result.error_message
+
+
+def test_zero_byte_pdf_returns_failure_not_exception(tmp_path, mock_pdf_ocr):
+    mock_pdf_ocr([], raises=RuntimeError("empty file"))
+    path = tmp_path / "empty.pdf"
+    path.write_bytes(make_zero_byte_file())
+
+    result = PdfExtractor().extract(path, make_settings(tmp_path))
+    assert not result.ok
+    assert result.error_message
+
+
+def test_ocr_pdf_to_text_helper_keeps_its_signature(tmp_path, mock_pdf_ocr):
+    mock_pdf_ocr(["one", "two"])
+    text = pdf_mod.ocr_pdf_to_text(tmp_path / "any.pdf", lang="deu")
+    assert text == "<!-- Page 1 (OCR) -->\none\n\n<!-- Page 2 (OCR) -->\ntwo"
+
+
+# ---------------------------------------------------------------------------
+# Office / plain / image extractors
+# ---------------------------------------------------------------------------
+
+
+def test_docx_extraction_is_real(tmp_path):
+    path = tmp_path / "letter.docx"
+    path.write_bytes(make_docx(["First paragraph MARKER-0001", "Second"], heading="Heading"))
+    result = OfficeExtractor().extract(path, make_settings(tmp_path))
+
+    assert result.ok
+    assert result.extractor == "office"
+    assert result.used_ocr is False
+    assert "MARKER-0001" in result.text
+    assert "Heading" in result.text
+
+
+def test_xlsx_extraction_is_real(tmp_path):
+    path = tmp_path / "sheet.xlsx"
+    path.write_bytes(make_xlsx([["Item", "Code"], ["Widget", "MARKER-0002"]]))
+    result = OfficeExtractor().extract(path, make_settings(tmp_path))
+
+    assert result.ok
+    assert "MARKER-0002" in result.text
+
+
+def test_corrupt_office_file_returns_failure(tmp_path):
+    path = tmp_path / "broken.docx"
+    path.write_bytes(b"PK\x03\x04 this is not really a docx")
+    result = OfficeExtractor().extract(path, make_settings(tmp_path))
+
+    assert not result.ok
+    assert result.error_message
+
+
+def test_plain_text_extraction(tmp_path):
+    path = tmp_path / "notes.txt"
+    path.write_bytes(make_txt("Plain notes MARKER-0003"))
+    result = PlainTextExtractor().extract(path, make_settings(tmp_path))
+
+    assert result.ok
+    assert result.text == "Plain notes MARKER-0003"
+
+
+def test_html_extraction_uses_the_project_converter(tmp_path):
+    path = tmp_path / "page.html"
+    path.write_bytes(
+        make_html("<p>Visible MARKER-0004</p><script>var hidden='NOPE';</script>")
+    )
+    result = PlainTextExtractor().extract(path, make_settings(tmp_path))
+
+    assert result.ok
+    assert "MARKER-0004" in result.text
+    # html_text drops <script>/<title>; a generic HTML-to-text would not.
+    assert "NOPE" not in result.text
+    assert "<p>" not in result.text
+
+
+def test_csv_extraction_becomes_a_markdown_table(tmp_path):
+    path = tmp_path / "table.csv"
+    path.write_bytes(b"name,code\nWidget,MARKER-0005\n")
+    result = PlainTextExtractor().extract(path, make_settings(tmp_path))
+
+    assert result.ok
+    assert "MARKER-0005" in result.text
+    assert "|" in result.text
+
+
+def test_zero_byte_text_file_returns_failure_not_exception(tmp_path):
+    path = tmp_path / "empty.txt"
+    path.write_bytes(make_zero_byte_file())
+    result = PlainTextExtractor().extract(path, make_settings(tmp_path))
+
+    assert not result.ok
+    assert result.error_message == "File contained no readable text"
+
+
+def test_non_utf8_text_file_still_decodes(tmp_path):
+    path = tmp_path / "latin.txt"
+    path.write_bytes("Beschlüsse und Prüfung".encode("latin-1"))
+    result = PlainTextExtractor().extract(path, make_settings(tmp_path))
+
+    assert result.ok
+    assert "Beschl" in result.text
+
+
+def test_image_extraction_uses_ocr(tmp_path, mock_image_ocr):
+    fake = mock_image_ocr("Photographed text MARKER-0006")
+    path = write_png(tmp_path / "scan.png")
+    result = ImageExtractor().extract(path, make_settings(tmp_path, **{"extraction.ocr_lang": "eng"}))
+
+    assert result.ok
+    assert result.used_ocr is True
+    assert result.extractor == "image"
+    assert result.page_count == 1
+    assert fake.languages == ["eng"]
+    assert "<!-- Page 1 (OCR) -->" in result.text
+    assert "MARKER-0006" in result.text
+
+
+def test_image_with_no_readable_text_fails_softly(tmp_path, mock_image_ocr):
+    mock_image_ocr("   ")
+    path = write_png(tmp_path / "blank.png")
+    result = ImageExtractor().extract(path, make_settings(tmp_path))
+
+    assert not result.ok
+    assert result.error_message == "OCR executed but no readable text was detected"
+
+
+def test_corrupt_image_returns_failure_not_exception(tmp_path, mock_image_ocr):
+    mock_image_ocr("never used")
+    path = tmp_path / "broken.png"
+    path.write_bytes(b"\x89PNG\r\n\x1a\n truncated garbage")
+    result = ImageExtractor().extract(path, make_settings(tmp_path))
+
+    assert not result.ok
+    assert "OCR Error" in result.error_message
+
+
+# ---------------------------------------------------------------------------
+# convert_file / driver
+# ---------------------------------------------------------------------------
+
+
+def test_convert_file_writes_an_appended_sidecar(tmp_path):
+    path = tmp_path / "report.pdf"
+    path.write_bytes(make_text_pdf())
+
+    status, sidecar, result = convert_file(path, make_settings(tmp_path))
+
+    assert status == "converted"
+    assert sidecar.name == "report.pdf.md"
+    assert sidecar.read_text(encoding="utf-8").strip()
+    assert result.ok
+
+
+def test_convert_file_honours_a_legacy_sidecar(tmp_path, monkeypatch):
+    def fail(*_args, **_kwargs):
+        raise AssertionError("must not reconvert when a legacy sidecar exists")
+
+    monkeypatch.setattr(pdf_mod, "convert_from_path", fail)
+
+    path = tmp_path / "report.pdf"
+    path.write_bytes(make_text_pdf())
+    legacy = tmp_path / "report.md"
+    legacy.write_text("legacy extraction output", encoding="utf-8")
+
+    status, sidecar, _ = convert_file(path, make_settings(tmp_path))
+
+    assert status == "skipped"
+    assert sidecar == legacy
+    assert not (tmp_path / "report.pdf.md").exists()
+    assert legacy.read_text(encoding="utf-8") == "legacy extraction output"
+
+
+def test_convert_file_ignores_an_empty_sidecar(tmp_path):
+    path = tmp_path / "report.pdf"
+    path.write_bytes(make_text_pdf())
+    (tmp_path / "report.pdf.md").write_text("", encoding="utf-8")
+
+    status, _, _ = convert_file(path, make_settings(tmp_path))
+    assert status == "converted"
+
+
+def test_convert_file_refuses_a_pipeline_output(tmp_path):
+    sidecar = tmp_path / "report.pdf.md"
+    sidecar.write_text("already extracted", encoding="utf-8")
+
+    status, _, result = convert_file(sidecar, make_settings(tmp_path))
+
+    assert status == "skipped"
+    assert result.extractor == "skip"
+    assert not (tmp_path / "report.pdf.md.md").exists()
+
+
+def test_convert_file_reports_unknown_suffix(tmp_path):
+    path = tmp_path / "archive.zip"
+    path.write_bytes(b"PK\x03\x04")
+
+    status, _, result = convert_file(path, make_settings(tmp_path))
+    assert status == "failed"
+    assert "No extractor registered" in result.error_message
+
+
+def test_convert_file_survives_a_misbehaving_extractor(tmp_path):
+    class ExplodingExtractor(PdfExtractor):
+        name = "boom"
+
+        def extract(self, path, settings):
+            raise RuntimeError("contract violation")
+
+    registry = ExtractorRegistry()
+    registry.register(ExplodingExtractor())
+
+    path = tmp_path / "report.pdf"
+    path.write_bytes(make_text_pdf())
+
+    status, _, result = convert_file(path, make_settings(tmp_path), registry=registry)
+    assert status == "failed"
+    assert "Unhandled extractor error" in result.error_message
+
+
+def test_run_extraction_converts_a_mixed_batch_and_continues_past_failures(
+    tmp_path, mock_pdf_ocr
+):
+    mock_pdf_ocr([], raises=RuntimeError("cannot rasterise"))
+
+    email_dir = tmp_path / "2024-01" / "2024-01-05_0900_Subject_42"
+    email_dir.mkdir(parents=True)
+    (email_dir / "report.pdf").write_bytes(make_text_pdf())
+    (email_dir / "letter.docx").write_bytes(make_docx(["Body MARKER-0001"]))
+    (email_dir / "sheet.xlsx").write_bytes(make_xlsx([["a"], ["MARKER-0002"]]))
+    (email_dir / "notes.txt").write_bytes(make_txt("Notes MARKER-0003"))
+    (email_dir / "page.html").write_bytes(make_html("<p>Web MARKER-0004</p>"))
+    (email_dir / "corrupt.pdf").write_bytes(make_corrupt_pdf())
+    (email_dir / "empty.txt").write_bytes(make_zero_byte_file())
+
+    history = run_extraction(make_settings(tmp_path))
+
+    assert history.total_found == 7
+    assert history.converted == 5
+    assert history.failed == 2
+    statuses = {Path(r.source_path).name: r.status for r in history.records}
+    assert statuses["corrupt.pdf"] == "failed"
+    assert statuses["empty.txt"] == "failed"
+    assert statuses["report.pdf"] == "converted"
+    for name in ("report.pdf", "letter.docx", "sheet.xlsx", "notes.txt", "page.html"):
+        sidecar = email_dir / f"{name}.md"
+        assert sidecar.exists() and sidecar.stat().st_size > 0
+
+
+def test_run_extraction_records_the_extractor_per_file(tmp_path):
+    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
+    (tmp_path / "letter.docx").write_bytes(make_docx(["Body"]))
+    (tmp_path / "notes.txt").write_bytes(make_txt("Notes"))
+
+    history = run_extraction(make_settings(tmp_path))
+    by_name = {Path(r.source_path).name: r for r in history.records}
+
+    assert by_name["report.pdf"].extractor == "pdf"
+    assert by_name["letter.docx"].extractor == "office"
+    assert by_name["notes.txt"].extractor == "plain"
+    assert all(not r.used_ocr for r in history.records)
+
+    counts = history.counts_by_extractor()
+    assert counts["pdf"]["converted"] == 1
+    assert counts["office"]["converted"] == 1
+    assert counts["plain"]["converted"] == 1
+
+
+def test_run_extraction_never_converts_its_own_sidecars(tmp_path):
+    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
+
+    first = run_extraction(make_settings(tmp_path))
+    second = run_extraction(make_settings(tmp_path))
+
+    assert first.converted == 1
+    assert second.total_found == 1
+    assert second.skipped == 1
+    assert not (tmp_path / "report.pdf.md.md").exists()
+    assert sorted(p.name for p in tmp_path.glob("*.md")) == ["report.pdf.md"]
+
+
+def test_run_extraction_force_reconverts(tmp_path):
+    path = tmp_path / "report.pdf"
+    path.write_bytes(make_text_pdf())
+    run_extraction(make_settings(tmp_path))
+    (tmp_path / "report.pdf.md").write_text("stale", encoding="utf-8")
+
+    history = run_extraction(make_settings(tmp_path, force=True))
+    assert history.converted == 1
+    assert "MARKER-0001" in (tmp_path / "report.pdf.md").read_text(encoding="utf-8")
+
+
+def test_run_extraction_retry_failed_only_touches_unconverted(tmp_path, mock_pdf_ocr):
+    mock_pdf_ocr(["Recovered MARKER-0009"])
+
+    good = tmp_path / "good.txt"
+    good.write_bytes(make_txt("Already fine"))
+    scan = tmp_path / "scan.pdf"
+    scan.write_bytes(make_scanned_pdf("Scanned"))
+    (tmp_path / "good.txt.md").write_text("previous output", encoding="utf-8")
+
+    history = run_extraction(make_settings(tmp_path, retry_failed=True))
+
+    assert history.converted == 1
+    assert (tmp_path / "good.txt.md").read_text(encoding="utf-8") == "previous output"
+    assert "MARKER-0009" in (tmp_path / "scan.pdf.md").read_text(encoding="utf-8")
+
+
+def test_run_extraction_only_filter(tmp_path, mock_image_ocr):
+    mock_image_ocr("Image text MARKER-0007")
+    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
+    write_png(tmp_path / "scan.png")
+
+    history = run_extraction(make_settings(tmp_path), only=["png"])
+
+    assert history.total_found == 1
+    assert (tmp_path / "scan.png.md").exists()
+    assert not (tmp_path / "report.pdf.md").exists()
+    assert history.records[0].used_ocr is True
+
+
+def test_run_extraction_only_filter_accepts_dots_and_commas(tmp_path):
+    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
+    (tmp_path / "notes.txt").write_bytes(make_txt("Notes"))
+    (tmp_path / "letter.docx").write_bytes(make_docx(["Body"]))
+
+    history = run_extraction(make_settings(tmp_path), only=[".PDF,txt"])
+    assert history.total_found == 2
+    assert not (tmp_path / "letter.docx.md").exists()
+
+
+def test_run_extraction_on_an_empty_mailbox(tmp_path, capsys):
+    history = run_extraction(make_settings(tmp_path))
+    assert history.total_found == 0
+    assert "No attachments to process." in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------
+# Large documents
+# ---------------------------------------------------------------------------
+
+
+def test_large_document_is_written_in_full(tmp_path, capsys):
+    num_markers = 200
+    path = tmp_path / "huge.pdf"
+    path.write_bytes(make_large_text_pdf(7, num_markers=num_markers))
+
+    run_extraction(make_settings(tmp_path))
+    sidecar = (tmp_path / "huge.pdf.md").read_text(encoding="utf-8")
+
+    source_len = len(make_large_document_text(7, num_markers=num_markers))
+    assert source_len > driver_mod.LARGE_DOCUMENT_NOTICE_CHARS
+    # Nothing is truncated here - chunking belongs to the analysis stage.
+    assert len(sidecar) >= source_len
+
+    assert "MARKER-0001" in sidecar          # first
+    assert f"MARKER-{num_markers // 2:04d}" in sidecar  # middle
+    assert f"MARKER-{num_markers:04d}" in sidecar       # last
+
+    # Essentially every marker survives; a marker can only go missing when the
+    # fixture's fixed-width page split lands inside the marker string itself.
+    found = set(re.findall(r"MARKER-\d{4}", sidecar))
+    assert len(found) >= num_markers - 2
+
+    assert "Large document" in capsys.readouterr().out
+
+
+def test_small_document_gets_no_large_notice(tmp_path, capsys):
+    (tmp_path / "small.pdf").write_bytes(make_text_pdf())
+    run_extraction(make_settings(tmp_path))
+    assert "Large document" not in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------
+# Backwards compatibility
+# ---------------------------------------------------------------------------
+
+
+def test_pdf_converter_shim_still_exports_the_old_names():
+    from email_to_disk import pdf_converter
+
+    assert pdf_converter.run_pdf_conversion is driver_mod.run_pdf_conversion
+    assert pdf_converter.print_stats_summary is driver_mod.print_stats_summary
+    assert callable(pdf_converter.main)
+    assert callable(pdf_converter.ocr_pdf_to_text)
+
+
+def test_run_pdf_conversion_alias_still_runs_the_stage(tmp_path):
+    from email_to_disk.pdf_converter import run_pdf_conversion
+
+    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
+    history = run_pdf_conversion(make_settings(tmp_path))
+
+    assert history.converted == 1
+    assert (tmp_path / "report.pdf.md").exists()
+
+
+def test_extraction_result_provenance_defaults():
+    result = ExtractionResult.success("text", "pdf")
+    assert result.ok and not result.used_ocr and result.page_count is None
+    assert not ExtractionResult.success("   ", "pdf").ok
+    assert not ExtractionResult.failure("pdf", "nope").ok

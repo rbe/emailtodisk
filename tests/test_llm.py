@@ -1,0 +1,366 @@
+import io
+import json
+import urllib.error
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from email_to_disk.llm.factory import (
+    RemoteProviderNotAllowedError,
+    UnknownProviderError,
+    create_provider,
+)
+from email_to_disk.llm.ollama import OllamaProvider, _backoff_delay, is_loopback_host
+from email_to_disk.llm.openai_provider import OpenAIProvider
+from email_to_disk.settings import LLMSettings
+
+
+def _ok_response(payload: dict) -> MagicMock:
+    """A mock object usable as `with urllib.request.urlopen(...) as response:`."""
+    response = MagicMock()
+    response.read.return_value = json.dumps(payload).encode("utf-8")
+    response.__enter__.return_value = response
+    response.__exit__.return_value = False
+    return response
+
+
+def _http_error(code: int, body: dict | str = "") -> urllib.error.HTTPError:
+    raw = json.dumps(body).encode("utf-8") if isinstance(body, dict) else str(body).encode("utf-8")
+    return urllib.error.HTTPError(
+        url="http://localhost:11434/api/generate",
+        code=code,
+        msg="error",
+        hdrs=None,
+        fp=io.BytesIO(raw),
+    )
+
+
+def _provider(**kwargs) -> OllamaProvider:
+    defaults = dict(model="qwen3:8b", host="http://localhost:11434", timeout=5, num_ctx=8192, max_retries=3)
+    defaults.update(kwargs)
+    return OllamaProvider(**defaults)
+
+
+class TestGenerate:
+    def test_generate_returns_stripped_response_text(self):
+        provider = _provider()
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response({"response": "  hello world  "})
+            result = provider.generate("prompt", system_prompt="sys")
+
+        assert result == "hello world"
+
+    def test_generate_sends_model_prompt_and_num_ctx(self):
+        provider = _provider(num_ctx=4096)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response({"response": "ok"})
+            provider.generate("the prompt", system_prompt="the system")
+
+        req = mock_urlopen.call_args[0][0]
+        sent = json.loads(req.data.decode("utf-8"))
+        assert sent["model"] == "qwen3:8b"
+        assert sent["prompt"] == "the prompt"
+        assert sent["system"] == "the system"
+        assert sent["options"]["num_ctx"] == 4096
+        assert "format" not in sent
+
+    def test_generate_sends_configured_sampling_options(self):
+        provider = _provider(temperature=0.3, top_p=0.9, top_k=40, seed=42)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response({"response": "ok"})
+            provider.generate("prompt")
+
+        req = mock_urlopen.call_args[0][0]
+        sent = json.loads(req.data.decode("utf-8"))
+        assert sent["options"] == {
+            "num_ctx": 8192,
+            "temperature": 0.3,
+            "top_p": 0.9,
+            "top_k": 40,
+            "seed": 42,
+        }
+
+    def test_generate_defaults_are_deterministic_and_unfiltered(self):
+        """Constructor defaults: temperature 0, no nucleus/top-k filtering, fixed seed."""
+        provider = _provider()
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response({"response": "ok"})
+            provider.generate("prompt")
+
+        sent = json.loads(mock_urlopen.call_args[0][0].data.decode("utf-8"))
+        assert sent["options"]["temperature"] == 0.0
+        assert sent["options"]["top_p"] == 1.0
+        assert sent["options"]["top_k"] == 0
+        assert sent["options"]["seed"] == 0
+
+    def test_seed_none_is_omitted_from_payload_rather_than_sent_as_null(self):
+        provider = _provider(seed=None)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response({"response": "ok"})
+            provider.generate("prompt")
+
+        sent = json.loads(mock_urlopen.call_args[0][0].data.decode("utf-8"))
+        assert "seed" not in sent["options"]
+
+    def test_from_settings_threads_sampling_fields(self):
+        settings = LLMSettings(
+            model="qwen3:8b",
+            host="http://localhost:11434",
+            num_ctx=8192,
+            timeout=5,
+            max_retries=3,
+            temperature=0.6,
+            top_p=0.85,
+            top_k=64,
+            seed=None,
+        )
+        provider = OllamaProvider.from_settings(settings)
+
+        assert provider.temperature == 0.6
+        assert provider.top_p == 0.85
+        assert provider.top_k == 64
+        assert provider.seed is None
+
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response({"response": "ok"})
+            provider.generate("prompt")
+
+        sent = json.loads(mock_urlopen.call_args[0][0].data.decode("utf-8"))
+        assert sent["options"]["temperature"] == 0.6
+        assert sent["options"]["top_p"] == 0.85
+        assert sent["options"]["top_k"] == 64
+        assert "seed" not in sent["options"]
+
+    def test_single_global_sampling_config_applies_uniformly_regardless_of_caller(self):
+        """Per-stage decision: there is one llm.temperature (etc.) knob, not a
+        per-stage override. Both an 'extraction-shaped' call (default temperature
+        0 for verbatim-quote transcription) and a 'translation-shaped' call (a
+        provider built with a warmer temperature for fluency) just reflect
+        whatever LLMSettings the provider was constructed with - the options
+        dict sent to Ollama does not vary by which stage is calling."""
+        extraction_provider = OllamaProvider.from_settings(LLMSettings())  # defaults: temperature 0
+        translation_provider = OllamaProvider.from_settings(LLMSettings(temperature=0.4))
+
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response({"response": "ok"})
+            extraction_provider.generate("extract a quote")
+            translation_provider.generate("translate this")
+
+        first_sent = json.loads(mock_urlopen.call_args_list[0][0][0].data.decode("utf-8"))
+        second_sent = json.loads(mock_urlopen.call_args_list[1][0][0].data.decode("utf-8"))
+        assert first_sent["options"]["temperature"] == 0.0
+        assert second_sent["options"]["temperature"] == 0.4
+
+
+class TestRetryPolicy:
+    def test_404_is_not_retried_and_preserves_pull_message(self):
+        provider = _provider(max_retries=3)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+                patch("email_to_disk.llm.ollama.time.sleep") as mock_sleep:
+            mock_urlopen.side_effect = _http_error(404, {"error": "model not found"})
+            with pytest.raises(RuntimeError, match="ollama pull qwen3:8b"):
+                provider.generate("prompt")
+
+        assert mock_urlopen.call_count == 1  # never retried
+        mock_sleep.assert_not_called()
+
+    def test_5xx_is_retried_then_succeeds(self):
+        provider = _provider(max_retries=3)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+                patch("email_to_disk.llm.ollama.time.sleep") as mock_sleep:
+            mock_urlopen.side_effect = [
+                _http_error(500, "boom"),
+                _http_error(503, "still down"),
+                _ok_response({"response": "recovered"}),
+            ]
+            result = provider.generate("prompt")
+
+        assert result == "recovered"
+        assert mock_urlopen.call_count == 3
+        assert mock_sleep.call_count == 2
+
+    def test_5xx_exhausts_retries_and_raises(self):
+        provider = _provider(max_retries=2)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+                patch("email_to_disk.llm.ollama.time.sleep") as mock_sleep:
+            mock_urlopen.side_effect = _http_error(500, "boom")
+            with pytest.raises(RuntimeError, match="HTTP 500"):
+                provider.generate("prompt")
+
+        assert mock_urlopen.call_count == 3  # initial attempt + 2 retries
+        assert mock_sleep.call_count == 2
+
+    def test_connection_refused_is_retried_then_succeeds(self):
+        provider = _provider(max_retries=3)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+                patch("email_to_disk.llm.ollama.time.sleep") as mock_sleep:
+            mock_urlopen.side_effect = [
+                urllib.error.URLError("connection refused"),
+                _ok_response({"response": "back up"}),
+            ]
+            result = provider.generate("prompt")
+
+        assert result == "back up"
+        assert mock_sleep.call_count == 1
+
+    def test_connection_refused_exhausts_retries_and_raises(self):
+        provider = _provider(max_retries=1)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+                patch("email_to_disk.llm.ollama.time.sleep"):
+            mock_urlopen.side_effect = urllib.error.URLError("connection refused")
+            with pytest.raises(RuntimeError, match="Failed to connect to Ollama"):
+                provider.generate("prompt")
+
+        assert mock_urlopen.call_count == 2  # initial attempt + 1 retry
+
+    def test_400_client_error_without_schema_is_not_retried(self):
+        provider = _provider(max_retries=3)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+                patch("email_to_disk.llm.ollama.time.sleep") as mock_sleep:
+            mock_urlopen.side_effect = _http_error(400, "bad request")
+            with pytest.raises(RuntimeError, match="HTTP 400"):
+                provider.generate("prompt")
+
+        assert mock_urlopen.call_count == 1
+        mock_sleep.assert_not_called()
+
+    def test_backoff_delay_is_bounded_and_grows_with_attempt(self):
+        for attempt in range(6):
+            delay = _backoff_delay(attempt, base=0.5, cap=20.0)
+            assert 0 <= delay <= min(20.0, 0.5 * (2 ** attempt))
+
+
+class TestGenerateStructured:
+    def test_schema_format_success(self):
+        provider = _provider()
+        schema = {"type": "object", "properties": {"x": {"type": "string"}}}
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response({"response": json.dumps({"x": "y"})})
+            result = provider.generate_structured("prompt", schema=schema)
+
+        assert result == {"x": "y"}
+        req = mock_urlopen.call_args[0][0]
+        sent = json.loads(req.data.decode("utf-8"))
+        assert sent["format"] == schema
+
+    def test_falls_back_to_json_mode_when_schema_format_rejected(self):
+        provider = _provider()
+        schema = {"type": "object"}
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.side_effect = [
+                _http_error(400, "unknown field 'format' schema"),
+                _ok_response({"response": json.dumps({"ok": True})}),
+            ]
+            result = provider.generate_structured("prompt", schema=schema)
+
+        assert result == {"ok": True}
+        assert mock_urlopen.call_count == 2
+        second_req = mock_urlopen.call_args_list[1][0][0]
+        sent = json.loads(second_req.data.decode("utf-8"))
+        assert sent["format"] == "json"
+
+    def test_falls_back_to_lenient_parse_stripping_code_fence(self):
+        provider = _provider()
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.side_effect = [
+                _http_error(400, "no schema support"),
+                _ok_response({"response": "not json at all"}),
+                _ok_response({"response": '```json\n{"a": 1}\n```'}),
+            ]
+            result = provider.generate_structured("prompt", schema={"type": "object"})
+
+        assert result == {"a": 1}
+        assert mock_urlopen.call_count == 3
+
+    def test_bad_json_everywhere_raises_with_actionable_message(self):
+        provider = _provider()
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response({"response": "definitely not json"})
+            with pytest.raises(RuntimeError, match="Could not parse"):
+                provider.generate_structured("prompt", schema={"type": "object"})
+
+
+class TestCheckHealth:
+    def test_health_ok_when_model_present(self):
+        provider = _provider(model="qwen3:8b")
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response({"models": [{"name": "qwen3:8b"}]})
+            provider.check_health()  # must not raise
+
+    def test_health_raises_when_model_missing(self):
+        provider = _provider(model="qwen3:8b")
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response({"models": [{"name": "llama3:latest"}]})
+            with pytest.raises(RuntimeError, match="ollama pull qwen3:8b"):
+                provider.check_health()
+
+    def test_health_raises_when_unreachable(self):
+        provider = _provider()
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.side_effect = urllib.error.URLError("connection refused")
+            with pytest.raises(RuntimeError, match="Failed to connect"):
+                provider.check_health()
+
+
+class TestIsLoopbackHost:
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "http://localhost:11434",
+            "http://127.0.0.1:11434",
+            "127.0.0.1",
+            "localhost",
+            "http://[::1]:11434",
+        ],
+    )
+    def test_loopback_hosts_are_recognised(self, host):
+        assert is_loopback_host(host) is True
+
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "http://example.com:11434",
+            "http://192.168.1.50:11434",
+            "http://ollama.internal.company.com",
+            "",
+        ],
+    )
+    def test_non_loopback_hosts_are_rejected(self, host):
+        assert is_loopback_host(host) is False
+
+
+class TestLocalOnlyGate:
+    def test_default_ollama_on_loopback_is_allowed(self):
+        settings = LLMSettings(provider="ollama", host="http://localhost:11434")
+        provider = create_provider(settings)
+        assert isinstance(provider, OllamaProvider)
+
+    def test_ollama_on_remote_host_is_refused_by_default(self):
+        settings = LLMSettings(provider="ollama", host="http://192.168.1.50:11434")
+        with pytest.raises(RemoteProviderNotAllowedError, match="never leave the machine"):
+            create_provider(settings)
+
+    def test_ollama_on_remote_host_allowed_with_explicit_flag(self):
+        settings = LLMSettings(
+            provider="ollama", host="http://192.168.1.50:11434", allow_remote_providers=True
+        )
+        provider = create_provider(settings)
+        assert isinstance(provider, OllamaProvider)
+        assert provider.host == "http://192.168.1.50:11434"
+
+    def test_openai_provider_is_refused_by_default(self):
+        settings = LLMSettings(provider="openai")
+        with pytest.raises(RemoteProviderNotAllowedError):
+            create_provider(settings)
+
+    def test_openai_provider_allowed_with_explicit_flag_but_still_unimplemented(self):
+        settings = LLMSettings(provider="openai", allow_remote_providers=True)
+        provider = create_provider(settings)
+        assert isinstance(provider, OpenAIProvider)
+        with pytest.raises(NotImplementedError):
+            provider.generate("prompt")
+
+    def test_unknown_provider_name_raises(self):
+        settings = LLMSettings(provider="does-not-exist")
+        with pytest.raises(UnknownProviderError):
+            create_provider(settings)

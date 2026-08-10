@@ -1,0 +1,642 @@
+"""Schema, storage/migration, and quote-verification tests.
+
+Nothing here touches the network or an LLM - these are all pure data.
+"""
+
+from __future__ import annotations
+
+from dataclasses import fields
+import json
+from pathlib import Path
+
+import pytest
+
+from email_to_disk.analysis import store
+from email_to_disk.analysis.schema import (
+    ANALYSIS_JSON_SCHEMA,
+    EXTRACTION_JSON_SCHEMA,
+    SCHEMA_VERSION,
+    ActionItem,
+    EmailAnalysis,
+    Event,
+    EventKind,
+    Participant,
+    SourceRef,
+    _assert_schemas_in_sync,
+    analysis_from_dict,
+    analysis_to_dict,
+    validate_against_schema,
+)
+from email_to_disk.analysis.store import (
+    AnalysisReadError,
+    FutureSchemaVersionError,
+)
+from email_to_disk.analysis.verify import (
+    normalise_for_matching,
+    quote_occurs,
+    summary_line,
+    verify_analysis,
+)
+
+BODY = "message_body.txt"
+
+
+def make_analysis(**overrides) -> EmailAnalysis:
+    base = dict(
+        schema_version=SCHEMA_VERSION,
+        message_uid="4711",
+        sent_at="2024-01-15T09:30:00+01:00",
+        subject="Rueckfrage zur Rechnung 4711",
+        language="German",
+        participants=(
+            Participant(name="Anna", address="anna@example.test", role="sender"),
+            Participant(name="Ralf", address="ralf@example.test", role="recipient"),
+        ),
+        gist="Anna fragt nach Rechnung 4711.",
+        events=(
+            Event(
+                date="2024-02-01",
+                precision="day",
+                kind=EventKind.PAYMENT,
+                subtype="",
+                description="Zahlung der Rechnung 4711",
+                actors=("Anna",),
+                source=SourceRef(file=BODY, quote="Die Zahlung erfolgt am 1. Februar"),
+                confidence=0.9,
+            ),
+        ),
+        action_items=(
+            ActionItem(
+                description="Rechnung pruefen",
+                owner="Ralf",
+                due="2024-01-31",
+                source=SourceRef(file=BODY, quote="Bitte pruefe die Rechnung"),
+            ),
+        ),
+        model="gemma4:12b",
+        generated_at="2024-01-15T10:00:00+00:00",
+        strategy="structured",
+        folder="2024-01-15_0930_Rueckfrage_1001",
+    )
+    base.update(overrides)
+    return EmailAnalysis(**base)
+
+
+# ---------------------------------------------------------------------------
+# Schema
+# ---------------------------------------------------------------------------
+
+
+def test_valid_instance_satisfies_the_json_schema():
+    payload = analysis_to_dict(make_analysis())
+    assert validate_against_schema(payload, ANALYSIS_JSON_SCHEMA) == []
+
+
+def test_json_schema_rejects_a_bad_enum_and_a_missing_field():
+    payload = analysis_to_dict(make_analysis())
+    payload["events"][0]["kind"] = "litigation"
+    del payload["subject"]
+
+    errors = validate_against_schema(payload, ANALYSIS_JSON_SCHEMA)
+    assert any("litigation" in e for e in errors)
+    assert any("subject" in e for e in errors)
+
+
+def test_schema_and_dataclasses_cannot_drift():
+    # Runs at import time too; asserting it here makes the guarantee explicit.
+    _assert_schemas_in_sync()
+
+    schema_props = set(ANALYSIS_JSON_SCHEMA["properties"])
+    assert schema_props == {f.name for f in fields(EmailAnalysis)}
+
+    event_schema = ANALYSIS_JSON_SCHEMA["properties"]["events"]["items"]
+    assert set(event_schema["properties"]) == {f.name for f in fields(Event)}
+
+
+def test_extraction_schema_is_a_strict_subset_of_the_storage_schema():
+    extraction_props = set(EXTRACTION_JSON_SCHEMA["properties"])
+    assert extraction_props < set(ANALYSIS_JSON_SCHEMA["properties"])
+
+    # The model is never asked for the verification verdict.
+    model_event = EXTRACTION_JSON_SCHEMA["properties"]["events"]["items"]["properties"]
+    assert "verified" not in model_event
+
+
+def test_dict_round_trip_is_lossless():
+    analysis = make_analysis()
+    assert analysis_from_dict(analysis_to_dict(analysis)) == analysis
+
+
+def test_unknown_event_kind_falls_back_to_other_instead_of_raising():
+    assert EventKind.coerce("custody") is EventKind.OTHER
+    assert EventKind.coerce("PAYMENT") is EventKind.PAYMENT
+
+
+# ---------------------------------------------------------------------------
+# Store
+# ---------------------------------------------------------------------------
+
+
+def test_analysis_round_trips_through_analysis_json(tmp_path: Path):
+    analysis = make_analysis()
+    store.save(tmp_path, analysis)
+
+    assert (tmp_path / "analysis.json").exists()
+    assert store.load(tmp_path) == analysis
+
+
+def test_load_returns_none_when_there_is_no_file(tmp_path: Path):
+    assert store.load(tmp_path) is None
+
+
+def test_older_schema_version_is_migrated_and_rewritten_in_place(tmp_path: Path):
+    # A pre-versioned file: no schema_version key at all, so it reads as 0.
+    legacy = {
+        "message_uid": "99",
+        "sent_at": "2024-01-15T09:30:00+01:00",
+        "subject": "Alte Datei",
+        "language": "German",
+        "gist": "Eine alte Analyse ohne Schemaversion.",
+        "model": "gemma4:12b",
+        "generated_at": "2024-01-15T10:00:00+00:00",
+    }
+    (tmp_path / "analysis.json").write_text(json.dumps(legacy), encoding="utf-8")
+
+    analysis = store.load(tmp_path)
+
+    assert analysis is not None
+    assert analysis.schema_version == SCHEMA_VERSION
+    assert analysis.subject == "Alte Datei"
+    assert analysis.events == ()
+
+    # Upgraded on disk, not just in memory.
+    on_disk = json.loads((tmp_path / "analysis.json").read_text(encoding="utf-8"))
+    assert on_disk["schema_version"] == SCHEMA_VERSION
+
+
+def test_migration_registry_covers_every_step_up_to_the_current_version():
+    assert set(store.MIGRATIONS) == set(range(0, SCHEMA_VERSION))
+
+
+def test_future_schema_version_is_refused_with_a_clear_message(tmp_path: Path):
+    payload = analysis_to_dict(make_analysis())
+    payload["schema_version"] = SCHEMA_VERSION + 7
+    (tmp_path / "analysis.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(FutureSchemaVersionError) as excinfo:
+        store.load(tmp_path)
+
+    message = str(excinfo.value)
+    assert str(SCHEMA_VERSION + 7) in message
+    assert "upgrade email_to_disk" in message
+
+
+def test_unreadable_file_is_reported_not_crashed(tmp_path: Path, capsys):
+    (tmp_path / "analysis.json").write_text("{not json at all", encoding="utf-8")
+
+    with pytest.raises(AnalysisReadError):
+        store.load(tmp_path)
+
+    # The batch-safe wrapper reports and carries on.
+    assert store.load_quietly(tmp_path) is None
+    assert "Skipping stored analysis" in capsys.readouterr().out
+
+
+def test_a_bad_file_does_not_stop_load_all(tmp_path: Path):
+    good = tmp_path / "good"
+    bad = tmp_path / "bad"
+    good.mkdir()
+    bad.mkdir()
+    store.save(good, make_analysis())
+    (bad / "analysis.json").write_text("[]", encoding="utf-8")
+
+    assert len(store.load_all([bad, good])) == 1
+
+
+# ---------------------------------------------------------------------------
+# Verification
+# ---------------------------------------------------------------------------
+
+
+def test_quote_occurs_ignores_reflowed_whitespace_and_case():
+    source = "Die Zahlung\n   erfolgt am 1. Februar 2024."
+    assert quote_occurs("Die Zahlung erfolgt am 1. Februar", source)
+    assert quote_occurs("die zahlung erfolgt", source)
+    assert not quote_occurs("Die Zahlung erfolgt am 3. Maerz", source, fuzzy_threshold=1.0)
+
+
+def test_quote_occurs_fuzzy_fallback_tolerates_a_near_miss():
+    source = "Bitte ueberweisen Sie den Betrag bis zum Monatsende an die Beispiel GmbH."
+    near_miss = "Bitte uberweisen Sie den Betrag bis zum Monatsende"
+
+    assert not quote_occurs(near_miss, source, fuzzy_threshold=1.0)
+    assert quote_occurs(near_miss, source, fuzzy_threshold=0.9)
+
+
+# ---------------------------------------------------------------------------
+# What the verifier must never accept.
+#
+# These are written as properties over generated variants rather than as a list
+# of known-bad quotes, because the cost of the two errors is wildly asymmetric.
+# Since schema 2 a rejected record is still stored, still counted, and still
+# viewable with --include-unverified, so a false negative costs a line in the
+# drop rate. A false positive presents a fabricated amount or date as a
+# verified fact - which defeats the entire tool. Pinning the specific examples
+# that once slipped through would let the next variant through.
+# ---------------------------------------------------------------------------
+
+VERIFY_SOURCE = (
+    "Sehr geehrte Frau Mueller,\n\n"
+    "die Rechnung Nr. 4711 ueber 1.250,00 EUR ist am 15. Juli 2024 faellig.\n"
+    "Bitte ueberweisen Sie den Betrag auf das Konto DE12 3456 7890 1234.\n"
+    "Der Liefertermin wurde auf den 3. September 2024 verschoben.\n"
+    "Wir bitten um Ihr Verstaendnis.\n\n"
+    "Mit freundlichen Gruessen\nThomas Schneider\n"
+)
+VERIFY_QUOTE = "die Rechnung Nr. 4711 ueber 1.250,00 EUR ist am 15. Juli 2024 faellig"
+
+
+def _word_spans(text: str) -> list[tuple[int, int]]:
+    import re
+
+    return [m.span() for m in re.finditer(r"\w+", text)]
+
+
+def test_the_source_quote_itself_always_verifies():
+    """Guard on the other side: the strictness must not reject real quotes."""
+    assert quote_occurs(VERIFY_QUOTE, VERIFY_SOURCE)
+
+
+def test_no_digit_substitution_anywhere_in_a_quote_is_ever_accepted():
+    """Amounts, dates and reference numbers may not be approximated at all.
+
+    Drives every digit position in the quote against every other digit, so a
+    fix that special-cased one amount or one date would not pass.
+    """
+    digit_positions = [i for i, c in enumerate(VERIFY_QUOTE) if c.isdigit()]
+    assert len(digit_positions) >= 12, "the fixture must actually contain digits"
+
+    accepted = []
+    for position in digit_positions:
+        for replacement in "0123456789":
+            if replacement == VERIFY_QUOTE[position]:
+                continue
+            altered = VERIFY_QUOTE[:position] + replacement + VERIFY_QUOTE[position + 1 :]
+            if quote_occurs(altered, VERIFY_SOURCE):
+                accepted.append(altered)
+
+    assert accepted == [], f"altered digits were certified as verbatim: {accepted[:5]}"
+
+
+@pytest.mark.parametrize("intruder", ["nicht", "kein", "not", "vielleicht", "zusaetzlich", "xyzzy"])
+def test_no_word_inserted_anywhere_in_a_quote_is_ever_accepted(intruder):
+    """An inserted word changes the claim, wherever it lands and whatever it is.
+
+    Parametrised over negations *and* neutral filler to make the point that the
+    rule is "no word may be inserted", not a hardcoded list of negation
+    particles - this codebase stays domain- and language-neutral.
+    """
+    accepted = []
+    for start, end in _word_spans(VERIFY_QUOTE):
+        for altered in (
+            f"{VERIFY_QUOTE[:start]}{intruder} {VERIFY_QUOTE[start:]}",
+            f"{VERIFY_QUOTE[:end]} {intruder}{VERIFY_QUOTE[end:]}",
+        ):
+            if quote_occurs(altered, VERIFY_SOURCE):
+                accepted.append(altered)
+
+    assert accepted == [], f"quotes with an inserted word were accepted: {accepted[:3]}"
+
+
+def test_no_interior_word_may_be_dropped_from_a_quote():
+    """Dropping a word rewrites the claim; only trimming the ends is honest.
+
+    End words are excluded because trimming them yields a genuinely shorter
+    verbatim span, which *should* verify.
+    """
+    spans = _word_spans(VERIFY_QUOTE)
+    accepted = []
+    for start, end in spans[1:-1]:
+        altered = (VERIFY_QUOTE[:start] + VERIFY_QUOTE[end:]).replace("  ", " ")
+        if quote_occurs(altered, VERIFY_SOURCE):
+            accepted.append(altered)
+
+    assert accepted == [], f"quotes with a word removed were accepted: {accepted[:3]}"
+
+
+def test_words_stitched_from_different_parts_of_the_source_are_never_accepted():
+    """The failure that scored a perfect 1.000 before: scattered coverage.
+
+    Every pair of words in the source is concatenated; the pairs that do not
+    then occur verbatim are quotes the source does not contain, and none of
+    them may pass. (Pairs that *do* occur verbatim are skipped rather than
+    asserted against - repeated words mean some of them land on real adjacent
+    text, and verifying those is correct.)
+    """
+    haystack = normalise_for_matching(VERIFY_SOURCE)
+    words = [VERIFY_SOURCE[s:e] for s, e in _word_spans(VERIFY_SOURCE)]
+    accepted = []
+    checked = 0
+    for i in range(len(words)):
+        for j in range(i + 2, len(words)):
+            stitched = f"{words[i]} {words[j]}"
+            if normalise_for_matching(stitched) in haystack:
+                continue
+            checked += 1
+            if quote_occurs(stitched, VERIFY_SOURCE):
+                accepted.append(stitched)
+
+    assert checked > 500, "the sweep must actually be testing something"
+    assert accepted == [], f"stitched word pairs were accepted: {accepted[:5]}"
+
+
+def test_every_genuine_contiguous_span_of_the_source_still_verifies():
+    """Strictness must not cost recall on quotes that are actually verbatim."""
+    spans = _word_spans(VERIFY_SOURCE)
+    rejected = []
+    for i in range(len(spans)):
+        for j in range(i, min(i + 12, len(spans))):
+            span = VERIFY_SOURCE[spans[i][0] : spans[j][1]]
+            if not quote_occurs(span, VERIFY_SOURCE):
+                rejected.append(span)
+
+    assert rejected == [], f"verbatim spans were rejected: {rejected[:3]}"
+
+
+def test_a_reflowed_and_recased_genuine_quote_still_verifies():
+    """The differences a model really introduces stay free."""
+    spans = _word_spans(VERIFY_SOURCE)
+    for i in range(0, len(spans) - 6, 3):
+        span = VERIFY_SOURCE[spans[i][0] : spans[i + 6][1]]
+        mangled = "\n  ".join(span.upper().split(" "))
+        assert quote_occurs(mangled, VERIFY_SOURCE), span
+
+
+def test_transcription_noise_is_tolerated_but_only_one_word_of_it():
+    """The near-miss path exists for OCR damage, and is scoped to exactly that."""
+    one_bad_word = VERIFY_QUOTE.replace("Rechnung", "Rechnug")
+    two_bad_words = one_bad_word.replace("faellig", "faellg")
+
+    assert quote_occurs(one_bad_word, VERIFY_SOURCE)
+    assert not quote_occurs(two_bad_words, VERIFY_SOURCE)
+    # And it is switchable off entirely, which is what fuzzy_threshold=1.0 means.
+    assert not quote_occurs(one_bad_word, VERIFY_SOURCE, fuzzy_threshold=1.0)
+
+
+def test_a_short_quote_is_never_reached_by_the_near_miss_path():
+    """Short spans are where stitched words look most convincing."""
+    assert not quote_occurs("Rechnug Nr", VERIFY_SOURCE)
+    assert not quote_occurs("Verstaendnis Gruessen", VERIFY_SOURCE)
+
+
+def test_verification_does_not_depend_on_how_long_the_document_is():
+    """The same quote and the same supporting text must give the same verdict.
+
+    Anchoring on the quote's longest words made this false: common long words
+    burnt the search budget on unrelated paragraphs, so a record verified
+    against its own paragraph and failed against the whole file.
+    """
+    paragraph = "Der Liefertermin wurde auf den 3. September 2024 verschoben."
+    noise = "\n\n".join(
+        "Der Liefertermin und die Vereinbarung wurden besprochen." for _ in range(400)
+    )
+    near_miss = "Der Liefertermin wurde auf den 3. September 2024 verschobn."
+
+    assert quote_occurs(near_miss, paragraph)
+    assert quote_occurs(near_miss, f"{noise}\n\n{paragraph}\n\n{noise}")
+
+
+def test_verification_flags_a_hallucinated_quote_and_keeps_a_reflowed_one():
+    source_text = "Die Zahlung erfolgt am 1. Februar.\nBitte pruefe die Rechnung."
+    grounded = Event(
+        date="2024-02-01",
+        precision="day",
+        kind=EventKind.PAYMENT,
+        subtype="",
+        description="Zahlung",
+        actors=("Anna",),
+        # Same words, reflowed across lines - must survive.
+        source=SourceRef(file=BODY, quote="Die Zahlung\nerfolgt   am 1. Februar."),
+        confidence=0.9,
+    )
+    invented = Event(
+        date="2024-03-01",
+        precision="day",
+        kind=EventKind.DEADLINE,
+        subtype="",
+        description="Erfundene Frist",
+        actors=(),
+        source=SourceRef(file=BODY, quote="Die Frist endet am 1. Maerz."),
+        confidence=0.9,
+    )
+    analysis = make_analysis(events=(grounded, invented), action_items=())
+
+    checked = verify_analysis(analysis, {BODY: source_text}, fuzzy_threshold=1.0)
+
+    # Schema 2 keeps everything and annotates: nothing the model produced is
+    # discarded, so the decision stays revisitable without re-running inference.
+    by_description = {e.description: e for e in checked.events}
+    assert by_description["Zahlung"].verified is True
+    assert by_description["Erfundene Frist"].verified is False
+    assert by_description["Erfundene Frist"].verification_reason == "quote"
+
+    report = checked.verification
+    assert report.total == 2
+    assert report.verified == 1
+    assert report.unverified == 1
+    assert report.drop_rate == pytest.approx(0.5)
+
+
+def test_unverified_records_are_always_stored_flagged():
+    analysis = make_analysis(
+        events=(
+            Event(
+                date=None,
+                precision="unknown",
+                kind=EventKind.STATEMENT,
+                subtype="",
+                description="Nicht belegt",
+                actors=(),
+                source=SourceRef(file=BODY, quote="steht so nirgends"),
+                confidence=0.5,
+            ),
+        ),
+        action_items=(),
+    )
+
+    checked = verify_analysis(analysis, {BODY: "Etwas ganz anderes."}, fuzzy_threshold=1.0)
+
+    assert len(checked.events) == 1
+    assert checked.events[0].verified is False
+    assert checked.events[0].verification_reason == "quote"
+    # Keeping the record must not flatter a bad model.
+    assert checked.verification.drop_rate == pytest.approx(1.0)
+
+
+def test_low_confidence_is_flagged_and_counted_separately():
+    analysis = make_analysis(action_items=())
+    source = {BODY: "Die Zahlung erfolgt am 1. Februar"}
+
+    checked = verify_analysis(analysis, source, min_confidence=0.95)
+
+    assert checked.events[0].verified is False
+    assert checked.events[0].verification_reason == "confidence"
+    assert checked.verification.low_confidence == 1
+    assert checked.verification.unverified == 0
+
+
+def test_a_record_citing_a_file_that_was_never_read_is_unverified():
+    analysis = make_analysis(
+        events=(
+            Event(
+                date=None,
+                precision="unknown",
+                kind=EventKind.STATEMENT,
+                subtype="",
+                description="Aus einer unbekannten Datei",
+                actors=(),
+                source=SourceRef(file="ghost.pdf.md", quote="irgendwas"),
+                confidence=1.0,
+            ),
+        ),
+        action_items=(),
+    )
+
+    checked = verify_analysis(analysis, {BODY: "Text"})
+
+    assert checked.events[0].verified is False
+    assert checked.events[0].verification_reason == "missing-source"
+    assert checked.verification.missing_sources == ("ghost.pdf.md",)
+    assert "ghost.pdf.md" in summary_line(checked.verification)
+
+
+def test_verification_marks_surviving_records_verified():
+    analysis = make_analysis()
+    sources = {BODY: "Die Zahlung erfolgt am 1. Februar. Bitte pruefe die Rechnung."}
+
+    checked = verify_analysis(analysis, sources)
+
+    report = checked.verification
+    assert report.total == 2
+    assert report.verified == 2
+    assert report.drop_rate == 0.0
+    assert all(e.verified for e in checked.events)
+    assert all(e.verification_reason == "" for e in checked.events)
+    assert all(a.verified for a in checked.action_items)
+
+
+# ---------------------------------------------------------------------------
+# Schema 2: unverified records are stored, not discarded
+# ---------------------------------------------------------------------------
+
+
+def test_verification_summary_round_trips_on_disk(tmp_path: Path):
+    analysis = verify_analysis(
+        make_analysis(),
+        {BODY: "Die Zahlung erfolgt am 1. Februar. Bitte pruefe die Rechnung."},
+    )
+    store.save(tmp_path, analysis)
+
+    reloaded = store.load(tmp_path)
+    assert reloaded == analysis
+    assert reloaded.verification.total == 2
+    assert reloaded.verification.verified == 2
+    assert reloaded.verification.legacy is False
+
+
+def test_schema_1_file_is_migrated_and_marked_legacy(tmp_path: Path):
+    """A v1 file already had its failing records deleted, so its counts lie by omission."""
+    payload = analysis_to_dict(make_analysis())
+    payload["schema_version"] = 1
+    del payload["verification"]
+    for record in (*payload["events"], *payload["action_items"]):
+        del record["verification_reason"]
+    (tmp_path / "analysis.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    migrated = store.load(tmp_path)
+
+    assert migrated is not None
+    assert migrated.schema_version == SCHEMA_VERSION
+    assert migrated.verification.legacy is True
+    assert migrated.verification.total == 2
+    assert migrated.verification.verified == 2
+    # Survivors keep their content; the reason field is filled in as empty.
+    assert migrated.events[0].description == "Zahlung der Rechnung 4711"
+    assert migrated.events[0].verification_reason == ""
+
+    on_disk = json.loads((tmp_path / "analysis.json").read_text(encoding="utf-8"))
+    assert on_disk["schema_version"] == SCHEMA_VERSION
+    assert on_disk["verification"]["legacy"] is True
+
+
+def test_migration_drops_junk_records_instead_of_promoting_them_to_verified(
+    tmp_path: Path, capsys
+):
+    """Junk in a v1 file must not become an empty *verified* event.
+
+    A non-dict record was mapped to {}, and the dataclass defaults then filled
+    it in - including verified=True. The renderer printed those as
+    "(no description)" and they inflated the migrated verified count, which is
+    the one number that is supposed to say whether the model behaved.
+    """
+    payload = analysis_to_dict(make_analysis())
+    payload["schema_version"] = 1
+    del payload["verification"]
+    for record in (*payload["events"], *payload["action_items"]):
+        del record["verification_reason"]
+    payload["events"] = ["just a string", 42, None, *payload["events"]]
+    (tmp_path / "analysis.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    migrated = store.load(tmp_path)
+
+    assert len(migrated.events) == 1
+    assert migrated.events[0].description == "Zahlung der Rechnung 4711"
+    assert migrated.verification.total == 2  # the one real event plus one action item
+    assert "not an object" in capsys.readouterr().out
+
+
+def test_migration_reports_a_records_field_that_is_not_a_list(tmp_path: Path, capsys):
+    payload = analysis_to_dict(make_analysis())
+    payload["schema_version"] = 1
+    del payload["verification"]
+    for record in (*payload["events"], *payload["action_items"]):
+        del record["verification_reason"]
+    payload["events"] = {"not": "a list"}
+    (tmp_path / "analysis.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    migrated = store.load(tmp_path)
+
+    assert migrated.events == ()
+    assert "not a list" in capsys.readouterr().out
+
+
+def test_load_for_update_separates_absent_from_unreadable(tmp_path: Path):
+    """None alone cannot tell a caller whether it is safe to write."""
+    assert store.load_for_update(tmp_path) == (None, True)  # nothing there: safe
+
+    store.save(tmp_path, make_analysis())
+    analysis, writable = store.load_for_update(tmp_path)
+    assert analysis is not None and writable is True
+
+    (tmp_path / "analysis.json").write_text('{"schema_version": 99}', encoding="utf-8")
+    assert store.load_for_update(tmp_path) == (None, False)  # present but unreadable
+
+    (tmp_path / "analysis.json").write_text("{not json", encoding="utf-8")
+    assert store.load_for_update(tmp_path) == (None, False)
+
+
+def test_migrated_flagged_record_keeps_its_unverified_status(tmp_path: Path):
+    payload = analysis_to_dict(make_analysis())
+    payload["schema_version"] = 1
+    del payload["verification"]
+    for record in (*payload["events"], *payload["action_items"]):
+        del record["verification_reason"]
+    payload["events"][0]["verified"] = False
+    (tmp_path / "analysis.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    migrated = store.load(tmp_path)
+
+    assert migrated.events[0].verified is False
+    assert migrated.events[0].verification_reason == "quote"
+    assert migrated.verification.unverified == 1
+    assert migrated.verification.verified == 1

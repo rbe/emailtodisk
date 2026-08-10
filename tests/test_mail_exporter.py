@@ -1,0 +1,876 @@
+"""Tests for the IMAP export stage.
+
+imaplib is mocked end to end: nothing here opens a socket. The fake server
+deliberately fails loudly if the code ever falls back to sequence-number
+SEARCH/FETCH instead of the UID variants.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from email.message import EmailMessage
+import imaplib
+import json
+from pathlib import Path
+
+import pytest
+
+from email_to_disk import mail_exporter
+from email_to_disk.mail_exporter import (
+    export_emails,
+    extract_body_and_attachments,
+    quote_folder,
+)
+from email_to_disk.settings import ImapSettings, PipelineSettings
+from email_to_disk.storage import MailboxStorage
+
+# --------------------------------------------------------------------------
+# Message builders (inline, so these tests do not depend on tests/fixtures)
+# --------------------------------------------------------------------------
+
+DATE = "Mon, 03 Mar 2025 10:00:00 +0100"
+
+
+def plain_message(subject: str = "Hello", body: str = "Plain body", date: str | None = DATE) -> bytes:
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = "sender@example.invalid"
+    msg["To"] = "receiver@example.invalid"
+    if date:
+        msg["Date"] = date
+    msg.set_content(body)
+    return msg.as_bytes()
+
+
+def html_only_message(subject: str = "HTML only") -> bytes:
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = "sender@example.invalid"
+    msg["Date"] = DATE
+    msg.set_content(
+        "<html><head><style>p{color:red}</style></head>"
+        "<body><p>First paragraph</p><p>Second paragraph</p></body></html>",
+        subtype="html",
+    )
+    return msg.as_bytes()
+
+
+def alternative_message(marker: str = "UNIQUE_MARKER") -> bytes:
+    msg = EmailMessage()
+    msg["Subject"] = "Alternative"
+    msg["From"] = "sender@example.invalid"
+    msg["Date"] = DATE
+    msg.set_content(marker)
+    msg.add_alternative(f"<html><body><p>{marker}</p></body></html>", subtype="html")
+    return msg.as_bytes()
+
+
+# --------------------------------------------------------------------------
+# Fake IMAP server
+# --------------------------------------------------------------------------
+
+
+class FakeIMAP:
+    """Minimal in-memory IMAP4 stand-in keyed by UID."""
+
+    instances: list["FakeIMAP"] = []
+
+    def __init__(self, host: str, port: int | None = None):
+        self.host = host
+        self.port = port
+        self.messages: dict[int, bytes] = dict(FakeIMAPConfig.messages)
+        self.uidvalidity = FakeIMAPConfig.uidvalidity
+        self.reject_peek = FakeIMAPConfig.reject_peek
+        self.interrupt_after = FakeIMAPConfig.interrupt_after
+        self.report_uidvalidity = FakeIMAPConfig.report_uidvalidity
+
+        self.selected: str | None = None
+        self.search_criteria: list[str] = []
+        self.fetched_uids: list[int] = []
+        self.fetch_commands: list[str] = []
+        self.logged_out = False
+        FakeIMAP.instances.append(self)
+
+    # -- things that must never be called -------------------------------
+    def search(self, *args):  # pragma: no cover - guard
+        raise AssertionError("sequence-number SEARCH used; UID SEARCH expected")
+
+    def fetch(self, *args):  # pragma: no cover - guard
+        raise AssertionError("sequence-number FETCH used; UID FETCH expected")
+
+    # -- protocol -------------------------------------------------------
+    def login(self, user, password):
+        return ("OK", [b"logged in"])
+
+    def select(self, folder):
+        self.selected = folder
+        return ("OK", [str(len(self.messages)).encode()])
+
+    def response(self, name):
+        if name == "UIDVALIDITY" and self.report_uidvalidity:
+            return (name, [str(self.uidvalidity).encode()])
+        return (name, [None])
+
+    def status(self, folder, items):
+        return ("OK", [f'"{folder}" (UIDVALIDITY {self.uidvalidity})'.encode()])
+
+    def uid(self, command, *args):
+        args = [a for a in args if a is not None]
+        command = command.upper()
+        if command == "SEARCH":
+            criterion = args[-1]
+            self.search_criteria.append(criterion)
+            return ("OK", [self._search(criterion)])
+        if command == "FETCH":
+            return self._fetch(int(args[0]), args[1])
+        raise AssertionError(f"unexpected UID command {command}")
+
+    def _search(self, criterion: str) -> bytes:
+        all_uids = sorted(self.messages)
+        if criterion == "ALL":
+            return " ".join(str(u) for u in all_uids).encode()
+
+        start = int(criterion.split()[1].split(":")[0])
+        matching = [u for u in all_uids if u >= start]
+        # The quirk under test: a "<n>:*" range is never empty, so the server
+        # returns the highest existing UID even when it is below n.
+        if not matching and all_uids:
+            matching = [all_uids[-1]]
+        return " ".join(str(u) for u in matching).encode()
+
+    def _fetch(self, uid: int, command: str):
+        self.fetch_commands.append(command)
+        if self.reject_peek and "PEEK" in command:
+            return ("NO", [b"PEEK unsupported"])
+        if uid not in self.messages:
+            return ("OK", [None])
+        if self.interrupt_after is not None and len(self.fetched_uids) >= self.interrupt_after:
+            raise KeyboardInterrupt
+        self.fetched_uids.append(uid)
+        raw = self.messages[uid]
+        return ("OK", [(f"1 (UID {uid} BODY[] {{{len(raw)}}}".encode(), raw), b")"])
+
+    def close(self):
+        return ("OK", [b"closed"])
+
+    def logout(self):
+        self.logged_out = True
+        return ("BYE", [b"bye"])
+
+
+class FakeIMAPConfig:
+    """Module-level knobs the FakeIMAP constructor reads (reset by the fixture)."""
+
+    messages: dict[int, bytes] = {}
+    uidvalidity: int = 9000
+    reject_peek: bool = False
+    interrupt_after: int | None = None
+    report_uidvalidity: bool = True
+
+
+class FakeIMAPPlain(FakeIMAP):
+    """Distinct class so tests can tell IMAP4 from IMAP4_SSL construction."""
+
+
+@pytest.fixture(autouse=True)
+def fake_imap(monkeypatch):
+    FakeIMAP.instances = []
+    FakeIMAPConfig.messages = {}
+    FakeIMAPConfig.uidvalidity = 9000
+    FakeIMAPConfig.reject_peek = False
+    FakeIMAPConfig.interrupt_after = None
+    FakeIMAPConfig.report_uidvalidity = True
+
+    monkeypatch.setattr(imaplib, "IMAP4_SSL", FakeIMAP)
+    monkeypatch.setattr(imaplib, "IMAP4", FakeIMAPPlain)
+    monkeypatch.setattr(mail_exporter, "get_imap_password", lambda username: "secret")
+    return FakeIMAPConfig
+
+
+def make_settings(tmp_path: Path, **kwargs) -> PipelineSettings:
+    imap_kwargs = {
+        "server": "imap.example.invalid",
+        "username": "user@example.invalid",
+        "folder": "INBOX",
+    }
+    imap_kwargs.update(kwargs.pop("imap", {}))
+    return PipelineSettings(output_dir=tmp_path / "Mailbox", imap=ImapSettings(**imap_kwargs), **kwargs)
+
+
+def exported_dirs(base: Path) -> list[Path]:
+    return sorted(p for p in base.rglob("*") if p.is_dir() and (p / "email.eml").exists())
+
+
+# --------------------------------------------------------------------------
+# UID-based, incremental, resumable export
+# --------------------------------------------------------------------------
+
+
+def test_export_uses_uid_search_and_fetch(tmp_path, fake_imap):
+    fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    server = FakeIMAP.instances[0]
+    assert server.search_criteria == ["ALL"]
+    assert server.fetched_uids == [10, 20]
+    assert all("PEEK" in cmd for cmd in server.fetch_commands)
+    assert server.logged_out
+
+
+def test_folder_name_id_is_the_uid(tmp_path, fake_imap):
+    fake_imap.messages = {4711: plain_message("Subject here")}
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    dirs = exported_dirs(settings.output_dir)
+    assert len(dirs) == 1
+    assert dirs[0].name.endswith("_4711")
+
+
+def test_export_state_is_written(tmp_path, fake_imap):
+    fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    state = json.loads((settings.output_dir / "export_state.json").read_text())
+    assert state["schema_version"] == 1
+    assert state["server"] == "imap.example.invalid"
+    assert state["folder"] == "INBOX"
+    assert state["uidvalidity"] == 9000
+    assert state["highest_uid_seen"] == 20
+    assert set(state["messages"]) == {"10", "20"}
+    # Paths are stored relative to the mailbox root so it stays movable.
+    assert not Path(state["messages"]["10"]).is_absolute()
+
+
+def test_second_run_with_unchanged_mailbox_fetches_nothing(tmp_path, fake_imap):
+    fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+    export_emails(settings)
+
+    second = FakeIMAP.instances[1]
+    assert second.fetched_uids == []
+    assert second.search_criteria == ["UID 21:*"]
+    assert len(exported_dirs(settings.output_dir)) == 2
+
+
+def test_trailing_message_quirk_does_not_reimport_last_message(tmp_path, fake_imap):
+    """"UID n:*" returns the highest UID even when it is below n - filter it out."""
+    fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+
+    export_emails(settings)
+
+    second = FakeIMAP.instances[1]
+    # The fake server does return UID 20 for "UID 21:*"; the client must drop it.
+    assert second._search("UID 21:*") == b"20"
+    assert second.fetched_uids == []
+
+
+def test_incremental_run_fetches_only_new_messages(tmp_path, fake_imap):
+    fake_imap.messages = {10: plain_message("First")}
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+
+    FakeIMAPConfig.messages = {10: plain_message("First"), 30: plain_message("Third")}
+    export_emails(settings)
+
+    assert FakeIMAP.instances[1].fetched_uids == [30]
+    assert len(exported_dirs(settings.output_dir)) == 2
+
+
+def test_uidvalidity_change_discards_state_and_reexports(tmp_path, fake_imap, capsys):
+    fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+    capsys.readouterr()
+
+    FakeIMAPConfig.uidvalidity = 9001
+    export_emails(settings)
+
+    output = capsys.readouterr().out
+    assert "UIDVALIDITY changed" in output
+    assert "9000 -> 9001" in output
+    assert FakeIMAP.instances[1].search_criteria == ["ALL"]
+    assert FakeIMAP.instances[1].fetched_uids == [10, 20]
+    state = json.loads((settings.output_dir / "export_state.json").read_text())
+    assert state["uidvalidity"] == 9001
+
+
+def test_interrupted_run_resumes_from_persisted_state(tmp_path, fake_imap):
+    fake_imap.messages = {
+        10: plain_message("First"),
+        20: plain_message("Second"),
+        30: plain_message("Third"),
+        40: plain_message("Fourth"),
+    }
+    settings = make_settings(tmp_path)
+    FakeIMAPConfig.interrupt_after = 2
+
+    export_emails(settings)
+
+    state = json.loads((settings.output_dir / "export_state.json").read_text())
+    assert set(state["messages"]) == {"10", "20"}
+    assert state["highest_uid_seen"] == 20
+
+    FakeIMAPConfig.interrupt_after = None
+    export_emails(settings)
+
+    assert FakeIMAP.instances[1].fetched_uids == [30, 40]
+    assert len(exported_dirs(settings.output_dir)) == 4
+
+
+def test_force_reexports_everything(tmp_path, fake_imap):
+    fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+
+    export_emails(make_settings(tmp_path, force=True))
+
+    second = FakeIMAP.instances[1]
+    assert second.search_criteria == ["ALL"]
+    assert second.fetched_uids == [10, 20]
+
+
+def test_existing_populated_folder_is_skipped_without_refetching(tmp_path, fake_imap):
+    fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+
+    # Rewind the cursor so the second run re-searches both UIDs; the on-disk
+    # folders recorded in the state must still short-circuit the fetch.
+    storage = MailboxStorage(settings.output_dir)
+    state = storage.load_export_state()
+    state.highest_uid_seen = 0
+    storage.save_export_state(state)
+
+    export_emails(settings)
+
+    assert FakeIMAP.instances[1].fetched_uids == []
+
+
+def test_peek_rejection_falls_back_with_a_loud_warning(tmp_path, fake_imap, capsys):
+    fake_imap.messages = {10: plain_message("First")}
+    fake_imap.reject_peek = True
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    output = capsys.readouterr().out
+    assert "MARKS THE MESSAGE AS READ" in output
+    assert FakeIMAP.instances[0].fetch_commands == ["(BODY.PEEK[])", "(BODY[])"]
+
+
+def test_missing_uidvalidity_still_resumes_with_a_warning(tmp_path, fake_imap, capsys):
+    fake_imap.messages = {10: plain_message("First")}
+    fake_imap.report_uidvalidity = True
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+
+    # Second run: the untagged UIDVALIDITY response is withheld, so the code
+    # falls back to STATUS and the resume still works.
+    FakeIMAPConfig.report_uidvalidity = False
+    export_emails(settings)
+
+    assert FakeIMAP.instances[1].fetched_uids == []
+
+
+# --------------------------------------------------------------------------
+# Connection wiring
+# --------------------------------------------------------------------------
+
+
+def test_ssl_is_the_default_and_uses_the_ssl_port(tmp_path, fake_imap):
+    fake_imap.messages = {10: plain_message()}
+    export_emails(make_settings(tmp_path))
+
+    server = FakeIMAP.instances[0]
+    assert type(server) is FakeIMAP
+    assert server.port == imaplib.IMAP4_SSL_PORT
+
+
+def test_use_ssl_false_and_explicit_port_are_honoured(tmp_path, fake_imap, capsys):
+    fake_imap.messages = {10: plain_message()}
+    settings = make_settings(tmp_path, imap={"use_ssl": False, "port": 1143})
+
+    export_emails(settings)
+
+    server = FakeIMAP.instances[0]
+    assert type(server) is FakeIMAPPlain
+    assert server.port == 1143
+    assert "not encrypted" in capsys.readouterr().out
+
+
+def test_plain_connection_defaults_to_port_143(tmp_path, fake_imap):
+    fake_imap.messages = {10: plain_message()}
+    export_emails(make_settings(tmp_path, imap={"use_ssl": False}))
+    assert FakeIMAP.instances[0].port == imaplib.IMAP4_PORT
+
+
+@pytest.mark.parametrize(
+    "folder, expected",
+    [
+        ("INBOX", '"INBOX"'),
+        ("Sent Items", '"Sent Items"'),
+        ("Tom-Fiete/Tiete_RA", '"Tom-Fiete/Tiete_RA"'),
+        ('"Already Quoted"', '"Already Quoted"'),
+        ("Odd\"Name", '"Odd\\"Name"'),
+    ],
+)
+def test_quote_folder(folder, expected):
+    assert quote_folder(folder) == expected
+
+
+def test_selected_folder_is_quoted(tmp_path, fake_imap):
+    fake_imap.messages = {10: plain_message()}
+    export_emails(make_settings(tmp_path, imap={"folder": "Tom-Fiete/Tiete_RA"}))
+    assert FakeIMAP.instances[0].selected == '"Tom-Fiete/Tiete_RA"'
+
+
+# --------------------------------------------------------------------------
+# Body extraction
+# --------------------------------------------------------------------------
+
+
+def parse(raw: bytes):
+    import email as email_module
+
+    return email_module.message_from_bytes(raw)
+
+
+def test_html_only_message_produces_text_and_html_bodies(tmp_path):
+    target = tmp_path / "msg"
+    target.mkdir()
+
+    result = extract_body_and_attachments(parse(html_only_message()), target)
+
+    body = (target / "message_body.txt").read_text(encoding="utf-8")
+    assert "First paragraph" in body
+    assert "Second paragraph" in body
+    assert "color:red" not in body
+    assert (target / "message_body.html").read_text(encoding="utf-8").startswith("<html>")
+    assert result.body_from_html is True
+    assert result.has_html_body is True
+
+
+def test_multipart_alternative_does_not_double_count_the_body(tmp_path):
+    target = tmp_path / "msg"
+    target.mkdir()
+
+    result = extract_body_and_attachments(parse(alternative_message()), target)
+
+    body = (target / "message_body.txt").read_text(encoding="utf-8")
+    assert body.count("UNIQUE_MARKER") == 1
+    assert result.body_from_html is False
+    # The HTML alternative is still preserved verbatim.
+    assert (target / "message_body.html").exists()
+
+
+def test_nested_alternative_inside_mixed_keeps_one_copy(tmp_path):
+    outer = EmailMessage()
+    outer["Subject"] = "Nested"
+    outer["Date"] = DATE
+    outer.set_content("BODY_TOKEN")
+    outer.add_alternative("<html><body><p>BODY_TOKEN</p></body></html>", subtype="html")
+    outer.add_attachment(b"%PDF-1.4", maintype="application", subtype="pdf", filename="a.pdf")
+
+    target = tmp_path / "msg"
+    target.mkdir()
+    extract_body_and_attachments(parse(outer.as_bytes()), target)
+
+    assert (target / "message_body.txt").read_text(encoding="utf-8").count("BODY_TOKEN") == 1
+
+
+def test_bogus_charset_label_does_not_raise(tmp_path):
+    raw = (
+        b"Subject: Bogus charset\r\n"
+        b"From: sender@example.invalid\r\n"
+        b"Date: " + DATE.encode() + b"\r\n"
+        b"MIME-Version: 1.0\r\n"
+        b'Content-Type: text/plain; charset="x-nonexistent-charset-42"\r\n'
+        b"\r\n"
+        b"Readable body text\r\n"
+    )
+    target = tmp_path / "msg"
+    target.mkdir()
+
+    extract_body_and_attachments(parse(raw), target)
+
+    assert "Readable body text" in (target / "message_body.txt").read_text(encoding="utf-8")
+
+
+def test_plain_body_is_preferred_over_html_when_both_exist(tmp_path):
+    target = tmp_path / "msg"
+    target.mkdir()
+    extract_body_and_attachments(parse(alternative_message("PLAIN_WINS")), target)
+    assert (target / "message_body.txt").read_text(encoding="utf-8").strip() == "PLAIN_WINS"
+
+
+# --------------------------------------------------------------------------
+# Attachments
+# --------------------------------------------------------------------------
+
+
+def message_with_attachments(specs: list[tuple[str | None, bytes, str, str]]) -> bytes:
+    msg = EmailMessage()
+    msg["Subject"] = "With attachments"
+    msg["Date"] = DATE
+    msg.set_content("See attached.")
+    for filename, payload, maintype, subtype in specs:
+        if filename is None:
+            msg.add_attachment(payload, maintype=maintype, subtype=subtype)
+        else:
+            msg.add_attachment(payload, maintype=maintype, subtype=subtype, filename=filename)
+    return msg.as_bytes()
+
+
+def test_same_named_attachments_both_land_on_disk(tmp_path):
+    raw = message_with_attachments(
+        [
+            ("report.pdf", b"FIRST", "application", "pdf"),
+            ("report.pdf", b"SECOND", "application", "pdf"),
+        ]
+    )
+    target = tmp_path / "msg"
+    target.mkdir()
+
+    result = extract_body_and_attachments(parse(raw), target)
+
+    assert sorted(result.attachments) == ["report.pdf", "report_2.pdf"]
+    assert (target / "report.pdf").read_bytes() == b"FIRST"
+    assert (target / "report_2.pdf").read_bytes() == b"SECOND"
+
+
+def test_attachment_path_traversal_cannot_escape_the_target_dir(tmp_path):
+    target = tmp_path / "mailbox" / "msg"
+    target.mkdir(parents=True)
+    raw = message_with_attachments(
+        [
+            ("../../etc/passwd", b"PWNED", "application", "octet-stream"),
+            ("..", b"PWNED2", "application", "octet-stream"),
+            ("/absolute/evil.txt", b"PWNED3", "application", "octet-stream"),
+        ]
+    )
+
+    result = extract_body_and_attachments(parse(raw), target)
+
+    for name in result.attachments:
+        written = target / name
+        assert written.resolve().parent == target.resolve()
+    assert not (tmp_path / "etc").exists()
+    assert not (tmp_path / "absolute").exists()
+    assert not (tmp_path / "mailbox" / "passwd").exists()
+    assert sorted(p.name for p in target.iterdir() if p.is_file()) == sorted(
+        result.attachments + ["message_body.txt"]
+    )
+
+
+def test_reexport_does_not_pile_up_duplicate_attachments(tmp_path, fake_imap):
+    fake_imap.messages = {10: message_with_attachments([("report.pdf", b"%PDF", "application", "pdf")])}
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+    export_emails(make_settings(tmp_path, force=True))
+
+    directory = exported_dirs(settings.output_dir)[0]
+    assert sorted(p.name for p in directory.glob("*.pdf")) == ["report.pdf"]
+
+
+def test_unnamed_attachment_part_gets_a_generated_name(tmp_path):
+    raw = message_with_attachments([(None, b"\x89PNG\r\n", "image", "png")])
+    target = tmp_path / "msg"
+    target.mkdir()
+
+    result = extract_body_and_attachments(parse(raw), target)
+
+    assert result.attachments == ["attachment_1.png"]
+    assert (target / "attachment_1.png").read_bytes() == b"\x89PNG\r\n"
+
+
+def test_long_attachment_name_keeps_its_extension(tmp_path):
+    long_name = "x" * 200 + ".pdf"
+    raw = message_with_attachments([(long_name, b"%PDF", "application", "pdf")])
+    target = tmp_path / "msg"
+    target.mkdir()
+
+    result = extract_body_and_attachments(parse(raw), target)
+
+    assert len(result.attachments) == 1
+    assert result.attachments[0].endswith(".pdf")
+    assert len(result.attachments[0]) <= 100
+
+
+# --------------------------------------------------------------------------
+# Per-message metadata
+# --------------------------------------------------------------------------
+
+
+def test_metadata_records_uid_and_a_real_date(tmp_path, fake_imap):
+    fake_imap.messages = {77: plain_message("Dated")}
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    directory = exported_dirs(settings.output_dir)[0]
+    metadata = json.loads((directory / "export_metadata.json").read_text())
+    assert metadata["uid"] == 77
+    assert metadata["uidvalidity"] == 9000
+    assert metadata["folder"] == "INBOX"
+    assert metadata["date_synthesised"] is False
+
+
+def test_metadata_flags_a_synthesised_date(tmp_path, fake_imap):
+    fake_imap.messages = {5: plain_message("Undated", date=None)}
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    directory = exported_dirs(settings.output_dir)[0]
+    metadata = json.loads((directory / "export_metadata.json").read_text())
+    assert metadata["date_synthesised"] is True
+    # The synthesised timestamp is still a parseable datetime.
+    assert datetime.fromisoformat(metadata["date"])
+
+
+# --------------------------------------------------------------------------
+# Forwarded messages, charset labels, and which rendering becomes the body
+# --------------------------------------------------------------------------
+
+
+def forwarded_message(with_filename: bool = False, inner_attachment: bool = False) -> bytes:
+    inner = EmailMessage()
+    inner["Subject"] = "Vertragsende zum 31.12."
+    inner["From"] = "boss@example.invalid"
+    inner["To"] = "sender@example.invalid"
+    inner["Date"] = DATE
+    inner.set_content("FORWARDED_MARKER: offener Betrag 12.345,67 EUR.")
+    if inner_attachment:
+        inner.add_attachment(
+            b"%PDF-1.4", maintype="application", subtype="pdf", filename="innen.pdf"
+        )
+
+    outer = EmailMessage()
+    outer["Subject"] = "Fwd: Vertrag"
+    outer["From"] = "sender@example.invalid"
+    outer["Date"] = DATE
+    outer.set_content("OUTER_MARKER: siehe unten.")
+    if with_filename:
+        outer.add_attachment(inner, filename="weitergeleitet.eml")
+    else:
+        outer.add_attachment(inner)
+    return outer.as_bytes()
+
+
+@pytest.mark.parametrize("with_filename", [False, True])
+def test_a_forwarded_message_reaches_the_body_file(tmp_path, with_filename):
+    target = tmp_path / "msg"
+    target.mkdir()
+
+    extract_body_and_attachments(parse(forwarded_message(with_filename)), target)
+
+    body = (target / "message_body.txt").read_text(encoding="utf-8")
+    # The outer message's own body must survive alongside the forwarded one.
+    assert "OUTER_MARKER" in body
+    assert "FORWARDED_MARKER: offener Betrag 12.345,67 EUR." in body
+    # The forwarded headers travel with the text they belong to.
+    assert "--- Forwarded message ---" in body
+    assert "From: boss@example.invalid" in body
+    assert "Subject: Vertragsende zum 31.12." in body
+
+
+def test_a_forwarded_messages_own_attachments_land_on_disk(tmp_path):
+    target = tmp_path / "msg"
+    target.mkdir()
+
+    result = extract_body_and_attachments(
+        parse(forwarded_message(inner_attachment=True)), target
+    )
+
+    assert "innen.pdf" in result.attachments
+    assert (target / "innen.pdf").read_bytes() == b"%PDF-1.4"
+
+
+def text_part(charset_label: str | None, text: str) -> bytes:
+    header = f'; charset="{charset_label}"' if charset_label else ""
+    return (
+        b"Subject: Charset\r\nFrom: sender@example.invalid\r\n"
+        b"Date: " + DATE.encode() + b"\r\nMIME-Version: 1.0\r\n"
+        b"Content-Type: text/plain" + header.encode() + b"\r\n"
+        b"Content-Transfer-Encoding: 8bit\r\n\r\n" + text.encode("utf-8")
+    )
+
+
+UMLAUT_BODY = "Kündigung: Betrag 12.345,67 € – Grüße"
+
+
+@pytest.mark.parametrize(
+    "label", ["us-ascii", "US-ASCII", "iso-8859-1", "windows-1252", "x-invented-42", None]
+)
+def test_a_mislabelled_charset_does_not_delete_characters(tmp_path, label):
+    # errors="ignore" made the first candidate charset always "succeed", so a
+    # body declared us-ascii lost every accented character and the euro sign
+    # without anything failing.
+    target = tmp_path / "msg"
+    target.mkdir()
+
+    extract_body_and_attachments(parse(text_part(label, UMLAUT_BODY)), target)
+
+    assert (target / "message_body.txt").read_text(encoding="utf-8") == UMLAUT_BODY
+
+
+def test_a_leading_byte_order_mark_is_not_part_of_the_body(tmp_path):
+    target = tmp_path / "msg"
+    target.mkdir()
+
+    extract_body_and_attachments(parse(text_part("utf-8", "﻿" + UMLAUT_BODY)), target)
+
+    assert (target / "message_body.txt").read_text(encoding="utf-8") == UMLAUT_BODY
+
+
+def test_a_genuine_single_byte_charset_is_still_honoured(tmp_path):
+    raw = (
+        b"Subject: Latin\r\nFrom: sender@example.invalid\r\n"
+        b"Date: " + DATE.encode() + b"\r\nMIME-Version: 1.0\r\n"
+        b'Content-Type: text/plain; charset="iso-8859-1"\r\n'
+        b"Content-Transfer-Encoding: 8bit\r\n\r\n"
+        + "Grüße aus München".encode("iso-8859-1")
+    )
+    target = tmp_path / "msg"
+    target.mkdir()
+
+    extract_body_and_attachments(parse(raw), target)
+
+    assert (target / "message_body.txt").read_text(encoding="utf-8") == "Grüße aus München"
+
+
+PLACEHOLDER = (
+    "This email contains formatting that cannot be displayed. "
+    "Please view it in an HTML-capable mail reader."
+)
+HTML_CONTENT = (
+    "<html><body><p>Sehr geehrte Frau Meyer,</p>"
+    "<p>wir bieten Ihnen den Vertrag zu 84.500 EUR netto an, gueltig bis 30.04.2025.</p>"
+    "</body></html>"
+)
+
+
+def test_a_placeholder_plain_part_does_not_beat_the_real_html_content(tmp_path):
+    msg = EmailMessage()
+    msg["Subject"] = "Vertragsangebot"
+    msg["Date"] = DATE
+    msg.set_content(PLACEHOLDER)
+    msg.add_alternative(HTML_CONTENT, subtype="html")
+    target = tmp_path / "msg"
+    target.mkdir()
+
+    result = extract_body_and_attachments(parse(msg.as_bytes()), target)
+
+    body = (target / "message_body.txt").read_text(encoding="utf-8")
+    assert "84.500 EUR netto" in body
+    assert PLACEHOLDER not in body
+    assert result.body_from_html is True
+
+
+def test_an_html_body_that_converts_to_nothing_is_reported(tmp_path, capsys):
+    msg = EmailMessage()
+    msg["Subject"] = "Leer"
+    msg["Date"] = DATE
+    msg.set_content("<html><body><!-- nichts --></body></html>", subtype="html")
+    target = tmp_path / "msg"
+    target.mkdir()
+
+    result = extract_body_and_attachments(parse(msg.as_bytes()), target)
+
+    assert not (target / "message_body.txt").exists()
+    # An empty conversion used to be recorded as a successful HTML-derived body.
+    assert result.body_from_html is False
+    assert result.body_chars == 0
+    assert "no readable text could be extracted" in capsys.readouterr().out
+
+
+def test_an_unclosed_head_in_an_html_only_message_still_produces_a_body(tmp_path):
+    msg = EmailMessage()
+    msg["Subject"] = "Rechnung"
+    msg["Date"] = DATE
+    msg.set_content(
+        '<html><head><meta charset="utf-8"><title>Rechnung</title>'
+        "<body><p>Rechnung ueber 4.200,00 EUR, faellig am 31.03.2025.</p></body></html>",
+        subtype="html",
+    )
+    target = tmp_path / "msg"
+    target.mkdir()
+
+    result = extract_body_and_attachments(parse(msg.as_bytes()), target)
+
+    assert "4.200,00 EUR" in (target / "message_body.txt").read_text(encoding="utf-8")
+    assert result.body_chars > 0
+
+
+def test_a_message_without_a_subject_still_gets_a_folder_name(tmp_path, fake_imap):
+    raw = (
+        b"From: sender@example.invalid\r\nTo: me@example.invalid\r\n"
+        b"Date: " + DATE.encode() + b"\r\n\r\nOhne Betreff\r\n"
+    )
+    fake_imap.messages = {5: raw}
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    names = [p.name for p in exported_dirs(settings.output_dir)]
+    assert names == ["2025-03-03_1000_No_Subject_5"]
+
+
+def test_a_uidvalidity_change_leaves_only_one_copy_of_each_message(tmp_path, fake_imap):
+    fake_imap.messages = {10: plain_message("Vertrag"), 20: plain_message("Rechnung")}
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+
+    FakeIMAPConfig.uidvalidity = 9001
+    fake_imap.messages = {110: plain_message("Vertrag"), 120: plain_message("Rechnung")}
+    export_emails(settings)
+
+    storage = MailboxStorage(settings.output_dir)
+    visible = [p.name for p in storage.list_email_dirs() if (p / "email.eml").exists()]
+    assert sorted(visible) == [
+        "2025-03-03_1000_Rechnung_120",
+        "2025-03-03_1000_Vertrag_110",
+    ]
+    # Moved aside, never deleted.
+    superseded = settings.output_dir / ".superseded-uidvalidity-9000"
+    assert sorted(p.name for p in superseded.rglob("*") if (p / "email.eml").exists()) == [
+        "2025-03-03_1000_Rechnung_20",
+        "2025-03-03_1000_Vertrag_10",
+    ]
+
+
+def test_a_genuine_alternative_pair_still_keeps_the_plain_rendering(tmp_path):
+    text = (
+        "Sehr geehrte Frau Meyer,\n\n"
+        "wir bieten Ihnen den Vertrag zu 84.500 EUR netto an, gueltig bis 30.04.2025.\n\n"
+        "Mit freundlichen Gruessen\nA. Sender"
+    )
+    msg = EmailMessage()
+    msg["Subject"] = "Angebot"
+    msg["Date"] = DATE
+    msg.set_content(text)
+    msg.add_alternative(
+        "<html><body>"
+        "<p>Sehr geehrte Frau Meyer,</p>"
+        "<p>wir bieten Ihnen den Vertrag zu <b>84.500 EUR</b> netto an, "
+        "gueltig bis 30.04.2025.</p>"
+        "<p>Mit freundlichen Gruessen<br>A. Sender</p></body></html>",
+        subtype="html",
+    )
+    target = tmp_path / "msg"
+    target.mkdir()
+
+    result = extract_body_and_attachments(parse(msg.as_bytes()), target)
+
+    assert result.body_from_html is False
+    assert (target / "message_body.txt").read_text(encoding="utf-8").count("84.500 EUR") == 1

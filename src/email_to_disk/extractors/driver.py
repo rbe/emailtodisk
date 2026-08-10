@@ -1,0 +1,290 @@
+"""The extraction stage: walk the mailbox, convert attachments, record history.
+
+Sidecars are written next to the attachment as ``<original name>.md``
+(``report.pdf`` -> ``report.pdf.md``). A legacy ``report.md`` from before that
+rule existed is honoured as already-converted, so upgrading does not re-OCR an
+existing archive. See ``MailboxStorage.existing_sidecar_for``.
+
+Extraction writes the **full** Markdown, however large. Splitting documents for
+a model's context window is the analysis stage's job (it owns
+``email_to_disk.llm.chunking``); truncating here would throw away text that
+stage is perfectly capable of handling. Very large documents only get a printed
+notice so the user is not surprised later.
+"""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime
+from pathlib import Path
+
+from email_to_disk.extractors.base import ExtractionResult
+from email_to_disk.extractors.registry import ExtractorRegistry, default_registry
+from email_to_disk.settings import PipelineSettings, build_overrides
+from email_to_disk.storage import ConversionHistory, ConversionRecord, MailboxStorage
+
+# Documents past this size get a printed heads-up that the analysis stage will
+# chunk them. Nothing is truncated - this is purely informational.
+LARGE_DOCUMENT_NOTICE_CHARS = 100_000
+
+
+def convert_file(
+        path: Path,
+        settings: PipelineSettings,
+        registry: ExtractorRegistry | None = None,
+        overwrite: bool = False,
+) -> tuple[str, Path, ExtractionResult]:
+    """Convert one attachment. Returns (record status, sidecar path, result).
+
+    Record status is one of ``converted`` / ``skipped`` / ``failed``. This
+    never raises: an extractor that blows up despite the fail-soft contract is
+    caught here and recorded as a failure so the batch continues.
+    """
+    registry = registry or default_registry()
+    sidecar_path = MailboxStorage.sidecar_path_for(path)
+    extractor = registry.for_path(path)
+
+    if extractor is None:
+        return (
+            "failed",
+            sidecar_path,
+            ExtractionResult.failure(
+                "none", f"No extractor registered for {path.suffix or 'this file'}"
+            ),
+        )
+
+    if extractor is registry.skip_extractor:
+        result = extractor.extract(path, settings)
+        return "skipped", sidecar_path, result
+
+    existing = MailboxStorage.existing_sidecar_for(path)
+    if existing is not None and not overwrite:
+        if existing != sidecar_path:
+            print(f" Keeping legacy sidecar: {path.name} -> {existing.name}")
+        return (
+            "skipped",
+            existing,
+            ExtractionResult.skipped(extractor.name, "Sidecar already exists"),
+        )
+
+    try:
+        result = extractor.extract(path, settings)
+    except Exception as e:
+        # The Extractor contract forbids this; belt and braces so one bad file
+        # can never take down the run.
+        result = ExtractionResult.failure(extractor.name, f"Unhandled extractor error: {e}")
+
+    if not result.ok:
+        msg = result.error_message or "Extraction produced no text"
+        print(f"❌ Error converting [{path.resolve()}]: {msg}")
+        return "failed", sidecar_path, result
+
+    try:
+        sidecar_path.write_text(result.text, encoding="utf-8")
+    except OSError as e:
+        print(f"❌ Error writing sidecar for [{path.resolve()}]: {e}")
+        return "failed", sidecar_path, ExtractionResult.failure(extractor.name, f"Write failed: {e}")
+
+    how = "OCR" if result.used_ocr else "Direct"
+    print(f" Converted ({how}): {path.name} -> {sidecar_path.name}")
+    _note_if_large(path, result.text)
+    return "converted", sidecar_path, result
+
+
+def _note_if_large(path: Path, text: str) -> None:
+    if len(text) < LARGE_DOCUMENT_NOTICE_CHARS:
+        return
+    print(
+        f" ℹ️ Large document: {path.name} produced {len(text):,} characters"
+        f" ({len(text) / 1024:.0f} KiB) of Markdown. It is written in full;"
+        f" the analysis stage will split it into chunks."
+    )
+
+
+def _normalise_only(only: tuple[str, ...] | list[str] | None) -> set[str] | None:
+    """Turn --only values ('pdf', '.PDF', 'pdf,docx') into a lowercase suffix set."""
+    if not only:
+        return None
+    suffixes: set[str] = set()
+    for item in only:
+        for part in str(item).split(","):
+            part = part.strip().lower()
+            if not part:
+                continue
+            suffixes.add(part if part.startswith(".") else f".{part}")
+    return suffixes or None
+
+
+def run_extraction(
+        settings: PipelineSettings,
+        registry: ExtractorRegistry | None = None,
+        only: tuple[str, ...] | list[str] | None = None,
+) -> ConversionHistory:
+    """Convert every convertible attachment under ``settings.output_dir``."""
+    registry = registry or default_registry()
+    overwrite = settings.force
+    verbose = settings.verbose
+    retry_failed_only = settings.retry_failed
+
+    storage = MailboxStorage(settings.output_dir)
+
+    known_suffixes = registry.suffixes()
+    only_suffixes = _normalise_only(only)
+    if only_suffixes is not None:
+        unknown = only_suffixes - known_suffixes
+        if unknown:
+            print(f"Warning: no extractor is registered for {', '.join(sorted(unknown))}")
+        known_suffixes = known_suffixes & only_suffixes
+
+    all_files = storage.find_convertible_attachments(known_suffixes)
+
+    if retry_failed_only:
+        targets = storage.get_unconverted_or_failed_attachments(known_suffixes)
+        print(
+            f"Retry Mode: Found {len(targets)} failed or unconverted attachment(s)"
+            " for reprocessing."
+        )
+    else:
+        targets = all_files
+
+    history = storage.load_history()
+    history.total_found = len(all_files)
+    history.records.clear()
+
+    if not targets:
+        print("No attachments to process.")
+        storage.save_history(history)
+        print_stats_summary(history, storage=storage, verbose=verbose)
+        return history
+
+    target_set = set(targets)
+    converted, skipped, failed = 0, 0, 0
+
+    for path in all_files:
+        if path in target_set or overwrite:
+            status, sidecar, result = convert_file(
+                path,
+                settings,
+                registry=registry,
+                overwrite=(overwrite or retry_failed_only),
+            )
+        else:
+            existing = storage.existing_sidecar_for(path)
+            extractor = registry.for_path(path)
+            name = extractor.name if extractor is not None else "none"
+            if existing is not None:
+                sidecar = existing
+                status = "skipped"
+                result = ExtractionResult.skipped(name, "Sidecar already exists")
+            else:
+                sidecar = MailboxStorage.sidecar_path_for(path)
+                status = "failed"
+                result = ExtractionResult.failure(name, "No valid Markdown sidecar found")
+
+        history.records.append(
+            ConversionRecord(
+                source_path=str(path.resolve()),
+                sidecar_path=str(sidecar.resolve()),
+                status=status,
+                timestamp=datetime.now().isoformat(),
+                error_message=result.error_message,
+                extractor=result.extractor or None,
+                used_ocr=result.used_ocr,
+                page_count=result.page_count,
+            )
+        )
+
+        if status == "converted":
+            converted += 1
+        elif status == "skipped":
+            skipped += 1
+        elif status == "failed":
+            failed += 1
+
+    history.converted = converted
+    history.skipped = skipped
+    history.failed = failed
+
+    storage.save_history(history)
+    print_stats_summary(history, storage=storage, verbose=verbose)
+    return history
+
+
+def print_stats_summary(
+        history: ConversionHistory,
+        storage: MailboxStorage | None = None,
+        verbose: bool = False,
+):
+    print("\n" + "=" * 45)
+    print("    ATTACHMENT EXTRACTION STATISTICS HISTORY  ")
+    print("=" * 45)
+    print(f" Last Run Timestamp       : {history.last_run or 'N/A'}")
+    print(f" Total Attachments Found  : {history.total_found}")
+    print(f" Successfully Converted   : {history.converted}")
+    print(f" Skipped (Already Exists) : {history.skipped}")
+    print(f" Failed / Empty Output    : {history.failed}")
+
+    by_extractor = history.counts_by_extractor()
+    if by_extractor:
+        print("-" * 45)
+        print(" By extractor:")
+        for name in sorted(by_extractor):
+            counts = by_extractor[name]
+            ocr = f", {counts['ocr']} via OCR" if counts["ocr"] else ""
+            print(
+                f"   {name:<10} {counts['converted']} converted,"
+                f" {counts['skipped']} skipped, {counts['failed']} failed{ocr}"
+            )
+    print("=" * 45)
+
+    if verbose:
+        failed_records = [r for r in history.records if r.status == "failed"]
+        if failed_records:
+            print("\nFAILED / UNCONVERTED ATTACHMENT FULL PATHS:")
+            for rec in failed_records:
+                full_path = (
+                    storage.resolve_full_path(rec.source_path)
+                    if storage
+                    else Path(rec.source_path).resolve()
+                )
+                err = f"\n     Reason: {rec.error_message}" if rec.error_message else ""
+                print(f"  ❌ {full_path}{err}")
+        else:
+            print("\n No failed or empty conversions recorded.")
+    print()
+
+
+def run_pdf_conversion(settings: PipelineSettings) -> ConversionHistory:
+    """Deprecated alias for ``run_extraction``."""
+    return run_extraction(settings)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Convert downloaded attachments (with OCR fallback) to Markdown."
+    )
+    parser.add_argument("--dir", type=str, default=None)
+    parser.add_argument("--force", action="store_true", default=None)
+    parser.add_argument("-v", "--verbose", action="store_true", default=None)
+    parser.add_argument("--retry-failed", action="store_true", default=None)
+    parser.add_argument(
+        "--ocr-lang",
+        type=str,
+        default=None,
+        help="Tesseract OCR language codes (default: deu+eng)",
+    )
+    parser.add_argument(
+        "--only",
+        nargs="+",
+        default=None,
+        metavar="SUFFIX",
+        help="Only process these file suffixes, e.g. --only png jpg (default: all known)",
+    )
+    args = parser.parse_args()
+
+    settings = PipelineSettings.resolve(overrides=build_overrides(args))
+    run_extraction(settings, only=args.only)
+
+
+if __name__ == "__main__":
+    main()

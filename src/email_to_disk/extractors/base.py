@@ -1,0 +1,119 @@
+"""The extractor contract: one attachment file in, Markdown plus provenance out.
+
+Every concrete extractor lives in a sibling module (``pdf``, ``office``,
+``plain``, ``image``) and is registered with the registry in ``registry.py``.
+
+Fail-soft rule
+--------------
+``Extractor.extract`` must never raise. A corrupt, truncated, empty, or
+otherwise unreadable file has to come back as a failure ``ExtractionResult``
+with a human-readable ``error_message`` so the batch keeps going. The driver
+wraps every call in a ``try``/``except`` as a second line of defence, but an
+extractor that relies on that is buggy.
+"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from email_to_disk.settings import PipelineSettings
+
+# Extraction-level outcomes. These are deliberately distinct from the
+# history record statuses ("converted"/"skipped"/"failed") that the driver
+# writes: the driver decides "converted" only after the sidecar is on disk.
+STATUS_EXTRACTED = "extracted"
+STATUS_SKIPPED = "skipped"
+STATUS_FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class ExtractionResult:
+    """Markdown text plus enough provenance for later stages to judge it.
+
+    ``used_ocr`` matters downstream: OCR output is far less trustworthy than a
+    real text layer, so the analysis stage may want to weight it differently or
+    surface it to the user. ``page_count`` is only set when the extractor
+    genuinely knows it (OCR counts rendered pages; MarkItDown does not report
+    one, so it stays ``None``).
+    """
+
+    text: str = ""
+    extractor: str = ""
+    status: str = STATUS_EXTRACTED
+    used_ocr: bool = False
+    page_count: int | None = None
+    error_message: str | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.status == STATUS_EXTRACTED and bool(self.text.strip())
+
+    @classmethod
+    def success(
+        cls,
+        text: str,
+        extractor: str,
+        *,
+        used_ocr: bool = False,
+        page_count: int | None = None,
+    ) -> "ExtractionResult":
+        return cls(
+            text=text,
+            extractor=extractor,
+            status=STATUS_EXTRACTED,
+            used_ocr=used_ocr,
+            page_count=page_count,
+        )
+
+    @classmethod
+    def failure(cls, extractor: str, message: str, *, used_ocr: bool = False) -> "ExtractionResult":
+        return cls(
+            text="",
+            extractor=extractor,
+            status=STATUS_FAILED,
+            used_ocr=used_ocr,
+            error_message=message,
+        )
+
+    @classmethod
+    def skipped(cls, extractor: str, message: str) -> "ExtractionResult":
+        return cls(text="", extractor=extractor, status=STATUS_SKIPPED, error_message=message)
+
+
+class Extractor(ABC):
+    """Converts one attachment file to Markdown.
+
+    Subclasses set ``name`` (unique, used as the registry key and written into
+    the conversion history) and ``suffixes`` (lowercase, dot-prefixed).
+    """
+
+    name: str = ""
+    suffixes: tuple[str, ...] = ()
+
+    def handles(self, path: Path) -> bool:
+        """True when this extractor claims ``path``, by file suffix."""
+        return path.suffix.lower() in self.suffixes
+
+    @abstractmethod
+    def extract(self, path: Path, settings: "PipelineSettings") -> ExtractionResult:
+        """Read ``path`` and return Markdown. Must not raise - see module docstring."""
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging aid
+        return f"<{type(self).__name__} name={self.name!r} suffixes={self.suffixes!r}>"
+
+
+def read_text_file(path: Path) -> str:
+    """Decode a text file without ever raising on encoding.
+
+    UTF-8 first (the overwhelming majority of attachments), then latin-1,
+    which cannot fail and at least keeps the ASCII backbone readable.
+    """
+    data = path.read_bytes()
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("latin-1", errors="replace")

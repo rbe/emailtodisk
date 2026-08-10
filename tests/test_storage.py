@@ -1,0 +1,589 @@
+"""Sidecar naming, attachment discovery, and conversion-history persistence.
+
+Everything runs against ``tmp_path``. No network, no real mailbox.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from email_to_disk.extractors import run_extraction
+from email_to_disk.settings import PipelineSettings
+from email_to_disk.storage import (
+    BODY_FILENAME,
+    CONVERSION_HISTORY_SCHEMA_VERSION,
+    HISTORY_FILENAME,
+    LEGACY_HISTORY_FILENAME,
+    ConversionHistory,
+    ConversionRecord,
+    MailboxStorage,
+    PDFConversionRecord,
+    PDFHistory,
+    is_pipeline_output,
+)
+import pytest
+
+from tests.fixtures.documents import make_docx, make_text_pdf, make_txt
+
+
+def make_settings(tmp_path: Path, **overrides) -> PipelineSettings:
+    layer = {"output_dir": tmp_path}
+    layer.update(overrides)
+    return PipelineSettings.resolve(config_file=None, env={}, overrides=layer)
+
+
+# ---------------------------------------------------------------------------
+# Sidecar naming
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "attachment,expected",
+    [
+        ("report.pdf", "report.pdf.md"),
+        ("report.docx", "report.docx.md"),
+        ("scan.tiff", "scan.tiff.md"),
+        ("no_suffix", "no_suffix.md"),
+        ("archive.tar.gz", "archive.tar.gz.md"),
+    ],
+)
+def test_sidecar_path_appends_rather_than_replaces(attachment, expected):
+    assert MailboxStorage.sidecar_path_for(Path("/mailbox") / attachment).name == expected
+
+
+def test_legacy_sidecar_path_is_the_old_replacing_form():
+    assert MailboxStorage.legacy_sidecar_path_for(Path("/m/report.pdf")).name == "report.md"
+
+
+def test_get_md_path_for_pdf_alias_uses_the_new_rule():
+    assert MailboxStorage.get_md_path_for_pdf(Path("/m/report.pdf")).name == "report.pdf.md"
+
+
+def test_same_stem_different_formats_no_longer_collide(tmp_path):
+    """The bug this fix exists for: report.pdf and report.docx both became report.md."""
+    email_dir = tmp_path / "2024-01" / "2024-01-05_0900_Subject_7"
+    email_dir.mkdir(parents=True)
+    (email_dir / "report.pdf").write_bytes(make_text_pdf("PDF body MARKER-0001"))
+    (email_dir / "report.docx").write_bytes(make_docx(["DOCX body MARKER-0002"]))
+
+    pdf_sidecar = MailboxStorage.sidecar_path_for(email_dir / "report.pdf")
+    docx_sidecar = MailboxStorage.sidecar_path_for(email_dir / "report.docx")
+    assert pdf_sidecar != docx_sidecar
+
+    history = run_extraction(make_settings(tmp_path))
+
+    assert history.converted == 2
+    assert pdf_sidecar.exists() and pdf_sidecar.stat().st_size > 0
+    assert docx_sidecar.exists() and docx_sidecar.stat().st_size > 0
+    assert "MARKER-0001" in pdf_sidecar.read_text(encoding="utf-8")
+    assert "MARKER-0002" in docx_sidecar.read_text(encoding="utf-8")
+    assert {p.name for p in email_dir.glob("*.md")} == {"report.pdf.md", "report.docx.md"}
+
+
+# ---------------------------------------------------------------------------
+# Legacy sidecar compatibility
+# ---------------------------------------------------------------------------
+
+
+def test_existing_sidecar_prefers_the_new_name(tmp_path):
+    attachment = tmp_path / "report.pdf"
+    attachment.write_bytes(make_text_pdf())
+    (tmp_path / "report.md").write_text("legacy", encoding="utf-8")
+    (tmp_path / "report.pdf.md").write_text("current", encoding="utf-8")
+
+    assert MailboxStorage.existing_sidecar_for(attachment).name == "report.pdf.md"
+
+
+def test_existing_sidecar_falls_back_to_the_legacy_name(tmp_path):
+    attachment = tmp_path / "report.pdf"
+    attachment.write_bytes(make_text_pdf())
+    (tmp_path / "report.md").write_text("legacy", encoding="utf-8")
+
+    assert MailboxStorage.existing_sidecar_for(attachment).name == "report.md"
+
+
+def test_existing_sidecar_ignores_empty_files(tmp_path):
+    attachment = tmp_path / "report.pdf"
+    attachment.write_bytes(make_text_pdf())
+    (tmp_path / "report.pdf.md").write_text("", encoding="utf-8")
+    (tmp_path / "report.md").write_text("", encoding="utf-8")
+
+    assert MailboxStorage.existing_sidecar_for(attachment) is None
+
+
+def test_existing_sidecar_is_none_when_nothing_is_converted(tmp_path):
+    attachment = tmp_path / "report.pdf"
+    attachment.write_bytes(make_text_pdf())
+    assert MailboxStorage.existing_sidecar_for(attachment) is None
+
+
+def test_legacy_archive_is_not_reconverted_or_renamed(tmp_path, monkeypatch):
+    from email_to_disk.extractors import pdf as pdf_mod
+
+    def fail(*_args, **_kwargs):
+        raise AssertionError("a legacy archive must not be re-OCR'd")
+
+    monkeypatch.setattr(pdf_mod, "convert_from_path", fail)
+
+    email_dir = tmp_path / "2023-05" / "2023-05-02_1015_Old_1"
+    email_dir.mkdir(parents=True)
+    (email_dir / "scan.pdf").write_bytes(make_text_pdf())
+    legacy = email_dir / "scan.md"
+    legacy.write_text("text extracted by an older version", encoding="utf-8")
+
+    history = run_extraction(make_settings(tmp_path))
+
+    assert history.skipped == 1
+    assert history.converted == 0
+    assert legacy.exists()
+    assert legacy.read_text(encoding="utf-8") == "text extracted by an older version"
+    assert not (email_dir / "scan.pdf.md").exists()
+    assert history.records[0].sidecar_path.endswith("scan.md")
+
+
+# ---------------------------------------------------------------------------
+# Attachment discovery
+# ---------------------------------------------------------------------------
+
+
+def build_mailbox(tmp_path: Path) -> Path:
+    email_dir = tmp_path / "2024-03" / "2024-03-11_1400_Subject_99"
+    email_dir.mkdir(parents=True)
+
+    # Real attachments.
+    (email_dir / "report.pdf").write_bytes(make_text_pdf())
+    (email_dir / "letter.docx").write_bytes(make_docx(["Body"]))
+    (email_dir / "notes.txt").write_bytes(make_txt("Notes"))
+    (email_dir / "attachment.html").write_bytes(b"<p>hi</p>")
+    (email_dir / "scan.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    # Pipeline outputs, which must never be treated as inputs.
+    (email_dir / "report.pdf.md").write_text("sidecar", encoding="utf-8")
+    (email_dir / "letter.md").write_text("legacy sidecar", encoding="utf-8")
+    (email_dir / "summary.md").write_text("summary", encoding="utf-8")
+    (email_dir / "email.eml").write_text("raw", encoding="utf-8")
+    (email_dir / "message_body.txt").write_text("body", encoding="utf-8")
+    (email_dir / "message_body.html").write_text("<p>body</p>", encoding="utf-8")
+    (email_dir / "export_metadata.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "export_state.json").write_text("{}", encoding="utf-8")
+    (tmp_path / HISTORY_FILENAME).write_text("{}", encoding="utf-8")
+    (tmp_path / LEGACY_HISTORY_FILENAME).write_text("{}", encoding="utf-8")
+    (tmp_path / "MASTER_TIMELINE.md").write_text("timeline", encoding="utf-8")
+    (email_dir / ".DS_Store").write_bytes(b"junk")
+    return email_dir
+
+
+def test_find_convertible_attachments_includes_every_supported_format(tmp_path):
+    build_mailbox(tmp_path)
+    found = {p.name for p in MailboxStorage(tmp_path).find_convertible_attachments()}
+    assert found == {"report.pdf", "letter.docx", "notes.txt", "attachment.html", "scan.png"}
+
+
+def test_find_convertible_attachments_excludes_pipeline_outputs(tmp_path):
+    build_mailbox(tmp_path)
+    found = {p.name for p in MailboxStorage(tmp_path).find_convertible_attachments()}
+    for excluded in (
+        "report.pdf.md",
+        "letter.md",
+        "summary.md",
+        "MASTER_TIMELINE.md",
+        "email.eml",
+        "message_body.txt",
+        "message_body.html",
+        "export_metadata.json",
+        "export_state.json",
+        HISTORY_FILENAME,
+        LEGACY_HISTORY_FILENAME,
+        ".DS_Store",
+    ):
+        assert excluded not in found
+
+
+def test_find_convertible_attachments_honours_an_explicit_suffix_set(tmp_path):
+    build_mailbox(tmp_path)
+    found = MailboxStorage(tmp_path).find_convertible_attachments({".pdf", ".DOCX"})
+    assert {p.name for p in found} == {"report.pdf", "letter.docx"}
+
+
+def test_find_convertible_attachments_skips_directories(tmp_path):
+    (tmp_path / "weird.pdf").mkdir()
+    assert MailboxStorage(tmp_path).find_convertible_attachments() == []
+
+
+def test_find_pdf_attachments_alias_returns_only_pdfs(tmp_path):
+    build_mailbox(tmp_path)
+    found = MailboxStorage(tmp_path).find_pdf_attachments()
+    assert [p.name for p in found] == ["report.pdf"]
+
+
+def test_unconverted_attachments_respect_both_sidecar_names(tmp_path):
+    email_dir = build_mailbox(tmp_path)
+    storage = MailboxStorage(tmp_path)
+    unconverted = {p.name for p in storage.get_unconverted_or_failed_attachments()}
+
+    # report.pdf has a new-style sidecar, letter.docx a legacy one.
+    assert "report.pdf" not in unconverted
+    assert "letter.docx" not in unconverted
+    assert unconverted == {"notes.txt", "attachment.html", "scan.png"}
+    assert (email_dir / "letter.md").exists()
+
+
+def test_unconverted_pdfs_alias(tmp_path):
+    build_mailbox(tmp_path)
+    assert MailboxStorage(tmp_path).get_unconverted_or_failed_pdfs() == []
+
+
+@pytest.mark.parametrize(
+    "name,expected",
+    [
+        ("report.pdf", False),
+        ("notes.txt", False),
+        ("message_body.txt", True),
+        ("report.pdf.md", True),
+        ("anything.md", True),
+        ("state.json", True),
+        ("mail.eml", True),
+        (".hidden", True),
+        ("export_state.json.tmp", True),
+    ],
+)
+def test_is_pipeline_output(name, expected):
+    assert is_pipeline_output(Path("/mailbox/2024-01/x") / name) is expected
+
+
+def test_resolve_full_path_and_alias(tmp_path):
+    storage = MailboxStorage(tmp_path)
+    assert storage.resolve_full_path("2024-01/a.pdf") == (tmp_path / "2024-01/a.pdf").resolve()
+    absolute = str((tmp_path / "abs.pdf").resolve())
+    assert storage.resolve_full_path(absolute) == Path(absolute)
+    assert storage.resolve_full_pdf_path("2024-01/a.pdf") == storage.resolve_full_path("2024-01/a.pdf")
+
+
+# ---------------------------------------------------------------------------
+# Conversion history
+# ---------------------------------------------------------------------------
+
+
+LEGACY_HISTORY = {
+    "last_run": "2024-02-01T10:00:00",
+    "total_found": 2,
+    "converted": 1,
+    "skipped": 0,
+    "failed": 1,
+    "records": [
+        {
+            "pdf_path": "/mailbox/2024-01/a/report.pdf",
+            "md_path": "/mailbox/2024-01/a/report.md",
+            "status": "converted",
+            "timestamp": "2024-02-01T10:00:00",
+            "error_message": None,
+        },
+        {
+            "pdf_path": "/mailbox/2024-01/a/broken.pdf",
+            "md_path": "/mailbox/2024-01/a/broken.md",
+            "status": "failed",
+            "timestamp": "2024-02-01T10:00:01",
+            "error_message": "OCR Error: boom",
+        },
+    ],
+}
+
+
+def test_history_migrates_from_the_legacy_file(tmp_path, capsys):
+    storage = MailboxStorage(tmp_path)
+    storage.legacy_history_file.write_text(json.dumps(LEGACY_HISTORY), encoding="utf-8")
+
+    history = storage.load_history()
+
+    assert history.total_found == 2
+    assert history.converted == 1
+    assert history.failed == 1
+    assert [r.source_path for r in history.records] == [
+        "/mailbox/2024-01/a/report.pdf",
+        "/mailbox/2024-01/a/broken.pdf",
+    ]
+    assert history.records[0].sidecar_path == "/mailbox/2024-01/a/report.md"
+    assert history.records[1].error_message == "OCR Error: boom"
+
+    # The new file now exists and the old one is kept as a backup.
+    assert storage.history_file.exists()
+    assert storage.legacy_history_file.exists()
+    written = json.loads(storage.history_file.read_text(encoding="utf-8"))
+    assert written["schema_version"] == CONVERSION_HISTORY_SCHEMA_VERSION
+    assert [r["source_path"] for r in written["records"]] == [
+        "/mailbox/2024-01/a/report.pdf",
+        "/mailbox/2024-01/a/broken.pdf",
+    ]
+
+    out = capsys.readouterr().out
+    assert LEGACY_HISTORY_FILENAME in out and HISTORY_FILENAME in out
+    assert "backup" in out
+
+
+def test_migration_happens_once_and_the_new_file_then_wins(tmp_path):
+    storage = MailboxStorage(tmp_path)
+    storage.legacy_history_file.write_text(json.dumps(LEGACY_HISTORY), encoding="utf-8")
+    storage.load_history()
+
+    storage.legacy_history_file.write_text(
+        json.dumps({**LEGACY_HISTORY, "total_found": 999}), encoding="utf-8"
+    )
+    assert storage.load_history().total_found == 2
+
+
+def test_history_round_trips_provenance(tmp_path):
+    storage = MailboxStorage(tmp_path)
+    history = ConversionHistory(
+        total_found=1,
+        converted=1,
+        records=[
+            ConversionRecord(
+                source_path="/m/scan.pdf",
+                sidecar_path="/m/scan.pdf.md",
+                status="converted",
+                timestamp="2024-05-05T00:00:00",
+                extractor="pdf",
+                used_ocr=True,
+                page_count=4,
+            )
+        ],
+    )
+    storage.save_history(history)
+
+    reloaded = storage.load_history()
+    assert reloaded.schema_version == CONVERSION_HISTORY_SCHEMA_VERSION
+    assert reloaded.records[0].extractor == "pdf"
+    assert reloaded.records[0].used_ocr is True
+    assert reloaded.records[0].page_count == 4
+    assert reloaded.counts_by_extractor() == {
+        "pdf": {"converted": 1, "skipped": 0, "failed": 0, "ocr": 1}
+    }
+
+
+def test_history_falls_back_to_a_disk_scan(tmp_path):
+    email_dir = tmp_path / "2024-04" / "2024-04-01_0800_S_3"
+    email_dir.mkdir(parents=True)
+    (email_dir / "done.pdf").write_bytes(make_text_pdf())
+    (email_dir / "done.pdf.md").write_text("converted already", encoding="utf-8")
+    (email_dir / "todo.pdf").write_bytes(make_text_pdf())
+
+    history = MailboxStorage(tmp_path).load_history()
+
+    assert history.last_run == "Dynamic Disk Scan"
+    assert history.total_found == 2
+    assert history.converted == 1
+    assert history.failed == 1
+
+
+def test_unparseable_history_falls_back_without_raising(tmp_path, capsys):
+    storage = MailboxStorage(tmp_path)
+    storage.history_file.write_text("{not json", encoding="utf-8")
+
+    history = storage.load_history()
+    assert history.last_run == "Dynamic Disk Scan"
+    assert "Failed to parse" in capsys.readouterr().out
+
+
+def test_save_pdf_history_alias_writes_the_new_file(tmp_path):
+    storage = MailboxStorage(tmp_path)
+    storage.save_pdf_history(ConversionHistory(total_found=3))
+
+    assert storage.history_file.name == HISTORY_FILENAME
+    assert not storage.legacy_history_file.exists()
+    assert storage.load_pdf_history().total_found == 3
+
+
+def test_deprecated_dataclass_aliases_still_import():
+    assert PDFConversionRecord is ConversionRecord
+    assert PDFHistory is ConversionHistory
+
+
+def test_conversion_record_legacy_property_reads():
+    rec = ConversionRecord(
+        source_path="/m/a.pdf",
+        sidecar_path="/m/a.pdf.md",
+        status="converted",
+        timestamp="now",
+    )
+    assert rec.pdf_path == "/m/a.pdf"
+    assert rec.md_path == "/m/a.pdf.md"
+
+
+def test_conversion_record_from_dict_accepts_both_shapes():
+    legacy = ConversionRecord.from_dict(
+        {"pdf_path": "/m/a.pdf", "md_path": "/m/a.md", "status": "converted", "timestamp": "t"}
+    )
+    current = ConversionRecord.from_dict(
+        {
+            "source_path": "/m/a.pdf",
+            "sidecar_path": "/m/a.pdf.md",
+            "status": "converted",
+            "timestamp": "t",
+            "extractor": "pdf",
+            "used_ocr": True,
+        }
+    )
+    assert legacy.source_path == "/m/a.pdf" and legacy.sidecar_path == "/m/a.md"
+    assert legacy.extractor is None and legacy.used_ocr is False
+    assert current.extractor == "pdf" and current.used_ocr is True
+
+
+def test_run_extraction_writes_the_new_history_file(tmp_path):
+    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
+    run_extraction(make_settings(tmp_path))
+
+    assert (tmp_path / HISTORY_FILENAME).exists()
+    assert not (tmp_path / LEGACY_HISTORY_FILENAME).exists()
+    data = json.loads((tmp_path / HISTORY_FILENAME).read_text(encoding="utf-8"))
+    assert data["schema_version"] == CONVERSION_HISTORY_SCHEMA_VERSION
+    assert data["records"][0]["extractor"] == "pdf"
+
+
+# ---------------------------------------------------------------------------
+# Sidecars that belong to a real attachment are inputs, never derived output
+# ---------------------------------------------------------------------------
+
+
+def email_dir_with(tmp_path: Path, files: dict[str, str]) -> tuple[MailboxStorage, Path]:
+    root = tmp_path / "mailbox"
+    email_dir = root / "2025-03" / "2025-03-03_1000_Betreff_1"
+    email_dir.mkdir(parents=True)
+    for name, content in files.items():
+        (email_dir / name).write_text(content, encoding="utf-8")
+    return MailboxStorage(root), email_dir
+
+
+def test_both_sidecars_of_a_name_collision_are_analysed(tmp_path):
+    # The exporter itself creates this: a second same-named attachment becomes
+    # Rechnung_2.pdf, and its sidecar was then read as a "translation" of
+    # Rechnung.md and silently dropped - two invoices reduced to one.
+    storage, email_dir = email_dir_with(
+        tmp_path,
+        {
+            "message_body.txt": "Text",
+            "Rechnung.pdf": "x",
+            "Rechnung.md": "ERSTE RECHNUNG",
+            "Rechnung_2.pdf": "y",
+            "Rechnung_2.md": "ZWEITE RECHNUNG",
+        },
+    )
+
+    ctx = storage.load_email_context(email_dir)
+
+    assert sorted(ctx.attachment_texts) == ["Rechnung.md", "Rechnung_2.md"]
+
+
+def test_attachments_whose_names_differ_by_a_suffix_are_both_analysed(tmp_path):
+    storage, email_dir = email_dir_with(
+        tmp_path,
+        {
+            "message_body.txt": "Text",
+            "Angebot.pdf": "x",
+            "Angebot.md": "ANGEBOT A",
+            "Angebot_final.pdf": "y",
+            "Angebot_final.md": "ANGEBOT B",
+        },
+    )
+
+    ctx = storage.load_email_context(email_dir)
+
+    assert sorted(ctx.attachment_texts) == ["Angebot.md", "Angebot_final.md"]
+
+
+def test_an_attachment_named_after_a_language_is_not_taken_for_a_translation(tmp_path):
+    storage, email_dir = email_dir_with(
+        tmp_path,
+        {
+            "message_body.txt": "Text",
+            "Vertrag_German.pdf": "x",
+            "Vertrag_German.md": "VERTRAGSTEXT",
+        },
+    )
+
+    ctx = storage.load_email_context(email_dir, translation_languages=("German",))
+
+    assert sorted(ctx.attachment_texts) == ["Vertrag_German.md"]
+
+
+def test_a_real_translation_of_a_legacy_sidecar_is_still_excluded(tmp_path):
+    storage, email_dir = email_dir_with(
+        tmp_path,
+        {
+            "message_body.txt": "Text",
+            "Vertrag.pdf": "x",
+            "Vertrag.md": "VERTRAGSTEXT",
+            "Vertrag_German.md": "UEBERSETZUNG",
+        },
+    )
+
+    ctx = storage.load_email_context(email_dir)
+
+    assert sorted(ctx.attachment_texts) == ["Vertrag.md"]
+
+
+# ---------------------------------------------------------------------------
+# Superseded exports
+# ---------------------------------------------------------------------------
+
+
+def test_superseded_folders_are_moved_out_of_sight_but_not_deleted(tmp_path):
+    storage, email_dir = email_dir_with(
+        tmp_path, {"message_body.txt": "Text", "Rechnung.pdf": "x"}
+    )
+    relative = storage.relative_dir(email_dir)
+
+    holding = storage.supersede_exported_dirs([relative], "uidvalidity-9000")
+
+    assert holding is not None
+    assert not email_dir.exists()
+    assert (holding / relative / "message_body.txt").read_text(encoding="utf-8") == "Text"
+    assert storage.list_email_dirs() == []
+    assert storage.find_convertible_attachments(suffixes={".pdf"}) == []
+
+
+def test_superseding_nothing_is_a_no_op(tmp_path):
+    storage, _ = email_dir_with(tmp_path, {"message_body.txt": "Text"})
+
+    assert storage.supersede_exported_dirs(["2099-01/does_not_exist_9"], "x") is None
+
+
+# ---------------------------------------------------------------------------
+# Header participants
+# ---------------------------------------------------------------------------
+
+
+def eml_dir(tmp_path: Path, headers: str) -> Path:
+    email_dir = tmp_path / "mailbox" / "2025-03" / "2025-03-03_1000_Betreff_1"
+    email_dir.mkdir(parents=True)
+    (email_dir / "email.eml").write_text(headers, encoding="utf-8")
+    (email_dir / BODY_FILENAME).write_text("Text", encoding="utf-8")
+    return email_dir
+
+
+def test_a_message_without_a_cc_gains_no_phantom_recipient(tmp_path):
+    email_dir = eml_dir(
+        tmp_path,
+        "From: Anna Muster <anna@example.invalid>\r\n"
+        "To: Bob <bob@example.invalid>\r\n"
+        "Subject: Rechnung\r\n\r\nText\r\n",
+    )
+
+    ctx = MailboxStorage(tmp_path / "mailbox").load_email_context(email_dir)
+
+    assert ctx.recipients == ("Bob <bob@example.invalid>",)
+    assert [p.address for p in ctx.header_participants()] == [
+        "anna@example.invalid",
+        "bob@example.invalid",
+    ]
+
+
+def test_a_message_without_a_from_header_has_no_sender_participant(tmp_path):
+    email_dir = eml_dir(
+        tmp_path, "To: Bob <bob@example.invalid>\r\nSubject: Rechnung\r\n\r\nText\r\n"
+    )
+
+    ctx = MailboxStorage(tmp_path / "mailbox").load_email_context(email_dir)
+
+    assert ctx.sender == ""
+    assert [p.role for p in ctx.header_participants()] == ["recipient"]

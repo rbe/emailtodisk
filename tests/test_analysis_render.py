@@ -1,0 +1,701 @@
+"""Rendering is pure: same analyses in, byte-identical Markdown out, no model.
+
+The whole point of extracting typed records is that the timeline can be
+rebuilt, re-sorted and filtered for free. These tests pin that down, including
+the "zero provider calls" part of the claim.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from email_to_disk.analysis import store
+from email_to_disk.analysis.pipeline import render_mailbox
+from email_to_disk.analysis.render import (
+    _code_span,
+    _date_sort_key,
+    _escaped,
+    parse_date,
+    render_email_summary,
+    render_master_timeline,
+)
+from email_to_disk.analysis.schema import (
+    SCHEMA_VERSION,
+    ActionItem,
+    EmailAnalysis,
+    Event,
+    EventKind,
+    Participant,
+    SourceRef,
+    VerificationSummary,
+)
+
+BODY = "message_body.txt"
+
+
+def event(date, kind, description, **kwargs) -> Event:
+    return Event(
+        date=date,
+        precision=kwargs.pop("precision", "day" if date and len(date) == 10 else "month"),
+        kind=kind,
+        subtype=kwargs.pop("subtype", ""),
+        description=description,
+        actors=kwargs.pop("actors", ()),
+        source=kwargs.pop("source", SourceRef(file=BODY, quote=f"quote for {description}")),
+        confidence=kwargs.pop("confidence", 0.9),
+        **kwargs,
+    )
+
+
+def analysis(folder: str, sent_at: str, subject: str, events=(), **kwargs) -> EmailAnalysis:
+    return EmailAnalysis(
+        schema_version=SCHEMA_VERSION,
+        message_uid=kwargs.pop("message_uid", folder.rsplit("_", 1)[-1]),
+        sent_at=sent_at,
+        subject=subject,
+        language=kwargs.pop("language", "German"),
+        participants=kwargs.pop(
+            "participants", (Participant("Anna", "anna@example.test", "sender"),)
+        ),
+        gist=kwargs.pop("gist", f"Kurzfassung von {subject}."),
+        events=tuple(events),
+        action_items=kwargs.pop("action_items", ()),
+        model=kwargs.pop("model", "gemma4:12b"),
+        generated_at=kwargs.pop("generated_at", "2024-02-01T00:00:00+00:00"),
+        strategy=kwargs.pop("strategy", "structured"),
+        folder=folder,
+        **kwargs,
+    )
+
+
+@pytest.fixture
+def corpus() -> list[EmailAnalysis]:
+    return [
+        analysis(
+            "2024-01-15_0930_Rechnung_1001",
+            "2024-01-15T09:30:00+01:00",
+            "Rechnung 4711",
+            [
+                event("2024-02-01", EventKind.PAYMENT, "Zahlung faellig", actors=("Anna",)),
+                event(None, EventKind.STATEMENT, "Undatierte Aussage", precision="unknown"),
+            ],
+        ),
+        analysis(
+            "2024-01-18_1145_Projekt_1002",
+            "2024-01-18T11:45:00+01:00",
+            "Projektunterlagen",
+            [
+                event("2024-07", EventKind.DEADLINE, "Abgabe im Juli", precision="month"),
+                event("2024-07-15", EventKind.APPOINTMENT, "Termin Mitte Juli"),
+                event("2024", EventKind.DECISION, "Entscheidung im Jahr", precision="year"),
+            ],
+        ),
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Purity and determinism
+# ---------------------------------------------------------------------------
+
+
+def test_master_timeline_is_byte_identical_across_renders(corpus):
+    assert render_master_timeline(corpus) == render_master_timeline(corpus)
+
+
+def test_email_summary_is_byte_identical_across_renders(corpus):
+    assert render_email_summary(corpus[0]) == render_email_summary(corpus[0])
+
+
+def test_master_timeline_does_not_depend_on_input_ordering(corpus):
+    assert render_master_timeline(corpus) == render_master_timeline(list(reversed(corpus)))
+
+
+# ---------------------------------------------------------------------------
+# Ordering and filtering
+# ---------------------------------------------------------------------------
+
+
+def test_partial_dates_sort_to_the_start_of_the_period_they_name(corpus):
+    output = render_master_timeline(corpus)
+    positions = [output.index(f"### {d}") for d in ("2024", "2024-02-01", "2024-07", "2024-07-15")]
+    assert positions == sorted(positions)
+
+
+def test_undated_events_get_their_own_section(corpus):
+    output = render_master_timeline(corpus)
+    assert "## Undated Events" in output
+    assert output.index("## Timeline") < output.index("## Undated Events")
+    # An undated event must not be wedged into the chronology.
+    assert output.index("Zahlung faellig") < output.index("## Undated Events")
+    assert output.index("Undatierte Aussage") > output.index("## Undated Events")
+
+
+def test_timeline_can_be_filtered_by_kind(corpus):
+    output = render_master_timeline(corpus, kinds=[EventKind.PAYMENT])
+
+    assert "Zahlung faellig" in output
+    assert "Abgabe im Juli" not in output
+    assert "Undatierte Aussage" not in output
+    assert "**Events:** 1" in output
+
+
+def test_filtering_accepts_plain_strings(corpus):
+    assert render_master_timeline(corpus, kinds=["deadline"]) == render_master_timeline(
+        corpus, kinds=[EventKind.DEADLINE]
+    )
+
+
+def test_every_event_carries_its_source_quote(corpus):
+    output = render_master_timeline(corpus)
+    assert output.count(f"source: `{BODY}`") == 5
+
+
+# ---------------------------------------------------------------------------
+# Per-email summary
+# ---------------------------------------------------------------------------
+
+
+def test_email_summary_covers_gist_participants_events_and_actions():
+    one = analysis(
+        "2024-01-15_0930_Rechnung_1001",
+        "2024-01-15T09:30:00+01:00",
+        "Rechnung 4711",
+        [event("2024-02-01", EventKind.PAYMENT, "Zahlung faellig")],
+        action_items=(
+            ActionItem(
+                description="Rechnung pruefen",
+                owner="Ralf",
+                due="2024-01-31",
+                source=SourceRef(file=BODY, quote="Bitte pruefen"),
+            ),
+        ),
+    )
+    output = render_email_summary(one)
+
+    assert output.startswith("# Rechnung 4711")
+    for heading in ("## Gist", "## Participants", "## Events", "## Action Items"):
+        assert heading in output
+    assert "Zahlung faellig" in output
+    assert "Rechnung pruefen" in output
+    assert "owner: Ralf" in output
+
+
+def test_prose_strategy_summary_is_the_model_text_verbatim():
+    prose = "### 1. Who Wrote What to Whom\n- **Sender:** Anna\n"
+    one = analysis(
+        "2024-01-15_0930_Rechnung_1001",
+        "2024-01-15T09:30:00+01:00",
+        "Rechnung 4711",
+        gist=prose,
+        strategy="prose",
+    )
+    assert render_email_summary(one) == prose
+
+
+def test_flagged_records_are_marked_in_the_output():
+    flagged = event("2024-02-01", EventKind.PAYMENT, "Fragwuerdig", verified=False)
+    one = analysis("2024-01-15_0930_X_1001", "2024-01-15T09:30:00+01:00", "X", [flagged])
+
+    # Hidden by default - the artifact keeps them, presentation decides.
+    assert "Fragwuerdig" not in render_email_summary(one)
+    assert "Fragwuerdig" not in render_master_timeline([one])
+
+    # ...and shown, marked, on request. No re-inference involved.
+    assert "Fragwuerdig" in render_email_summary(one, include_unverified=True)
+    assert "unverified" in render_email_summary(one, include_unverified=True)
+    assert "Fragwuerdig" in render_master_timeline([one], include_unverified=True)
+
+
+def test_domain_neutral_vocabulary_only(corpus):
+    output = render_master_timeline(corpus) + render_email_summary(corpus[0])
+    lowered = output.lower()
+    for word in ("legal", "court", "custody", "case file"):
+        assert word not in lowered
+
+
+# ---------------------------------------------------------------------------
+# The render command
+# ---------------------------------------------------------------------------
+
+
+class ExplodingProvider:
+    """Any use at all is a test failure."""
+
+    def __getattr__(self, name):  # pragma: no cover - only reached on failure
+        raise AssertionError(f"render must not touch the LLM provider (called {name!r})")
+
+
+def test_render_mailbox_rebuilds_everything_without_a_single_provider_call(
+    tmp_path: Path, settings_for, monkeypatch, corpus
+):
+    calls = []
+
+    def forbidden(*args, **kwargs):
+        calls.append(args)
+        return ExplodingProvider()
+
+    monkeypatch.setattr("email_to_disk.analysis.pipeline.create_provider", forbidden)
+
+    root = tmp_path / "mailbox"
+    for item in corpus:
+        email_dir = root / "2024-01" / item.folder
+        email_dir.mkdir(parents=True)
+        store.save(email_dir, item)
+
+    rendered = render_mailbox(settings_for(root))
+
+    assert rendered == 2
+    assert calls == []
+    assert (root / "MASTER_TIMELINE.md").exists()
+    for item in corpus:
+        summary = root / "2024-01" / item.folder / "email_summary.md"
+        assert summary.exists()
+        assert summary.read_text(encoding="utf-8") == render_email_summary(item)
+
+
+def test_render_mailbox_is_idempotent(tmp_path: Path, settings_for, monkeypatch, corpus):
+    monkeypatch.setattr(
+        "email_to_disk.analysis.pipeline.create_provider",
+        lambda *a, **k: ExplodingProvider(),
+    )
+    root = tmp_path / "mailbox"
+    email_dir = root / "2024-01" / corpus[0].folder
+    email_dir.mkdir(parents=True)
+    store.save(email_dir, corpus[0])
+
+    render_mailbox(settings_for(root))
+    first = (root / "MASTER_TIMELINE.md").read_bytes()
+    render_mailbox(settings_for(root))
+
+    assert (root / "MASTER_TIMELINE.md").read_bytes() == first
+
+
+def test_render_mailbox_says_so_when_there_is_nothing_to_render(
+    tmp_path: Path, settings_for, capsys
+):
+    root = tmp_path / "mailbox"
+    (root / "2024-01" / "2024-01-15_0930_Leer_1001").mkdir(parents=True)
+
+    assert render_mailbox(settings_for(root)) == 0
+    assert "Run 'summarize' first" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------
+# Bug 33: dates are read strictly, or not at all
+# ---------------------------------------------------------------------------
+
+# Not a date, or not a date anyone can read without guessing. "03/04/2024" is
+# the whole argument for refusing: day-month and month-day are both plausible.
+UNREADABLE_DATES = [
+    "15.07.2024",
+    "July 2024",
+    "None",
+    "03/04/2024",
+    "2024-02-30",  # syntactically fine, not a day that exists
+    "2024-13-01",
+    "0000-01-01",
+    "irgendwann naechstes Jahr",
+    "2024-07-15\n\n# Fake Timeline Section",
+    "2024/07/15",
+    "20240715",
+]
+
+
+def test_sort_keys_for_the_documented_cases():
+    """The exact before/after table. Partial dates open the period they name."""
+    assert _date_sort_key("2024") == (2024, 0, 0, 0)
+    assert _date_sort_key("2024-07") == (2024, 7, 0, 0)
+    assert _date_sort_key("2024-07-15") == (2024, 7, 15, 0)
+    # Was (2024, 7, 0) - the day was thrown away and the event tied with the
+    # bare month, sorting ahead of the 1st of its own month.
+    assert _date_sort_key("2024-07-15T09:30:00+02:00") == (2024, 7, 15, 34200)
+    # Was (0, 0, 0) for all of these: ahead of every real date.
+    for value in UNREADABLE_DATES:
+        assert _date_sort_key(value) == _date_sort_key(None), value
+    assert _date_sort_key(None) == _date_sort_key("") == (9999, 99, 99, 999999)
+
+
+def test_a_timestamped_event_sorts_within_its_own_day():
+    corpus = [
+        analysis(
+            "2024-01-15_0930_A_1001",
+            "2024-01-15T09:30:00+01:00",
+            "A",
+            [
+                event("2024-07-01", EventKind.PAYMENT, "Erster"),
+                event("2024-07-15T09:30:00+02:00", EventKind.PAYMENT, "Mittag"),
+                event("2024-07-15T18:00:00+02:00", EventKind.PAYMENT, "Abend"),
+                event("2024-07-16", EventKind.PAYMENT, "Danach"),
+                event("2024-07", EventKind.PAYMENT, "Irgendwann im Juli"),
+            ],
+        )
+    ]
+    output = render_master_timeline(corpus)
+    expected = ("Irgendwann im Juli", "Erster", "Mittag", "Abend", "Danach")
+    order = [output.index(text) for text in expected]
+    assert order == sorted(order)
+    assert "## Undated Events" not in output
+
+
+def test_unreadable_dates_never_sort_ahead_of_real_ones():
+    real = ["2024", "2024-07", "2024-07-15", "2024-07-15T09:30:00+02:00", "9999-12-31"]
+    for bad in UNREADABLE_DATES:
+        for good in real:
+            assert _date_sort_key(bad) > _date_sort_key(good), (bad, good)
+
+
+def test_an_unreadable_date_is_moved_to_the_undated_section_and_still_shown():
+    for bad in UNREADABLE_DATES:
+        corpus = [
+            analysis(
+                "2024-01-15_0930_A_1001",
+                "2024-01-15T09:30:00+01:00",
+                "A",
+                [
+                    event("2024-07-15", EventKind.PAYMENT, "Echtes Datum"),
+                    event(bad, EventKind.PAYMENT, "Unlesbares Datum", precision="day"),
+                ],
+            )
+        ]
+        output = render_master_timeline(corpus)
+        assert output.index("Echtes Datum") < output.index("## Undated Events")
+        assert output.index("Unlesbares Datum") > output.index("## Undated Events")
+        # Not dropped: the model's own text is on the page, escaped but readable.
+        assert _flatten(bad) in _unescaped(output), bad
+        # ...and flagged, so nobody mistakes it for a date the renderer agreed with.
+        assert "date not recognised" in output
+        # Never invented: no heading claims a date the model did not write.
+        assert "### 0000" not in output
+        assert f"### {_escaped(bad)}" not in output
+
+
+def test_action_items_sort_by_readable_due_date_not_by_string():
+    one = analysis(
+        "2024-01-15_0930_A_1001",
+        "2024-01-15T09:30:00+01:00",
+        "A",
+        action_items=(
+            ActionItem("Unlesbar", "Ralf", "15.07.2024", SourceRef(BODY, "q1")),
+            ActionItem("Spaeter", "Ralf", "2024-12-31", SourceRef(BODY, "q2")),
+            ActionItem("Frueher", "Ralf", "2024-02-01", SourceRef(BODY, "q3")),
+            ActionItem("Ohne", "Ralf", None, SourceRef(BODY, "q4")),
+        ),
+    )
+    output = render_email_summary(one)
+    order = [output.index(t) for t in ("Frueher", "Spaeter", "Unlesbar")]
+    assert order == sorted(order)
+    assert output.index("Spaeter") < output.index("Ohne")
+
+
+def test_ordering_is_stable_and_deterministic_for_equal_keys():
+    events = [event("2024-07-15", EventKind.PAYMENT, f"Gleicher Tag {i}") for i in range(12)]
+    forwards = analysis("2024-01-15_0930_A_1001", "2024-01-15T09:30:00+01:00", "A", events)
+    backwards = analysis(
+        "2024-01-15_0930_A_1001", "2024-01-15T09:30:00+01:00", "A", list(reversed(events))
+    )
+    assert render_master_timeline([forwards]) == render_master_timeline([backwards])
+    assert render_master_timeline([forwards]) == render_master_timeline([forwards])
+
+
+def test_a_datetime_is_filed_under_the_date_it_prints():
+    """The heading and the position must not tell different stories."""
+    stamped = "2024-07-15T23:45:00+02:00"
+    assert parse_date(stamped)[:3] == (2024, 7, 15)
+
+
+# ---------------------------------------------------------------------------
+# Bug 32: model-authored text cannot reshape the document
+# ---------------------------------------------------------------------------
+#
+# These are properties, not examples. Every hostile string is driven through
+# every model-authored field, and the assertions never name a character: the
+# document's skeleton must equal the skeleton of the same render with harmless
+# content, whatever the content is. Pinning three known-bad characters would
+# leave the class open, which is how this bug came back before.
+
+BENIGN = "benign text"
+
+HOSTILE_STRINGS = [
+    "## Injected Heading",
+    "# heading",
+    "col | umn",
+    "|",
+    "|---|---|",
+    "back`tick",
+    "`",
+    "```fence",
+    "~~~tilde",
+    "line\nbreak",
+    "2024-07-15\n\n# Fake Timeline Section",
+    "- bullet",
+    "* star bullet",
+    "+ plus bullet",
+    "1. ordered",
+    "> blockquote",
+    "---",
+    "===",
+    "*em* _em_ **strong**",
+    "[link](http://example.test)",
+    "<script>alert(1)</script>",
+    "back\\slash",
+    "tab\tand\r\ncrlf",
+    " line separator and paragraph separator",
+    "\x85next line",
+    "   ",
+    "\\`|#-",
+]
+# Note: the empty string is deliberately absent. A field being *present but
+# empty* is a shape of the data, not a character in it, and the renderer is
+# allowed to drop a line for it ("**Folder:**" has nothing to show). "   "
+# keeps the flattens-to-nothing path covered without confusing the two.
+
+MODEL_FIELDS = [
+    "subject",
+    "gist",
+    "language",
+    "model",
+    "strategy",
+    "folder",
+    "message_uid",
+    "sent_at",
+    "participant.name",
+    "participant.address",
+    "participant.role",
+    "event.date",
+    "event.subtype",
+    "event.description",
+    "event.actor",
+    "event.source.file",
+    "event.source.quote",
+    "item.description",
+    "item.owner",
+    "item.due",
+    "item.source.file",
+    "item.source.quote",
+]
+
+
+def _analysis_with(overrides: dict[str, str]) -> EmailAnalysis:
+    """One analysis in which every model-authored string is addressable by name."""
+
+    def value(name: str) -> str:
+        return overrides.get(name, BENIGN)
+
+    return EmailAnalysis(
+        schema_version=SCHEMA_VERSION,
+        message_uid=value("message_uid"),
+        sent_at=value("sent_at"),
+        subject=value("subject"),
+        language=value("language"),
+        participants=(
+            Participant(
+                value("participant.name"),
+                value("participant.address"),
+                value("participant.role"),
+            ),
+        ),
+        gist=value("gist"),
+        events=(
+            Event(
+                date=value("event.date"),
+                precision="unknown",
+                # OTHER so that subtype is rendered too.
+                kind=EventKind.OTHER,
+                subtype=value("event.subtype"),
+                description=value("event.description"),
+                actors=(value("event.actor"),),
+                source=SourceRef(value("event.source.file"), value("event.source.quote")),
+                confidence=0.9,
+                verified=False,
+                verification_reason="quote",
+            ),
+        ),
+        action_items=(
+            ActionItem(
+                description=value("item.description"),
+                owner=value("item.owner"),
+                due=value("item.due"),
+                source=SourceRef(value("item.source.file"), value("item.source.quote")),
+                verified=False,
+                verification_reason="quote",
+            ),
+        ),
+        model=value("model"),
+        generated_at="2024-02-01T00:00:00+00:00",
+        strategy=value("strategy"),
+        folder=value("folder"),
+        verification=VerificationSummary(total=2, verified=0, unverified=2),
+    )
+
+
+def _render_everything(item: EmailAnalysis) -> str:
+    """Both renderers, including the unverified path - nothing left unexercised."""
+    return (
+        render_email_summary(item, include_unverified=True)
+        + "\n"
+        + render_master_timeline([item], include_unverified=True)
+    )
+
+
+def _flatten(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _unescaped(text: str) -> str:
+    return re.sub(r"\\(.)", r"\1", text)
+
+
+_BACKTICK_RUN = re.compile(r"(?<!\\)`+")
+
+
+def _code_span_bounds(line: str) -> list[tuple[int, int]]:
+    """Code spans on one line, by CommonMark's rule: a run closes on an equal run.
+
+    Raises when a run never finds its partner - which is exactly what a leaked
+    backtick does to the renderer's own spans.
+    """
+    runs = [(m.start(), m.end() - m.start()) for m in _BACKTICK_RUN.finditer(line)]
+    spans: list[tuple[int, int]] = []
+    index = 0
+    while index < len(runs):
+        start, length = runs[index]
+        partner = index + 1
+        while partner < len(runs) and runs[partner][1] != length:
+            partner += 1
+        assert partner < len(runs), f"unclosed code span in: {line!r}"
+        spans.append((start, runs[partner][0] + runs[partner][1]))
+        index = partner + 1
+    return spans
+
+
+def _outside_code_spans(line: str) -> str:
+    kept: list[str] = []
+    last = 0
+    for start, end in _code_span_bounds(line):
+        kept.append(line[last:start])
+        last = end
+    kept.append(line[last:])
+    return "".join(kept)
+
+
+def _skeleton(markdown: str) -> list[str]:
+    """The document's shape with all content removed: one block marker per line."""
+    markers: list[str] = []
+    for line in markdown.split("\n"):
+        body = line.lstrip(" ")
+        indent = len(line) - len(body)
+        if not body:
+            markers.append("blank")
+        elif set(body) <= {"-", "="}:
+            markers.append("rule")
+        elif body.startswith("#"):
+            markers.append(f"heading{len(body) - len(body.lstrip('#'))}")
+        elif body.startswith("- "):
+            markers.append(f"item{indent}")
+        elif body.startswith("|"):
+            markers.append("tablerow")
+        elif body.startswith("```") or body.startswith("~~~"):
+            markers.append("fence")
+        elif body.startswith(">"):
+            markers.append("blockquote")
+        else:
+            markers.append("paragraph")
+    return markers
+
+
+def test_the_document_shape_does_not_depend_on_what_the_model_wrote():
+    baseline = _skeleton(_render_everything(_analysis_with({})))
+    for field in MODEL_FIELDS:
+        for hostile in HOSTILE_STRINGS:
+            shape = _skeleton(_render_everything(_analysis_with({field: hostile})))
+            assert shape == baseline, f"{field} = {hostile!r} reshaped the document"
+
+
+def test_no_field_can_open_a_heading_the_renderer_did_not_emit():
+    baseline = _render_everything(_analysis_with({}))
+    expected = sum(1 for m in _skeleton(baseline) if m.startswith("heading"))
+    for field in MODEL_FIELDS:
+        for hostile in HOSTILE_STRINGS:
+            output = _render_everything(_analysis_with({field: hostile}))
+            found = sum(1 for m in _skeleton(output) if m.startswith("heading"))
+            assert found == expected, f"{field} = {hostile!r} produced {found} headings"
+
+
+def test_no_field_can_break_a_code_span_or_a_fenced_block():
+    for field in MODEL_FIELDS:
+        for hostile in HOSTILE_STRINGS:
+            output = _render_everything(_analysis_with({field: hostile}))
+            for line in output.split("\n"):
+                _code_span_bounds(line)  # asserts every span closes
+            assert _skeleton(output).count("fence") == 0, f"{field} = {hostile!r} opened a fence"
+
+
+def test_no_field_can_split_a_table_row():
+    """The renderer emits no tables today; escaped text stays safe to put in one."""
+    for hostile in HOSTILE_STRINGS:
+        row = f"| {_escaped(hostile)} | second |"
+        assert "\n" not in row
+        assert len(re.split(r"(?<!\\)\|", row)) == 4, hostile
+
+    # And no unescaped pipe reaches the page in the first place. (Inside a code
+    # span a pipe survives by design - a backslash is literal there - so a
+    # future table must use _escaped for its cells, never _code_span.)
+    for field in MODEL_FIELDS:
+        for hostile in HOSTILE_STRINGS:
+            output = _render_everything(_analysis_with({field: hostile}))
+            for line in output.split("\n"):
+                unescaped_pipe = re.search(r"(?<!\\)\|", _outside_code_spans(line))
+                assert unescaped_pipe is None, f"{field} = {hostile!r} in {line!r}"
+
+
+def test_hostile_text_is_escaped_and_never_deleted():
+    for field in MODEL_FIELDS:
+        for hostile in HOSTILE_STRINGS:
+            wanted = _flatten(hostile)
+            if not wanted:
+                continue
+            output = _render_everything(_analysis_with({field: hostile}))
+            # Either verbatim (inside a code span) or recoverable by undoing
+            # the backslashes. Whitespace is flattened, nothing else is lost.
+            assert wanted in output or wanted in _unescaped(output), f"{field} = {hostile!r}"
+
+
+def test_rendering_hostile_content_is_still_deterministic():
+    hostile = _analysis_with(dict.fromkeys(MODEL_FIELDS, "## | ` \\ - > text\nsecond line"))
+    assert _render_everything(hostile) == _render_everything(hostile)
+
+
+def test_a_code_span_widens_its_fence_instead_of_dropping_backticks():
+    assert _code_span("plain") == "`plain`"
+    assert _code_span("back`tick") == "``back`tick``"
+    assert _code_span("``double``") == "``` ``double`` ```"
+    assert _code_span("`") == "`` ` ``"
+    assert _code_span("") == "` `"
+
+
+def test_the_reproduction_from_the_audit_no_longer_reshapes_the_page():
+    """BUGS.md 32, both halves, verbatim."""
+    injected = analysis(
+        "2024-01-15_0930_A_1001",
+        "2024-01-15T09:30:00+01:00",
+        "A",
+        [
+            event("2024-02-01", EventKind.PAYMENT, "## Injected Heading\n\nAlles bezahlt."),
+            event(
+                "2024-07-15\n\n# Fake Timeline Section",
+                EventKind.DEADLINE,
+                "Datum mit Ueberschrift",
+            ),
+        ],
+    )
+    for output in (render_email_summary(injected), render_master_timeline([injected])):
+        for line in output.split("\n"):
+            body = line.lstrip(" ")
+            if body.startswith("#"):
+                assert "Injected" not in body and "Fake Timeline" not in body
+        # Still on the page, just not as structure.
+        assert "Injected Heading" in _unescaped(output)
+        assert "Alles bezahlt." in output

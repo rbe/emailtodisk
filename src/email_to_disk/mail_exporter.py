@@ -1,0 +1,762 @@
+"""Stage 1: export messages from an IMAP folder onto disk.
+
+Everything here is UID-based. Message sequence numbers shift whenever a
+message is expunged, so an export keyed on them cannot be resumed, cannot
+be made incremental, and produces folder names whose id component means
+nothing on the next run. UIDs are stable for the lifetime of a mailbox's
+UIDVALIDITY, which is exactly the guarantee this stage needs.
+
+Per-message output layout (unchanged from before, except that the trailing
+id is now the UID):
+
+    OUTPUT_DIR/YYYY-MM/<date>_<time>_<subject>_<uid>/
+        email.eml
+        message_body.txt
+        message_body.html      (only when the message had an HTML part)
+        export_metadata.json
+        <attachments...>
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass, field
+from datetime import datetime
+import email
+from email.message import Message
+import imaplib
+import json
+import mimetypes
+from pathlib import Path
+import re
+import sys
+
+from email_to_disk.email_tools import EmailTools
+from email_to_disk.html_text import html_to_text
+from email_to_disk.secrets import get_imap_password, migrate_plaintext_password
+from email_to_disk.settings import DEFAULT_CONFIG_FILE, PipelineSettings, build_overrides
+from email_to_disk.storage import (
+    BODY_FILENAME,
+    EXPORT_STATE_SCHEMA_VERSION,
+    ExportState,
+    MailboxStorage,
+)
+
+_UIDVALIDITY_PATTERN = re.compile(rb"UIDVALIDITY\s+(\d+)", re.IGNORECASE)
+
+# Charset labels that mail routinely gets wrong: us-ascii (the RFC default, so
+# it is often just never set correctly) and the single-byte legacy sets, which
+# clients keep declaring long after they switched their output to UTF-8.
+_UNRELIABLE_CHARSET = re.compile(
+    r"(us[-_]?ascii|ansi_x3\.4-1968|iso[-_]?8859-\d+|latin[-_]?\d+|(windows|cp)[-_]?125\d)$",
+    re.IGNORECASE,
+)
+
+
+# --------------------------------------------------------------------------
+# Connection
+# --------------------------------------------------------------------------
+
+
+def quote_folder(folder: str) -> str:
+    """Quote a mailbox name so folders with spaces and hierarchy separators work.
+
+    Handles both "Sent Items" and hierarchical names such as
+    "Tom-Fiete/Tiete_RA"; any quotes the user already put in config.json are
+    stripped first so the name is not double-quoted.
+    """
+    name = folder.strip().strip("\"'")
+    escaped = name.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def connect_and_select_folder(settings: PipelineSettings) -> imaplib.IMAP4:
+    password = get_imap_password(settings.imap.username)
+
+    if settings.imap.use_ssl:
+        imap_class: type[imaplib.IMAP4] = imaplib.IMAP4_SSL
+        port = settings.imap.port or imaplib.IMAP4_SSL_PORT
+    else:
+        imap_class = imaplib.IMAP4
+        port = settings.imap.port or imaplib.IMAP4_PORT
+        print(
+            "WARNING: imap.use_ssl is disabled - the connection (including your "
+            "password) is not encrypted."
+        )
+
+    mail = imap_class(settings.imap.server, port)
+    mail.login(settings.imap.username, password)
+
+    target_folder = settings.imap.folder.strip("\"'")
+    status, _ = mail.select(quote_folder(target_folder))
+
+    if status != "OK":
+        print(
+            f"ERROR: Could not select folder '{target_folder}' (Server returned:"
+            f" {status})"
+        )
+        print("\nAvailable folders on your server:")
+        _, folders = mail.list()
+        if folders:
+            for f in folders:
+                print("  ", f.decode("utf-8", errors="ignore"))
+        mail.logout()
+        sys.exit(1)
+
+    return mail
+
+
+def read_uidvalidity(mail: imaplib.IMAP4, folder: str) -> int | None:
+    """Read UIDVALIDITY for the selected folder, or None if the server withheld it.
+
+    Prefers the untagged response left behind by SELECT (no extra round trip)
+    and falls back to an explicit STATUS.
+    """
+    try:
+        _, data = mail.response("UIDVALIDITY")
+    except Exception:
+        data = None
+    value = _first_int(data)
+    if value is not None:
+        return value
+
+    try:
+        status, data = mail.status(quote_folder(folder), "(UIDVALIDITY)")
+    except Exception:
+        return None
+    if status != "OK" or not data:
+        return None
+    for item in data:
+        raw = item if isinstance(item, (bytes, bytearray)) else str(item).encode()
+        match = _UIDVALIDITY_PATTERN.search(bytes(raw))
+        if match:
+            return int(match.group(1))
+    return None
+
+
+def _first_int(data: object) -> int | None:
+    if not isinstance(data, (list, tuple)):
+        return None
+    for item in data:
+        if item is None:
+            continue
+        raw = item if isinstance(item, (bytes, bytearray)) else str(item).encode()
+        match = re.search(rb"\d+", bytes(raw))
+        if match:
+            return int(match.group(0))
+    return None
+
+
+# --------------------------------------------------------------------------
+# UID search / fetch
+# --------------------------------------------------------------------------
+
+
+def search_uids(mail: imaplib.IMAP4, start_uid: int | None) -> list[int]:
+    """Return the UIDs to consider, ascending.
+
+    With ``start_uid`` set, the server is asked for ``UID <start>:*``. That
+    idiom has a well-known trap: RFC 3501 requires the range to be non-empty,
+    so a server returns the message with the *highest* UID even when that UID
+    is below ``start`` - i.e. an unchanged mailbox reports its last message
+    forever and it would be re-imported on every single run. The returned
+    UIDs are therefore filtered client-side against ``start_uid``.
+    """
+    criterion = "ALL" if start_uid is None or start_uid <= 1 else f"UID {start_uid}:*"
+
+    status, data = mail.uid("SEARCH", None, criterion)
+    if status != "OK" or not data:
+        return []
+
+    uids: set[int] = set()
+    for chunk in data:
+        if chunk is None:
+            continue
+        raw = chunk if isinstance(chunk, (bytes, bytearray)) else str(chunk).encode()
+        for token in bytes(raw).split():
+            try:
+                uids.add(int(token))
+            except ValueError:
+                continue
+
+    if start_uid is not None:
+        uids = {uid for uid in uids if uid >= start_uid}
+    return sorted(uids)
+
+
+def fetch_raw_email_bytes(mail: imaplib.IMAP4, uid: int) -> bytes | None:
+    """Fetch one message by UID without setting the \\Seen flag.
+
+    BODY.PEEK[] is the only form used against a healthy server. The
+    non-peeking BODY[] fallback exists purely for servers that reject PEEK,
+    and it *does* mark the user's mail as read - hence the loud warning.
+    """
+    for command, marks_read in (("(BODY.PEEK[])", False), ("(BODY[])", True)):
+        if marks_read:
+            print(
+                f"WARNING: server rejected BODY.PEEK[] for UID {uid}; retrying with "
+                "BODY[], WHICH MARKS THE MESSAGE AS READ on the server."
+            )
+        try:
+            status, data = mail.uid("FETCH", str(uid), command)
+        except Exception as e:
+            print(f"Error fetching UID {uid}: {e}")
+            return None
+        if status == "OK" and data:
+            for response_part in data:
+                if isinstance(response_part, tuple) and len(response_part) > 1:
+                    if isinstance(response_part[1], (bytes, bytearray)):
+                        return bytes(response_part[1])
+    return None
+
+
+# --------------------------------------------------------------------------
+# Body / attachment extraction
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class ExtractionResult:
+    attachments: list[str] = field(default_factory=list)
+    has_html_body: bool = False
+    body_from_html: bool = False
+    body_chars: int = 0
+
+
+def _decode_candidates(declared: str) -> list[tuple[str, str]]:
+    """(charset, error handler) pairs to try, in order, for a declared charset.
+
+    Every candidate is tried *strictly* first. The old ladder decoded with
+    ``errors="ignore"`` straight away, so the first charset always "succeeded"
+    - a body labelled us-ascii that actually carried UTF-8 simply lost every
+    accented character and currency symbol, silently and unrecoverably.
+
+    UTF-8 goes first whenever the declared label is one of the charsets real
+    mail lies about (us-ascii and the single-byte legacy sets): UTF-8 is
+    self-validating, so bytes that decode cleanly as UTF-8 essentially never
+    were anything else. Multi-byte labels are trusted first instead, because
+    their byte stream can look like valid UTF-8 by accident.
+    """
+    candidates: list[tuple[str, str]] = []
+    trust_declared_first = bool(declared) and not _UNRELIABLE_CHARSET.match(declared)
+    if declared and trust_declared_first:
+        candidates.append((declared, "strict"))
+    candidates.append(("utf-8", "strict"))
+    if declared and not trust_declared_first:
+        candidates.append((declared, "strict"))
+    if declared:
+        # The label may still be right about a payload with a few bad bytes;
+        # "replace" keeps the rest of the text instead of deleting it.
+        candidates.append((declared, "replace"))
+    # latin-1 maps every byte, so the ladder always terminates.
+    candidates.append(("latin-1", "strict"))
+    return candidates
+
+
+def decode_part_text(part: Message) -> str:
+    """Decode a text part, tolerating bogus and dishonest charset labels."""
+    payload = part.get_payload(decode=True)
+    if not payload:
+        return ""
+    declared = (part.get_content_charset() or "").strip()
+    for charset, errors in _decode_candidates(declared):
+        try:
+            return _strip_bom(payload.decode(charset, errors=errors))
+        except (LookupError, UnicodeDecodeError, ValueError):
+            # LookupError: invented charset name. UnicodeDecodeError: the label
+            # is real but the bytes are not what it claims.
+            continue
+    return _strip_bom(payload.decode("utf-8", errors="replace"))
+
+
+def _strip_bom(text: str) -> str:
+    """Drop a leading byte-order mark, which is encoding noise, not content."""
+    return text[1:] if text.startswith("\ufeff") else text
+
+
+def is_attachment_part(part: Message) -> bool:
+    disposition = (part.get_content_disposition() or "").lower()
+    if disposition == "attachment":
+        return True
+    if part.get_filename():
+        return True
+    # Inline images and similar: no filename, but definitely not body text.
+    return disposition == "inline" and part.get_content_maintype() != "text"
+
+
+FORWARDED_OPENING = "--- Forwarded message ---"
+FORWARDED_CLOSING = "--- End of forwarded message ---"
+_FORWARDED_HEADERS = ("From", "To", "Cc", "Date", "Subject")
+
+
+def sub_message(part: Message) -> Message | None:
+    """The message carried inside a ``message/rfc822`` part, if there is one."""
+    payload = part.get_payload()
+    if isinstance(payload, list):
+        for item in payload:
+            if isinstance(item, Message):
+                return item
+    return None
+
+
+def forwarded_text(part: Message) -> str:
+    """Render a ``message/rfc822`` part as plain text, headers included.
+
+    Forwarded mail is often where the substance is - "Fwd: contract" says
+    nothing by itself - and its body used to reach disk only inside
+    ``email.eml``, which no later stage parses. It is inlined into
+    ``message_body.txt`` behind a delimiter rather than written as a file of its
+    own so the message stays one readable narrative for the analysis stage, and
+    so the forwarded headers (otherwise lost completely) travel with the text
+    they belong to. The forwarded message's own attachments are written to disk
+    separately, as ordinary attachments.
+    """
+    inner = sub_message(part)
+    if inner is None:
+        return ""
+
+    plain, html = collect_body(inner)
+    body = plain.strip() or html_to_text(html).strip()
+
+    lines = [FORWARDED_OPENING]
+    for header in _FORWARDED_HEADERS:
+        value = EmailTools.decode_header_str(inner.get(header)).strip()
+        if value:
+            lines.append(f"{header}: {value}")
+    if body:
+        lines.extend(("", body))
+    lines.append(FORWARDED_CLOSING)
+    return "\n".join(lines)
+
+
+def collect_body(part: Message) -> tuple[str, str]:
+    """Return (plain_text, html) for a MIME (sub)tree.
+
+    multipart/alternative holds several renderings of the *same* content, so
+    exactly one plain and one HTML representation is taken from such a group.
+    Walking the whole tree and appending every text/plain part it meets is
+    what made alternative bodies appear twice, concatenated.
+    """
+    if part.get_content_maintype() == "multipart":
+        payload = part.get_payload()
+        children = [p for p in payload if isinstance(p, Message)] if isinstance(payload, list) else []
+
+        if part.get_content_subtype().lower() == "alternative":
+            plain = html = ""
+            for child in children:
+                child_plain, child_html = collect_body(child)
+                if child_plain.strip():
+                    plain = child_plain
+                if child_html.strip():
+                    html = child_html
+            return plain, html
+
+        plain_parts: list[str] = []
+        html_parts: list[str] = []
+        for child in children:
+            child_plain, child_html = collect_body(child)
+            if child_plain.strip():
+                plain_parts.append(child_plain)
+            if child_html.strip():
+                html_parts.append(child_html)
+        return "\n\n".join(plain_parts), "\n".join(html_parts)
+
+    # Checked before the attachment test on purpose: a forwarded message is
+    # carried both with and without a filename, and its content has to be
+    # readable either way. The part is still written as a .eml when it names
+    # itself one - see write_attachment.
+    if part.get_content_type() == "message/rfc822":
+        return forwarded_text(part), ""
+
+    if is_attachment_part(part):
+        return "", ""
+
+    content_type = part.get_content_type()
+    if content_type == "text/plain":
+        return decode_part_text(part), ""
+    if content_type == "text/html":
+        return "", decode_part_text(part)
+    return "", ""
+
+
+def attachment_parts(msg: Message) -> list[Message]:
+    return [
+        part
+        for part in msg.walk()
+        if part.get_content_maintype() != "multipart" and is_attachment_part(part)
+    ]
+
+
+def _generated_attachment_name(part: Message, index: int) -> str:
+    """Name a part that declares itself an attachment but carries no filename."""
+    extension = mimetypes.guess_extension(part.get_content_type()) or ".bin"
+    return f"attachment_{index}{extension}"
+
+
+def write_attachment(part: Message, target_dir: Path, index: int) -> str | None:
+    payload = part.get_payload(decode=True)
+    if payload is None and part.get_content_maintype() == "message":
+        inner = part.get_payload()
+        if isinstance(inner, list) and inner:
+            payload = inner[0].as_bytes()
+    # A zero-byte attachment is still an attachment: write the empty file so it
+    # is visible on disk rather than vanishing. Only an undecodable part (None)
+    # is skipped.
+    if payload is None:
+        return None
+
+    raw_name = part.get_filename()
+    if raw_name:
+        name = EmailTools.sanitize_filename(
+            EmailTools.decode_header_str(raw_name), max_length=100
+        )
+    else:
+        name = _generated_attachment_name(part, index)
+
+    # A re-export (--full) writes into the same folder, so an identical file
+    # already sitting there is this same attachment - overwrite it instead of
+    # letting the collision suffix pile up name_2, name_3, ... on every run.
+    existing = target_dir / name
+    if existing.is_file() and existing.stat().st_size == len(payload) and existing.read_bytes() == payload:
+        return existing.name
+
+    destination = EmailTools.unique_path(target_dir, name)
+
+    # Defence in depth: sanitize_filename already strips separators and leading
+    # dots, so a "../../etc/passwd" payload cannot escape - refuse to write if
+    # that ever stops holding rather than trusting it.
+    if destination.resolve().parent != target_dir.resolve():
+        print(f"WARNING: refusing to write attachment outside its folder: {raw_name!r}")
+        return None
+
+    destination.write_bytes(payload)
+    return destination.name
+
+
+# A text/plain part that only says "view this in an HTML reader" is always
+# short; a real body that the sender bothered to write twice is not.
+_PLACEHOLDER_BODY_LIMIT = 400
+
+# Below this share of its words appearing in the HTML rendering, the plain part
+# is not the same content rendered differently - it is something else.
+_SAME_CONTENT_OVERLAP = 0.6
+
+_WORD_PATTERN = re.compile(r"\w+", re.UNICODE)
+
+
+def _shared_word_fraction(text: str, other: str) -> float:
+    """How much of ``text``'s vocabulary also occurs in ``other`` (0.0 - 1.0)."""
+    words = set(_WORD_PATTERN.findall(text.lower()))
+    if not words:
+        return 0.0
+    return len(words & set(_WORD_PATTERN.findall(other.lower()))) / len(words)
+
+
+def prefer_html_rendering(plain: str, from_html: str) -> bool:
+    """Whether the HTML rendering, not the text/plain part, is the real body.
+
+    The two parts of a ``multipart/alternative`` are meant to be the same
+    content twice, and when they are, the plain one wins - it needs no
+    conversion. The check is therefore whether the plain part actually *is* that
+    same content: a mailer that emits a placeholder ("please view this in an
+    HTML-capable mail reader") shares no vocabulary with the message it stands
+    in for, and used to win outright, keeping the real content out of every
+    later stage. Length alone cannot tell the two apart - a placeholder
+    sentence is easily longer than a short offer - so the words decide, with
+    length only breaking the case where the HTML carries substantially more.
+    """
+    if not from_html:
+        return False
+    if not plain:
+        return True
+    if len(from_html) > len(plain) * 1.5:
+        return True
+    return (
+        len(plain) < _PLACEHOLDER_BODY_LIMIT
+        and _shared_word_fraction(plain, from_html) < _SAME_CONTENT_OVERLAP
+    )
+
+
+def extract_body_and_attachments(msg: Message, target_dir: Path) -> ExtractionResult:
+    plain, html = collect_body(msg)
+    if not html.strip():
+        html = ""
+
+    body = plain.strip()
+    result = ExtractionResult(has_html_body=bool(html))
+
+    from_html = html_to_text(html).strip() if html else ""
+    if prefer_html_rendering(body, from_html):
+        body = from_html
+        # Only now: recording an HTML-derived body of length zero was how a
+        # total conversion failure managed to look like a successful export.
+        result.body_from_html = True
+
+    if body:
+        (target_dir / "message_body.txt").write_text(body, encoding="utf-8")
+    elif result.has_html_body:
+        print(
+            "WARNING: message has an HTML body but no readable text could be "
+            f"extracted from it - no {BODY_FILENAME} written in {target_dir.name}."
+        )
+    if result.has_html_body:
+        # Keep the original markup so nothing is lost by the text conversion.
+        (target_dir / "message_body.html").write_text(html, encoding="utf-8")
+    result.body_chars = len(body)
+
+    for index, part in enumerate(attachment_parts(msg), start=1):
+        written = write_attachment(part, target_dir, index)
+        if written:
+            result.attachments.append(written)
+
+    return result
+
+
+# --------------------------------------------------------------------------
+# Per-message export
+# --------------------------------------------------------------------------
+
+
+def write_export_metadata(
+    target_dir: Path,
+    uid: int,
+    uidvalidity: int | None,
+    folder: str,
+    subject: str,
+    msg_date: datetime,
+    date_synthesised: bool,
+    result: ExtractionResult,
+) -> None:
+    metadata = {
+        "schema_version": EXPORT_STATE_SCHEMA_VERSION,
+        "uid": uid,
+        "uidvalidity": uidvalidity,
+        "folder": folder,
+        "subject": subject,
+        "date": msg_date.isoformat(),
+        # True means the message had no usable Date header and the timestamp in
+        # the folder name was invented - downstream stages must not treat it as
+        # evidence of when anything happened.
+        "date_synthesised": date_synthesised,
+        "has_html_body": result.has_html_body,
+        "body_from_html": result.body_from_html,
+        "attachments": result.attachments,
+    }
+    (target_dir / "export_metadata.json").write_text(
+        json.dumps(metadata, indent=2), encoding="utf-8"
+    )
+
+
+def process_single_email(
+    mail: imaplib.IMAP4,
+    uid: int,
+    storage: MailboxStorage,
+    folder: str = "",
+    uidvalidity: int | None = None,
+    date_default: datetime | None = None,
+) -> Path | None:
+    """Fetch, parse, and write one message. Returns its folder, or None on failure."""
+    raw_email = fetch_raw_email_bytes(mail, uid)
+    if not raw_email:
+        print(f"Skipping UID {uid}: server returned an empty payload.")
+        return None
+
+    msg = email.message_from_bytes(raw_email)
+
+    header_date = EmailTools.parse_header_date(msg)
+    date_synthesised = header_date is None
+    msg_date = (
+        header_date
+        if header_date is not None
+        else EmailTools.parse_email_date(msg, default=date_default)
+    )
+    subject = EmailTools.decode_header_str(
+        msg.get("Subject"), default=EmailTools.MISSING_SUBJECT
+    )
+
+    email_dir = storage.create_email_dir(msg_date, subject, str(uid))
+    (email_dir / "email.eml").write_bytes(raw_email)
+
+    result = extract_body_and_attachments(msg, email_dir)
+    write_export_metadata(
+        email_dir,
+        uid=uid,
+        uidvalidity=uidvalidity,
+        folder=folder,
+        subject=subject,
+        msg_date=msg_date,
+        date_synthesised=date_synthesised,
+        result=result,
+    )
+
+    suffix = "  (date synthesised - no usable Date header)" if date_synthesised else ""
+    print(f"Processed UID {uid}: {email_dir.parent.name}/{email_dir.name}{suffix}")
+    return email_dir
+
+
+# --------------------------------------------------------------------------
+# Export driver
+# --------------------------------------------------------------------------
+
+
+def state_is_reusable(
+    state: ExportState, server: str, folder: str, uidvalidity: int | None
+) -> tuple[bool, str]:
+    """Decide whether stored UIDs still describe this mailbox. Returns (reusable, reason)."""
+    is_empty = not state.messages and not state.highest_uid_seen
+    if is_empty or state.schema_version != EXPORT_STATE_SCHEMA_VERSION:
+        return False, ""
+    if state.server != server or state.folder != folder:
+        return False, (
+            f"Export state was recorded for {state.server or '?'}/{state.folder or '?'}, "
+            f"now exporting {server}/{folder} - starting a fresh export."
+        )
+    if uidvalidity is None:
+        return True, (
+            "Warning: server did not report UIDVALIDITY; resuming on server+folder "
+            "alone. If the mailbox was recreated, re-run with --full."
+        )
+    if state.uidvalidity != uidvalidity:
+        return False, (
+            f"WARNING: UIDVALIDITY changed ({state.uidvalidity} -> {uidvalidity}). "
+            "Every stored UID now refers to a different message, so the export "
+            "state is being discarded and the folder re-exported in full."
+        )
+    return True, ""
+
+
+def uidvalidity_changed(
+    state: ExportState, server: str, folder: str, uidvalidity: int | None
+) -> bool:
+    """True when this state describes the same folder under a *previous* UID namespace.
+
+    Distinguishes "the UIDs are stale" from the other reasons a state is not
+    reusable (empty, different mailbox, old schema), because only this one
+    leaves a full export on disk whose folder names are about to be reissued.
+    """
+    return (
+        state.schema_version == EXPORT_STATE_SCHEMA_VERSION
+        and state.server == server
+        and state.folder == folder
+        and uidvalidity is not None
+        and state.uidvalidity is not None
+        and state.uidvalidity != uidvalidity
+    )
+
+
+def export_emails(settings: PipelineSettings) -> None:
+    storage = MailboxStorage(settings.output_dir)
+
+    mail = connect_and_select_folder(settings)
+    server = settings.imap.server
+    folder = settings.imap.folder.strip("\"'")
+    uidvalidity = read_uidvalidity(mail, folder)
+
+    state = storage.load_export_state()
+    reusable, reason = state_is_reusable(state, server, folder, uidvalidity)
+    if reason:
+        print(reason)
+
+    # settings.force is the "--full" path: it discards the incremental cursor
+    # and re-exports every message, overwriting what is already on disk. A
+    # separate flag would have duplicated it, so --full is an alias for --force.
+    if settings.force:
+        print("Full re-export requested (--full/--force): ignoring stored export state.")
+
+    if not reusable or settings.force:
+        # The messages already on disk were named after UIDs that no longer
+        # identify anything. Re-exporting on top of them would leave both
+        # copies for the analysis stage to read, so the old one is moved aside
+        # (never deleted) before the new names are issued.
+        if not reusable and uidvalidity_changed(state, server, folder, uidvalidity):
+            storage.supersede_exported_dirs(
+                sorted(state.messages.values()), f"uidvalidity-{state.uidvalidity}"
+            )
+        state = ExportState(server=server, folder=folder, uidvalidity=uidvalidity)
+    else:
+        state.uidvalidity = uidvalidity if uidvalidity is not None else state.uidvalidity
+
+    start_uid = state.highest_uid_seen + 1 if state.highest_uid_seen else None
+    uids = search_uids(mail, start_uid)
+
+    # Messages that failed on an earlier run sit below the cursor, so they are
+    # never returned by the incremental search - add them back explicitly.
+    retry_uids = [uid for uid in state.failed_uids if start_uid is None or uid < start_uid]
+    if retry_uids:
+        print(f"Retrying {len(retry_uids)} message(s) that failed on a previous run.")
+        uids = sorted(set(uids) | set(retry_uids))
+
+    if start_uid is not None:
+        print(f"Resuming from UID {start_uid} (highest previously seen: {state.highest_uid_seen}).")
+    print(f"Found {len(uids)} message(s) to export into '{storage.base_path}'.\n")
+
+    processed = skipped = failed = 0
+    interrupted = False
+
+    try:
+        for uid in uids:
+            existing = None if settings.force else state.path_for(uid)
+            if existing and storage.exported_dir_is_populated(existing):
+                skipped += 1
+                state.highest_uid_seen = max(state.highest_uid_seen, uid)
+                continue
+
+            email_dir = process_single_email(
+                mail,
+                uid,
+                storage,
+                folder=folder,
+                uidvalidity=uidvalidity,
+                date_default=None,
+            )
+            if email_dir is None:
+                state.record_failure(uid)
+                failed += 1
+            else:
+                state.record_success(uid, storage.relative_dir(email_dir))
+                processed += 1
+
+            # Written after every message so a Ctrl-C cannot cost more than the
+            # message in flight. Raw messages are never accumulated in memory.
+            storage.save_export_state(state)
+    except KeyboardInterrupt:
+        interrupted = True
+        print("\nInterrupted - progress has been saved; re-run to resume.")
+    finally:
+        storage.save_export_state(state)
+        try:
+            mail.close()
+        except Exception:
+            pass
+        try:
+            mail.logout()
+        except Exception:
+            pass
+
+    print(
+        f"\nFinished{' (interrupted)' if interrupted else ''}. "
+        f"Exported {processed}, skipped {skipped} already present, {failed} failed."
+    )
+
+
+def main() -> None:
+    migrate_plaintext_password(DEFAULT_CONFIG_FILE)
+
+    parser = argparse.ArgumentParser(description="Export emails from IMAP into OUTPUT_DIR.")
+    parser.add_argument("--dir", type=str, default=None, help="Override output mailbox directory")
+    parser.add_argument(
+        "--full",
+        "--force",
+        dest="force",
+        action="store_true",
+        default=None,
+        help="Discard the stored export state and re-export the whole folder",
+    )
+    args = parser.parse_args()
+
+    settings = PipelineSettings.resolve(overrides=build_overrides(args))
+    export_emails(settings)
+
+
+if __name__ == "__main__":
+    main()

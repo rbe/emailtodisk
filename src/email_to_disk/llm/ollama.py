@@ -1,0 +1,237 @@
+from __future__ import annotations
+
+import ipaddress
+import json
+import random
+import re
+import time
+import urllib.error
+import urllib.request
+from typing import TYPE_CHECKING
+from urllib.parse import urlparse
+
+from .base import BaseLLMProvider
+
+if TYPE_CHECKING:
+    from email_to_disk.settings import LLMSettings
+
+# HTTP status codes worth retrying: connection-level issues raise URLError
+# (handled separately); these are server-side errors that are plausibly
+# transient (overloaded, restarting, out of memory momentarily).
+_RETRYABLE_HTTP_STATUSES = range(500, 600)
+
+
+def is_loopback_host(host: str) -> bool:
+    """True only for literal loopback references (``localhost``, 127.0.0.1, ::1).
+
+    Deliberately does NOT perform DNS resolution: a hostname that merely
+    happens to resolve to a loopback address (e.g. via /etc/hosts or a VPN
+    split-DNS trick) is conservatively treated as remote. This keeps the
+    check fast, network-free, and hard to fool - matching the project's
+    "no content leaves this machine" requirement.
+    """
+    if not host:
+        return False
+    candidate = host if "//" in host else f"//{host}"
+    hostname = (urlparse(candidate).hostname or host).lower()
+    if hostname == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(hostname).is_loopback
+    except ValueError:
+        return False
+
+
+def _backoff_delay(attempt: int, base: float = 0.5, cap: float = 20.0) -> float:
+    """Exponential backoff with full jitter: uniform(0, min(cap, base * 2**attempt))."""
+    return random.uniform(0, min(cap, base * (2 ** attempt)))
+
+
+def _error_body(e: urllib.error.HTTPError) -> str:
+    try:
+        raw = e.read().decode("utf-8", errors="ignore")
+    except Exception:
+        return str(e)
+    try:
+        return json.loads(raw).get("error", raw)
+    except Exception:
+        return raw or str(e)
+
+
+def _lenient_json_parse(raw: str) -> dict:
+    """Parse JSON, stripping a ```json ... ``` (or bare ```) fence if present."""
+    text = raw.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```\s*$", "", text)
+    text = text.strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as e:
+        raise RuntimeError(
+            f"Could not parse a structured JSON response from Ollama: {e}\n"
+            f"Raw response (truncated): {raw[:500]!r}"
+        ) from e
+
+
+class _SchemaFormatUnsupported(Exception):
+    """Raised internally when the server rejects a JSON-Schema 'format' payload."""
+
+
+class OllamaProvider(BaseLLMProvider):
+    """Talks to a local Ollama server's /api/generate and /api/tags endpoints."""
+
+    is_local = True
+
+    def __init__(
+            self,
+            model: str = "gemma4:12b",
+            host: str = "http://localhost:11434",
+            timeout: int = 600,  # Increased default timeout to 10 minutes
+            num_ctx: int = 16384,  # Reduced default context window for faster fit on 16GB RAM
+            max_retries: int = 3,
+            temperature: float = 0.0,
+            top_p: float = 1.0,
+            top_k: int = 0,
+            seed: int | None = 0,
+    ):
+        self.model = model
+        self.host = host.rstrip("/")
+        self.timeout = timeout
+        self.num_ctx = num_ctx
+        self.max_retries = max_retries
+        self.temperature = temperature
+        self.top_p = top_p
+        self.top_k = top_k
+        self.seed = seed
+
+    @classmethod
+    def is_local_for(cls, settings: "LLMSettings") -> bool:
+        return is_loopback_host(settings.host)
+
+    @classmethod
+    def from_settings(cls, settings: "LLMSettings") -> "OllamaProvider":
+        return cls(
+            model=settings.model,
+            host=settings.host,
+            timeout=settings.timeout,
+            num_ctx=settings.num_ctx,
+            max_retries=settings.max_retries,
+            temperature=settings.temperature,
+            top_p=settings.top_p,
+            top_k=settings.top_k,
+            seed=settings.seed,
+        )
+
+    def generate(self, prompt: str, system_prompt: str = "") -> str:
+        return self._call(prompt, system_prompt, format_spec=None)
+
+    def generate_structured(self, prompt: str, system_prompt: str = "", schema: dict | None = None) -> dict:
+        schema = schema or {}
+
+        # 1) Best case: constrain sampling with the full JSON Schema.
+        try:
+            raw = self._call(prompt, system_prompt, format_spec=schema)
+            return json.loads(raw)
+        except _SchemaFormatUnsupported:
+            pass
+        except json.JSONDecodeError:
+            pass
+
+        # 2) Older servers / models that choke on a full schema: loose JSON mode.
+        try:
+            raw = self._call(prompt, system_prompt, format_spec="json")
+            return json.loads(raw)
+        except (_SchemaFormatUnsupported, json.JSONDecodeError):
+            pass
+
+        # 3) Last resort: free-form generation, lenient parse (strip ```json fences).
+        raw = self._call(prompt, system_prompt, format_spec=None)
+        return _lenient_json_parse(raw)
+
+    def check_health(self) -> None:
+        """Verify Ollama is reachable and the configured model is present.
+
+        Meant to be called once before a batch run so a misconfiguration fails in
+        the first second instead of on message 200.
+        """
+        url = f"{self.host}/api/tags"
+        req = urllib.request.Request(url)
+        try:
+            with urllib.request.urlopen(req, timeout=min(self.timeout, 10)) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except urllib.error.URLError as e:
+            raise RuntimeError(
+                f"Failed to connect to Ollama at {self.host}. Is Ollama running?\nError: {e}"
+            ) from e
+        except (json.JSONDecodeError, OSError) as e:
+            raise RuntimeError(f"Unexpected response from Ollama at {self.host}: {e}") from e
+
+        available = {m.get("name", "") for m in data.get("models", [])}
+        base_names = {name.split(":", 1)[0] for name in available}
+        if self.model not in available and self.model.split(":", 1)[0] not in base_names:
+            raise RuntimeError(
+                f"Model '{self.model}' not found on Ollama at {self.host}.\n"
+                f"Run 'ollama pull {self.model}' to download it."
+            )
+
+    def _call(self, prompt: str, system_prompt: str, format_spec) -> str:
+        options = {
+            "num_ctx": self.num_ctx,
+            "temperature": self.temperature,
+            "top_p": self.top_p,
+            "top_k": self.top_k,
+        }
+        if self.seed is not None:
+            options["seed"] = self.seed
+        payload = {
+            "model": self.model,
+            "prompt": prompt,
+            "system": system_prompt,
+            "stream": False,
+            "options": options,
+        }
+        if format_spec is not None:
+            payload["format"] = format_spec
+
+        last_exc: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                return self._post(payload)
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    # Deterministic, not transient - never retry, and preserve the actionable message.
+                    raise RuntimeError(
+                        f"Ollama returned 404 Not Found for model '{self.model}'.\n"
+                        f"Run 'ollama pull {self.model}' to download it.\n"
+                        f"Server response: {_error_body(e)}"
+                    ) from e
+                if isinstance(format_spec, dict) and e.code == 400:
+                    # Likely an older Ollama that doesn't understand a full JSON-Schema 'format'.
+                    raise _SchemaFormatUnsupported() from e
+                if e.code not in _RETRYABLE_HTTP_STATUSES or attempt == self.max_retries:
+                    raise RuntimeError(f"Ollama HTTP {e.code} Error: {_error_body(e)}") from e
+                last_exc = e
+            except urllib.error.URLError as e:
+                if attempt == self.max_retries:
+                    raise RuntimeError(
+                        f"Failed to connect to Ollama at {self.host}. Is Ollama running on"
+                        f" port 11434?\nError: {e}"
+                    ) from e
+                last_exc = e
+
+            time.sleep(_backoff_delay(attempt))
+
+        # Unreachable in practice (loop always returns or raises), but keeps mypy/readers happy.
+        raise RuntimeError(f"Ollama request failed after {self.max_retries} retries") from last_exc
+
+    def _post(self, payload: dict) -> str:
+        url = f"{self.host}/api/generate"
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=self.timeout) as response:
+            res_data = json.loads(response.read().decode("utf-8"))
+            return res_data.get("response", "").strip()

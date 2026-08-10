@@ -1,0 +1,719 @@
+"""Deterministic, network-free synthetic mailbox generator.
+
+Builds realistic ``.eml`` byte strings and, from those, a full exported-
+mailbox tree of the shape ``root/YYYY-MM/<date>_<time>_<subject>_<id>/``
+containing ``email.eml``, ``message_body.txt`` (and, when the message has
+an HTML part, ``message_body.html``), and raw attachment files.
+
+Design notes
+------------
+- Nothing here touches the network, IMAP, or Ollama - every byte is
+  assembled locally from literals and from ``tests.fixtures.documents``.
+- ``build_mailbox`` deliberately reuses the real
+  ``MailboxStorage.create_email_dir`` and
+  ``mail_exporter.extract_body_and_attachments`` to write the tree, rather
+  than re-implementing folder-naming or body/attachment-extraction rules
+  here. That keeps this fixture in sync with the code under test as it
+  changes, instead of silently drifting from it.
+- Folder *placement* dates are the fixed ``Message.placement_date`` values
+  assigned below - not the result of parsing each message's ``Date``
+  header through the real code. ``EmailTools.parse_header_date`` /
+  ``parse_email_date`` are timezone- and wall-clock-dependent by design
+  (``normalize_datetime`` calls ``astimezone()``, which uses the *host's*
+  local timezone; a missing/unparseable header falls back to
+  ``datetime.now()``), so calling them here would make this fixture's
+  output depend on where and when the tests run. Using them for the raw
+  ``.eml`` bytes' ``Date`` header (or deliberately omitting/corrupting it)
+  is exactly what lets other tests exercise that fallback in isolation -
+  see ``missing_date`` / ``unparseable_date`` below and
+  ``tests/test_fixtures.py``.
+- Every ``MIMEMultipart`` is given an explicit boundary and every message
+  an explicit ``Message-ID``/``Date`` - the stdlib email package injects
+  randomness and wall-clock time (``email.generator``'s boundary maker,
+  ``email.utils.make_msgid``) unless these are pinned by the caller.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from email import message_from_bytes
+from email.encoders import encode_base64
+from email.mime.base import MIMEBase
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from email.utils import format_datetime
+import hashlib
+from pathlib import Path
+import re
+from typing import Callable, Mapping, Sequence
+
+from email_to_disk.email_tools import EmailTools
+from email_to_disk.mail_exporter import extract_body_and_attachments
+from email_to_disk.storage import MailboxStorage
+
+from tests.fixtures.documents import (
+    make_corrupt_pdf,
+    make_docx,
+    make_html,
+    make_large_text_pdf,
+    make_scanned_pdf,
+    make_text_pdf,
+    make_txt,
+    make_xlsx,
+    make_zero_byte_file,
+)
+
+# A fixed local timezone (CET, +0100) for realistic Date headers. Never used
+# for folder placement - see module docstring.
+_TZ = timezone(timedelta(hours=1))
+
+# documents.make_scanned_pdf() renders through Pillow's own PDF writer
+# (Image.save(..., format="PDF")), which - unlike every hand-rolled PDF in
+# documents.py - stamps /CreationDate and /ModDate with time.gmtime() (see
+# PIL/PdfImagePlugin.py). That is real wall-clock non-determinism baked into
+# a fixture we are told to leave untouched, so it is neutralised here with a
+# same-length substitution (14 digits for 14 digits, so no byte offset
+# elsewhere in the PDF shifts) rather than in documents.py itself.
+_PDF_TIMESTAMP_PATTERN = re.compile(rb"(/(?:CreationDate|ModDate)\s*\(D:)\d{14}(Z?\))")
+
+
+def _freeze_pdf_timestamps(pdf_bytes: bytes) -> bytes:
+    return _PDF_TIMESTAMP_PATTERN.sub(rb"\g<1>20240101000000\2", pdf_bytes)
+
+
+@dataclass(frozen=True)
+class Attachment:
+    """One raw attachment to embed in a synthetic message."""
+
+    filename: str
+    content: bytes
+    content_type: str = "application/octet-stream"
+    disposition: str = "attachment"
+
+
+@dataclass(frozen=True)
+class Message:
+    """One synthetic corpus message plus the metadata needed to place it."""
+
+    group: str
+    msg_id_str: str
+    raw: bytes
+    placement_date: datetime
+    note: str = ""
+
+
+def _boundary(message_id: str, tag: str) -> str:
+    digest = hashlib.sha1(f"{message_id}:{tag}".encode()).hexdigest()[:24]
+    return f"==={digest}==="
+
+
+def _body_node(
+    body_text: str | None, body_html: str | None, charset: str, message_id: str
+):
+    if body_text is not None and body_html is not None:
+        node = MIMEMultipart("alternative", boundary=_boundary(message_id, "alt"))
+        node.attach(MIMEText(body_text, "plain", charset))
+        node.attach(MIMEText(body_html, "html", charset))
+        return node
+    if body_text is not None:
+        return MIMEText(body_text, "plain", charset)
+    if body_html is not None:
+        return MIMEText(body_html, "html", charset)
+    return MIMEText("", "plain", charset)
+
+
+def build_eml(
+    *,
+    subject: str | None = "Synthetic Test Message",
+    subject_header: str | None = None,
+    sender: str = "Absender <sender@example.test>",
+    to: str = "Ralf Bensmann <ralf@bensmann.test>",
+    date: datetime | None = datetime(2024, 1, 1, 9, 0, tzinfo=_TZ),
+    date_header: str | None = None,
+    message_id: str = "<synthetic-default@fixtures.email-to-disk.test>",
+    in_reply_to: str | None = None,
+    references: Sequence[str] | None = None,
+    body_text: str | None = "Synthetic body text.",
+    body_html: str | None = None,
+    body_charset: str = "utf-8",
+    attachments: Sequence[Attachment] = (),
+    extra_headers: Mapping[str, str] | None = None,
+) -> bytes:
+    """Build one synthetic message and return its raw ``.eml`` bytes.
+
+    ``subject_header`` (when given) is stored verbatim as the raw Subject
+    header value - use it for RFC 2047 encoded-word literals such as
+    ``"=?UTF-8?Q?Terminbest=C3=A4tigung?="`` since Python's own ``Header``
+    encoder would pick the encoding for us. ``subject=None`` and
+    ``subject_header=None`` together omit the Subject header entirely.
+
+    ``date=None`` (with ``date_header=None``) omits the Date header
+    entirely; ``date_header`` (a raw string) injects a deliberately
+    unparseable value. Both are used to exercise
+    ``EmailTools.parse_email_date``'s fallback path.
+    """
+    body = _body_node(body_text, body_html, body_charset, message_id)
+
+    if attachments:
+        msg = MIMEMultipart("mixed", boundary=_boundary(message_id, "mixed"))
+        msg.attach(body)
+        for att in attachments:
+            maintype, _, subtype = att.content_type.partition("/")
+            part = MIMEBase(maintype or "application", subtype or "octet-stream")
+            part.set_payload(att.content)
+            encode_base64(part)
+            part.add_header("Content-Disposition", att.disposition, filename=att.filename)
+            msg.attach(part)
+    else:
+        msg = body
+
+    if subject_header is not None:
+        msg["Subject"] = subject_header
+    elif subject is not None:
+        msg["Subject"] = subject
+
+    msg["From"] = sender
+    msg["To"] = to
+    msg["Message-ID"] = message_id
+    if in_reply_to is not None:
+        msg["In-Reply-To"] = in_reply_to
+    if references:
+        msg["References"] = " ".join(references)
+
+    if date_header is not None:
+        msg["Date"] = date_header
+    elif date is not None:
+        msg["Date"] = format_datetime(date)
+
+    for name, value in (extra_headers or {}).items():
+        msg[name] = value
+
+    return msg.as_bytes()
+
+
+def _dt(year: int, month: int, day: int, hour: int, minute: int) -> datetime:
+    """A naive local placement date - never derived from parsing a header."""
+    return datetime(year, month, day, hour, minute)
+
+
+def _dt_tz(year: int, month: int, day: int, hour: int, minute: int) -> datetime:
+    """An aware date for a realistic ``Date:`` header."""
+    return datetime(year, month, day, hour, minute, tzinfo=_TZ)
+
+
+# --------------------------------------------------------------------------
+# Per-group message builders. Each returns a list of
+# (placement_date, raw_eml_bytes, note) tuples - most groups produce one
+# message, "thread" produces several.
+# --------------------------------------------------------------------------
+
+_BuilderResult = list[tuple[datetime, bytes, str]]
+
+
+def _b_plain_text(seed: int) -> _BuilderResult:
+    raw = build_eml(
+        subject="Rueckfrage zur Rechnung 4711",
+        message_id="<synth-plain-text@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 1, 15, 9, 30),
+        body_text=(
+            "Hallo Ralf,\n\ndies ist eine einfache Textnachricht ohne Anhaenge.\n\n"
+            "Viele Gruesse\nAnna"
+        ),
+    )
+    return [(_dt(2024, 1, 15, 9, 30), raw, "plain text/plain single-part message")]
+
+
+def _b_multipart_alternative(seed: int) -> _BuilderResult:
+    raw = build_eml(
+        subject="Meeting Notes",
+        message_id="<synth-multipart-alt@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 1, 16, 14, 5),
+        body_text="Meeting notes:\n- Item 1\n- Item 2",
+        body_html=(
+            "<html><body><h1>Meeting Notes</h1><ul><li>Item 1</li>"
+            "<li>Item 2</li></ul></body></html>"
+        ),
+    )
+    return [
+        (_dt(2024, 1, 16, 14, 5), raw, "multipart/alternative with text/plain and text/html")
+    ]
+
+
+def _b_html_only(seed: int) -> _BuilderResult:
+    raw = build_eml(
+        subject="Newsletter Update",
+        message_id="<synth-html-only@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 1, 17, 8, 0),
+        body_text=None,
+        body_html=(
+            "<html><body><p>Neuigkeiten von <b>Beispiel GmbH</b>.</p>"
+            "<p>Second paragraph in English.</p></body></html>"
+        ),
+    )
+    return [(_dt(2024, 1, 17, 8, 0), raw, "HTML-only message, no text/plain part")]
+
+
+def _b_multipart_mixed_attachments(seed: int) -> _BuilderResult:
+    atts = [
+        Attachment(
+            "Projektbericht.pdf",
+            make_text_pdf("Projektbericht\nMARKER-0001"),
+            "application/pdf",
+        ),
+        Attachment(
+            "Kalkulation.xlsx",
+            make_xlsx([["Posten", "Betrag"], ["Lizenzen", 1200], ["Support", 300]]),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ),
+        Attachment(
+            "Vertrag.docx",
+            make_docx(["Vertragsentwurf", "Bitte pruefen und gegenzeichnen."], heading="Vertrag"),
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ),
+        Attachment("Notizen.txt", make_txt("Kurze Notizen zum Projekt."), "text/plain"),
+        Attachment("Seite.html", make_html("<p>Statusseite</p>", "Status"), "text/html"),
+    ]
+    raw = build_eml(
+        subject="Projektunterlagen",
+        message_id="<synth-mixed-attachments@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 1, 18, 11, 45),
+        body_text="Anbei die Projektunterlagen wie besprochen.",
+        attachments=atts,
+    )
+    return [(_dt(2024, 1, 18, 11, 45), raw, "multipart/mixed with several attachments")]
+
+
+def _b_encoded_subject_qp(seed: int) -> _BuilderResult:
+    raw = build_eml(
+        subject_header="=?UTF-8?Q?Terminbest=C3=A4tigung?=",
+        message_id="<synth-subject-qp@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 1, 19, 10, 0),
+        body_text="Der Termin ist bestaetigt.",
+    )
+    return [
+        (_dt(2024, 1, 19, 10, 0), raw, "RFC 2047 quoted-printable encoded-word Subject (umlaut)")
+    ]
+
+
+def _b_encoded_subject_b64(seed: int) -> _BuilderResult:
+    raw = build_eml(
+        subject_header="=?UTF-8?B?VGVybWluYmVzdMOkdGlndW5n?=",
+        message_id="<synth-subject-b64@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 1, 19, 10, 5),
+        body_text="Der Termin ist bestaetigt (Base64 Subject).",
+    )
+    return [(_dt(2024, 1, 19, 10, 5), raw, "RFC 2047 base64 encoded-word Subject (umlaut)")]
+
+
+def _b_charset_iso8859_1(seed: int) -> _BuilderResult:
+    raw = build_eml(
+        subject="ISO-8859-1 Body Test",
+        message_id="<synth-charset-latin1@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 1, 20, 9, 0),
+        body_text="Gruesse aus Muenchen: ä ö ü ß Ä Ö Ü",
+        body_charset="iso-8859-1",
+    )
+    return [(_dt(2024, 1, 20, 9, 0), raw, "non-UTF-8 body charset: iso-8859-1")]
+
+
+def _b_charset_windows1252(seed: int) -> _BuilderResult:
+    raw = build_eml(
+        subject="Windows-1252 Body Test",
+        message_id="<synth-charset-cp1252@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 1, 20, 9, 30),
+        body_text="Preise in Euro: 10€ - Anfuehrungszeichen: “Quote”",
+        body_charset="windows-1252",
+    )
+    return [(_dt(2024, 1, 20, 9, 30), raw, "non-UTF-8 body charset: windows-1252")]
+
+
+def _b_missing_date(seed: int) -> _BuilderResult:
+    raw = build_eml(
+        subject="Ohne Datumsangabe",
+        message_id="<synth-missing-date@fixtures.email-to-disk.test>",
+        date=None,
+        body_text="Diese Nachricht hat keinen Date-Header.",
+    )
+    return [
+        (
+            _dt(2024, 1, 21, 0, 0),
+            raw,
+            "missing Date header (EmailTools.parse_email_date falls back to datetime.now())",
+        )
+    ]
+
+
+def _b_unparseable_date(seed: int) -> _BuilderResult:
+    raw = build_eml(
+        subject="Kaputtes Datum",
+        message_id="<synth-unparseable-date@fixtures.email-to-disk.test>",
+        date_header="Not a real date at all, 42nd of Nevermonth",
+        body_text="Diese Nachricht hat einen kaputten Date-Header.",
+    )
+    return [(_dt(2024, 1, 21, 0, 30), raw, "unparseable Date header")]
+
+
+def _b_no_subject(seed: int) -> _BuilderResult:
+    raw = build_eml(
+        subject=None,
+        message_id="<synth-no-subject@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 1, 22, 9, 0),
+        body_text="Diese Nachricht hat keinen Subject-Header.",
+    )
+    return [(_dt(2024, 1, 22, 9, 0), raw, "no Subject header at all")]
+
+
+def _b_long_subject(seed: int) -> _BuilderResult:
+    subject = (
+        "Sehr ausfuehrlicher Betreff der eindeutig laenger ist als "
+        "fuenfzig Zeichen und die Ordner-Kuerzung testet"
+    )
+    raw = build_eml(
+        subject=subject,
+        message_id="<synth-long-subject@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 1, 22, 9, 30),
+        body_text="Dieser Betreff ist laenger als die 50-Zeichen-Grenze fuer Ordnernamen.",
+    )
+    return [
+        (_dt(2024, 1, 22, 9, 30), raw, "subject longer than the 50-char folder-name truncation limit")
+    ]
+
+
+def _b_sanitize_stress_attachments(seed: int) -> _BuilderResult:
+    long_stem = (
+        "Anhang_mit_einem_wirklich_sehr_langen_Dateinamen_der_die_hundert_"
+        "Zeichen_Grenze_deutlich_ueberschreitet"
+    )
+    atts = [
+        Attachment(
+            "Rechnung_Übersicht_März.pdf",
+            make_text_pdf("Rechnungsuebersicht Maerz"),
+            "application/pdf",
+        ),
+        Attachment("Final Report Draft V2.txt", make_txt("draft"), "text/plain"),
+        Attachment("../../etc/passwd.txt", make_txt("path traversal attempt"), "text/plain"),
+        Attachment("sub\\dir\\evil.txt", make_txt("backslash path attempt"), "text/plain"),
+        Attachment(f"{long_stem}.pdf", make_text_pdf("long name payload"), "application/pdf"),
+    ]
+    raw = build_eml(
+        subject="Dateinamen-Stresstest",
+        message_id="<synth-sanitize-stress@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 1, 23, 10, 0),
+        body_text="Anhaenge mit Sonderfaellen im Dateinamen.",
+        attachments=atts,
+    )
+    return [
+        (_dt(2024, 1, 23, 10, 0), raw, "attachment filenames stressing EmailTools.sanitize_filename")
+    ]
+
+
+def _b_docx_pdf_name_collision(seed: int) -> _BuilderResult:
+    atts = [
+        Attachment("report.pdf", make_text_pdf("Report content, PDF version."), "application/pdf"),
+        Attachment(
+            "report.docx",
+            make_docx(["Report content, DOCX version."], heading="Report"),
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ),
+    ]
+    raw = build_eml(
+        subject="Report Anhaenge",
+        message_id="<synth-docx-pdf-collision@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 1, 23, 11, 0),
+        body_text="Zwei Formate desselben Reports.",
+        attachments=atts,
+    )
+    return [
+        (
+            _dt(2024, 1, 23, 11, 0),
+            raw,
+            "report.pdf + report.docx: same stem, different extension "
+            "(historically collided under MailboxStorage.get_md_path_for_pdf; "
+            "see tests/test_fixtures.py)",
+        )
+    ]
+
+
+def _b_colliding_sanitized_attachment_names(seed: int) -> _BuilderResult:
+    atts = [
+        Attachment("Report:v1.txt", b"version A", "text/plain"),
+        Attachment("Report?v1.txt", b"version B", "text/plain"),
+    ]
+    raw = build_eml(
+        subject="Zwei kollidierende Dateinamen",
+        message_id="<synth-colliding-names@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 1, 23, 12, 0),
+        body_text="Zwei Anhaenge, deren Namen nach der Bereinigung identisch waeren.",
+        attachments=atts,
+    )
+    return [
+        (_dt(2024, 1, 23, 12, 0), raw, "two attachments colliding after sanitize_filename")
+    ]
+
+
+def _b_zero_byte_attachment(seed: int) -> _BuilderResult:
+    atts = [
+        Attachment("leer.bin", make_zero_byte_file(), "application/octet-stream"),
+        Attachment(
+            "begleittext.txt",
+            make_txt("Diese Nachricht enthaelt auch einen leeren Anhang."),
+            "text/plain",
+        ),
+    ]
+    raw = build_eml(
+        subject="Leerer Anhang",
+        message_id="<synth-zero-byte@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 1, 24, 9, 0),
+        body_text="Ein Anhang in dieser Nachricht ist absichtlich leer.",
+        attachments=atts,
+    )
+    return [(_dt(2024, 1, 24, 9, 0), raw, "zero-byte attachment")]
+
+
+def _b_corrupt_pdf_attachment(seed: int) -> _BuilderResult:
+    atts = [Attachment("beschaedigt.pdf", make_corrupt_pdf(), "application/pdf")]
+    raw = build_eml(
+        subject="Beschaedigtes PDF",
+        message_id="<synth-corrupt-pdf@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 1, 24, 10, 0),
+        body_text="Das angehaengte PDF ist absichtlich beschaedigt.",
+        attachments=atts,
+    )
+    return [(_dt(2024, 1, 24, 10, 0), raw, "corrupt/truncated PDF attachment")]
+
+
+def _b_text_and_scanned_pdf(seed: int) -> _BuilderResult:
+    atts = [
+        Attachment(
+            "Textlayer.pdf",
+            make_text_pdf("Hello from a genuine PDF text layer.\nMARKER-0001"),
+            "application/pdf",
+        ),
+        Attachment(
+            "Scan.pdf",
+            _freeze_pdf_timestamps(make_scanned_pdf("Gescanntes Dokument\nMARKER-SCAN-0001")),
+            "application/pdf",
+        ),
+    ]
+    raw = build_eml(
+        subject="Text- und Scan-PDF",
+        message_id="<synth-scanned-vs-text@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 1, 24, 11, 0),
+        body_text="Ein echtes Text-PDF und ein gescanntes Bild-PDF im Vergleich.",
+        attachments=atts,
+    )
+    return [
+        (
+            _dt(2024, 1, 24, 11, 0),
+            raw,
+            "genuine text-layer PDF alongside an image-only scanned PDF",
+        )
+    ]
+
+
+def _b_large_document(seed: int) -> _BuilderResult:
+    # num_markers=160 comfortably clears LARGE_DOC_CHUNK_THRESHOLD_CHARS once
+    # rendered to a PDF and extracted back out (120, the generator's own
+    # default, does not - see tests/test_fixtures.py).
+    atts = [
+        Attachment(
+            "Grosses_Dokument.pdf",
+            make_large_text_pdf(seed, num_markers=160),
+            "application/pdf",
+        )
+    ]
+    raw = build_eml(
+        subject="Umfangreiches Dokument",
+        message_id="<synth-large-document@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 1, 25, 9, 0),
+        body_text="Anbei ein sehr umfangreiches Dokument.",
+        attachments=atts,
+    )
+    return [(_dt(2024, 1, 25, 9, 0), raw, "large document exceeding the chunk threshold")]
+
+
+def _b_mixed_german_english(seed: int) -> _BuilderResult:
+    body = (
+        "Hallo Team,\n\nanbei ein kurzes Update auf Deutsch.\n\n"
+        "Hi team,\n\nand here is the same update in English for our US colleagues.\n\n"
+        "Viele Gruesse / Best regards\nAnna"
+    )
+    raw = build_eml(
+        subject="Quartalsupdate / Quarterly Update",
+        message_id="<synth-mixed-lang@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 1, 26, 15, 0),
+        body_text=body,
+    )
+    return [(_dt(2024, 1, 26, 15, 0), raw, "mixed German and English content")]
+
+
+def _b_thread(seed: int) -> _BuilderResult:
+    id_a = "<synth-thread-a@fixtures.email-to-disk.test>"
+    id_b = "<synth-thread-b@fixtures.email-to-disk.test>"
+    id_c = "<synth-thread-c@fixtures.email-to-disk.test>"
+    id_d = "<synth-thread-d@fixtures.email-to-disk.test>"
+
+    raw_a = build_eml(
+        subject="Vertragsverhandlung Lieferant XY",
+        message_id=id_a,
+        date=_dt_tz(2024, 1, 29, 9, 0),
+        body_text="Anbei unser erster Entwurf zur Vertragsverhandlung.",
+    )
+    raw_b = build_eml(
+        subject="Re: Vertragsverhandlung Lieferant XY",
+        message_id=id_b,
+        in_reply_to=id_a,
+        references=[id_a],
+        date=_dt_tz(2024, 1, 30, 10, 15),
+        body_text="Danke, wir haben ein paar Anmerkungen.",
+    )
+    raw_c = build_eml(
+        subject="AW: Vertragsverhandlung Lieferant XY",
+        message_id=id_c,
+        in_reply_to=id_b,
+        references=[id_a, id_b],
+        date=_dt_tz(2024, 2, 2, 8, 30),
+        body_text="Hier die ueberarbeitete Fassung.",
+    )
+    raw_d = build_eml(
+        subject="Re: AW: Vertragsverhandlung Lieferant XY",
+        message_id=id_d,
+        in_reply_to=id_c,
+        references=[id_a, id_b, id_c],
+        date=_dt_tz(2024, 2, 5, 16, 45),
+        body_text="Einverstanden, bitte final gegenzeichnen.",
+    )
+
+    return [
+        (_dt(2024, 1, 29, 9, 0), raw_a, "thread message 1/4 (root)"),
+        (_dt(2024, 1, 30, 10, 15), raw_b, "thread message 2/4 (Re:)"),
+        (_dt(2024, 2, 2, 8, 30), raw_c, "thread message 3/4 (AW:), different month folder"),
+        (_dt(2024, 2, 5, 16, 45), raw_d, "thread message 4/4 (Re: AW:)"),
+    ]
+
+
+ALL_GROUPS: tuple[str, ...] = (
+    "plain_text",
+    "multipart_alternative",
+    "html_only",
+    "multipart_mixed_attachments",
+    "encoded_subject_qp",
+    "encoded_subject_b64",
+    "charset_iso8859_1",
+    "charset_windows1252",
+    "missing_date",
+    "unparseable_date",
+    "no_subject",
+    "long_subject",
+    "sanitize_stress_attachments",
+    "docx_pdf_name_collision",
+    "colliding_sanitized_attachment_names",
+    "zero_byte_attachment",
+    "corrupt_pdf_attachment",
+    "text_and_scanned_pdf",
+    "large_document",
+    "mixed_german_english",
+    "thread",
+)
+
+_BUILDERS: dict[str, Callable[[int], _BuilderResult]] = {
+    "plain_text": _b_plain_text,
+    "multipart_alternative": _b_multipart_alternative,
+    "html_only": _b_html_only,
+    "multipart_mixed_attachments": _b_multipart_mixed_attachments,
+    "encoded_subject_qp": _b_encoded_subject_qp,
+    "encoded_subject_b64": _b_encoded_subject_b64,
+    "charset_iso8859_1": _b_charset_iso8859_1,
+    "charset_windows1252": _b_charset_windows1252,
+    "missing_date": _b_missing_date,
+    "unparseable_date": _b_unparseable_date,
+    "no_subject": _b_no_subject,
+    "long_subject": _b_long_subject,
+    "sanitize_stress_attachments": _b_sanitize_stress_attachments,
+    "docx_pdf_name_collision": _b_docx_pdf_name_collision,
+    "colliding_sanitized_attachment_names": _b_colliding_sanitized_attachment_names,
+    "zero_byte_attachment": _b_zero_byte_attachment,
+    "corrupt_pdf_attachment": _b_corrupt_pdf_attachment,
+    "text_and_scanned_pdf": _b_text_and_scanned_pdf,
+    "large_document": _b_large_document,
+    "mixed_german_english": _b_mixed_german_english,
+    "thread": _b_thread,
+}
+
+assert set(_BUILDERS) == set(ALL_GROUPS)  # keep the two in lockstep
+
+
+@dataclass(frozen=True)
+class MailboxSpec:
+    """Controls which message groups ``build_messages``/``build_mailbox`` emit.
+
+    ``seed`` is forwarded to the (few) generators in ``documents.py`` that
+    need one - e.g. the large document's procedurally generated filler
+    text - so the whole corpus stays reproducible for a given seed.
+    """
+
+    seed: int = 1_700_000_000
+    groups: frozenset[str] = field(default_factory=lambda: frozenset(ALL_GROUPS))
+
+
+def build_messages(spec: MailboxSpec | None = None) -> list[Message]:
+    """Build the whole corpus in memory, in a fixed, deterministic order."""
+    spec = spec or MailboxSpec()
+    unknown = spec.groups - set(ALL_GROUPS)
+    if unknown:
+        raise ValueError(f"Unknown MailboxSpec group(s): {sorted(unknown)}")
+
+    messages: list[Message] = []
+    counter = 1000
+    for group in ALL_GROUPS:
+        if group not in spec.groups:
+            continue
+        for placement_date, raw, note in _BUILDERS[group](spec.seed):
+            counter += 1
+            messages.append(
+                Message(
+                    group=group,
+                    msg_id_str=str(counter),
+                    raw=raw,
+                    placement_date=placement_date,
+                    note=note,
+                )
+            )
+    return messages
+
+
+def eml_bytes(spec: MailboxSpec | None = None) -> list[bytes]:
+    """Raw ``.eml`` bytes for every message in the corpus, nothing written to disk.
+
+    For exporter-level tests that want to feed bytes straight to
+    ``email.message_from_bytes`` without materialising a tree.
+    """
+    return [m.raw for m in build_messages(spec)]
+
+
+def build_mailbox(root: Path, spec: MailboxSpec | None = None) -> Path:
+    """Write an exported-mailbox tree as ``mail_exporter`` would have produced it.
+
+    Reuses ``MailboxStorage.create_email_dir`` for folder naming and
+    ``mail_exporter.extract_body_and_attachments`` for
+    ``message_body.txt``/``message_body.html``/attachment writing - see the
+    module docstring for why folder *placement* dates are pinned rather
+    than derived by parsing each message's Date header.
+
+    Calling this twice with the same ``spec`` (same ``seed`` and
+    ``groups``) into two different roots produces byte-identical trees.
+    """
+    root = Path(root)
+    storage = MailboxStorage(root)
+
+    for message in build_messages(spec):
+        msg = message_from_bytes(message.raw)
+        subject = EmailTools.decode_header_str(msg.get("Subject"))
+        email_dir = storage.create_email_dir(
+            message.placement_date, subject, message.msg_id_str
+        )
+        (email_dir / "email.eml").write_bytes(message.raw)
+        extract_body_and_attachments(msg, email_dir)
+
+    return root

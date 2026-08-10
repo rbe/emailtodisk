@@ -1,0 +1,488 @@
+import argparse
+import json
+from pathlib import Path
+
+import pytest
+
+from email_to_disk.settings import (
+    PipelineSettings,
+    build_overrides,
+    parse_seed,
+    parse_temperature,
+    parse_token_count,
+    parse_top_k,
+    parse_top_p,
+)
+
+
+def write_config(tmp_path: Path, data: dict) -> Path:
+    config_file = tmp_path / "config.json"
+    config_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return config_file
+
+
+def test_defaults_only_when_nothing_else_present(tmp_path: Path):
+    missing_config = tmp_path / "does-not-exist.json"
+    settings = PipelineSettings.resolve(config_file=missing_config, env={}, overrides={})
+
+    assert settings.imap.server == ""
+    assert settings.imap.folder == "INBOX"
+    assert settings.llm.model == "gemma4:12b"
+    assert settings.translation.target_language == "German"
+    assert str(settings.output_dir) == "Organized_Mailbox"
+    # Sampling defaults: deterministic and with the model's own aggressive
+    # nucleus/top-k defaults explicitly disabled (see LLMSettings docstring).
+    assert settings.llm.temperature == 0.0
+    assert settings.llm.top_p == 1.0
+    assert settings.llm.top_k == 0
+    assert settings.llm.seed == 0
+
+
+def test_config_json_overrides_defaults(tmp_path: Path):
+    config_file = write_config(
+        tmp_path,
+        {
+            "IMAP_SERVER": "imap.example.com",
+            "USERNAME": "alice",
+            "FOLDER": "Work/Inbox",
+            "OUTPUT_DIR": "./out",
+            "TARGET_LANGUAGE": "French",
+        },
+    )
+    settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
+
+    assert settings.imap.server == "imap.example.com"
+    assert settings.imap.username == "alice"
+    assert settings.imap.folder == "Work/Inbox"
+    assert str(settings.output_dir) == "out"
+    assert settings.translation.target_language == "French"
+    # Untouched fields keep their built-in defaults.
+    assert settings.llm.model == "gemma4:12b"
+
+
+def test_env_overrides_config_json(tmp_path: Path):
+    config_file = write_config(tmp_path, {"IMAP_SERVER": "from-config.example.com", "OUTPUT_DIR": "./from-config"})
+    env = {"IMAP_SERVER": "from-env.example.com"}
+
+    settings = PipelineSettings.resolve(config_file=config_file, env=env, overrides={})
+
+    assert settings.imap.server == "from-env.example.com"
+    # Untouched by env, still comes from config.json.
+    assert str(settings.output_dir) == "from-config"
+
+
+def test_explicit_cli_override_wins_over_everything(tmp_path: Path):
+    config_file = write_config(tmp_path, {"OUTPUT_DIR": "./from-config"})
+    env = {"IMAP_OUTPUT_DIR": "./from-env"}
+
+    settings = PipelineSettings.resolve(
+        config_file=config_file, env=env, overrides={"output_dir": "./from-cli"}
+    )
+
+    assert str(settings.output_dir) == "from-cli"
+
+
+def test_argparse_default_none_does_not_clobber_config_json(tmp_path: Path):
+    """The critical case: an unset CLI flag (argparse default=None) must never
+    override a value that came from config.json."""
+    config_file = write_config(tmp_path, {"OUTPUT_DIR": "./from-config", "TARGET_LANGUAGE": "Spanish"})
+
+    # Simulate argparse.parse_args() where the user did not pass --dir or --to-lang.
+    args = argparse.Namespace(dir=None, to_lang=None, model=None, force=None, verbose=None)
+    overrides = build_overrides(args)
+
+    settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides=overrides)
+
+    assert str(settings.output_dir) == "from-config"
+    assert settings.translation.target_language == "Spanish"
+    # force/verbose stay at their dataclass defaults since the flags were unset.
+    assert settings.force is False
+    assert settings.verbose is False
+
+
+def test_argparse_explicit_value_does_override_config_json(tmp_path: Path):
+    config_file = write_config(tmp_path, {"OUTPUT_DIR": "./from-config"})
+    args = argparse.Namespace(dir="./from-cli", force=True)
+
+    overrides = build_overrides(args)
+    settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides=overrides)
+
+    assert str(settings.output_dir) == "from-cli"
+    assert settings.force is True
+
+
+def test_legacy_flat_keys_still_resolve(tmp_path: Path):
+    """The exact shape of the user's live config.json today."""
+    config_file = write_config(
+        tmp_path,
+        {
+            "IMAP_SERVER": "imap.mail.me.com",
+            "USERNAME": "someone@example.com",
+            "PASSWORD": "",
+            "FOLDER": "Tom-Fiete/Tiete_RA",
+            "OUTPUT_DIR": "./Organized_Mailbox",
+            "TARGET_LANGUAGE": "German",
+        },
+    )
+    settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
+
+    assert settings.imap.server == "imap.mail.me.com"
+    assert settings.imap.username == "someone@example.com"
+    assert settings.imap.folder == "Tom-Fiete/Tiete_RA"
+    assert str(settings.output_dir) == "Organized_Mailbox"
+    assert settings.translation.target_language == "German"
+    # PASSWORD must never surface as a settings field.
+    assert not hasattr(settings, "password")
+    assert not hasattr(settings.imap, "password")
+
+
+def test_flat_legacy_keys_take_precedence_over_nested_form(tmp_path: Path):
+    config_file = write_config(
+        tmp_path,
+        {
+            "imap": {"server": "nested.example.com", "folder": "NestedFolder"},
+            "IMAP_SERVER": "flat.example.com",
+        },
+    )
+    settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
+
+    assert settings.imap.server == "flat.example.com"
+    # Nested-only key (no flat equivalent used) still applies.
+    assert settings.imap.folder == "NestedFolder"
+
+
+def test_nested_config_form_is_read_when_no_flat_key_present(tmp_path: Path):
+    config_file = write_config(
+        tmp_path,
+        {"llm": {"model": "llama3", "host": "http://example:1234"}, "output_dir": "./nested-out"},
+    )
+    settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
+
+    assert settings.llm.model == "llama3"
+    assert settings.llm.host == "http://example:1234"
+    assert str(settings.output_dir) == "nested-out"
+
+
+def test_settings_are_frozen(tmp_path: Path):
+    settings = PipelineSettings.resolve(config_file=tmp_path / "missing.json", env={}, overrides={})
+    with pytest.raises(Exception):
+        settings.force = True  # type: ignore[misc]
+
+
+def test_build_overrides_converts_lists_to_tuples_and_drops_none():
+    args = argparse.Namespace(files=["a.md", "b.md"], patterns=None, dir="./x")
+    overrides = build_overrides(args)
+
+    assert overrides["files"] == ("a.md", "b.md")
+    assert "patterns" not in overrides
+    assert overrides["output_dir"] == "./x"
+
+
+# --------------------------------------------------------------------------
+# Token-count shorthand: "16k" / "256k" in config.json, env, and CLI overrides
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (32768, 32768),
+        ("32768", 32768),
+        ("16k", 16384),
+        ("16K", 16384),
+        ("256k", 262144),
+        (" 8k ", 8192),
+        ("1m", 1048576),
+        ("1.5k", 1536),
+    ],
+)
+def test_parse_token_count_accepts_numbers_and_shorthand(value, expected):
+    assert parse_token_count(value) == expected
+
+
+@pytest.mark.parametrize("value", ["banana", "", "16kk", "-5", "0", True])
+def test_parse_token_count_rejects_nonsense(value):
+    with pytest.raises(ValueError):
+        parse_token_count(value)
+
+
+def test_parse_token_count_error_names_the_field():
+    with pytest.raises(ValueError, match="llm.num_ctx"):
+        parse_token_count("banana", name="llm.num_ctx")
+
+
+def test_num_ctx_shorthand_in_config_json(tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text(
+        json.dumps({"llm": {"model": "gemma4:12b", "num_ctx": "32k"}}), encoding="utf-8"
+    )
+    settings = PipelineSettings.resolve(config_file=config, env={}, overrides={})
+
+    assert settings.llm.model == "gemma4:12b"
+    assert settings.llm.num_ctx == 32768
+
+
+def test_num_ctx_shorthand_from_env_and_cli_override(tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"llm": {"num_ctx": "8k"}}), encoding="utf-8")
+
+    from_env = PipelineSettings.resolve(
+        config_file=config, env={"EMAIL_TO_DISK_LLM_NUM_CTX": "64k"}, overrides={}
+    )
+    assert from_env.llm.num_ctx == 65536
+
+    # CLI wins over both, and an unset flag (None) still cannot clobber them.
+    from_cli = PipelineSettings.resolve(
+        config_file=config,
+        env={"EMAIL_TO_DISK_LLM_NUM_CTX": "64k"},
+        overrides={"llm.num_ctx": "128k"},
+    )
+    assert from_cli.llm.num_ctx == 131072
+
+    unset = PipelineSettings.resolve(
+        config_file=config, env={}, overrides={"llm.num_ctx": None}
+    )
+    assert unset.llm.num_ctx == 8192
+
+
+def test_bad_num_ctx_in_config_is_reported_with_its_key(tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"llm": {"num_ctx": "lots"}}), encoding="utf-8")
+    with pytest.raises(ValueError, match="llm.num_ctx"):
+        PipelineSettings.resolve(config_file=config, env={}, overrides={})
+
+
+# --------------------------------------------------------------------------
+# Sampling fields: temperature / top_p / top_k / seed
+# --------------------------------------------------------------------------
+
+
+def test_sampling_fields_from_nested_config_json(tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text(
+        json.dumps({"llm": {"temperature": 0.3, "top_p": 0.9, "top_k": 40, "seed": 42}}),
+        encoding="utf-8",
+    )
+    settings = PipelineSettings.resolve(config_file=config, env={}, overrides={})
+
+    assert settings.llm.temperature == 0.3
+    assert settings.llm.top_p == 0.9
+    assert settings.llm.top_k == 40
+    assert settings.llm.seed == 42
+
+
+def test_sampling_fields_from_env(tmp_path):
+    missing_config = tmp_path / "does-not-exist.json"
+    env = {
+        "EMAIL_TO_DISK_LLM_TEMPERATURE": "0.5",
+        "EMAIL_TO_DISK_LLM_TOP_P": "0.8",
+        "EMAIL_TO_DISK_LLM_TOP_K": "20",
+        "EMAIL_TO_DISK_LLM_SEED": "7",
+    }
+    settings = PipelineSettings.resolve(config_file=missing_config, env=env, overrides={})
+
+    assert settings.llm.temperature == 0.5
+    assert settings.llm.top_p == 0.8
+    assert settings.llm.top_k == 20
+    assert settings.llm.seed == 7
+
+
+def test_sampling_fields_cli_override_wins_and_unset_does_not_clobber(tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"llm": {"temperature": 0.4, "seed": 99}}), encoding="utf-8")
+
+    # Simulate argparse: --temperature explicitly passed, --seed not passed (stays None).
+    args = argparse.Namespace(temperature=0.7, seed=None)
+    overrides = build_overrides(args)
+    assert "llm.seed" not in overrides  # unset flag never enters overrides
+
+    settings = PipelineSettings.resolve(config_file=config, env={}, overrides=overrides)
+
+    assert settings.llm.temperature == 0.7  # CLI wins
+    assert settings.llm.seed == 99  # unset CLI flag did not clobber config.json
+
+
+def test_sampling_fields_default_when_nothing_set(tmp_path):
+    missing_config = tmp_path / "does-not-exist.json"
+    settings = PipelineSettings.resolve(config_file=missing_config, env={}, overrides={})
+
+    assert settings.llm.temperature == 0.0
+    assert settings.llm.top_p == 1.0
+    assert settings.llm.top_k == 0
+    assert settings.llm.seed == 0
+
+
+@pytest.mark.parametrize("value,expected", [(0, 0.0), (0.5, 0.5), ("1.5", 1.5)])
+def test_parse_temperature_accepts_valid_values(value, expected):
+    assert parse_temperature(value) == expected
+
+
+@pytest.mark.parametrize("value", [-0.1, -1, True])
+def test_parse_temperature_rejects_negative_or_bool(value):
+    with pytest.raises(ValueError):
+        parse_temperature(value)
+
+
+def test_parse_temperature_error_names_the_field():
+    with pytest.raises(ValueError, match="llm.temperature"):
+        parse_temperature(-1, name="llm.temperature")
+
+
+@pytest.mark.parametrize("value,expected", [(0, 0.0), (0.5, 0.5), (1, 1.0)])
+def test_parse_top_p_accepts_values_in_range(value, expected):
+    assert parse_top_p(value) == expected
+
+
+@pytest.mark.parametrize("value", [-0.1, 1.1, 2, True])
+def test_parse_top_p_rejects_out_of_range_or_bool(value):
+    with pytest.raises(ValueError):
+        parse_top_p(value)
+
+
+def test_parse_top_p_error_names_the_field():
+    with pytest.raises(ValueError, match="llm.top_p"):
+        parse_top_p(1.5, name="llm.top_p")
+
+
+@pytest.mark.parametrize("value,expected", [(0, 0), (40, 40), ("64", 64)])
+def test_parse_top_k_accepts_valid_values(value, expected):
+    assert parse_top_k(value) == expected
+
+
+@pytest.mark.parametrize("value", [-1, -40, True])
+def test_parse_top_k_rejects_negative_or_bool(value):
+    with pytest.raises(ValueError):
+        parse_top_k(value)
+
+
+def test_parse_top_k_error_names_the_field():
+    with pytest.raises(ValueError, match="llm.top_k"):
+        parse_top_k(-1, name="llm.top_k")
+
+
+def test_parse_seed_accepts_none_and_ints():
+    assert parse_seed(None) is None
+    assert parse_seed(42) == 42
+    assert parse_seed("42") == 42
+
+
+def test_parse_seed_rejects_bool():
+    with pytest.raises(ValueError, match="llm.seed"):
+        parse_seed(True, name="llm.seed")
+
+
+def test_bad_temperature_in_config_is_reported_with_its_key(tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"llm": {"temperature": -1}}), encoding="utf-8")
+    with pytest.raises(ValueError, match="llm.temperature"):
+        PipelineSettings.resolve(config_file=config, env={}, overrides={})
+
+
+def test_bad_top_p_in_config_is_reported_with_its_key(tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"llm": {"top_p": 1.5}}), encoding="utf-8")
+    with pytest.raises(ValueError, match="llm.top_p"):
+        PipelineSettings.resolve(config_file=config, env={}, overrides={})
+
+
+def test_bad_top_k_in_config_is_reported_with_its_key(tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"llm": {"top_k": -5}}), encoding="utf-8")
+    with pytest.raises(ValueError, match="llm.top_k"):
+        PipelineSettings.resolve(config_file=config, env={}, overrides={})
+
+
+# --------------------------------------------------------------------------
+# Boolean env var parsing: allow-list of truthy values, fail-closed on anything
+# unrecognised (bug found in an audit of the LLM layer: a deny-list let
+# EMAIL_TO_DISK_LLM_ALLOW_REMOTE=off through as True).
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value", ["1", "true", "True", "TRUE", "yes", "on"])
+def test_allow_remote_env_truthy_values_enable_it(tmp_path, value):
+    missing_config = tmp_path / "does-not-exist.json"
+    settings = PipelineSettings.resolve(
+        config_file=missing_config, env={"EMAIL_TO_DISK_LLM_ALLOW_REMOTE": value}, overrides={}
+    )
+    assert settings.llm.allow_remote_providers is True
+
+
+@pytest.mark.parametrize("value", ["0", "false", "False", "no", "off"])
+def test_allow_remote_env_falsy_values_keep_it_disabled(tmp_path, value):
+    missing_config = tmp_path / "does-not-exist.json"
+    settings = PipelineSettings.resolve(
+        config_file=missing_config, env={"EMAIL_TO_DISK_LLM_ALLOW_REMOTE": value}, overrides={}
+    )
+    assert settings.llm.allow_remote_providers is False
+
+
+@pytest.mark.parametrize("value", ["off", "disabled", "nope", "never", "flase", "banana"])
+def test_allow_remote_env_unrecognised_values_fail_closed(tmp_path, value):
+    """The bug: any value outside the old deny-list used to enable remote providers.
+    Every unrecognised value must now resolve to False, the safe direction for
+    this flag, matching the privacy gate's own fail-closed posture."""
+    missing_config = tmp_path / "does-not-exist.json"
+    settings = PipelineSettings.resolve(
+        config_file=missing_config, env={"EMAIL_TO_DISK_LLM_ALLOW_REMOTE": value}, overrides={}
+    )
+    assert settings.llm.allow_remote_providers is False
+
+
+@pytest.mark.parametrize("value", ["1", "true", "yes", "on"])
+def test_use_ssl_env_truthy_values_enable_it(tmp_path, value):
+    missing_config = tmp_path / "does-not-exist.json"
+    settings = PipelineSettings.resolve(
+        config_file=missing_config, env={"EMAIL_TO_DISK_IMAP_USE_SSL": value}, overrides={}
+    )
+    assert settings.imap.use_ssl is True
+
+
+@pytest.mark.parametrize("value", ["0", "false", "no", "off"])
+def test_use_ssl_env_falsy_values_disable_it(tmp_path, value):
+    missing_config = tmp_path / "does-not-exist.json"
+    settings = PipelineSettings.resolve(
+        config_file=missing_config, env={"EMAIL_TO_DISK_IMAP_USE_SSL": value}, overrides={}
+    )
+    assert settings.imap.use_ssl is False
+
+
+@pytest.mark.parametrize("value", ["disabled", "nope", "banana"])
+def test_use_ssl_env_unrecognised_values_fail_closed_to_encrypted(tmp_path, value):
+    """Safe default for this flag is the opposite direction: stay encrypted."""
+    missing_config = tmp_path / "does-not-exist.json"
+    settings = PipelineSettings.resolve(
+        config_file=missing_config, env={"EMAIL_TO_DISK_IMAP_USE_SSL": value}, overrides={}
+    )
+    assert settings.imap.use_ssl is True
+
+
+# --------------------------------------------------------------------------
+# EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED uses the same fail-safe parsing.
+# Safe here means True: an unrecognised value keeps the hallucination filter on
+# rather than silently publishing records whose quote was never found.
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value", ["1", "true", "TRUE", "yes", "on"])
+def test_drop_unverified_env_truthy_values_enable_it(value):
+    settings = PipelineSettings.resolve(
+        config_file=None, env={"EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED": value}
+    )
+    assert settings.analysis.drop_unverified is True
+
+
+@pytest.mark.parametrize("value", ["0", "false", "FALSE", "no", "off"])
+def test_drop_unverified_env_falsy_values_disable_it(value):
+    settings = PipelineSettings.resolve(
+        config_file=None, env={"EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED": value}
+    )
+    assert settings.analysis.drop_unverified is False
+
+
+@pytest.mark.parametrize("value", ["disabled", "nope", "flase", "  ", "2", "off!"])
+def test_drop_unverified_env_unrecognised_values_keep_the_filter_on(value):
+    settings = PipelineSettings.resolve(
+        config_file=None, env={"EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED": value}
+    )
+    assert settings.analysis.drop_unverified is True

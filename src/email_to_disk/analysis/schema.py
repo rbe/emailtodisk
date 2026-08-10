@@ -1,0 +1,647 @@
+"""Typed analysis records plus the JSON Schema handed to the model.
+
+Design
+------
+The model is never asked to *write a timeline*. It is asked to emit typed
+records; the timeline is rendered deterministically in ``render.py``. That
+split is what makes the output filterable, dedupable, verifiable against the
+source text, and re-renderable without a single LLM call.
+
+Two schemas live here, deliberately next to the dataclasses they describe:
+
+``ANALYSIS_JSON_SCHEMA``
+    The *storage* contract - the full shape of ``analysis.json``.
+
+``EXTRACTION_JSON_SCHEMA``
+    The *model-facing* contract, passed to
+    ``BaseLLMProvider.generate_structured(..., schema=...)`` so Ollama's
+    sampling is constrained to valid JSON. It is a strict subset: it omits
+    everything the pipeline knows for itself (uid, subject, timestamps, model
+    name) and everything only verification may set (``verified``).
+
+Drift between the hand-written schemas and the dataclasses is not a review
+problem, it is an import-time error: ``_assert_schemas_in_sync()`` runs at the
+bottom of this module and compares field names both ways.
+
+Vocabulary is deliberately domain-neutral. ``EventKind`` is a small fixed enum
+- a controlled vocabulary is what makes filtering, dedupe, and constrained
+decoding reliable - with ``OTHER`` plus a free-text ``subtype`` as the escape
+hatch that keeps it general.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, fields, is_dataclass
+from enum import Enum
+from typing import Any
+
+SCHEMA_VERSION = 2
+
+
+class EventKind(str, Enum):
+    """Fixed, generic, domain-neutral event vocabulary."""
+
+    APPOINTMENT = "appointment"
+    DEADLINE = "deadline"
+    PAYMENT = "payment"
+    DECISION = "decision"
+    REQUEST = "request"
+    COMMITMENT = "commitment"
+    STATEMENT = "statement"
+    OTHER = "other"
+
+    @classmethod
+    def coerce(cls, value: Any) -> "EventKind":
+        """Best-effort parse; anything unrecognised becomes OTHER rather than raising."""
+        if isinstance(value, cls):
+            return value
+        text = str(value or "").strip().lower()
+        for member in cls:
+            if member.value == text:
+                return member
+        return cls.OTHER
+
+
+class DatePrecision(str, Enum):
+    DAY = "day"
+    MONTH = "month"
+    YEAR = "year"
+    UNKNOWN = "unknown"
+
+    @classmethod
+    def coerce(cls, value: Any) -> str:
+        text = str(value or "").strip().lower()
+        for member in cls:
+            if member.value == text:
+                return member.value
+        return cls.UNKNOWN.value
+
+
+class ParticipantRole(str, Enum):
+    SENDER = "sender"
+    RECIPIENT = "recipient"
+    MENTIONED = "mentioned"
+
+    @classmethod
+    def coerce(cls, value: Any) -> str:
+        text = str(value or "").strip().lower()
+        for member in cls:
+            if member.value == text:
+                return member.value
+        return cls.MENTIONED.value
+
+
+@dataclass(frozen=True)
+class SourceRef:
+    """Where a claim came from, and the verbatim span that supports it.
+
+    ``file`` is a filename *inside the email folder* (``message_body.txt``,
+    ``report.pdf.md``, ...), never an absolute path - the mailbox has to stay
+    movable. ``quote`` must appear in that file; ``verify.py`` enforces it.
+    """
+
+    file: str
+    quote: str
+
+
+@dataclass(frozen=True)
+class Event:
+    date: str | None  # ISO 8601, possibly partial: "2024-07"
+    precision: str  # day | month | year | unknown
+    kind: EventKind
+    subtype: str  # free text, only meaningful when kind is OTHER
+    description: str
+    actors: tuple[str, ...]
+    source: SourceRef
+    confidence: float
+    # Set by verify.py. Since schema 2 an unverified record is *stored* with
+    # verified=False rather than discarded, and filtered at render time - so
+    # nothing the model produced is lost to an expensive re-run.
+    verified: bool = True
+    # Why verification failed: "" when verified, else quote | missing-source |
+    # confidence.
+    verification_reason: str = ""
+
+
+@dataclass(frozen=True)
+class Participant:
+    name: str
+    address: str
+    role: str  # sender | recipient | mentioned
+
+
+@dataclass(frozen=True)
+class ActionItem:
+    description: str
+    owner: str
+    due: str | None
+    source: SourceRef
+    verified: bool = True
+    verification_reason: str = ""
+
+
+@dataclass(frozen=True)
+class VerificationSummary:
+    """Counts from the quote-verification pass, stored alongside the records.
+
+    Kept on the artifact rather than only printed, so drop rate is queryable
+    across a whole mailbox afterwards instead of scrolling past in a log.
+
+    ``legacy`` marks a summary reconstructed by migration from a schema-1 file,
+    where unverified records had already been discarded: its counts describe
+    only the survivors and understate what the model actually produced.
+    """
+
+    total: int = 0
+    verified: int = 0
+    unverified: int = 0
+    low_confidence: int = 0
+    missing_sources: tuple[str, ...] = ()
+    legacy: bool = False
+
+    @property
+    def drop_rate(self) -> float:
+        if self.total == 0:
+            return 0.0
+        return (self.unverified + self.low_confidence) / self.total
+
+
+@dataclass(frozen=True)
+class EmailAnalysis:
+    """One message's analysis - the whole content of its ``analysis.json``."""
+
+    schema_version: int
+    message_uid: str
+    sent_at: str
+    subject: str
+    language: str  # detected source language of the message
+    participants: tuple[Participant, ...]
+    gist: str  # 1-2 sentences (or, for the prose strategy, the whole report)
+    events: tuple[Event, ...]
+    action_items: tuple[ActionItem, ...]
+    model: str  # which model produced this, for reproducibility
+    generated_at: str
+    # Which Analyzer produced this. Rendering needs it (the prose strategy has
+    # no typed records to render, so its summary is emitted verbatim) and it
+    # belongs with `model` as reproducibility metadata anyway.
+    strategy: str = "structured"
+    # Mailbox-relative folder name, so the timeline can point back at a message
+    # without the renderer needing filesystem access.
+    folder: str = ""
+    verification: VerificationSummary = field(default_factory=VerificationSummary)
+
+
+# ---------------------------------------------------------------------------
+# Serialisation
+# ---------------------------------------------------------------------------
+
+
+def source_ref_to_dict(ref: SourceRef) -> dict[str, Any]:
+    return {"file": ref.file, "quote": ref.quote}
+
+
+def source_ref_from_dict(data: Any) -> SourceRef:
+    data = data if isinstance(data, dict) else {}
+    return SourceRef(file=str(data.get("file", "")), quote=str(data.get("quote", "")))
+
+
+def event_to_dict(event: Event) -> dict[str, Any]:
+    return {
+        "date": event.date,
+        "precision": event.precision,
+        "kind": event.kind.value,
+        "subtype": event.subtype,
+        "description": event.description,
+        "actors": list(event.actors),
+        "source": source_ref_to_dict(event.source),
+        "confidence": float(event.confidence),
+        "verified": bool(event.verified),
+        "verification_reason": str(event.verification_reason),
+    }
+
+
+def event_from_dict(data: Any) -> Event:
+    data = data if isinstance(data, dict) else {}
+    raw_date = data.get("date")
+    actors = data.get("actors")
+    return Event(
+        date=str(raw_date) if raw_date not in (None, "") else None,
+        precision=DatePrecision.coerce(data.get("precision")),
+        kind=EventKind.coerce(data.get("kind")),
+        subtype=str(data.get("subtype", "") or ""),
+        description=str(data.get("description", "") or ""),
+        actors=tuple(str(a) for a in actors) if isinstance(actors, list) else (),
+        source=source_ref_from_dict(data.get("source")),
+        confidence=_as_float(data.get("confidence")),
+        verified=bool(data.get("verified", True)),
+        verification_reason=str(data.get("verification_reason", "") or ""),
+    )
+
+
+def participant_to_dict(participant: Participant) -> dict[str, Any]:
+    return {
+        "name": participant.name,
+        "address": participant.address,
+        "role": participant.role,
+    }
+
+
+def participant_from_dict(data: Any) -> Participant:
+    data = data if isinstance(data, dict) else {}
+    return Participant(
+        name=str(data.get("name", "") or ""),
+        address=str(data.get("address", "") or ""),
+        role=ParticipantRole.coerce(data.get("role")),
+    )
+
+
+def action_item_to_dict(item: ActionItem) -> dict[str, Any]:
+    return {
+        "description": item.description,
+        "owner": item.owner,
+        "due": item.due,
+        "source": source_ref_to_dict(item.source),
+        "verified": bool(item.verified),
+        "verification_reason": str(item.verification_reason),
+    }
+
+
+def action_item_from_dict(data: Any) -> ActionItem:
+    data = data if isinstance(data, dict) else {}
+    due = data.get("due")
+    return ActionItem(
+        description=str(data.get("description", "") or ""),
+        owner=str(data.get("owner", "") or ""),
+        due=str(due) if due not in (None, "") else None,
+        source=source_ref_from_dict(data.get("source")),
+        verified=bool(data.get("verified", True)),
+        verification_reason=str(data.get("verification_reason", "") or ""),
+    )
+
+
+def verification_to_dict(summary: VerificationSummary) -> dict[str, Any]:
+    return {
+        "total": int(summary.total),
+        "verified": int(summary.verified),
+        "unverified": int(summary.unverified),
+        "low_confidence": int(summary.low_confidence),
+        "missing_sources": list(summary.missing_sources),
+        "legacy": bool(summary.legacy),
+    }
+
+
+def verification_from_dict(data: Any) -> VerificationSummary:
+    data = data if isinstance(data, dict) else {}
+    sources = data.get("missing_sources")
+    return VerificationSummary(
+        total=int(data.get("total", 0) or 0),
+        verified=int(data.get("verified", 0) or 0),
+        unverified=int(data.get("unverified", 0) or 0),
+        low_confidence=int(data.get("low_confidence", 0) or 0),
+        missing_sources=tuple(str(x) for x in sources) if isinstance(sources, list) else (),
+        legacy=bool(data.get("legacy", False)),
+    )
+
+
+def analysis_to_dict(analysis: EmailAnalysis) -> dict[str, Any]:
+    return {
+        "schema_version": int(analysis.schema_version),
+        "message_uid": analysis.message_uid,
+        "sent_at": analysis.sent_at,
+        "subject": analysis.subject,
+        "language": analysis.language,
+        "participants": [participant_to_dict(p) for p in analysis.participants],
+        "gist": analysis.gist,
+        "events": [event_to_dict(e) for e in analysis.events],
+        "action_items": [action_item_to_dict(a) for a in analysis.action_items],
+        "model": analysis.model,
+        "generated_at": analysis.generated_at,
+        "strategy": analysis.strategy,
+        "folder": analysis.folder,
+        "verification": verification_to_dict(analysis.verification),
+    }
+
+
+def analysis_from_dict(data: Any) -> EmailAnalysis:
+    data = data if isinstance(data, dict) else {}
+    participants = data.get("participants")
+    events = data.get("events")
+    action_items = data.get("action_items")
+    return EmailAnalysis(
+        schema_version=int(data.get("schema_version", SCHEMA_VERSION)),
+        message_uid=str(data.get("message_uid", "") or ""),
+        sent_at=str(data.get("sent_at", "") or ""),
+        subject=str(data.get("subject", "") or ""),
+        language=str(data.get("language", "") or ""),
+        participants=tuple(participant_from_dict(p) for p in participants)
+        if isinstance(participants, list)
+        else (),
+        gist=str(data.get("gist", "") or ""),
+        events=tuple(event_from_dict(e) for e in events) if isinstance(events, list) else (),
+        action_items=tuple(action_item_from_dict(a) for a in action_items)
+        if isinstance(action_items, list)
+        else (),
+        model=str(data.get("model", "") or ""),
+        generated_at=str(data.get("generated_at", "") or ""),
+        strategy=str(data.get("strategy", "structured") or "structured"),
+        folder=str(data.get("folder", "") or ""),
+        verification=verification_from_dict(data.get("verification")),
+    )
+
+
+def _as_float(value: Any, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+# ---------------------------------------------------------------------------
+# JSON Schema
+# ---------------------------------------------------------------------------
+
+_SOURCE_REF_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "file": {
+            "type": "string",
+            "description": "Filename inside the email folder that the quote comes from.",
+        },
+        "quote": {
+            "type": "string",
+            "description": "Verbatim span from that file, copied exactly, in the source language.",
+        },
+    },
+    "required": ["file", "quote"],
+}
+
+_EVENT_PROPERTIES: dict[str, Any] = {
+    "date": {
+        "type": ["string", "null"],
+        "description": "ISO 8601 date, possibly partial (2024-07-15, 2024-07, 2024), or null.",
+    },
+    "precision": {"type": "string", "enum": [m.value for m in DatePrecision]},
+    "kind": {"type": "string", "enum": [m.value for m in EventKind]},
+    "subtype": {
+        "type": "string",
+        "description": "Free-text refinement; only meaningful when kind is 'other'.",
+    },
+    "description": {"type": "string"},
+    "actors": {"type": "array", "items": {"type": "string"}},
+    "source": _SOURCE_REF_SCHEMA,
+    "confidence": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+}
+
+_ACTION_ITEM_PROPERTIES: dict[str, Any] = {
+    "description": {"type": "string"},
+    "owner": {"type": "string"},
+    "due": {"type": ["string", "null"]},
+    "source": _SOURCE_REF_SCHEMA,
+}
+
+_PARTICIPANT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string"},
+        "address": {"type": "string"},
+        "role": {"type": "string", "enum": [m.value for m in ParticipantRole]},
+    },
+    "required": ["name", "address", "role"],
+}
+
+_VERIFIED_PROPERTY: dict[str, Any] = {
+    "type": "boolean",
+    "description": "False when verify.py could not find the quote in the named source file.",
+}
+
+_VERIFICATION_REASON_PROPERTY: dict[str, Any] = {
+    "type": "string",
+    "enum": ["", "quote", "missing-source", "confidence"],
+    "description": "Empty when verified; otherwise why the record failed verification.",
+}
+
+_VERIFICATION_SUMMARY_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "total": {"type": "integer"},
+        "verified": {"type": "integer"},
+        "unverified": {"type": "integer"},
+        "low_confidence": {"type": "integer"},
+        "missing_sources": {"type": "array", "items": {"type": "string"}},
+        "legacy": {"type": "boolean"},
+    },
+    "required": [
+        "total",
+        "verified",
+        "unverified",
+        "low_confidence",
+        "missing_sources",
+        "legacy",
+    ],
+}
+
+# The model-facing contract. Passed to generate_structured(schema=...) so
+# sampling is constrained: "the model returned prose instead of JSON" stops
+# being a failure mode. Everything the pipeline already knows is left out.
+EXTRACTION_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "language": {
+            "type": "string",
+            "description": "Detected language of the source text, e.g. 'German', 'English'.",
+        },
+        "gist": {"type": "string", "description": "One or two sentences, in the source language."},
+        "participants": {"type": "array", "items": _PARTICIPANT_SCHEMA},
+        "events": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": _EVENT_PROPERTIES,
+                "required": sorted(_EVENT_PROPERTIES),
+            },
+        },
+        "action_items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": _ACTION_ITEM_PROPERTIES,
+                "required": sorted(_ACTION_ITEM_PROPERTIES),
+            },
+        },
+    },
+    "required": ["language", "gist", "participants", "events", "action_items"],
+}
+
+# The storage contract: the full shape of analysis.json.
+ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "schema_version": {"type": "integer"},
+        "message_uid": {"type": "string"},
+        "sent_at": {"type": "string"},
+        "subject": {"type": "string"},
+        "language": {"type": "string"},
+        "participants": {"type": "array", "items": _PARTICIPANT_SCHEMA},
+        "gist": {"type": "string"},
+        "events": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    **_EVENT_PROPERTIES,
+                    "verified": _VERIFIED_PROPERTY,
+                    "verification_reason": _VERIFICATION_REASON_PROPERTY,
+                },
+                "required": sorted([*_EVENT_PROPERTIES, "verified", "verification_reason"]),
+            },
+        },
+        "action_items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    **_ACTION_ITEM_PROPERTIES,
+                    "verified": _VERIFIED_PROPERTY,
+                    "verification_reason": _VERIFICATION_REASON_PROPERTY,
+                },
+                "required": sorted([*_ACTION_ITEM_PROPERTIES, "verified", "verification_reason"]),
+            },
+        },
+        "model": {"type": "string"},
+        "generated_at": {"type": "string"},
+        "strategy": {"type": "string"},
+        "folder": {"type": "string"},
+        "verification": _VERIFICATION_SUMMARY_SCHEMA,
+    },
+    "required": [
+        "schema_version",
+        "message_uid",
+        "sent_at",
+        "subject",
+        "language",
+        "participants",
+        "gist",
+        "events",
+        "action_items",
+        "model",
+        "generated_at",
+        "strategy",
+        "folder",
+        "verification",
+    ],
+}
+
+
+# ---------------------------------------------------------------------------
+# A small JSON Schema validator
+# ---------------------------------------------------------------------------
+#
+# Deliberately dependency-free: this project ships no jsonschema dependency and
+# only needs the subset it actually writes above (type / properties / required
+# / items / enum). Returns a list of human-readable problems, empty when valid.
+
+
+_TYPE_CHECKS = {
+    "object": lambda v: isinstance(v, dict),
+    "array": lambda v: isinstance(v, list),
+    "string": lambda v: isinstance(v, str),
+    "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+    "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
+    "boolean": lambda v: isinstance(v, bool),
+    "null": lambda v: v is None,
+}
+
+
+def validate_against_schema(instance: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
+    """Validate ``instance`` against the subset of JSON Schema used in this module."""
+    errors: list[str] = []
+
+    expected = schema.get("type")
+    if expected is not None:
+        allowed = [expected] if isinstance(expected, str) else list(expected)
+        if not any(_TYPE_CHECKS.get(t, lambda _v: True)(instance) for t in allowed):
+            errors.append(f"{path}: expected type {allowed}, got {type(instance).__name__}")
+            return errors
+
+    if "enum" in schema and instance not in schema["enum"]:
+        errors.append(f"{path}: {instance!r} is not one of {schema['enum']}")
+
+    if isinstance(instance, dict):
+        properties = schema.get("properties", {})
+        for name in schema.get("required", []):
+            if name not in instance:
+                errors.append(f"{path}: missing required property {name!r}")
+        for name, value in instance.items():
+            if name in properties:
+                errors.extend(validate_against_schema(value, properties[name], f"{path}.{name}"))
+            elif schema.get("additionalProperties") is False:
+                errors.append(f"{path}: unexpected property {name!r}")
+
+    if isinstance(instance, list) and "items" in schema:
+        for index, item in enumerate(instance):
+            errors.extend(validate_against_schema(item, schema["items"], f"{path}[{index}]"))
+
+    return errors
+
+
+# ---------------------------------------------------------------------------
+# Drift guard
+# ---------------------------------------------------------------------------
+
+
+def _field_names(cls: type) -> set[str]:
+    assert is_dataclass(cls)
+    return {f.name for f in fields(cls)}
+
+
+def _schema_property_names(schema: dict[str, Any]) -> set[str]:
+    return set(schema.get("properties", {}))
+
+
+def _assert_schemas_in_sync() -> None:
+    """Fail at import time if a dataclass and its JSON Schema have drifted apart.
+
+    Hand-written schemas are clearer than reflectively derived ones, but only
+    if "clearer" cannot quietly become "wrong". Storage schemas must match
+    their dataclass exactly; the model-facing extraction schema must be a
+    subset (it omits fields the pipeline fills in itself).
+    """
+    storage_pairs = [
+        (EmailAnalysis, ANALYSIS_JSON_SCHEMA),
+        (Participant, _PARTICIPANT_SCHEMA),
+        (SourceRef, _SOURCE_REF_SCHEMA),
+        (VerificationSummary, _VERIFICATION_SUMMARY_SCHEMA),
+        (Event, ANALYSIS_JSON_SCHEMA["properties"]["events"]["items"]),
+        (ActionItem, ANALYSIS_JSON_SCHEMA["properties"]["action_items"]["items"]),
+    ]
+    for cls, schema in storage_pairs:
+        expected = _field_names(cls)
+        actual = _schema_property_names(schema)
+        if expected != actual:
+            raise AssertionError(
+                f"JSON Schema for {cls.__name__} has drifted from the dataclass: "
+                f"missing {sorted(expected - actual)}, extra {sorted(actual - expected)}"
+            )
+
+    extraction_pairs = [
+        (Event, EXTRACTION_JSON_SCHEMA["properties"]["events"]["items"]),
+        (ActionItem, EXTRACTION_JSON_SCHEMA["properties"]["action_items"]["items"]),
+        (Participant, EXTRACTION_JSON_SCHEMA["properties"]["participants"]["items"]),
+    ]
+    for cls, schema in extraction_pairs:
+        extra = _schema_property_names(schema) - _field_names(cls)
+        if extra:
+            raise AssertionError(
+                f"Extraction schema for {cls.__name__} has properties the dataclass "
+                f"does not define: {sorted(extra)}"
+            )
+
+    top_level_extra = _schema_property_names(EXTRACTION_JSON_SCHEMA) - _field_names(EmailAnalysis)
+    if top_level_extra:
+        raise AssertionError(
+            f"Extraction schema has top-level properties EmailAnalysis does not define: "
+            f"{sorted(top_level_extra)}"
+        )
+
+
+_assert_schemas_in_sync()

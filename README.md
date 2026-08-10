@@ -1,0 +1,182 @@
+# EmailToDisk
+
+A general-purpose, **fully local** pipeline that exports an IMAP mailbox to disk,
+extracts the text of every attachment, and turns the result into verifiable typed
+records and a chronological timeline.
+
+Nothing leaves the machine. Inference runs against Ollama on localhost, and the
+provider layer refuses by construction to send message content anywhere else —
+including a non-loopback Ollama host — unless you explicitly opt in.
+
+## Pipeline
+
+```
+export  →  convert  →  summarize  →  render        (translate is opt-in)
+```
+
+| stage | what it does | output |
+|---|---|---|
+| `export` | UID-based incremental IMAP download | `YYYY-MM/<date>_<time>_<subject>_<uid>/` with `email.eml`, `message_body.txt`, `message_body.html`, `export_metadata.json`, attachments |
+| `convert` | registry-driven text extraction | `<attachment>.<ext>.md` sidecars, `conversion_history.json` |
+| `summarize` | typed fact extraction via a local LLM | `analysis.json` per email |
+| `render` | pure, deterministic rendering — **no LLM calls** | `email_summary.md`, `MASTER_TIMELINE.md` |
+| `translate` | translate Markdown to another language | `*_<Language>.md` |
+
+## Quick start
+
+```bash
+make setup
+```
+
+Create `config.json` (`make config` writes a template):
+
+```json
+{
+  "IMAP_SERVER": "imap.example.com",
+  "USERNAME": "you@example.com",
+  "FOLDER": "INBOX",
+  "OUTPUT_DIR": "./Mailbox_vN",
+  "TARGET_LANGUAGE": "German",
+  "llm": {
+    "model": "gemma4:12b",
+    "num_ctx": "16k"
+  }
+}
+```
+
+Token counts accept the usual shorthand — `"16k"` is 16384, `"256k"` is 262144 —
+or a plain integer. The same applies to `--num-ctx 32k` and
+`EMAIL_TO_DISK_LLM_NUM_CTX`.
+
+Store the password in the macOS Keychain — never in the config file:
+
+```bash
+uv run email-pipeline secrets --set
+```
+
+Then run the pipeline, or `uv run email-pipeline` with no arguments for an
+interactive menu:
+
+```bash
+uv run email-pipeline all
+```
+
+## Commands
+
+```
+all         export -> convert -> summarize (translate excluded: it doubles LLM cost)
+export      download mail via IMAP
+convert     extract attachments to Markdown
+summarize   analyze emails into analysis.json and build the timeline
+render      rebuild summaries and MASTER_TIMELINE.md from analysis.json, no LLM
+translate   translate Markdown exports
+stats       attachment extraction statistics
+secrets     manage the Keychain-stored IMAP password
+```
+
+Adding a command means one entry in `cli.COMMANDS` — the argparse subparsers and
+the interactive menu are both generated from that single registry.
+
+## Design notes
+
+**Incremental export.** Fetching is by UID, not sequence number, so folder names
+stay meaningful across runs and a re-run downloads only what is new. State lives in
+`export_state.json` (guarded by `UIDVALIDITY`) and is written after every message,
+so an interrupted export resumes rather than restarting.
+
+**Extraction is a registry.** PDF (MarkItDown with a Tesseract OCR fallback for
+scanned documents), Word, Excel, PowerPoint, HTML, CSV, plain text, and images.
+Adding a format is one `register(...)` call. Sidecars *append* `.md`
+(`report.pdf` → `report.pdf.md`) so two attachments sharing a stem cannot collide,
+and pipeline outputs are excluded from discovery by construction.
+
+**Analysis emits typed records, not prose.** The model returns `Event`,
+`ActionItem`, and `Participant` records under a JSON Schema that constrains Ollama's
+sampling, so "the model wrote prose instead of JSON" stops being a failure mode.
+Every record carries a verbatim quote from a named source file; after generation,
+code checks the quote actually occurs there and flags the ones that don't. That is a
+cheap mechanical hallucination filter, and it is the reason to prefer this over
+free-text summarization when a small local model is doing the reading. The drop rate
+is reported per email *and stored in the file* — a high rate means the model or the
+prompt is wrong.
+
+Failing records are **kept on disk** with `verified: false` and a reason, and hidden
+at render time rather than deleted. Local inference is expensive, so the artifact
+keeps everything the model produced and presentation decides what to show — which
+makes the call reversible for free:
+
+```bash
+uv run email-pipeline render --include-unverified
+```
+
+Extraction always happens in the **source** language, because quotes have to stay
+verbatim to be checkable. Translation is a separate pass.
+
+Large documents are chunked on natural boundaries within a budget derived from the
+model's context window, then map-reduced with a merge that dedupes *records* —
+which is a real operation, unlike merging prose summaries.
+
+`num_ctx` is therefore a quality setting, not just a speed one: every chunk
+boundary is a place where a fact spanning it can be lost or double-counted. A
+120k-character document needs about 5 chunks at `8k`, 3 at `16k`, and exactly one
+at `32k` — where the merge step disappears entirely. Raise it as far as your RAM
+allows.
+
+Set `--strategy prose` to fall back to the original free-text summarizer.
+
+**`analysis.json` is a versioned artifact, not a cache.** It carries a
+`schema_version` (currently 2) and a migration table, because re-extracting a large
+mailbox is hours of local inference. Schema 1 files migrate automatically; their
+verification counts are marked `legacy` because that version discarded failing
+records, so its counts describe only the survivors. Rendering is a pure function over those files, so the
+timeline can be regenerated, re-sorted, or filtered by event kind at any time
+without touching the model:
+
+```bash
+uv run email-pipeline render --kinds payment deadline
+```
+
+## Configuration
+
+Layered, later wins: **built-in defaults → `config.json` → environment → CLI flags**.
+Every CLI flag defaults to `None` and unset flags are dropped before merging, so
+passing no flag never silently overrides `config.json`.
+
+Environment: `IMAP_SERVER`, `IMAP_USER`, `IMAP_FOLDER`, `IMAP_OUTPUT_DIR`,
+`TARGET_LANGUAGE`, plus `EMAIL_TO_DISK_*` for newer settings
+(`EMAIL_TO_DISK_LLM_MODEL`, `EMAIL_TO_DISK_LLM_HOST`, `EMAIL_TO_DISK_OCR_LANG`,
+`EMAIL_TO_DISK_ANALYSIS_STRATEGY`, …).
+
+The IMAP password is never a settings field, never printed, and never written to
+any file the pipeline produces. It is read lazily at connect time from the Keychain,
+falling back to `IMAP_PASS` and then an interactive prompt. A plaintext `PASSWORD`
+left in `config.json` triggers a one-time offer to move it into the Keychain.
+
+## Requirements
+
+Python ≥ 3.10, [uv](https://docs.astral.sh/uv/), and for the full feature set:
+
+```bash
+brew install ollama tesseract tesseract-lang poppler
+ollama pull gemma4:12b
+```
+
+`make check-deps` verifies these. A preflight check confirms Ollama is reachable and
+the model is present before a batch starts, so a typo in the model name fails in the
+first second rather than on message 200.
+
+## Development
+
+```bash
+make testdata      # build a synthetic mailbox in .testdata/
+uv run pytest -q
+```
+
+Tests run against a deterministic, seeded synthetic mailbox generated in code
+(`tests/fixtures/`) covering HTML-only messages, RFC 2047 encoded subjects,
+non-UTF-8 charsets, missing dates, filename collisions, scanned vs. text-layer PDFs,
+and a 100k+ character document. No test contacts the network, IMAP, Ollama, or the
+Keychain.
+
+Never point the pipeline at a real mailbox during development — that is what
+`.testdata/` is for.

@@ -1,0 +1,183 @@
+"""Batch driver for the analysis stage.
+
+Two entry points:
+
+``process_mailbox_timeline``
+    Analyse every message that has no stored analysis yet, verify the records,
+    write one ``analysis.json`` and one ``email_summary.md`` per message, and
+    write ``MASTER_TIMELINE.md`` **once, after the loop**. The predecessor
+    rewrote the whole timeline file inside the loop - an O(n^2) full-file
+    rewrite per email - so progress is now reported with a counter line
+    instead. A crash mid-run leaves every completed ``analysis.json`` on disk,
+    so a re-run resumes cheaply rather than paying for the inference again.
+
+``render_mailbox``
+    Rebuild every rendered artifact from the stored ``analysis.json`` files
+    with **no LLM calls at all**. That is the concrete payoff of extracting
+    typed records instead of prose.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from email_to_disk.analysis import store
+from email_to_disk.analysis.analyzers import get_analyzer
+from email_to_disk.analysis.render import render_email_summary, render_master_timeline
+from email_to_disk.analysis.schema import EmailAnalysis, EventKind
+from email_to_disk.analysis.verify import summary_line, verify_analysis
+from email_to_disk.llm import create_provider
+from email_to_disk.settings import PipelineSettings
+from email_to_disk.storage import EmailContext, MailboxStorage
+
+
+def _translation_languages(settings: PipelineSettings) -> tuple[str, ...]:
+    return tuple(
+        lang
+        for lang in (settings.translation.target_language, settings.translation.source_language)
+        if lang
+    )
+
+
+def _include_unverified(settings: PipelineSettings) -> bool:
+    """drop_unverified is now a *rendering* choice: everything is stored either way."""
+    return not settings.analysis.drop_unverified
+
+
+def _write_rendered(email_dir: Path, analysis: EmailAnalysis, *, include_unverified: bool) -> None:
+    MailboxStorage.write_email_summary(
+        email_dir, render_email_summary(analysis, include_unverified=include_unverified)
+    )
+
+
+def process_mailbox_timeline(settings: PipelineSettings) -> None:
+    """Analyze every exported email, then write the master timeline once."""
+    storage = MailboxStorage(settings.output_dir)
+    email_dirs = storage.list_email_dirs()
+    languages = _translation_languages(settings)
+
+    try:
+        analyzer = get_analyzer(settings.analysis.strategy)
+    except ValueError as e:
+        print(f"❌ {e}")
+        return
+
+    print(
+        f"Found {len(email_dirs)} email folders. Analyzing with"
+        f" {settings.llm.provider} ({settings.llm.model}),"
+        f" strategy '{analyzer.name}'...\n"
+    )
+
+    llm = create_provider(settings.llm)
+    try:
+        llm.check_health()
+    except RuntimeError as e:
+        print(f"❌ Preflight check failed, aborting before processing any email: {e}")
+        return
+
+    analyses: list[EmailAnalysis] = []
+    analyzed = reused = failed = skipped = 0
+
+    for idx, email_dir in enumerate(email_dirs, 1):
+        ctx = storage.load_email_context(email_dir, translation_languages=languages)
+        if ctx is None:
+            continue
+
+        # Checked even under --force: the user asked for a re-analysis, not for
+        # an unreadable artifact to be destroyed. An analysis.json that exists
+        # but cannot be read is left exactly where it is.
+        existing, writable = store.load_for_update(email_dir)
+        if not writable:
+            print(f"⏭️  Leaving {ctx.folder_name[:60]} untouched: its analysis.json could not be read.")
+            skipped += 1
+            continue
+
+        if existing is not None and not settings.force:
+            analyses.append(existing)
+            reused += 1
+            continue
+
+        print(f"[{idx}/{len(email_dirs)}] Analyzing: {ctx.folder_name[:60]}...")
+        analysis = _analyze_one(ctx, llm, settings, analyzer)
+        if analysis is None:
+            failed += 1
+            continue
+
+        analyses.append(analysis)
+        analyzed += 1
+
+    storage.write_master_timeline(
+        render_master_timeline(analyses, include_unverified=_include_unverified(settings))
+    )
+    skipped_note = f", {skipped} skipped (unreadable analysis.json)" if skipped else ""
+    print(
+        f"\nFinished. {analyzed} analyzed, {reused} reused from analysis.json,"
+        f" {failed} failed{skipped_note}."
+        f" MASTER_TIMELINE.md written with {len(analyses)} message(s)."
+    )
+
+
+def _analyze_one(
+    ctx: EmailContext,
+    llm,
+    settings: PipelineSettings,
+    analyzer,
+) -> EmailAnalysis | None:
+    """Analyze, verify, and persist one email. Returns None if the model call failed."""
+    try:
+        analysis = analyzer.analyze(ctx, llm, settings)
+    except Exception as e:
+        print(f"❌ Error processing {ctx.folder_name}: {e}")
+        return None
+
+    analysis = verify_analysis(
+        analysis,
+        ctx.source_documents(),
+        min_confidence=settings.analysis.min_confidence,
+        fuzzy_threshold=settings.analysis.fuzzy_threshold,
+    )
+    report = analysis.verification
+    if report.total:
+        marker = "⚠️ " if report.drop_rate > 0.5 else "   "
+        print(f"{marker}verification: {summary_line(report)}")
+
+    # Persist before rendering: analysis.json is the artifact that makes a
+    # re-run cheap, and it must exist even if rendering somehow fails.
+    store.save(ctx.folder_path, analysis)
+    _write_rendered(ctx.folder_path, analysis, include_unverified=_include_unverified(settings))
+    return analysis
+
+
+def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -> int:
+    """Rebuild summaries and the master timeline from stored analyses. No LLM calls.
+
+    Returns the number of analyses rendered.
+    """
+    storage = MailboxStorage(settings.output_dir)
+    include_unverified = _include_unverified(settings)
+    email_dirs = storage.list_email_dirs()
+
+    analyses: list[EmailAnalysis] = []
+    for email_dir in email_dirs:
+        analysis = store.load_quietly(email_dir)
+        if analysis is None:
+            continue
+        analyses.append(analysis)
+        _write_rendered(email_dir, analysis, include_unverified=include_unverified)
+
+    if not analyses:
+        print(
+            "No analysis.json files found - nothing to render."
+            " Run 'summarize' first to produce them."
+        )
+        return 0
+
+    wanted: list[EventKind] | None = [EventKind.coerce(k) for k in kinds] if kinds else None
+    timeline = storage.write_master_timeline(
+        render_master_timeline(analyses, kinds=wanted, include_unverified=include_unverified)
+    )
+    print(
+        f"Rendered {len(analyses)} email summary file(s) and {timeline.name}"
+        f" from stored analyses, without calling the model."
+    )
+    return len(analyses)
