@@ -6,54 +6,11 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 4 · Fixed: 7 · Closed, not observed: 1 · **Total: 12**
+**In this file:** Open: 3 · Fixed: 8 · Closed, not observed: 1 · **Total: 12**
 
 ---
 
 ## Open
-
-### High
-
-#### 38. The `kind` vocabulary is not being used: 90% of events are `other` and `statement` is never emitted
-
-**Severity:** High · **Location:** `src/email_to_disk/analysis/schema.py:384` (`"kind": {"type": "string", "enum": [m.value for m in EventKind]}` — a bare enum, no per-value descriptions), `analysis/analyzers/structured.py:72-73` (`SYSTEM_PROMPT` rule 4, the only instruction about the vocabulary anywhere), `analysis/schema.py:41-62` (`EventKind`)
-
-Measured over the owner's most recent completed run, 419 analysed messages and 1025 extracted events:
-
-```
-other         921   (89.9%)
-decision       48
-appointment    27
-request        14
-payment        11
-deadline        2
-commitment      2
-statement       0
-```
-
-Nine out of ten events carry the escape hatch, and one member of the vocabulary has never been emitted at all. `schema.py`'s own module docstring states the design intent this violates: "``EventKind`` is a small fixed enum - a controlled vocabulary is what makes filtering, dedupe, and constrained decoding reliable - with ``OTHER`` plus a free-text ``subtype`` as the escape hatch that keeps it general." An escape hatch taken 90% of the time is not an escape hatch; it is the default.
-
-**Cause, verified by reading both sites.** The model is told what `other` is for and nothing else about the vocabulary. The JSON schema exposes `kind` as a bare enum — a list of eight strings with no `description` on the property and no per-value descriptions, in a file where neighbouring properties *do* carry descriptions (`date`: "ISO 8601 date, possibly partial…"; `subtype`: "Free-text refinement; only meaningful when kind is 'other'."). The single instruction about the vocabulary is rule 4 of `SYSTEM_PROMPT`, quoted verbatim:
-
-> 4. Use the fixed 'kind' vocabulary. Use 'other' with a short free-text 'subtype' only when nothing else fits.
-
-That sentence names exactly one member and explains exactly one member. `appointment`, `deadline`, `payment`, `decision`, `request`, `commitment` and `statement` are never defined, never exemplified, and never distinguished from one another anywhere the model can see. Constrained decoding guarantees the emitted string is a *valid* enum member; it does not make it a *considered* one. Given eight labels of which one is documented and defined, the model takes the one documented path — which is the behaviour observed.
-
-Note this is not a verification failure and does not show up in the drop rate: these events are correctly quoted and largely verified. The record is right about *what happened*; it is uninformative about *what sort of thing happened*.
-
-**Consequences.**
-
-- **`render --kinds` becomes nearly useless.** The filter exists to answer "show me only the payments and deadlines" (`cli.py:257-260`, `render.py:334-346`, `_normalise_kinds` at `:418`). Across the whole corpus that query returns **13 events out of 1025**. A user who runs it and sees almost nothing will reasonably conclude the mailbox contains almost no payments or deadlines, which is the confident-incompleteness failure this project keeps designing against.
-- **The merge/dedupe key loses discriminating power.** `_event_key` (`analyzers/structured.py:155-180`) is `(date, precision, kind, subtype, normalised description, source file, quote)`. When `kind` is effectively constant it contributes nothing, so the key is one field narrower than it looks. Entry 22 widened this key precisely because a too-narrow key destroyed records silently; the quote is still in the key so nothing is being destroyed today, but the margin is thinner than the design assumes.
-
-**Proposed fix, not yet decided.** Two parts, both cheap:
-
-- **Per-value descriptions in the schema**, so the definitions actually reach the model. JSON Schema's `oneOf`-with-`const`-and-`description` form carries a description per enum value, unlike a bare `enum` list. This is where the fix belongs: it travels with the constrained-decoding contract rather than depending on the model reading a prose rule.
-- **Prompt wording that does not single out `other`.** Rule 4 currently reads as a rule *about* `other`. It should describe the vocabulary as a whole and treat `other` as the last resort it was designed to be.
-
-**Open question: does the vocabulary itself need extending?** Answerable from data already on disk, with no re-inference: tabulate the `subtype` values on the 921 existing `other` events. A *clustered* distribution — a few hundred events sharing a handful of subtypes — means real event kinds are missing from the enum and should be added. A *scattered* one means the enum is adequate and better definitions alone will fix the distribution. Do this before changing the enum; adding members to a vocabulary the model already cannot navigate would make the problem worse.
-
-**This is a strong argument for [feature 7](../features/07-externalise-prompts-and-templates.md).** Improving the wording above currently means editing a Python string constant in `analyzers/structured.py`, re-running inference over the corpus, and having no record on `analysis.json` of which wording produced which analysis. That is precisely the iteration loop feature 7's externalised prompts and `prompt_version` fingerprint exist to make survivable — and the fingerprint is decided to cover the JSON schema as well as the prompt text, which matters here because the primary half of this fix is a schema change, not a prose change.
 
 ### Medium
 
@@ -167,6 +124,77 @@ Current source (`analysis/verify.py`) ranks candidate anchors by **rarity** in t
 ```
 
 Same near-miss quote, same verdict regardless of document length. Probe: `probe-analysis/p4_anchor_budget.py`, `p4b_anchor_budget.py` (adapted).
+
+#### 38. The `kind` vocabulary is not being used: 90% of events are `other` and `statement` is never emitted
+
+**Severity:** High (was) · **Status:** Fixed, measured in a controlled experiment (single month, 40 messages, same corpus and model before/after — `gemma4:12b`, temperature 0, seed 0, `num_ctx` 32768) · **Location:** `src/email_to_disk/analysis/schema.py:384` (`"kind": {"type": "string", "enum": [m.value for m in EventKind]}` — a bare enum, no per-value descriptions), `analysis/analyzers/structured.py:72-73` (`SYSTEM_PROMPT` rule 4, the only instruction about the vocabulary anywhere), `analysis/schema.py:41-62` (`EventKind`)
+
+Measured over the owner's most recent completed run at the time this entry was filed, 419 analysed messages and 1025 extracted events:
+
+```
+other         921   (89.9%)
+decision       48
+appointment    27
+request        14
+payment        11
+deadline        2
+commitment      2
+statement       0
+```
+
+Nine out of ten events carried the escape hatch, and one member of the vocabulary was never emitted at all. `schema.py`'s own module docstring states the design intent this violated: "``EventKind`` is a small fixed enum - a controlled vocabulary is what makes filtering, dedupe, and constrained decoding reliable - with ``OTHER`` plus a free-text ``subtype`` as the escape hatch that keeps it general." An escape hatch taken 90% of the time is not an escape hatch; it is the default.
+
+**Cause, verified by reading both sites.** The model was told what `other` is for and nothing else about the vocabulary. The JSON schema exposed `kind` as a bare enum — a list of eight strings with no `description` on the property and no per-value descriptions, in a file where neighbouring properties *do* carry descriptions (`date`: "ISO 8601 date, possibly partial…"; `subtype`: "Free-text refinement; only meaningful when kind is 'other'."). The single instruction about the vocabulary was rule 4 of `SYSTEM_PROMPT`, quoted verbatim:
+
+> 4. Use the fixed 'kind' vocabulary. Use 'other' with a short free-text 'subtype' only when nothing else fits.
+
+That sentence named exactly one member and explained exactly one member. Given eight labels of which one was documented and defined, the model took the one documented path — which was the behaviour observed. Note this was never a verification failure and never showed up in the drop rate: these events were correctly quoted and largely verified. The record was right about *what happened*; it was uninformative about *what sort of thing happened*.
+
+**Fix and outcome, measured.** A controlled single-month experiment (40 messages) tested giving the
+model per-value definitions for the vocabulary — the schema/prompt change proposed above — against
+a baseline from the same corpus and model:
+
+| | baseline | after |
+|---|---|---|
+| events | 116 | 191 |
+| `other` | 97 (84%) | 5 (2.6%) |
+| distinct `other` subtypes | 77 | 5 |
+| appointment | 4 | 20 |
+| statement | 0 | 78 |
+| messages at 100% drop rate | — | 0 |
+
+The fix worked, and it answers the entry's own open question about whether the vocabulary needed
+extending: the baseline's 77 distinct `other` subtypes were scattered, not clustered, so the enum
+was adequate all along — the fix was definitions, not more members. The 5 surviving `other` events
+after the fix each occur exactly once, which is the escape hatch behaving as designed, not as a
+default.
+
+Two predictions made in advance were wrong, and are recorded because they are informative, not
+because they flatter the fix:
+
+- The event count was expected to fall (mislabelled events collapsing into fewer, more accurate
+  ones). It rose 65% instead (116 → 191). The vocabulary's absence had been suppressing extraction
+  outright, not merely misfiling it — a model with no definition of `statement` or `appointment`
+  was declining to extract cases that fit neither label it understood, not silently mislabelling
+  them as `other`.
+- The verification rate was expected to hold flat (the fix touches classification, not quoting).
+  It fell from 85% to 77% instead. `statement` and `decision` — the two kinds the fix newly
+  unlocked in volume — are also the two hardest to quote verbatim (see the near-miss/fabrication
+  breakdown in [feature 3](../features/03-graded-verification-outcome.md)), so extracting more of
+  them cost verification rate. That is a real trade, not a wash.
+
+**Caveat on comparing to the 11.4% mean per-message drop rate reported in
+[feature 15](../features/15-report-command.md).** That figure was measured by the pre-entry-20
+fuzzy verifier (entry 20, above), which accepted altered amounts and flipped negations as verified.
+It is not a valid baseline for the 23% drop rate above (77% verified), which was measured by the
+strict verifier entry 20 replaced it with. A higher drop rate against a stricter test is a better
+result, not a regression — comparing the two figures directly would credit the old number with
+accuracy it got from leniency, not from the model.
+
+This closes the entry's cause and its open question. What it leaves open is downstream: the fix
+increased the unverified count in absolute terms (45 of 191 events), concentrated in `decision` and
+`statement`, which is the subject of [feature 3](../features/03-graded-verification-outcome.md)'s
+graded-outcome proposal.
 
 ### Medium
 

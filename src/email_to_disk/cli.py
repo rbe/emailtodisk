@@ -10,6 +10,7 @@ from email_to_disk.secrets import KeychainSecretProvider, SERVICE_NAME, migrate_
 from email_to_disk.settings import DEFAULT_CONFIG_FILE, PipelineSettings, build_overrides
 from email_to_disk.storage import MailboxStorage
 from email_to_disk.timeline_summarizer import process_mailbox_timeline, render_mailbox
+from email_to_disk.analysis.pipeline import reverify_mailbox
 from email_to_disk.translator import translate_markdown_exports
 
 
@@ -33,6 +34,15 @@ def run_render(settings: PipelineSettings, args: argparse.Namespace | None = Non
     """
     kinds = list(getattr(args, "kinds", None) or []) if args is not None else []
     render_mailbox(settings, kinds=kinds or None)
+
+
+def run_reverify(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """Re-check stored records against their sources. Makes no LLM calls.
+
+    Verification is pure, so improving it should not cost another pass of the
+    model over the whole archive.
+    """
+    reverify_mailbox(settings)
 
 
 def run_translate(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -107,6 +117,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("summarize", "Step 3: analyze emails and build MASTER_TIMELINE.md", run_summarize),
     Command("render", "Rebuild summaries and MASTER_TIMELINE.md from analysis.json (no LLM calls)", run_render),
     Command("report", "Report on stored analysis.json files: coverage, verification, event mix (no LLM calls, writes nothing)", run_report),
+    Command("reverify", "Re-check stored records against their sources (no LLM calls)", run_reverify),
     Command("translate", "Translate Markdown exports to another language (not part of 'all')", run_translate),
     Command("stats", "Show attachment extraction statistics history", run_stats),
     Command("secrets", "Manage the stored IMAP password in the macOS Keychain", run_secrets),

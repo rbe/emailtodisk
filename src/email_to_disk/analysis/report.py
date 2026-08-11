@@ -31,6 +31,8 @@ import statistics
 from typing import Any
 
 from email_to_disk.analysis import store
+from email_to_disk.analysis.schema import VerificationGrade, grade_for
+from email_to_disk.settings import AnalysisSettings
 from email_to_disk.analysis.schema import EmailAnalysis, EventKind
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.storage import BODY_FILENAME, MailboxStorage
@@ -66,6 +68,7 @@ class ReportData:
 
     records_total: int = 0
     records_verified: int = 0
+    grade_counts: Counter = field(default_factory=Counter)
     # One entry per message that had at least one record to verify - messages
     # with none are excluded here (they are already visible as
     # messages_zero_events) so they cannot masquerade as a perfect 0% score.
@@ -121,7 +124,11 @@ def _source_kind(filename: str) -> str:
     return "attachment (no extension)"
 
 
-def build_report(email_dirs: list[Path]) -> ReportData:
+def build_report(
+    email_dirs: list[Path],
+    *,
+    near_miss_threshold: float = AnalysisSettings().near_miss_threshold,
+) -> ReportData:
     """Fold every message folder's stored analysis into aggregate counts.
 
     Existence and readability are checked directly via ``store.analysis_path``
@@ -142,12 +149,12 @@ def build_report(email_dirs: list[Path]) -> ReportData:
             data.messages_unreadable += 1
             continue
         data.messages_with_analysis += 1
-        _fold_analysis(data, analysis)
+        _fold_analysis(data, analysis, near_miss_threshold)
 
     return data
 
 
-def _fold_analysis(data: ReportData, analysis: EmailAnalysis) -> None:
+def _fold_analysis(data: ReportData, analysis: EmailAnalysis, near_miss_threshold: float) -> None:
     if not analysis.events:
         data.messages_zero_events += 1
 
@@ -156,6 +163,11 @@ def _fold_analysis(data: ReportData, analysis: EmailAnalysis) -> None:
     data.records_verified += summary.verified
     if summary.total > 0:
         data.drop_rates.append(summary.drop_rate)
+
+    for record in (*analysis.events, *analysis.action_items):
+        data.grade_counts[
+            grade_for(record.verified, record.overlap, near_miss_threshold).value
+        ] += 1
 
     for event in analysis.events:
         data.kind_counts[event.kind.value] += 1
@@ -243,6 +255,7 @@ def render_text(data: ReportData) -> str:
             lines.append(f"  mean per-message drop rate:   {mean_rate:5.1f}%")
             lines.append(f"  median per-message drop rate: {median_rate:5.1f}%")
             lines.append("Drop-rate distribution:")
+        if data.drop_rates:
             hist = drop_rate_histogram(data.drop_rates)
             total_msgs = len(data.drop_rates)
             for label, _pred in DROP_RATE_BUCKETS:
@@ -251,6 +264,14 @@ def render_text(data: ReportData) -> str:
                 lines.append(
                     f"  {label:<8}{count:>6}  ({_pct(count, total_msgs):5.1f}%)  {bar}"
                 )
+
+    total_graded = sum(data.grade_counts.values())
+    if total_graded:
+        lines.append("Grades (a failing record is not one thing):")
+        for grade in VerificationGrade:
+            n = data.grade_counts.get(grade.value, 0)
+            lines.append(f"  {grade.value:<14}{n:>6}  ({100 * n / total_graded:>5.1f}%)")
+        lines.append("  (an unmeasured overlap grades unsupported until 'reverify' runs)")
 
     lines += ["", "Event kinds", "-" * 60]
     total_events = sum(data.kind_counts.values())

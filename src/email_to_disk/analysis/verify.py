@@ -55,6 +55,7 @@ from email_to_disk.analysis.schema import (
     ActionItem,
     EmailAnalysis,
     Event,
+    SourceRef,
     VerificationSummary,
 )
 
@@ -94,6 +95,25 @@ def normalise_for_matching(text: str) -> str:
     most common harmless difference between a quote and its source.
     """
     return normalise_whitespace(unicodedata.normalize("NFC", text or "")).casefold()
+
+
+def quote_overlap(quote: str, source_text: str) -> float:
+    """Longest contiguous run of ``quote`` present in ``source_text``, as a fraction.
+
+    Measures *how far* a failing quote is from its source, which the boolean
+    verdict cannot express: 0.9 is a paraphrase, 0.2 is an invention. Uses the
+    same normalisation as matching so the two agree, and the longest single
+    block rather than a sum of scattered ones - words lifted from different
+    sentences and stitched together must not score highly.
+    """
+    needle = normalise_for_matching(quote)
+    haystack = normalise_for_matching(source_text)
+    if not needle or not haystack:
+        return 0.0
+    match = SequenceMatcher(None, needle, haystack, autojunk=False).find_longest_match(
+        0, len(needle), 0, len(haystack)
+    )
+    return match.size / len(needle)
 
 
 def quote_occurs(quote: str, source_text: str, *, fuzzy_threshold: float = DEFAULT_FUZZY_THRESHOLD) -> bool:
@@ -286,23 +306,27 @@ def verify_analysis(
             ok, reason = False, "confidence"
         if ok:
             verified += 1
-            checked_events.append(replace(event, verified=True, verification_reason=""))
+            checked_events.append(replace(event, verified=True, verification_reason="", overlap=1.0))
             continue
         if reason == "confidence":
             low_confidence += 1
         else:
             unverified += 1
-        checked_events.append(replace(event, verified=False, verification_reason=reason))
+        checked_events.append(
+            replace(event, verified=False, verification_reason=reason, overlap=_overlap_for(event.source, sources))
+        )
 
     for item in analysis.action_items:
         total += 1
         ok, reason = _check(item.source.file, item.source.quote, sources, fuzzy_threshold, missing)
         if ok:
             verified += 1
-            checked_items.append(replace(item, verified=True, verification_reason=""))
+            checked_items.append(replace(item, verified=True, verification_reason="", overlap=1.0))
             continue
         unverified += 1
-        checked_items.append(replace(item, verified=False, verification_reason=reason))
+        checked_items.append(
+            replace(item, verified=False, verification_reason=reason, overlap=_overlap_for(item.source, sources))
+        )
 
     summary = VerificationSummary(
         total=total,
@@ -317,6 +341,14 @@ def verify_analysis(
         action_items=tuple(checked_items),
         verification=summary,
     )
+
+
+def _overlap_for(source: SourceRef, sources: dict[str, str]) -> float:
+    """How much of a failing record's quote is in the file it cited."""
+    text = sources.get(source.file)
+    if text is None:
+        return 0.0
+    return quote_overlap(source.quote, text)
 
 
 def _check(

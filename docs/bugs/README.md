@@ -26,7 +26,7 @@ not the number.
 |---|---|---|---|---|---|---|
 | Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 3 | 0 | 7 | 0 | **10** |
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 3 | 0 | 1 | 0 | **4** |
-| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 4 | 0 | 7 | 1 | **12** |
+| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 3 | 0 | 8 | 1 | **12** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 2 | 1 | 2 | 0 | **5** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 3 | 0 | 1 | 0 | **4** |
 | Translator | [`translator.md`](translator.md) | 3 | 0 | 0 | 0 | **3** |
@@ -35,9 +35,9 @@ not the number.
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 2 | 5 | 7 | 4 | **18** |
+| **Open** | 2 | 4 | 7 | 4 | **17** |
 | **Partially fixed** | 0 | 1 | 0 | 0 | **1** |
-| **Fixed** | 7 | 5 | 4 | 2 | **18** |
+| **Fixed** | 7 | 6 | 4 | 2 | **19** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Total** | 9 | 11 | 12 | 6 | **38** |
 
@@ -64,11 +64,19 @@ forward.
 events) moved two entries.** [Entry 36](analysis.md) is **Closed, not observed**: it predicted
 that German `dd.mm.yyyy` dates would hollow out the timeline, and the run measured 1014 of 1025
 dates as parseable ISO, 1 unparseable and 10 missing. Nothing was changed to achieve that — see
-the status note under the summary table. [Entry 38](analysis.md) is **new and Open (High)**: 921
-of those 1025 events (90%) are classified `other` and `statement` is never emitted once, because
-the JSON schema exposes `kind` as a bare enum with no per-value descriptions and the only prompt
-instruction about the vocabulary explains `other` and nothing else. It is the first entry filed
+the status note under the summary table. [Entry 38](analysis.md) was opened **High**: 921
+of those 1025 events (90%) were classified `other` and `statement` was never emitted once, because
+the JSON schema exposed `kind` as a bare enum with no per-value descriptions and the only prompt
+instruction about the vocabulary explained `other` and nothing else. It was the first entry filed
 from production measurement rather than from a probe script.
+
+**Since then, entry 38 moved to Fixed.** A controlled single-month experiment (40 messages, same
+model and corpus before/after) measured the effect of giving the model per-value definitions for
+the vocabulary: `other` fell from 84% to 2.6% of events, and `statement` — previously never
+emitted — became the second most common kind. Two predictions made in advance were wrong (event
+count rose rather than fell; verification rate fell rather than held flat), which is recorded in
+the entry rather than smoothed over. See [`analysis.md`](analysis.md) for the full before/after
+table.
 
 ## Recurring patterns
 

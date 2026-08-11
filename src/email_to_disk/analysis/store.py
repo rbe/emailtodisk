@@ -23,6 +23,7 @@ from typing import Any
 
 from email_to_disk.analysis.schema import (
     SCHEMA_VERSION,
+    UNMEASURED_OVERLAP,
     EmailAnalysis,
     analysis_from_dict,
     analysis_to_dict,
@@ -135,6 +136,34 @@ def _migrate_1_to_2(data: dict[str, Any]) -> dict[str, Any]:
             "legacy": True,
         },
     )
+    return upgraded
+
+
+@register_migration(2)
+def _migrate_2_to_3(data: dict[str, Any]) -> dict[str, Any]:
+    """Version 2 -> 3: records carry the measured overlap behind their verdict.
+
+    The measurement needs the source files, which a migration does not have -
+    it is handed a dict. So a verified record gets a full overlap (its quote
+    was found) and a failing one is marked unmeasured, which grades as
+    UNSUPPORTED: provisional, and wrong in the safe direction. Run `reverify`
+    to measure them properly; it needs no model.
+    """
+    upgraded = dict(data)
+    upgraded["schema_version"] = 3
+    for key in ("events", "action_items"):
+        records = upgraded.get(key)
+        if not isinstance(records, list):
+            continue
+        migrated = []
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            record = dict(record)
+            if "overlap" not in record:
+                record["overlap"] = 1.0 if bool(record.get("verified", True)) else UNMEASURED_OVERLAP
+            migrated.append(record)
+        upgraded[key] = migrated
     return upgraded
 
 

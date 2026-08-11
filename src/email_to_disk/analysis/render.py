@@ -25,7 +25,19 @@ import datetime
 import re
 from collections.abc import Iterable, Sequence
 
-from email_to_disk.analysis.schema import ActionItem, EmailAnalysis, Event, EventKind
+from email_to_disk.analysis.schema import (
+    ActionItem,
+    EmailAnalysis,
+    Event,
+    EventKind,
+    VerificationGrade,
+    grade_for,
+)
+from email_to_disk.settings import AnalysisSettings
+
+# Rendering is a pure function and callable without settings, so it carries the
+# project default rather than requiring one to be threaded to every call site.
+DEFAULT_NEAR_MISS_THRESHOLD = AnalysisSettings().near_miss_threshold
 
 MASTER_TIMELINE_TITLE = "Master Communication Timeline"
 
@@ -215,7 +227,19 @@ def _date_bits(value: str | None) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def format_event(event: Event, *, show_date: bool = True) -> str:
+def _grade_caveat(verified: bool, overlap: float, near_miss_threshold: float) -> str:
+    """The visible mark on a record that did not verify, if any."""
+    grade = grade_for(verified, overlap, near_miss_threshold)
+    if grade is VerificationGrade.VERIFIED:
+        return ""
+    if grade is VerificationGrade.NEAR_MISS:
+        return " — ⚠️ paraphrased, not found verbatim"
+    return " — ⚠️ unverified"
+
+
+def format_event(
+    event: Event, *, show_date: bool = True, near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD
+) -> str:
     """One event as a Markdown bullet."""
     label = event.kind.value
     if event.kind is EventKind.OTHER and event.subtype:
@@ -228,8 +252,7 @@ def format_event(event: Event, *, show_date: bool = True) -> str:
     line = f"- {' '.join(bits)}"
     if event.actors:
         line += f" — {', '.join(_escaped(actor) for actor in event.actors)}"
-    if not event.verified:
-        line += " — ⚠️ unverified"
+    line += _grade_caveat(event.verified, event.overlap, near_miss_threshold)
     line += f"\n  - source: {_code_span(event.source.file)} — \"{_truncate(event.source.quote)}\""
     return line
 
@@ -247,7 +270,12 @@ def format_action_item(item: ActionItem) -> str:
     return line
 
 
-def render_email_summary(analysis: EmailAnalysis, *, include_unverified: bool = False) -> str:
+def render_email_summary(
+    analysis: EmailAnalysis,
+    *,
+    include_unverified: bool = False,
+    near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
+) -> str:
     """The human-readable ``email_summary.md`` for one message.
 
     The prose strategy has no typed records - its whole report *is* the gist -
@@ -290,8 +318,15 @@ def render_email_summary(analysis: EmailAnalysis, *, include_unverified: bool = 
         lines.append("_None recorded._")
     lines.append("")
 
-    events = [e for e in analysis.events if include_unverified or e.verified]
-    items = [a for a in analysis.action_items if include_unverified or a.verified]
+    def shown(record) -> bool:
+        if include_unverified:
+            return True
+        # A near-miss is grounded but paraphrased: worth showing, marked.
+        # Only an unsupported record stays hidden.
+        return grade_for(record.verified, record.overlap, near_miss_threshold) is not VerificationGrade.UNSUPPORTED
+
+    events = [e for e in analysis.events if shown(e)]
+    items = [a for a in analysis.action_items if shown(a)]
 
     lines.append("## Events")
     lines.append("")
@@ -334,6 +369,7 @@ def render_master_timeline(
     kinds: Iterable[EventKind | str] | None = None,
     *,
     include_unverified: bool = False,
+    near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
 ) -> str:
     """``MASTER_TIMELINE.md``: every event across every message, date-ordered.
 
@@ -349,7 +385,9 @@ def render_master_timeline(
     undated: list[tuple[EmailAnalysis, Event]] = []
     for analysis in analyses:
         for event in analysis.events:
-            if not include_unverified and not event.verified:
+            if not include_unverified and grade_for(
+                event.verified, event.overlap, near_miss_threshold
+            ) is VerificationGrade.UNSUPPORTED:
                 continue
             if wanted is not None and event.kind not in wanted:
                 continue

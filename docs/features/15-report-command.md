@@ -59,6 +59,17 @@ find out — and has to know that `--report` is safe while the rest of `render` 
 name keeps "does this touch my mailbox?" answerable from the command itself, and costs one entry
 in `cli.COMMANDS`.
 
+**Observed use: a repeatable benchmark.** [Bug 38](../bugs/analysis.md) used `report --json` over a
+fixed single month (40 messages) to measure the effect of one change — per-value definitions for
+the `kind` vocabulary — against a baseline from the same corpus and the same model (`gemma4:12b`,
+temperature 0, seed 0, `num_ctx` 32768), compared on `other` share, verification rate, and (via a
+separate quote-overlap pass) fabrication rate. The discipline that made the result trustworthy:
+change one variable at a time, keep a baseline copy of `analysis.json` before re-running, and state
+predictions before measuring — both of bug 38's predictions turned out wrong, which is only
+informative because they were written down first. The same discipline is how a model swap, not
+just a prompt change, should be evaluated: fix the corpus and the prompt, change only the model,
+and diff the same axes.
+
 **Open question.** Terminal-only, or does it write a Markdown report into the mailbox? A written
 report is diffable across runs — genuinely useful for "did the prompt change help?" — but it is
 another generated `.md` inside the tree, which is the exact ambiguity

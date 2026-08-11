@@ -19,12 +19,18 @@ Two entry points:
 
 from __future__ import annotations
 
+from collections import Counter
 from pathlib import Path
 
 from email_to_disk.analysis import store
 from email_to_disk.analysis.analyzers import get_analyzer
 from email_to_disk.analysis.render import render_email_summary, render_master_timeline
-from email_to_disk.analysis.schema import EmailAnalysis, EventKind
+from email_to_disk.analysis.schema import (
+    EmailAnalysis,
+    EventKind,
+    VerificationGrade,
+    grade_for,
+)
 from email_to_disk.analysis.verify import summary_line, verify_analysis
 from email_to_disk.llm import create_provider
 from email_to_disk.settings import PipelineSettings
@@ -146,6 +152,68 @@ def _analyze_one(
     store.save(ctx.folder_path, analysis)
     _write_rendered(ctx.folder_path, analysis, include_unverified=_include_unverified(settings))
     return analysis
+
+
+def reverify_mailbox(settings: PipelineSettings) -> int:
+    """Re-run verification over stored analyses against the source files. No LLM calls.
+
+    Verification is a pure function of the stored records and the documents
+    already on disk, so improving it must not cost another pass of the model.
+    This is what lets a verifier change reach an existing archive in seconds
+    rather than hours - the same reasoning that keeps rendering pure, one
+    layer up.
+
+    Only verification fields are rewritten. Nothing the model produced -
+    descriptions, dates, quotes, kinds - is touched.
+
+    Returns the number of analyses rewritten.
+    """
+    storage = MailboxStorage(settings.output_dir)
+    threshold = settings.analysis.near_miss_threshold
+    languages = _translation_languages(settings)
+
+    rewritten = unchanged = skipped = 0
+    before: Counter[str] = Counter()
+    after: Counter[str] = Counter()
+
+    for email_dir in storage.list_email_dirs():
+        analysis = store.load_quietly(email_dir)
+        if analysis is None:
+            continue
+        ctx = storage.load_email_context(email_dir, translation_languages=languages)
+        if ctx is None:
+            print(f"   skipping {email_dir.name[:50]}: its source documents are gone")
+            skipped += 1
+            continue
+
+        for record in (*analysis.events, *analysis.action_items):
+            before[grade_for(record.verified, record.overlap, threshold).value] += 1
+
+        checked = verify_analysis(
+            analysis,
+            ctx.source_documents(),
+            min_confidence=settings.analysis.min_confidence,
+            fuzzy_threshold=settings.analysis.fuzzy_threshold,
+        )
+        for record in (*checked.events, *checked.action_items):
+            after[grade_for(record.verified, record.overlap, threshold).value] += 1
+
+        if checked == analysis:
+            unchanged += 1
+            continue
+        store.save(email_dir, checked)
+        rewritten += 1
+
+    if not before:
+        print("No stored analyses found - nothing to re-verify.")
+        return 0
+
+    print(f"\nRe-verified without calling the model. {rewritten} file(s) rewritten, "
+          f"{unchanged} already current, {skipped} skipped.")
+    print(f"{'grade':<14}{'before':>8}{'after':>8}")
+    for grade in VerificationGrade:
+        print(f"{grade.value:<14}{before.get(grade.value, 0):>8}{after.get(grade.value, 0):>8}")
+    return rewritten
 
 
 def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -> int:

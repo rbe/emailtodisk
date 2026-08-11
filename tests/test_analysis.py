@@ -24,7 +24,10 @@ from email_to_disk.analysis.schema import (
     EventKind,
     Participant,
     SourceRef,
+    UNMEASURED_OVERLAP,
+    VerificationGrade,
     _assert_schemas_in_sync,
+    grade_for,
     analysis_from_dict,
     analysis_to_dict,
     validate_against_schema,
@@ -748,3 +751,101 @@ def test_migrated_flagged_record_keeps_its_unverified_status(tmp_path: Path):
     assert migrated.events[0].verification_reason == "quote"
     assert migrated.verification.unverified == 1
     assert migrated.verification.verified == 1
+
+
+# ---------------------------------------------------------------------------
+# Schema 3: the measured overlap behind a failing verdict
+# ---------------------------------------------------------------------------
+#
+# Grading partitions the records that already failed. The `verified` gate is
+# the project's trust boundary and must be bit-for-bit what it was: a feature
+# about presentation must not reopen the hole that once accepted altered
+# amounts and dates.
+
+
+SOURCE = "Die Zahlung erfolgt am 1. Februar. Bitte pruefe die Rechnung 4711 heute."
+
+
+def _event(quote: str, confidence: float = 0.9) -> Event:
+    return Event(
+        date=None, precision="unknown", kind=EventKind.STATEMENT, subtype="",
+        description="x", actors=(), source=SourceRef(file=BODY, quote=quote),
+        confidence=confidence,
+    )
+
+
+VARIANTS = [
+    SOURCE,                                            # verbatim
+    "Die Zahlung\n  erfolgt am 1. Februar.",           # reflowed
+    "die zahlung erfolgt am 1. februar.",              # case
+    "Die Zahlung erfolgt am 2. Februar.",              # altered digit
+    "Die Zahlung erfolgt am 1. Maerz.",                # altered word
+    "Die Zahlung erfolgt nicht am 1. Februar.",        # inserted negation
+    "Rechnung heute",                                  # stitched
+    "Etwas voellig anderes steht hier geschrieben.",   # unrelated
+    "",                                                # empty
+]
+
+
+def test_grading_does_not_change_which_records_verify():
+    """The property: the set that passes is identical to the boolean-era set."""
+    for quote in VARIANTS:
+        analysis = make_analysis(events=(_event(quote),), action_items=())
+        checked = verify_analysis(analysis, {BODY: SOURCE})
+        # quote_occurs is the gate; grading must agree with it exactly.
+        expected = quote_occurs(quote, SOURCE) if quote else False
+        assert checked.events[0].verified is expected, quote
+
+
+def test_every_record_gets_exactly_one_grade():
+    for quote in VARIANTS:
+        checked = verify_analysis(make_analysis(events=(_event(quote),), action_items=()), {BODY: SOURCE})
+        e = checked.events[0]
+        grade = grade_for(e.verified, e.overlap, 0.8)
+        assert grade in set(VerificationGrade)
+        assert (grade is VerificationGrade.VERIFIED) == e.verified
+
+
+def test_a_paraphrase_grades_near_miss_and_an_invention_does_not():
+    near = verify_analysis(
+        make_analysis(events=(_event("Die Zahlung erfolgt am 1. Februar heute."),), action_items=()),
+        {BODY: SOURCE},
+    ).events[0]
+    far = verify_analysis(
+        make_analysis(events=(_event("Etwas voellig anderes steht hier geschrieben."),), action_items=()),
+        {BODY: SOURCE},
+    ).events[0]
+
+    assert not near.verified and not far.verified
+    assert near.overlap > far.overlap
+    assert grade_for(near.verified, near.overlap, 0.8) is VerificationGrade.NEAR_MISS
+    assert grade_for(far.verified, far.overlap, 0.8) is VerificationGrade.UNSUPPORTED
+
+
+def test_the_threshold_is_the_only_thing_that_moves_the_near_miss_boundary():
+    checked = verify_analysis(
+        make_analysis(events=(_event("Die Zahlung erfolgt am 1. Februar heute."),), action_items=()),
+        {BODY: SOURCE},
+    ).events[0]
+    assert grade_for(checked.verified, checked.overlap, 0.0) is VerificationGrade.NEAR_MISS
+    assert grade_for(checked.verified, checked.overlap, 1.01) is VerificationGrade.UNSUPPORTED
+
+
+def test_an_unmeasured_overlap_grades_unsupported_not_near_miss():
+    # What a migrated schema-2 file looks like until reverify measures it.
+    assert grade_for(False, UNMEASURED_OVERLAP, 0.8) is VerificationGrade.UNSUPPORTED
+
+
+def test_schema_2_file_migrates_with_provisional_overlaps(tmp_path: Path):
+    payload = analysis_to_dict(make_analysis())
+    payload["schema_version"] = 2
+    for record in (*payload["events"], *payload["action_items"]):
+        del record["overlap"]
+    payload["events"][0]["verified"] = False
+    (tmp_path / "analysis.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    migrated = store.load(tmp_path)
+
+    assert migrated.schema_version == SCHEMA_VERSION
+    assert migrated.events[0].overlap == UNMEASURED_OVERLAP   # unmeasured, conservative
+    assert migrated.action_items[0].overlap == 1.0            # it verified, so it was found

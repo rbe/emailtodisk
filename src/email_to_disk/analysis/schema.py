@@ -50,7 +50,7 @@ from dataclasses import dataclass, field, fields, is_dataclass
 from enum import Enum
 from typing import Any
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 class EventKind(str, Enum):
@@ -138,6 +138,41 @@ def event_kind_vocabulary_lines() -> list[str]:
 # strikes with an unsupported quote.
 UNSPECIFIED_SUBTYPE = "unspecified"
 
+# A record whose quote could not be found is not one thing. Measured over 191
+# events from 40 real messages, of 45 unverified records 11 were >80% present
+# in the source (paraphrased but grounded) and 18 were under 40% (effectively
+# invented). Hiding both identically buries the first group with the second.
+#
+# `overlap` stores the measurement - the longest contiguous run of the quote
+# found in the cited source, as a fraction of the quote - and the grade is
+# *derived* from it at render time. Two consequences worth the indirection:
+# the grade can never contradict `verified`, because it is computed from it;
+# and retuning the threshold is a re-render, not a rewrite of every file.
+UNMEASURED_OVERLAP = -1.0
+
+
+class VerificationGrade(str, Enum):
+    """How well a record's quote is supported by the source it cites."""
+
+    VERIFIED = "verified"
+    NEAR_MISS = "near_miss"
+    UNSUPPORTED = "unsupported"
+
+
+def grade_for(verified: bool, overlap: float, near_miss_threshold: float) -> VerificationGrade:
+    """Classify a record. VERIFIED is exactly `verified` - the gate is unchanged.
+
+    Only the failing set is partitioned, so nothing that failed before can pass
+    here. An unmeasured overlap (a file written before the measurement existed)
+    grades UNSUPPORTED: provisional, and conservative in the safe direction
+    until `reverify` measures it.
+    """
+    if verified:
+        return VerificationGrade.VERIFIED
+    if overlap >= near_miss_threshold >= 0:
+        return VerificationGrade.NEAR_MISS
+    return VerificationGrade.UNSUPPORTED
+
 
 class DatePrecision(str, Enum):
     DAY = "day"
@@ -198,6 +233,9 @@ class Event:
     # Why verification failed: "" when verified, else quote | missing-source |
     # confidence.
     verification_reason: str = ""
+    # Fraction of the quote found contiguously in the cited source; see
+    # UNMEASURED_OVERLAP above. Only meaningful when `verified` is False.
+    overlap: float = UNMEASURED_OVERLAP
 
 
 @dataclass(frozen=True)
@@ -215,6 +253,7 @@ class ActionItem:
     source: SourceRef
     verified: bool = True
     verification_reason: str = ""
+    overlap: float = UNMEASURED_OVERLAP
 
 
 @dataclass(frozen=True)
@@ -294,6 +333,7 @@ def event_to_dict(event: Event) -> dict[str, Any]:
         "confidence": float(event.confidence),
         "verified": bool(event.verified),
         "verification_reason": str(event.verification_reason),
+        "overlap": float(event.overlap),
     }
 
 
@@ -312,6 +352,7 @@ def event_from_dict(data: Any) -> Event:
         confidence=_as_float(data.get("confidence")),
         verified=bool(data.get("verified", True)),
         verification_reason=str(data.get("verification_reason", "") or ""),
+        overlap=_as_float(data.get("overlap", UNMEASURED_OVERLAP), UNMEASURED_OVERLAP),
     )
 
 
@@ -340,6 +381,7 @@ def action_item_to_dict(item: ActionItem) -> dict[str, Any]:
         "source": source_ref_to_dict(item.source),
         "verified": bool(item.verified),
         "verification_reason": str(item.verification_reason),
+        "overlap": float(item.overlap),
     }
 
 
@@ -353,6 +395,7 @@ def action_item_from_dict(data: Any) -> ActionItem:
         source=source_ref_from_dict(data.get("source")),
         verified=bool(data.get("verified", True)),
         verification_reason=str(data.get("verification_reason", "") or ""),
+        overlap=_as_float(data.get("overlap", UNMEASURED_OVERLAP), UNMEASURED_OVERLAP),
     )
 
 
@@ -538,6 +581,11 @@ _VERIFIED_PROPERTY: dict[str, Any] = {
     "description": "False when verify.py could not find the quote in the named source file.",
 }
 
+_OVERLAP_PROPERTY: dict[str, Any] = {
+    "type": "number",
+    "description": "Fraction of the quote found in the cited source; -1 when unmeasured.",
+}
+
 _VERIFICATION_REASON_PROPERTY: dict[str, Any] = {
     "type": "string",
     "enum": ["", "quote", "missing-source", "confidence"],
@@ -615,8 +663,9 @@ ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
                     **_EVENT_PROPERTIES,
                     "verified": _VERIFIED_PROPERTY,
                     "verification_reason": _VERIFICATION_REASON_PROPERTY,
+                    "overlap": _OVERLAP_PROPERTY,
                 },
-                "required": sorted([*_EVENT_PROPERTIES, "verified", "verification_reason"]),
+                "required": sorted([*_EVENT_PROPERTIES, "verified", "verification_reason", "overlap"]),
             },
         },
         "action_items": {
@@ -627,8 +676,9 @@ ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
                     **_ACTION_ITEM_PROPERTIES,
                     "verified": _VERIFIED_PROPERTY,
                     "verification_reason": _VERIFICATION_REASON_PROPERTY,
+                    "overlap": _OVERLAP_PROPERTY,
                 },
-                "required": sorted([*_ACTION_ITEM_PROPERTIES, "verified", "verification_reason"]),
+                "required": sorted([*_ACTION_ITEM_PROPERTIES, "verified", "verification_reason", "overlap"]),
             },
         },
         "model": {"type": "string"},

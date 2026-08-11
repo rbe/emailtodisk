@@ -211,6 +211,13 @@ class AnalysisSettings:
     drop_unverified: bool = True
     # 1.0 disables the fuzzy fallback, leaving exact-after-normalisation only.
     fuzzy_threshold: float = 0.92
+    # A record that failed verification but whose quote is at least this much
+    # present in its source is a near-miss - paraphrased but grounded - and is
+    # shown with a caveat rather than hidden. 0.8 comes from measurement, not
+    # taste: over 45 unverified records, 11 sat above it and 18 below 0.4.
+    # Purely a presentation cut, applied at render time, so changing it costs
+    # one `render` and never a re-analysis.
+    near_miss_threshold: float = 0.8
     # Chunking. Overhead/reserve feed compute_chunk_budget; overlap repeats a
     # tail slice of each chunk so a fact straddling a boundary survives.
     prompt_overhead_tokens: int = 400
@@ -290,6 +297,7 @@ def _default_layer() -> dict[str, Any]:
         "analysis.min_confidence": 0.0,
         "analysis.drop_unverified": True,
         "analysis.fuzzy_threshold": 0.92,
+        "analysis.near_miss_threshold": 0.8,
         "analysis.prompt_overhead_tokens": 400,
         "analysis.response_reserve_tokens": 1024,
         "analysis.chunk_overlap_tokens": 128,
@@ -381,6 +389,7 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
         "min_confidence",
         "drop_unverified",
         "fuzzy_threshold",
+        "near_miss_threshold",
         "prompt_overhead_tokens",
         "response_reserve_tokens",
         "chunk_overlap_tokens",
@@ -484,6 +493,8 @@ def _env_layer(env: Mapping[str, str]) -> dict[str, Any]:
         layer["analysis.drop_unverified"] = _parse_bool_env(
             env["EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED"], safe_default=True
         )
+    if env.get("EMAIL_TO_DISK_ANALYSIS_NEAR_MISS_THRESHOLD"):
+        layer["analysis.near_miss_threshold"] = float(env["EMAIL_TO_DISK_ANALYSIS_NEAR_MISS_THRESHOLD"])
     if env.get("EMAIL_TO_DISK_ANALYSIS_FUZZY_THRESHOLD"):
         layer["analysis.fuzzy_threshold"] = float(env["EMAIL_TO_DISK_ANALYSIS_FUZZY_THRESHOLD"])
     if env.get("EMAIL_TO_DISK_ANALYSIS_CHUNK_OVERLAP_TOKENS"):
@@ -534,6 +545,7 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
             min_confidence=float(layer["analysis.min_confidence"]),
             drop_unverified=bool(layer["analysis.drop_unverified"]),
             fuzzy_threshold=float(layer["analysis.fuzzy_threshold"]),
+            near_miss_threshold=float(layer["analysis.near_miss_threshold"]),
             prompt_overhead_tokens=parse_token_count(layer["analysis.prompt_overhead_tokens"], name="analysis.prompt_overhead_tokens"),
             response_reserve_tokens=parse_token_count(layer["analysis.response_reserve_tokens"], name="analysis.response_reserve_tokens"),
             chunk_overlap_tokens=parse_token_count(layer["analysis.chunk_overlap_tokens"], name="analysis.chunk_overlap_tokens"),

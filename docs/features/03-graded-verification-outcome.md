@@ -21,6 +21,33 @@ in schema 2. Coupled with [bug 21](../bugs/llm.md) (chunking bypass) and the cov
 targets the actual production risk in this pipeline — quiet, plausible-looking wrongness in the
 one place ("this is a verified quote") the user is meant to trust without re-checking.
 
+**Evidence.** [Bug 38](../bugs/analysis.md)'s controlled experiment gives this idea a number
+instead of a principle. Of 191 events extracted from a single month, 45 were unverified. Measured
+by longest-common-substring overlap against the cited source after normalisation:
+
+- near-miss (>80% present): 11 — grounded but paraphrased
+- partial (40–80%): 16
+- unrelated (<40%): 18 — effectively fabricated; 17 of the 18 in `decision`/`statement`
+
+Today all 45 render identically: hidden by default, or all shown identically with
+`render --include-unverified`. A quote 90% present with a reflowed clause is a categorically
+different object from one with no relationship to the text, and the current boolean cannot say so.
+A graded outcome — verified / near-miss / unsupported — would surface the 11 near-misses with a
+caveat instead of burying them alongside the 18 inventions, recovering real content at **zero
+inference cost**: the records are already stored, flagged, under schema 2
+([wave 11](../waves/11-schema-v2-verification-recorded.md)), so this is a `render.py` change, not a
+re-run. `--include-unverified` becomes the coarse escape hatch it already is; the graded outcome is
+what should feed the default view.
+
+**The corollary that makes this safe.** This is not an argument for showing more; it is an
+argument for distinguishing. The 18 unrelated records — 9.4% of the 191 events, quotes essentially
+absent from their cited source — must stay hidden regardless of the flag. Under the fuzzy verifier
+this pipeline used before [bug 20](../bugs/analysis.md) was fixed, records this far from their
+source would have been accepted and rendered as verified fact with a quote attached,
+indistinguishable from a grounded record. That 9.4% is the clearest available justification for
+keeping verification a hard gate at all, and for building the graded outcome as an addition on top
+of it rather than a replacement for it.
+
 **Cost.** A schema 3 and a migration — the machinery for both already exists and this is close
 to the addition it was built for. `verify.py` needs to return offsets, which the current
 `SequenceMatcher` approach can supply. Order of a day.
