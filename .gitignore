@@ -2,8 +2,10 @@
 Mailbox_v*/
 config.json
 .testdata/
+*.log
 
 *.egg-info/
+__pycache__
 
 # Claude
 .claude/settings.local.json

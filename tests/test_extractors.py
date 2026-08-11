@@ -316,6 +316,64 @@ def test_corrupt_office_file_returns_failure(tmp_path):
     assert result.error_message
 
 
+def _make_plain_zip(entries: dict[str, str]) -> bytes:
+    import io
+    import zipfile as zf_mod
+
+    buf = io.BytesIO()
+    with zf_mod.ZipFile(buf, "w") as archive:
+        for name, content in entries.items():
+            archive.writestr(name, content)
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("suffix", [".docx", ".xlsx", ".pptx"])
+def test_non_office_zip_is_rejected_not_converted_as_a_file_listing(tmp_path, suffix):
+    """Bug: any valid ZIP passed `zipfile.is_zipfile()`, so a plain archive
+    (not an OOXML document at all) fell through to MarkItDown's lenient
+    fallback and was recorded as a clean success containing a listing of the
+    zip's raw filenames instead of a real document."""
+    path = tmp_path / f"not_really_office{suffix}"
+    path.write_bytes(_make_plain_zip({"readme.txt": "just some notes, not an office doc"}))
+
+    result = OfficeExtractor().extract(path, make_settings(tmp_path))
+
+    assert not result.ok
+    assert result.error_message
+    assert "readme.txt" not in (result.text or "")
+
+
+def test_zip_with_content_types_but_wrong_main_part_is_rejected(tmp_path):
+    """A zip that fakes the generic [Content_Types].xml marker but lacks the
+    format-specific main part (word/document.xml for .docx) is still not a
+    genuine Office document - the class of bug, not just the one instance."""
+    path = tmp_path / "faked.docx"
+    path.write_bytes(
+        _make_plain_zip(
+            {
+                "[Content_Types].xml": "<Types/>",
+                "some/other/part.xml": "<x/>",
+            }
+        )
+    )
+
+    result = OfficeExtractor().extract(path, make_settings(tmp_path))
+
+    assert not result.ok
+    assert result.error_message
+
+
+def test_genuine_docx_with_real_content_types_and_main_part_still_succeeds(tmp_path):
+    """The fix must not be so strict it rejects real Office documents."""
+    path = tmp_path / "letter.docx"
+    path.write_bytes(make_docx(["Real content MARKER-9999"]))
+
+    result = OfficeExtractor().extract(path, make_settings(tmp_path))
+
+    assert result.ok
+    assert "MARKER-9999" in result.text
+
+
 def test_plain_text_extraction(tmp_path):
     path = tmp_path / "notes.txt"
     path.write_bytes(make_txt("Plain notes MARKER-0003"))

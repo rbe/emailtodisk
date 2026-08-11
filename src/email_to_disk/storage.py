@@ -31,6 +31,14 @@ class EmailContext:
     sent_at: str = ""
     sender: str = ""
     recipients: tuple[str, ...] = ()
+    # RFC 5322 threading identifiers, normalised by mail_exporter (angle
+    # brackets stripped - see mail_exporter.ThreadingHeaders). Empty when the
+    # export predates this field, or when the message itself carried no such
+    # header - both cases look identical here on purpose: neither is ever
+    # fabricated, so "absent" always means the same thing.
+    message_id: str = ""
+    in_reply_to: tuple[str, ...] = ()
+    references: tuple[str, ...] = ()
 
     def source_documents(self) -> dict[str, str]:
         """Filename -> text for every source a claim may be attributed to.
@@ -243,6 +251,20 @@ def is_generated_markdown(
     )
 
 
+def is_attachment_sidecar(name: str, sibling_names: Iterable[str] = ()) -> bool:
+    """True when this Markdown file holds the extracted text of an attachment on disk.
+
+    The public form of rule 2 above, for callers that need the rule on its own
+    rather than as part of the "is this generated?" verdict - the translator
+    uses it to refuse to write over extracted text, where a *superseded* legacy
+    sidecar still counts as extracted text even though ``is_generated_markdown``
+    is willing to drop it as a duplicate input.
+    """
+    if not name.endswith(".md"):
+        return False
+    return bool(_sidecar_sources(name, set(sibling_names)))
+
+
 def _sidecar_sources(name: str, sibling_names: set[str]) -> set[str]:
     """The attachments in this folder that ``name`` is the sidecar of.
 
@@ -319,6 +341,26 @@ def _identify_message(folder_name: str, metadata: dict | None) -> tuple[str, str
         sent_at = str(meta_date)
         date_str = _display_date(sent_at)
     return uid, subject, sent_at, date_str
+
+
+def _read_threading(metadata: dict | None) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
+    """``(message_id, in_reply_to, references)`` from ``export_metadata.json``.
+
+    Absent for every archive exported before this field existed, and for any
+    message that genuinely carried no such header - both read back as "" /
+    () here, never as an error. A value of the wrong JSON type (a hand-edited
+    or corrupted file) is treated the same way rather than raised: this is
+    read-only display/join data, not something worth failing an export over.
+    """
+    if not metadata:
+        return "", (), ()
+    message_id = metadata.get("message_id")
+    message_id = message_id if isinstance(message_id, str) else ""
+    in_reply_to = metadata.get("in_reply_to")
+    in_reply_to = tuple(in_reply_to) if isinstance(in_reply_to, list) else ()
+    references = metadata.get("references")
+    references = tuple(references) if isinstance(references, list) else ()
+    return message_id, in_reply_to, references
 
 
 def _read_addresses(eml_path: Path) -> tuple[str, tuple[str, ...]]:
@@ -594,6 +636,7 @@ class MailboxStorage:
         metadata = self._load_export_metadata(email_dir)
         uid, subject, sent_at, date_str = _identify_message(folder_name, metadata)
         sender, recipients = _read_addresses(email_dir / "email.eml")
+        message_id, in_reply_to, references = _read_threading(metadata)
 
         return EmailContext(
             folder_path=email_dir,
@@ -606,6 +649,9 @@ class MailboxStorage:
             sent_at=sent_at,
             sender=sender,
             recipients=recipients,
+            message_id=message_id,
+            in_reply_to=in_reply_to,
+            references=references,
         )
 
     @staticmethod

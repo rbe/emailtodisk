@@ -213,6 +213,60 @@ class TestRetryPolicy:
 
         assert mock_urlopen.call_count == 2  # initial attempt + 1 retry
 
+    def test_read_phase_timeout_is_retried_then_succeeds(self):
+        """Bug 31: a TimeoutError raised while reading the response body (not
+        while connecting) is a bare OSError subclass, not a URLError - it must
+        still hit the retry ladder like every other transient failure."""
+        provider = _provider(max_retries=3)
+        ok_response = _ok_response({"response": "recovered"})
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+                patch("email_to_disk.llm.ollama.time.sleep") as mock_sleep:
+            mock_urlopen.side_effect = [TimeoutError("timed out"), ok_response]
+            result = provider.generate("prompt")
+
+        assert result == "recovered"
+        assert mock_urlopen.call_count == 2
+        assert mock_sleep.call_count == 1
+
+    def test_read_phase_timeout_class_including_connection_reset_is_retried(self):
+        """Not just TimeoutError specifically - any bare OSError from the read
+        phase (e.g. a connection reset mid-body) must retry the same way."""
+        provider = _provider(max_retries=3)
+        ok_response = _ok_response({"response": "recovered"})
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+                patch("email_to_disk.llm.ollama.time.sleep") as mock_sleep:
+            mock_urlopen.side_effect = [ConnectionResetError("reset by peer"), ok_response]
+            result = provider.generate("prompt")
+
+        assert result == "recovered"
+        assert mock_urlopen.call_count == 2
+        assert mock_sleep.call_count == 1
+
+    def test_read_phase_timeout_exhausts_retries_and_raises(self):
+        provider = _provider(max_retries=1)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+                patch("email_to_disk.llm.ollama.time.sleep"):
+            mock_urlopen.side_effect = TimeoutError("timed out")
+            with pytest.raises(RuntimeError, match="Timed out"):
+                provider.generate("prompt")
+
+        assert mock_urlopen.call_count == 2  # initial attempt + 1 retry
+
+    def test_404_still_not_retried_alongside_the_new_timeout_handling(self):
+        """The deliberate exclusion (bug 31's own caution): adding a broad
+        OSError/TimeoutError retry clause must not loosen the still-explicit
+        'model not found' case, which stays non-retryable to preserve its
+        actionable message."""
+        provider = _provider(max_retries=3)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+                patch("email_to_disk.llm.ollama.time.sleep") as mock_sleep:
+            mock_urlopen.side_effect = _http_error(404, {"error": "model not found"})
+            with pytest.raises(RuntimeError, match="ollama pull qwen3:8b"):
+                provider.generate("prompt")
+
+        assert mock_urlopen.call_count == 1
+        mock_sleep.assert_not_called()
+
     def test_400_client_error_without_schema_is_not_retried(self):
         provider = _provider(max_retries=3)
         with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \

@@ -173,7 +173,12 @@ def migrate_plaintext_password(config_file: Path, keychain: KeychainSecretProvid
 
     Only rewrites config.json after the Keychain write has succeeded, and
     preserves the rest of the file's contents/key order/indentation.
-    Returns True if a migration was performed.
+    Returns True if a migration was performed. If the Keychain write succeeds
+    but rewriting config.json then fails (permissions, read-only mount, a
+    sync lock), the secret is left safely in the Keychain, a warning
+    explains the mixed state, and this returns False rather than raising -
+    this runs unconditionally before every command, so an uncaught exception
+    here would otherwise break the whole tool.
     """
     path = Path(config_file)
     if not path.is_file():
@@ -209,6 +214,22 @@ def migrate_plaintext_password(config_file: Path, keychain: KeychainSecretProvid
         return False
 
     data["PASSWORD"] = ""
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    try:
+        path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    except OSError as e:
+        # The Keychain write above already succeeded, so the password itself is
+        # safe - only the plaintext copy in config.json failed to be cleared.
+        # This runs unconditionally before every command, so a bare exception
+        # here would make the whole tool unusable until the file is writable
+        # again; report the mixed state precisely and let the caller carry on.
+        print(
+            f"\nWARNING: password for '{username}' was saved to the Keychain, but "
+            f"{path} could not be updated to remove the plaintext copy: {e}\n"
+            f"Both copies are now active - the Keychain one will be used going "
+            f"forward. Remove the \"PASSWORD\" value from {path.name} by hand "
+            f"once it is writable again."
+        )
+        return False
+
     print(f"Password moved to Keychain (service='{SERVICE_NAME}', account='{username}'). config.json updated.")
     return True

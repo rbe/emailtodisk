@@ -1,0 +1,92 @@
+# 11. Any directory on disk as an input source
+
+One design idea proposed by the project owner, part of the set indexed in [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each other and what they have in common.
+
+**Decided.** The pipeline never writes into a folder it does not own; `import` copies input into
+an owned tree first, and a subdirectory of the import root is one analysis unit. One question
+remains open — see below.
+
+---
+
+**What it is.** Point `summarize` at a directory that never came from a mailbox and get the same
+typed records, verification and timeline out. Under [feature 9](09-source-abstraction.md) this is
+a `Source` whose units are files or subdirectories.
+
+**Most of it already exists.** The extractor registry already handles PDF (with OCR fallback),
+Office, images, `.csv`, `.html`/`.htm` and `.txt`; extraction, chunking, verification and
+rendering are all indifferent to where the text came from. What is missing is *metadata*, and it
+is missing because a loose file has no headers:
+
+| `EmailContext` field | from a mailbox | from a directory |
+|---|---|---|
+| `subject` | `export_metadata.json` | the filename |
+| `sent_at` | the `Date` header | file mtime, or a date parsed out of the name |
+| `sender` / `recipients` | `email.eml`, read as ground truth | nothing — empty |
+| `attachment_texts` | sidecars in the folder | the file's own sidecar |
+
+`header_participants()` returning empty is not a degradation to paper over: participants are
+currently *never* left to the model precisely because the headers are ground truth, and a
+directory has no ground truth to offer. Either the `Participant` list is legitimately empty for
+these units, or the model is asked for it — which is a different quality regime, and the
+distinction should be visible on the record.
+
+**Problem it solves.** The pipeline's value is "verifiable typed records over a pile of
+documents". Requiring the pile to have arrived by IMAP is an accident of where the project
+started.
+
+**Cost.** Small once feature 9 exists: an enumerator, a metadata mapping, and an importer. Not
+worth building before it — a second bespoke enumeration path inside `storage.py` is the thing
+feature 9 exists to prevent.
+
+**Decided: `import` copies into an owned tree; the pipeline never writes into a folder it does
+not control.** Every write path today puts derived output *next to* its input:
+`sidecar_path_for` appends `.md` in the attachment's own directory, and `write_email_summary`
+writes into the message folder. Pointed at a mailbox the pipeline itself created, that is
+correct. Pointed at the user's own document folder, it would mean scattering `.md` sidecars and
+`email_summary.md` files through directories the pipeline does not own, with `MASTER_TIMELINE.md`
+having nowhere obvious to land at all. The owner's answer: copy the documents into a folder the
+pipeline owns first, then process normally — no in-place writes, no mirrored-output path mapping
+to maintain.
+
+The framing that makes this consistent rather than bolted-on: **`import` is to a directory what
+`export` is to IMAP.** Both copy from a source the pipeline does not control into a tree it does;
+after that, every downstream stage — extraction, analysis, rendering — is identical and needs no
+special case for where a unit originally came from. This is also why it simplifies
+[feature 9](09-source-abstraction.md)'s `Source` abstraction rather than complicating it: a
+`Source` only has to answer "how do I enumerate", never "where do I write".
+
+It also settles the `report.md.md` question in [feature 12](12-text-and-markdown-as-input.md):
+once import has copied the input into an owned tree, writing a sidecar next to it is the same
+in-place write the mailbox case already does, and provenance is recorded at import time rather
+than inferred from the collision.
+
+**Decided: a subdirectory is one analysis unit.** The rule has three parts:
+
+- A subdirectory of the import root is **one unit**, however many files it holds. This is the
+  case the mailbox already models — a message folder is a body plus its attachments — so a folder
+  of scanned pages belonging to one document lands as one unit with several source files, which
+  is what makes cross-file events in the same matter mergeable and quotable against the right
+  file.
+- A **loose file at the import root is its own unit**, so 400 invoices dropped in a folder become
+  400 units rather than one. No configuration switch is needed to get either behaviour: the user
+  expresses the intent by how they lay the input out, which is the thing they are already doing
+  when they organise their own documents.
+- A subdirectory holding an **unreasonable number of files needs a size guard**, not a silent
+  reinterpretation. Someone will eventually point `import` at a folder of 5,000 loose files
+  nested one level down, and turning that into a single unit would mean one analysis unit whose
+  extracted text cannot fit any chunk budget and whose verification summary describes 5,000
+  documents at once. The guard refuses (or requires an explicit override) rather than guessing
+  that the user meant something else — the same fail-loud shape used elsewhere in the project.
+
+Nested subdirectories below the first level are part of the unit their top-level ancestor
+defines; the unit boundary is the *first* level under the import root, not every level.
+
+**Still open.**
+
+- **Re-import behavior.** Importing the same folder twice should not duplicate work. The
+  candidate answer is a content hash computed at import time, checked against what is already in
+  the owned tree, plus the original path recorded as provenance so derived output can still be
+  traced back to where it came from. This overlaps directly with
+  [feature 5](05-content-addressed-message-identity.md), which proposes the same content-hash
+  identity for the mailbox case — the two should probably share one mechanism rather than invent
+  two.

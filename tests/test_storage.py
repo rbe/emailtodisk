@@ -587,3 +587,81 @@ def test_a_message_without_a_from_header_has_no_sender_participant(tmp_path):
 
     assert ctx.sender == ""
     assert [p.role for p in ctx.header_participants()] == ["recipient"]
+
+
+# ---------------------------------------------------------------------------
+# Threading headers (Message-ID / In-Reply-To / References)
+# ---------------------------------------------------------------------------
+
+
+def test_threading_headers_are_read_from_export_metadata(tmp_path):
+    storage, email_dir = email_dir_with(
+        tmp_path,
+        {
+            "message_body.txt": "Text",
+            "export_metadata.json": json.dumps(
+                {
+                    "uid": 1,
+                    "message_id": "reply@example.invalid",
+                    "in_reply_to": ["parent@example.invalid"],
+                    "references": ["root@example.invalid", "parent@example.invalid"],
+                }
+            ),
+        },
+    )
+
+    ctx = storage.load_email_context(email_dir)
+
+    assert ctx.message_id == "reply@example.invalid"
+    assert ctx.in_reply_to == ("parent@example.invalid",)
+    assert ctx.references == ("root@example.invalid", "parent@example.invalid")
+
+
+def test_a_pre_existing_export_metadata_without_threading_keys_still_loads(tmp_path):
+    # Exactly the shape export_metadata.json had before this feature existed:
+    # no message_id/in_reply_to/references keys at all.
+    storage, email_dir = email_dir_with(
+        tmp_path,
+        {
+            "message_body.txt": "Text",
+            "export_metadata.json": json.dumps({"uid": 1, "subject": "Old export"}),
+        },
+    )
+
+    ctx = storage.load_email_context(email_dir)
+
+    assert ctx is not None
+    assert ctx.subject == "Old export"
+    assert ctx.message_id == ""
+    assert ctx.in_reply_to == ()
+    assert ctx.references == ()
+
+
+def test_no_export_metadata_at_all_still_loads_with_empty_threading_fields(tmp_path):
+    storage, email_dir = email_dir_with(tmp_path, {"message_body.txt": "Text"})
+
+    ctx = storage.load_email_context(email_dir)
+
+    assert ctx is not None
+    assert ctx.message_id == ""
+    assert ctx.in_reply_to == ()
+    assert ctx.references == ()
+
+
+def test_malformed_threading_values_in_export_metadata_do_not_raise(tmp_path):
+    storage, email_dir = email_dir_with(
+        tmp_path,
+        {
+            "message_body.txt": "Text",
+            "export_metadata.json": json.dumps(
+                {"uid": 1, "message_id": 12345, "in_reply_to": "not-a-list", "references": None}
+            ),
+        },
+    )
+
+    ctx = storage.load_email_context(email_dir)
+
+    assert ctx is not None
+    assert ctx.message_id == ""
+    assert ctx.in_reply_to == ()
+    assert ctx.references == ()

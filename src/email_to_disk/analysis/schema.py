@@ -25,8 +25,23 @@ bottom of this module and compares field names both ways.
 
 Vocabulary is deliberately domain-neutral. ``EventKind`` is a small fixed enum
 - a controlled vocabulary is what makes filtering, dedupe, and constrained
-decoding reliable - with ``OTHER`` plus a free-text ``subtype`` as the escape
-hatch that keeps it general.
+decoding reliable - with ``OTHER`` plus a free-text ``subtype`` as the last
+resort for what genuinely does not fit.
+
+``OTHER`` was described here as "the escape hatch that keeps it general" until a
+run over a real corpus measured it at 90% of all extracted events, with
+``STATEMENT`` never emitted once. The cause was on this side of the wire: the
+enum reached the model as eight bare strings with no per-value meaning, while
+the only prose instruction about the vocabulary explained ``other`` and nothing
+else. So ``EVENT_KIND_DEFINITIONS`` now defines every member. Those definitions
+are folded into the ``kind`` property's ``description`` too, as correct (if
+unverifiable) documentation of the schema - but a JSON Schema ``description``
+is prose that Ollama's GBNF grammar compiler has no known reason to carry
+through, so the definitions actually reach the model via
+``event_kind_vocabulary_lines()`` below, generated from this same dict into
+``structured.SYSTEM_PROMPT`` as plain instruction text. An ``OTHER`` event
+that arrives with no ``subtype`` is kept but marked ``UNSPECIFIED_SUBTYPE``
+rather than accepted in silence.
 """
 
 from __future__ import annotations
@@ -60,6 +75,68 @@ class EventKind(str, Enum):
             if member.value == text:
                 return member
         return cls.OTHER
+
+
+# What each member means, in words the model actually receives (see
+# _EVENT_KIND_PROPERTY below). Deliberately general: this pipeline processes any
+# correspondence, so no definition may borrow vocabulary from the kind of
+# correspondence its owner happens to have.
+EVENT_KIND_DEFINITIONS: dict[EventKind, str] = {
+    EventKind.APPOINTMENT: (
+        "a meeting, call or visit scheduled for a specific time or day, past or future"
+    ),
+    EventKind.DEADLINE: (
+        "a point in time by which something must be done, or after which an "
+        "option, offer or entitlement lapses"
+    ),
+    EventKind.PAYMENT: (
+        "money transferred, demanded, owed or falling due - an amount, an "
+        "invoice, a fee, a reimbursement"
+    ),
+    EventKind.DECISION: (
+        "an outcome that was settled and communicated - an approval, a refusal, "
+        "a cancellation, a choice made between options"
+    ),
+    EventKind.REQUEST: (
+        "someone asking another person or organisation to do, provide, answer "
+        "or confirm something"
+    ),
+    EventKind.COMMITMENT: (
+        "someone undertaking to do something themselves - a promise, an offer "
+        "made, an obligation accepted"
+    ),
+    EventKind.STATEMENT: (
+        "an assertion put on the record with no action attached - a "
+        "confirmation, a denial, a correction, a reported fact or position"
+    ),
+    EventKind.OTHER: (
+        "last resort, for an event that genuinely fits none of the above; "
+        "requires a short 'subtype' naming what sort of event it is"
+    ),
+}
+
+def event_kind_vocabulary_lines() -> list[str]:
+    """One ``"<value>: <definition>"`` line per ``EventKind`` member, in enum order.
+
+    ``EVENT_KIND_DEFINITIONS`` is the single source of truth for what each
+    member means; this is the one place that turns it into text, so the two
+    places that need that text - the schema's ``kind`` description
+    (``_kind_description`` below) and ``structured.SYSTEM_PROMPT``, which is
+    what actually reaches the model (see the note on ``_kind_description``) -
+    stay generated from the same dict instead of hand-typed twice and free to
+    drift the moment a member is added or reworded.
+    """
+    missing = [m.value for m in EventKind if not EVENT_KIND_DEFINITIONS.get(m, "").strip()]
+    if missing:
+        raise AssertionError(f"EventKind members with no definition: {sorted(missing)}")
+    return [f"{m.value}: {EVENT_KIND_DEFINITIONS[m]}" for m in EventKind]
+
+
+# Stamped on an OTHER event that arrived without a subtype. The escape hatch has
+# a price - naming the sort of event - and a record that skipped it is kept and
+# marked rather than dropped or silently blessed, the same bargain verify.py
+# strikes with an unsupported quote.
+UNSPECIFIED_SUBTYPE = "unspecified"
 
 
 class DatePrecision(str, Enum):
@@ -375,16 +452,63 @@ _SOURCE_REF_SCHEMA: dict[str, Any] = {
     "required": ["file", "quote"],
 }
 
+def _kind_description() -> str:
+    """The `kind` property's description: every member defined, in one string.
+
+    A bare ``enum`` carries no per-value meaning, and that omission - not the
+    vocabulary - is what pushed 90% of a real corpus into ``other``. The
+    definitions go in ``description`` rather than the ``oneOf``-of-``const``
+    form that would carry one description per value, for two reasons. This
+    schema is handed to Ollama's ``format`` field and compiled into a sampling
+    grammar: a plain string ``enum`` compiles to an alternation of literals and
+    demonstrably works today, whereas ``oneOf`` support cannot be confirmed
+    without a live model, and a schema that fails to compile fails closed on
+    every extraction. Second, ``validate_against_schema`` below implements
+    ``type``/``properties``/``required``/``items``/``enum`` and nothing else, so
+    a ``oneOf`` would pass this project's own validator by not being read at
+    all. Same information, no new failure modes.
+
+    Whether this text actually reaches the model at all is a separate, open
+    question: Ollama compiles ``format`` into a GBNF sampling grammar, which
+    encodes structure and permitted literal values but has no known mechanism
+    for carrying ``description`` prose along with them. So
+    ``structured.SYSTEM_PROMPT`` spells the same definitions out as plain
+    instruction text - the one delivery path that is unambiguous - and no
+    longer tells the model to come here for them. This copy stays anyway: it
+    is correct documentation of the schema, it costs nothing if a grammar
+    drops it, and it is free upside the day a future Ollama does pass
+    descriptions through.
+    """
+    missing = [m.value for m in EventKind if not EVENT_KIND_DEFINITIONS.get(m, "").strip()]
+    if missing:
+        raise AssertionError(f"EventKind members with no definition: {sorted(missing)}")
+    defined = "; ".join(f"'{m.value}' = {EVENT_KIND_DEFINITIONS[m]}" for m in EventKind)
+    return (
+        "What happened - not the medium it happened through and not who was "
+        f"involved. {defined}. Pick the most specific value that fits; "
+        "'statement' covers what was merely asserted, 'other' only what none of "
+        "the others describe."
+    )
+
+
 _EVENT_PROPERTIES: dict[str, Any] = {
     "date": {
         "type": ["string", "null"],
         "description": "ISO 8601 date, possibly partial (2024-07-15, 2024-07, 2024), or null.",
     },
     "precision": {"type": "string", "enum": [m.value for m in DatePrecision]},
-    "kind": {"type": "string", "enum": [m.value for m in EventKind]},
+    "kind": {
+        "type": "string",
+        "enum": [m.value for m in EventKind],
+        "description": _kind_description(),
+    },
     "subtype": {
         "type": "string",
-        "description": "Free-text refinement; only meaningful when kind is 'other'.",
+        "description": (
+            "Short free-text refinement, required and non-empty when kind is "
+            "'other' and empty otherwise. Name the sort of event, not the "
+            "medium, the sender or the topic."
+        ),
     },
     "description": {"type": "string"},
     "actors": {"type": "array", "items": {"type": "string"}},

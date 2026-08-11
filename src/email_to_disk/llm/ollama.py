@@ -219,6 +219,21 @@ class OllamaProvider(BaseLLMProvider):
                         f" port 11434?\nError: {e}"
                     ) from e
                 last_exc = e
+            except (TimeoutError, OSError) as e:
+                # Connect-phase failures are already OSErrors wrapped as URLError by
+                # urllib and handled above; this catches what urlopen does NOT wrap -
+                # a timeout or a reset raised while reading the response body
+                # (`response.read()` in _post), which is otherwise a bare exception
+                # after exactly one attempt. Genuinely transient socket failures only:
+                # if the model itself is just slow and legitimately exceeds
+                # ``self.timeout``, retrying re-runs the same generation from scratch
+                # and can only make a slow response slower.
+                if attempt == self.max_retries:
+                    raise RuntimeError(
+                        f"Timed out or lost the connection while waiting for Ollama at "
+                        f"{self.host} (timeout={self.timeout}s).\nError: {e}"
+                    ) from e
+                last_exc = e
 
             time.sleep(_backoff_delay(attempt))
 

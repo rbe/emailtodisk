@@ -1,0 +1,374 @@
+"""Read-only report over stored ``analysis.json`` files. No LLM calls, writes nothing.
+
+This is the instrument for judging whether extraction is any good, over a
+mailbox that may hold thousands of sensitive messages. Two rules follow from
+that:
+
+1. **Reuse, don't reparse.** Coverage and corruption handling go through
+   ``store.analysis_path`` / ``store.load_quietly`` so a corrupt or
+   future-schema ``analysis.json`` is counted the same way every other reader
+   in this codebase counts it, instead of this module inventing its own
+   failure mode.
+2. **Aggregate output only.** Nothing free-text from the mailbox - subject,
+   gist, quote, description, participant name/address, actors, or a filename
+   - may reach a line of output. ``subtype`` is the one deliberate exception:
+   it is a short model-authored category label and the whole point of the
+   "other subtypes" section. Source filenames are reduced to an extension
+   bucket (``_source_kind``) rather than ever being printed verbatim.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, field
+import datetime
+import json
+from pathlib import Path
+import re
+import statistics
+from typing import Any
+
+from email_to_disk.analysis import store
+from email_to_disk.analysis.schema import EmailAnalysis, EventKind
+from email_to_disk.settings import PipelineSettings
+from email_to_disk.storage import BODY_FILENAME, MailboxStorage
+
+# Buckets match the shape a real run showed: most messages perfect, a small
+# tail at 100%. Boundaries are inclusive on the upper edge so an exact 10%,
+# 25%, 50%, 99% or 100% drop rate lands unambiguously in one bucket.
+DROP_RATE_BUCKETS: tuple[tuple[str, Callable[[float], bool]], ...] = (
+    ("0%", lambda r: r <= 0.0),
+    ("1-10%", lambda r: 0.0 < r <= 0.10),
+    ("11-25%", lambda r: 0.10 < r <= 0.25),
+    ("26-50%", lambda r: 0.25 < r <= 0.50),
+    ("51-99%", lambda r: 0.50 < r < 1.0),
+    ("100%", lambda r: r >= 1.0),
+)
+
+_ISO_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_ISO_MONTH = re.compile(r"^\d{4}-\d{2}$")
+_ISO_YEAR = re.compile(r"^\d{4}$")
+
+_SUBTYPES_SHOWN = 10
+
+
+@dataclass
+class ReportData:
+    """Aggregate counts folded over every readable ``analysis.json``. No content."""
+
+    messages_found: int = 0
+    messages_with_analysis: int = 0
+    messages_no_analysis: int = 0
+    messages_unreadable: int = 0
+    messages_zero_events: int = 0
+
+    records_total: int = 0
+    records_verified: int = 0
+    # One entry per message that had at least one record to verify - messages
+    # with none are excluded here (they are already visible as
+    # messages_zero_events) so they cannot masquerade as a perfect 0% score.
+    drop_rates: list[float] = field(default_factory=list)
+
+    kind_counts: Counter = field(default_factory=Counter)
+    other_subtypes: Counter = field(default_factory=Counter)
+
+    date_iso: int = 0
+    date_unparseable: int = 0
+    date_absent: int = 0
+
+    source_kinds: Counter = field(default_factory=Counter)
+
+    schema_versions: Counter = field(default_factory=Counter)
+    models: Counter = field(default_factory=Counter)
+    strategies: Counter = field(default_factory=Counter)
+    legacy_count: int = 0
+
+
+def _classify_date(date: str | None) -> str:
+    """"iso" | "unparseable" | "absent". Partial ISO ("2024-07", "2024") counts as iso."""
+    if not date or not date.strip():
+        return "absent"
+    text = date.strip()
+    if _ISO_DAY.match(text):
+        try:
+            datetime.date.fromisoformat(text)
+            return "iso"
+        except ValueError:
+            return "unparseable"
+    if _ISO_MONTH.match(text):
+        _year, month = text.split("-")
+        return "iso" if 1 <= int(month) <= 12 else "unparseable"
+    if _ISO_YEAR.match(text):
+        return "iso"
+    return "unparseable"
+
+
+def _source_kind(filename: str) -> str:
+    """Reduce a source filename to an extension bucket - never the filename itself."""
+    name = (filename or "").strip()
+    if not name:
+        return "(unnamed)"
+    if name == BODY_FILENAME:
+        return "message body"
+    parts = name.split(".")
+    if len(parts) >= 3 and parts[-1].lower() == "md":
+        # Attachment sidecar naming: "report.pdf.md" -> the original was a pdf.
+        return f"attachment (.{parts[-2].lower()})"
+    if len(parts) >= 2:
+        return f"attachment (.{parts[-1].lower()})"
+    return "attachment (no extension)"
+
+
+def build_report(email_dirs: list[Path]) -> ReportData:
+    """Fold every message folder's stored analysis into aggregate counts.
+
+    Existence and readability are checked directly via ``store.analysis_path``
+    / ``store.load_quietly`` rather than ``store.load_all`` so a corrupt or
+    future-schema file can be counted separately from "never analyzed" -
+    both look like "no analysis" to ``load_all``, but they are different
+    findings and want different lines in the report.
+    """
+    data = ReportData(messages_found=len(email_dirs))
+
+    for email_dir in email_dirs:
+        path = store.analysis_path(email_dir)
+        if not path.exists():
+            data.messages_no_analysis += 1
+            continue
+        analysis = store.load_quietly(email_dir)
+        if analysis is None:
+            data.messages_unreadable += 1
+            continue
+        data.messages_with_analysis += 1
+        _fold_analysis(data, analysis)
+
+    return data
+
+
+def _fold_analysis(data: ReportData, analysis: EmailAnalysis) -> None:
+    if not analysis.events:
+        data.messages_zero_events += 1
+
+    summary = analysis.verification
+    data.records_total += summary.total
+    data.records_verified += summary.verified
+    if summary.total > 0:
+        data.drop_rates.append(summary.drop_rate)
+
+    for event in analysis.events:
+        data.kind_counts[event.kind.value] += 1
+        if event.kind == EventKind.OTHER:
+            data.other_subtypes[event.subtype or "(empty)"] += 1
+        data.source_kinds[_source_kind(event.source.file)] += 1
+        bucket = _classify_date(event.date)
+        if bucket == "iso":
+            data.date_iso += 1
+        elif bucket == "unparseable":
+            data.date_unparseable += 1
+        else:
+            data.date_absent += 1
+
+    for item in analysis.action_items:
+        data.source_kinds[_source_kind(item.source.file)] += 1
+
+    data.schema_versions[analysis.schema_version] += 1
+    data.models[analysis.model or "(unknown)"] += 1
+    data.strategies[analysis.strategy or "(unknown)"] += 1
+    if analysis.verification.legacy:
+        data.legacy_count += 1
+
+
+def drop_rate_histogram(drop_rates: list[float]) -> Counter:
+    hist: Counter = Counter({label: 0 for label, _ in DROP_RATE_BUCKETS})
+    for rate in drop_rates:
+        for label, predicate in DROP_RATE_BUCKETS:
+            if predicate(rate):
+                hist[label] += 1
+                break
+    return hist
+
+
+def _pct(numerator: int, denominator: int) -> float:
+    return (numerator / denominator * 100) if denominator else 0.0
+
+
+def _bar(count: int, total: int, width: int = 24) -> str:
+    if total <= 0 or count <= 0:
+        return ""
+    filled = max(1, round(width * count / total))
+    return "#" * filled
+
+
+# ---------------------------------------------------------------------------
+# Rendering
+# ---------------------------------------------------------------------------
+
+
+def render_text(data: ReportData) -> str:
+    """Plain-text report, readable in an 80-column terminal. No colour."""
+    lines: list[str] = ["EmailToDisk analysis report", "=" * 60]
+
+    if data.messages_found == 0:
+        lines.append("")
+        lines.append("No message folders found under this mailbox directory.")
+        return "\n".join(lines)
+
+    lines += ["", "Coverage", "-" * 60]
+    lines.append(f"Message folders found:      {data.messages_found:>6}")
+    lines.append(f"  with stored analysis:     {data.messages_with_analysis:>6}")
+    lines.append(f"  no analysis.json yet:     {data.messages_no_analysis:>6}")
+    lines.append(f"  unreadable / corrupt:     {data.messages_unreadable:>6}")
+    lines.append(
+        f"Messages with zero events:  {data.messages_zero_events:>6}  (read these manually)"
+    )
+
+    lines += ["", "Verification", "-" * 60]
+    if data.records_total == 0:
+        lines.append("No records to verify yet.")
+    else:
+        dropped = data.records_total - data.records_verified
+        lines.append(
+            f"Total records: {data.records_total} "
+            f"({data.records_verified} verified, {dropped} dropped, "
+            f"{_pct(dropped, data.records_total):.1f}% aggregate drop rate)"
+        )
+        if not data.drop_rates:
+            lines.append("No message had any records to compute a per-message rate from.")
+        else:
+            mean_rate = statistics.mean(data.drop_rates) * 100
+            median_rate = statistics.median(data.drop_rates) * 100
+            lines.append(f"Messages with records to verify: {len(data.drop_rates)}")
+            lines.append(f"  mean per-message drop rate:   {mean_rate:5.1f}%")
+            lines.append(f"  median per-message drop rate: {median_rate:5.1f}%")
+            lines.append("Drop-rate distribution:")
+            hist = drop_rate_histogram(data.drop_rates)
+            total_msgs = len(data.drop_rates)
+            for label, _pred in DROP_RATE_BUCKETS:
+                count = hist[label]
+                bar = _bar(count, total_msgs)
+                lines.append(
+                    f"  {label:<8}{count:>6}  ({_pct(count, total_msgs):5.1f}%)  {bar}"
+                )
+
+    lines += ["", "Event kinds", "-" * 60]
+    total_events = sum(data.kind_counts.values())
+    if total_events == 0:
+        lines.append("No events extracted yet.")
+    else:
+        for kind in EventKind:
+            count = data.kind_counts.get(kind.value, 0)
+            lines.append(f"  {kind.value:<12}{count:>6}  ({_pct(count, total_events):5.1f}%)")
+        other = data.kind_counts.get(EventKind.OTHER.value, 0)
+        lines.append(f"'other' share: {_pct(other, total_events):.1f}%")
+        if data.other_subtypes:
+            lines.append("")
+            lines.append(f"Other subtypes ({len(data.other_subtypes)} distinct):")
+            for subtype, count in data.other_subtypes.most_common(_SUBTYPES_SHOWN):
+                lines.append(f"  {subtype:<24}{count:>6}")
+
+    lines += ["", "Dates (events)", "-" * 60]
+    total_dates = data.date_iso + data.date_unparseable + data.date_absent
+    if total_dates == 0:
+        lines.append("No events to classify.")
+    else:
+        lines.append(
+            f"  ISO-parseable  {data.date_iso:>6}  ({_pct(data.date_iso, total_dates):5.1f}%)"
+        )
+        lines.append(
+            f"  unparseable    {data.date_unparseable:>6}  "
+            f"({_pct(data.date_unparseable, total_dates):5.1f}%)"
+        )
+        lines.append(
+            f"  absent         {data.date_absent:>6}  ({_pct(data.date_absent, total_dates):5.1f}%)"
+        )
+
+    lines += ["", "Sources", "-" * 60]
+    if not data.source_kinds:
+        lines.append("No records to attribute yet.")
+    else:
+        for kind, count in data.source_kinds.most_common():
+            lines.append(f"  {kind:<24}{count:>6}")
+
+    lines += ["", "Provenance", "-" * 60]
+    versions = ", ".join(str(v) for v in sorted(data.schema_versions))
+    lines.append(f"Schema version(s) present: {versions or '(none)'}")
+    lines.append(f"Migrated / legacy analyses: {data.legacy_count}")
+    lines.append("Models:")
+    for model, count in data.models.most_common():
+        lines.append(f"  {model:<24}{count:>6}")
+    lines.append("Strategies:")
+    for strategy, count in data.strategies.most_common():
+        lines.append(f"  {strategy:<24}{count:>6}")
+
+    return "\n".join(lines)
+
+
+def render_json(data: ReportData) -> dict[str, Any]:
+    """Same figures as ``render_text``, as plain data - diffable across runs."""
+    total_events = sum(data.kind_counts.values())
+    total_dates = data.date_iso + data.date_unparseable + data.date_absent
+    dropped = data.records_total - data.records_verified
+    hist = drop_rate_histogram(data.drop_rates)
+
+    return {
+        "coverage": {
+            "messages_found": data.messages_found,
+            "messages_with_analysis": data.messages_with_analysis,
+            "messages_no_analysis": data.messages_no_analysis,
+            "messages_unreadable": data.messages_unreadable,
+            "messages_zero_events": data.messages_zero_events,
+        },
+        "verification": {
+            "records_total": data.records_total,
+            "records_verified": data.records_verified,
+            "records_dropped": dropped,
+            "aggregate_drop_rate": (dropped / data.records_total) if data.records_total else 0.0,
+            "messages_with_records": len(data.drop_rates),
+            "mean_drop_rate": statistics.mean(data.drop_rates) if data.drop_rates else 0.0,
+            "median_drop_rate": statistics.median(data.drop_rates) if data.drop_rates else 0.0,
+            "drop_rate_histogram": {label: hist[label] for label, _pred in DROP_RATE_BUCKETS},
+        },
+        "event_kinds": {
+            "counts": {kind.value: data.kind_counts.get(kind.value, 0) for kind in EventKind},
+            "total": total_events,
+            "other_share": _pct(data.kind_counts.get(EventKind.OTHER.value, 0), total_events)
+            / 100,
+        },
+        "other_subtypes": {
+            "distinct": len(data.other_subtypes),
+            "top": dict(data.other_subtypes.most_common(_SUBTYPES_SHOWN)),
+        },
+        "dates": {
+            "iso": data.date_iso,
+            "unparseable": data.date_unparseable,
+            "absent": data.date_absent,
+            "total": total_dates,
+        },
+        "sources": dict(data.source_kinds),
+        "provenance": {
+            "schema_versions": [int(v) for v in sorted(data.schema_versions)],
+            "legacy_count": data.legacy_count,
+            "models": dict(data.models),
+            "strategies": dict(data.strategies),
+        },
+    }
+
+
+def run_report(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """``email-pipeline report``. Reads stored analyses, no LLM calls, writes nothing.
+
+    ``--dir`` already scopes this to any subdirectory of the mailbox - e.g. one
+    month folder - since ``MailboxStorage`` walks whatever directory it is
+    given; no separate scoping flag is needed.
+    """
+    storage = MailboxStorage(settings.output_dir)
+    email_dirs = storage.list_email_dirs()
+    data = build_report(email_dirs)
+
+    as_json = bool(getattr(args, "json", False)) if args is not None else False
+    if as_json:
+        print(json.dumps(render_json(data), indent=2))
+    else:
+        print(render_text(data))

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from getpass import getpass
 from typing import Callable
 
+from email_to_disk.analysis.report import run_report
 from email_to_disk.mail_exporter import export_emails
 from email_to_disk.extractors import print_stats_summary, run_extraction
 from email_to_disk.secrets import KeychainSecretProvider, SERVICE_NAME, migrate_plaintext_password
@@ -105,6 +106,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("convert", "Step 2: extract attachments (PDF/Office/images/text) to Markdown", run_convert),
     Command("summarize", "Step 3: analyze emails and build MASTER_TIMELINE.md", run_summarize),
     Command("render", "Rebuild summaries and MASTER_TIMELINE.md from analysis.json (no LLM calls)", run_render),
+    Command("report", "Report on stored analysis.json files: coverage, verification, event mix (no LLM calls, writes nothing)", run_report),
     Command("translate", "Translate Markdown exports to another language (not part of 'all')", run_translate),
     Command("stats", "Show attachment extraction statistics history", run_stats),
     Command("secrets", "Manage the stored IMAP password in the macOS Keychain", run_secrets),
@@ -211,7 +213,7 @@ def _add_common_arguments(parser: argparse.ArgumentParser) -> None:
         "--inplace",
         action="store_true",
         default=None,
-        help="Overwrite Markdown files directly during translation",
+        help="Deprecated and ignored: translations are always written to a new file",
     )
 
 
@@ -265,6 +267,12 @@ def main() -> None:
         dest="drop_unverified",
         default=None,
         help="Show records whose quote could not be found in the cited source",
+    )
+    subparser_by_name["report"].add_argument(
+        "--json",
+        action="store_true",
+        default=False,
+        help="Emit the report as machine-readable JSON instead of plain text",
     )
     subparser_by_name["secrets"].add_argument(
         "--set",

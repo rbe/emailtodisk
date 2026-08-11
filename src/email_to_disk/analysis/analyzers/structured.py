@@ -42,12 +42,15 @@ from email_to_disk.analysis.analyzers.base import utc_timestamp
 from email_to_disk.analysis.schema import (
     EXTRACTION_JSON_SCHEMA,
     SCHEMA_VERSION,
+    UNSPECIFIED_SUBTYPE,
     ActionItem,
     EmailAnalysis,
     Event,
+    EventKind,
     Participant,
     action_item_from_dict,
     event_from_dict,
+    event_kind_vocabulary_lines,
     participant_from_dict,
 )
 from email_to_disk.analysis.verify import normalise_for_matching
@@ -59,6 +62,14 @@ if TYPE_CHECKING:
     from email_to_disk.storage import EmailContext
 
 
+# The vocabulary text itself lives in one place, schema.EVENT_KIND_DEFINITIONS,
+# and is rendered here rather than retyped: the schema's `kind.description` and
+# this prompt both call event_kind_vocabulary_lines(), so a member added or
+# reworded there changes both texts automatically and cannot drift between
+# them. This is also, unlike the schema copy, the delivery path that is
+# actually guaranteed to reach the model - see the note on schema._kind_description.
+_KIND_VOCABULARY = "\n".join(f"   - {line}" for line in event_kind_vocabulary_lines())
+
 SYSTEM_PROMPT = (
     "You are a meticulous communications analyst. You extract structured, verifiable "
     "records from correspondence and attached documents.\n"
@@ -69,11 +80,18 @@ SYSTEM_PROMPT = (
     "for character, from the text you were given. If you cannot quote it, do not "
     "report it.\n"
     "3. Report only what the text states. Do not infer, embellish, or fill gaps.\n"
-    "4. Use the fixed 'kind' vocabulary. Use 'other' with a short free-text 'subtype' "
-    "only when nothing else fits.\n"
-    "5. Give a partial date ('2024-07', '2024') with the matching 'precision' rather "
+    "4. Classify every event with the most specific 'kind' value that fits. 'kind' is "
+    "WHAT HAPPENED - not the medium it happened through (a call, a message, a letter, "
+    "a document) and not who was involved; those belong in 'actors' and in the "
+    "description. The fixed values, and what each one means ('other' is the last "
+    "resort, only for what none of the rest describes):\n"
+    f"{_KIND_VOCABULARY}\n"
+    "5. Do not report the transmission of the text you were given as an event. "
+    "That it was sent, received, forwarded or filed is not a fact extracted from "
+    "it - the record of that already exists. Report what the text says happened.\n"
+    "6. Give a partial date ('2024-07', '2024') with the matching 'precision' rather "
     "than inventing a day.\n"
-    "6. Reply with JSON only."
+    "7. Reply with JSON only."
 )
 
 
@@ -131,7 +149,7 @@ def parse_extraction(payload: dict, filename: str) -> ExtractionResult:
         return value if isinstance(value, list) else []
 
     events = tuple(
-        replace(event, source=replace(event.source, file=filename))
+        _enforce_other_contract(replace(event, source=replace(event.source, file=filename)))
         for event in (event_from_dict(e) for e in listed("events"))
     )
     action_items = tuple(
@@ -144,6 +162,32 @@ def parse_extraction(payload: dict, filename: str) -> ExtractionResult:
         participants=tuple(participant_from_dict(p) for p in listed("participants")),
         events=events,
         action_items=action_items,
+    )
+
+
+def _enforce_other_contract(event: Event) -> Event:
+    """Make an ``other`` event pay for the escape hatch, or wear that it did not.
+
+    ``other`` is only tolerable because ``subtype`` says what the event actually
+    was; an ``other`` with an empty subtype takes the exception and skips the
+    price, and on a real corpus 88 of them arrived that way. Neither the
+    ``required`` list nor the sampling grammar can express "non-empty when kind
+    is 'other'", so it is enforced here, where the record is first typed.
+
+    Kept, never dropped - the same bargain ``verify.py`` strikes: the subtype
+    becomes ``UNSPECIFIED_SUBTYPE``, which is visible in the artifact, in the
+    rendered line, and in the count ``StructuredAnalyzer.analyze`` prints.
+    """
+    subtype = event.subtype.strip()
+    if event.kind is EventKind.OTHER and not subtype:
+        subtype = UNSPECIFIED_SUBTYPE
+    return event if subtype == event.subtype else replace(event, subtype=subtype)
+
+
+def count_unspecified_other(events: tuple[Event, ...]) -> int:
+    """How many events took the ``other`` escape hatch without naming a subtype."""
+    return sum(
+        1 for e in events if e.kind is EventKind.OTHER and e.subtype == UNSPECIFIED_SUBTYPE
     )
 
 
@@ -342,6 +386,17 @@ class StructuredAnalyzer:
             )
 
         merged = reduce_all(per_source, merge_results, budget=budget_tokens, size_fn=_result_size)
+
+        # Counted after the merge so duplicates recovered from overlapping chunks
+        # are not reported twice. Printed for the same reason verify.py prints its
+        # drop rate: a vocabulary the model is not using is the user's problem to
+        # see, not a silent property of the artifact.
+        unspecified = count_unspecified_other(merged.events)
+        if unspecified:
+            print(
+                f"   kind: {unspecified} 'other' event(s) with no subtype,"
+                f" kept as '{UNSPECIFIED_SUBTYPE}'"
+            )
 
         return EmailAnalysis(
             schema_version=SCHEMA_VERSION,

@@ -1,0 +1,440 @@
+# 17. A UI to query and navigate content, facts, links and people
+
+One design idea proposed by the project owner, part of the set indexed in [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each other and what they have in common.
+
+---
+
+**Contents.** [What was asked for](#what-was-asked-for) ·
+[A taxonomy of what people ask](#a-taxonomy-of-what-people-ask) ·
+[**Absence: questions about what is not there**](#absence-questions-about-what-is-not-there) ·
+[What genuinely needs embeddings](#what-genuinely-needs-embeddings-and-what-does-not) ·
+[The architectural conclusion](#the-architectural-conclusion-two-tiered-stacks) ·
+[Entity resolution](#the-hard-part-is-entity-resolution-not-search) ·
+[Shape of the store](#shape-relational-tables-plus-an-fts-index-do-not-reach-for-a-graph-database) ·
+[Schema gaps](#schema-gaps-these-questions-expose) ·
+[Security](#security-this-is-the-projects-first-network-facing-surface-and-it-must-fail-closed) ·
+[Sequencing](#sequencing)
+
+## What was asked for
+
+An interface for asking the corpus questions instead of scrolling a rendered timeline. The
+owner's four example queries:
+
+1. documents from a given sender that mention a given subject;
+2. documents where any of several named people discussed a given subject;
+3. documents sent to a given recipient;
+4. what a given person talked about, and when.
+
+**The first thing to notice: most of these are structured queries, not semantic ones.** They read
+like search, but only one clause in the whole set actually needs text matching. Laid against what
+each requires:
+
+| query | what it actually needs |
+|---|---|
+| from sender X, mentioning Y | **structured** filter on sender (header ground truth) + **text match** on Y |
+| any of people A/B/C discussed Y | **structured** filter on a set of people + **text match** on Y |
+| sent to recipient X | **purely structured** — an index on recipients, no text matching at all |
+| what person X talked about, when | **purely structured** — a join from person to their units to those units' events, ordered by date |
+
+Three of the four are joins and filters over data the pipeline already extracts and verifies.
+Only "mentioning / discussed Y" is a matching problem, and even that is a *lexical* one more
+often than a semantic one. Building this as "a search box over the corpus" would get the
+architecture backwards: the search is the small part.
+
+Those four are also the *easy* four. The rest of this document is about the questions people ask
+once they have an interface that answers questions at all.
+
+## A taxonomy of what people ask
+
+Grouped by what each class **demands of the store**, cheapest first. The point of the grouping is
+that the classes are not equally expensive, and only two of them need anything the pipeline does
+not already produce.
+
+### Lookup — plain SQL, near-free
+
+Everything from a person in a given month. Documents mentioning a reference number. Attachments
+over N pages. These are `WHERE` clauses over columns that exist the moment `analysis.json` is
+indexed — and `page_count` is already recorded per attachment (`ConversionRecord.page_count`,
+`storage.py`). Nothing here needs inference, ranking, or a person model. This class is worth
+building first precisely because it is boring: it is most of the everyday traffic.
+
+### People — needs entity resolution first
+
+Who *is* this person: first seen, last seen, volume over time, topics, frequent
+co-participants. Who was copied on what. **Who appears exactly once** — a one-off correspondent is
+frequently the significant one, and is invisible in any interface that ranks by volume. Who
+introduced a topic (first unit in which a term or event kind appears, attributed to a person).
+
+Every one of these is an ordinary aggregate *once a person is a row*. Today it is not; see
+[the entity-resolution section](#the-hard-part-is-entity-resolution-not-search), which is the real
+prerequisite for this whole class.
+
+### Chronology — SQL over typed events
+
+A timeline for one person. What happened in the two weeks before a given date. One topic's
+progression across email, chat and documents in one ordering. The pipeline already emits typed,
+dated, source-attributed `Event` records, which is exactly the substrate this needs — and the
+cross-source version becomes available with [feature 9](09-source-abstraction.md)'s merged
+timeline. Cost is a date index.
+
+### Quantitative — SQL plus numeric extraction that does not exist yet
+
+Sums of amounts by month and by party. Response latency per person. How many appointments were
+rescheduled.
+
+This is the first class that **hits a wall in the current schema**. `EventKind.PAYMENT` is defined
+to the model as "money transferred, demanded, owed or falling due - an amount, an invoice, a fee, a
+reimbursement" (`analysis/schema.py`, `EVENT_KIND_DEFINITIONS`), but the `Event` dataclass has
+fields `date`, `precision`, `kind`, `subtype`, `description`, `actors`, `source`, `confidence`,
+`verified`, `verification_reason` — and no amount and no currency. The number lives inside
+`description` as prose. So "what did this total" is not a hard query, it is an **impossible** one:
+there is nothing to sum. Response latency has the same shape for a different reason — it needs
+reply edges, which is [feature 18](18-conversation-graph-from-threading-headers.md).
+
+### Evidence — walking fact → quote → document → message
+
+What is the evidence for this claim. What cites this document. Which claims rest on a quote that
+failed verification. This class is nearly free and unusually well served here, because every
+record already carries a `SourceRef` (file + verbatim quote) and a `verified` flag with a
+`verification_reason` — the pipeline was built to make exactly this walk possible. An interface
+that surfaces it turns a stored audit trail into a navigable one.
+
+### Archive health — the `report` command generalised
+
+What fraction of the corpus is unverified, and how is that distributed.
+**Which messages produced no facts at all** — those are the ones a human should read, because a
+message the model found nothing in is either genuinely empty or a silent extraction failure, and
+the pipeline cannot tell you which. Where coverage is thin: which folders, senders or periods have
+the fewest records per message.
+
+This is [feature 15](15-report-command.md) with a query surface instead of a terminal summary, and
+it inherits 15's decision to report the *distribution* rather than one aggregate — and to keep run
+errors on a separate axis from quality failures.
+
+## Absence: questions about what is not there
+
+**This is the section that justifies the whole investment.**
+
+> What did I ask for and never get an answer to?
+> Which commitments made to me were never fulfilled?
+> Which deadlines passed with nothing recorded afterwards?
+> Where does a message say "attached" and no attachment arrived?
+> Who went quiet, and when?
+> Which of my questions got a reply that did not answer them?
+
+**No search engine can answer any of these.** Not a better search engine, not a bigger index, not
+embeddings. Search finds what exists; every question above is about what is *missing*, and a
+missing thing has no text to match, no document to rank, and no keyword to hit. Grepping a mailbox
+— or asking a semantic index over it — will never reveal what was asked and never received,
+because the thing being looked for was never written.
+
+Only a structured model of the corpus can answer them, and only in one way: enumerate what *should*
+exist and subtract what does. "Requests with no matching response" is a left join with a null on
+the right side. "Deadlines with nothing recorded after them" is a date comparison against the
+event stream. "Says attached, nothing attached" is a text signal checked against
+`export_metadata.json`'s `attachments` list, which `mail_exporter.write_export_metadata` already
+writes per message. "Who went quiet" is a per-person last-seen date against the corpus end date.
+Each of these is a handful of lines of SQL — **and none of them is expressible at all until the
+records and the edges between them exist.**
+
+That is the return on the typed-record investment, and it is invisible until the records are
+there. Everything the pipeline does — extracting typed events instead of prose summaries,
+verifying every record against a quote, storing unverified records rather than discarding them —
+buys this class of question and nothing else buys it. It is also the class the owner cannot get
+from any tool they already have, which is the honest test of whether a feature is worth building.
+
+One caveat, stated plainly because it is the failure mode this project keeps designing against: an
+absence answer is only as trustworthy as the coverage behind it. "You never got an answer" is
+wrong if the answer arrived in a message the extractor produced no facts for. So absence queries
+must always report **against what** they are computed — this many messages in range, this many
+with zero extracted records, this many actors unresolved — or they become confident
+incompleteness with a friendlier interface. The archive-health class above is not a separate
+feature from this one; it is the denominator this one needs.
+
+### Contradiction and consistency
+
+The same argument, one step further. Where do two sources give different dates or different
+amounts for the same thing. Where did someone reverse a position they had stated earlier. Which
+facts rest on a **single** source, and would collapse if that one document were wrong.
+
+Like absence, none of these is a text-matching problem: each is a comparison between two records
+that a search interface would return as two unrelated hits and leave the reader to notice. The
+single-source question is the cheapest of the three and worth having early — it is a `GROUP BY`
+over source references, and it tells the user which parts of their own picture are load-bearing.
+
+### Provenance: which facts came from OCR
+
+One the pipeline could already answer today and does not.
+
+`ExtractionResult` records `used_ocr` (`extractors/base.py`), whose docstring says outright that it
+"matters downstream: OCR output is far less trustworthy than a real text layer, so the analysis
+stage may want to weight it differently or surface it to the user." The flag survives into
+`ConversionRecord.used_ocr` and is aggregated by `ConversionHistory.counts_by_extractor`
+(`storage.py`).
+
+Then it stops. `EmailContext` — the object the analysis stage actually reads — has no OCR field,
+and `SourceRef` carries only `file` and `quote`. So a fact derived from a blurry scan and a fact
+derived from a clean text layer arrive at the reader with **identical presentation and identical
+confidence semantics**, and there is no query that can separate them. The information exists, was
+deliberately captured, and is dropped one stage before it would be useful.
+
+Worth noting that the join is fragile even where it exists: `convert_attachments` calls
+`history.records.clear()` and rebuilds a record per attachment on every run
+(`extractors/driver.py`), so `conversion_history.json` describes only the latest run — see
+[feature 14](14-scale-sqlite-state-and-sharding.md). Propagating the flag onto the record itself,
+rather than joining to a file that is rewritten wholesale, is the durable fix.
+
+## What genuinely needs embeddings, and what does not
+
+Everything above is structured. Not "mostly structured" — structured, with a lexical clause in a
+minority of queries. That is the finding that should drive the build order, and it survives the
+much longer question list in this document rather than being an artifact of the original four.
+
+A vector index earns its cost for these, and this is the whole list:
+
+- **The same thing asked again in different words.** Repeated requests are a signal of
+  non-compliance, and the second ask is almost never phrased like the first — "as discussed",
+  "coming back to my question below", a fresh paraphrase with no shared vocabulary. This is the
+  single best case for embeddings in this corpus, and it is not incidental: it feeds the absence
+  class directly, because a request repeated three times is a request that was not answered.
+- **Topic queries where vocabulary varies widely** and no single keyword covers the field.
+- **Similarity from an example document** rather than a query string — "more like this one", where
+  there is no query text to lexically match with in the first place.
+- **Clustering the archive into themes nobody thought to ask for.** This is the one thing
+  embeddings do that nothing else on this list does: every other capability answers a question the
+  user already had. Clustering surfaces the question.
+- **Shifts in tone or register over time** — a correspondence turning formal, or terse.
+- **Hedged, non-committal language**, which is a stylistic property with no keyword.
+
+And what is emphatically **not** on that list: names, reference numbers, amounts, dates. For these
+FTS5 beats embeddings outright — exact matching is the correct semantics, and "close to" a
+reference number is a wrong answer delivered confidently. They also happen to dominate real
+queries against correspondence, which is why the ordering below is what it is.
+
+## The architectural conclusion: two tiered stacks
+
+Two stacks, built in order. The first is search. The second is not search at all, and is the more
+valuable of the two.
+
+### Stack one: search, in three tiers
+
+**1. Structured SQL — roughly 60% of the value, and the cheapest thing here.** Every Lookup,
+Chronology, Evidence and Archive-health question, and every People question once there is a person
+row. No matching, no ranking, no index beyond ordinary ones.
+
+**2. FTS5 lexical — free with SQLite, and better than embeddings for this corpus.** FTS5 ships with
+the stdlib `sqlite3` module: no new dependency, nothing to download, nothing resident in memory —
+which matters concretely, because a 12B model on a 16 GB machine has no room to share with an
+embedding model, and a vector index would compete for exactly the resource inference needs. A
+lexical hit is also **explainable**: the interface can show which term matched where, which is the
+same standard the rest of the pipeline holds itself to when it verifies every record against a
+quote. "These twelve documents are semantically similar to your query" is not a claim this project
+can check.
+
+**3. Embeddings last, and only against a demonstrated failure.** Recorded as a **later layer over
+the same schema**, not a rejected idea and not part of the first build. The bar is concrete: a real
+query from the list above that tiers 1 and 2 demonstrably fail — a paraphrase-only match with no
+shared vocabulary — not a general expectation that semantic search is more modern. Because the
+store is derived (see below), adding a vector column later is an indexing change, not a
+re-inference.
+
+### Stack two: typed relations — the part that is not search at all
+
+The absence and contradiction questions need something the schema has no concept of: **edges
+between records**, not just records. Specifically —
+
+```
+request     -> response          (was it answered, and how long did it take)
+commitment  -> fulfilment        (was it kept)
+deadline    -> action after it   (did anything happen)
+statement   -> contradiction     (does another record disagree)
+```
+
+These are typed, directed relations between events that may live in different messages, different
+documents, or different sources entirely. No amount of search produces them, and no query computes
+them on the fly at acceptable cost.
+
+**Computed once, offline, and stored** — in the same artifact model as everything else in this
+pipeline: expensive to derive, cheap to query, and recomputable when the rules improve. This is not
+a new idea here, it is the shape `analysis.json` already has. The pipeline does not summarise a
+message every time someone reads the timeline; it does the expensive inference once, writes a
+typed artifact, and renders deterministically from it — which is what makes `render` free and
+re-runnable. Relations get the same treatment: a relation-inference pass writes edges, and every
+absence query afterwards is a left join.
+
+**Candidate edges come from three sources, cheapest first:**
+
+1. **Headers.** `In-Reply-To` and `References` give the reply structure with **zero inference** —
+   deterministic, exact, and free. They are now captured into `export_metadata.json`
+   (`mail_exporter.write_export_metadata`); reconstructing the graph from them is
+   [feature 18](18-conversation-graph-from-threading-headers.md), and it is the substrate the rest
+   of this runs on.
+2. **Structural heuristics.** Same actors, adjacent dates, complementary kinds
+   (`request`/`decision`, `commitment`/`payment`, `deadline`/anything after it). Cheap SQL over the
+   event table; generates candidates, does not decide them.
+3. **LLM adjudication, for ambiguous pairs only.** "Does event B answer event A?" asked of the
+   local model, restricted to the pairs the first two tiers surfaced and could not resolve.
+
+Note that this mirrors the search tiering exactly, and for the same reason: **the expensive layer
+only ever sees what the cheap layers could not resolve.** Header threading is free and covers the
+clean cases; heuristics are cheap and narrow the field; inference runs over a candidate set that is
+orders of magnitude smaller than the pairwise product of the event table. Any design that starts by
+asking a model about every pair of events is not a slower version of this — it is one that does not
+finish.
+
+## The hard part is entity resolution, not search
+
+Every one of the four example queries is person-centric, and so is the entire People class above —
+and person identity is currently **unmodelled**. There are two unrelated sources of person-like
+strings in the pipeline and neither is a person:
+
+- **Participants** come from email headers (`storage.py:header_participants`), which the code
+  treats as ground truth and deliberately never asks the model for. An address is a **strong
+  anchor** — `a.mueller@example.com` is the same mailbox every time it appears.
+- **`Event.actors`** (`analysis/schema.py`, the `Event` dataclass) is a tuple of **model-authored
+  free text**. The same human is "A. Müller", "Herr Müller", "Andrea Mueller", "die
+  Sachbearbeiterin" and "Müller" across five events, with no address attached to any of them.
+
+So one human appears as several strings, and a query for that human silently returns *part* of
+the truth. That is the same **confident incompleteness** this project keeps designing against —
+the shape of [bug 22](../bugs/analysis.md) (records destroyed by a too-narrow key, uncounted), of
+the export-side silent-loss family, and of [entry 38](../bugs/analysis.md), where a filter returns
+almost nothing and the user reasonably concludes there is almost nothing there. A person query
+that returns 6 of 11 documents with no indication that 5 are missing is worse than no person
+query, because it will be trusted.
+
+What that requires:
+
+- a **`person` entity distinct from the strings that mention it** — the person is a row, the
+  strings are references to it;
+- an **alias table**, so "Herr Müller" and `a.mueller@example.com` can both resolve to the same
+  person without either being rewritten on disk;
+- **actors resolved to a person where possible and left dangling where not.** Dangling is a
+  legitimate, visible state, not a failure to hide: an unresolved actor string is shown as
+  unresolved, and counted, so the user can see how much of the corpus a person query cannot yet
+  reach;
+- a **manual merge path**, because automatic resolution will not close the last gap and the user
+  is the one who knows that two names are the same person. Merges are user-authored data and must
+  therefore survive a rebuild — see the note on derivedness below.
+
+Address-bearing participants resolve nearly for free. Free-text actors are the work, and they are
+where the honest reporting has to live.
+
+## Shape: relational tables plus an FTS index. Do not reach for a graph database
+
+In the SQLite database already agreed in [feature 14](14-scale-sqlite-state-and-sharding.md):
+
+```
+documents            one per source file
+units                one per analysis unit (message, or imported directory — see feature 11)
+people               the resolved entity
+aliases              string -> person, with the evidence for the link
+mentions             which string occurred in which unit/document, resolved or dangling
+events               the typed records already in analysis.json
+event_participants   event <-> person
+relations            event -> event, typed and directed, with how it was derived
+threads              unit -> parent unit, from headers (feature 18)
+fts                  FTS5 over quotes and descriptions
+```
+
+The last three are what this document adds to 14's list. `relations` and `threads` are ordinary
+tables — a directed edge is two foreign keys, a type, and a provenance column saying which of the
+three derivation tiers produced it, so a header-derived edge is never confused with an inferred
+one and re-running inference can replace its own rows without touching the deterministic ones.
+
+"Documents where any of several people discussed a subject" is a join across
+`people → mentions → units → documents` intersected with an FTS match. "Requests that were never
+answered" is `events LEFT JOIN relations ... WHERE relations.id IS NULL`. Both are ordinary
+relational queries with a handful of joins over a few hundred thousand rows at most. Neither is a
+graph traversal problem — the queries are not recursive, they are joins one or two hops deep — and
+a graph database would be a new dependency, a new query language and a new storage format bought to
+answer questions SQL answers directly. Thread reconstruction is the one place a recursive walk
+appears, and SQLite's recursive CTEs cover it.
+
+**Because the database is derived, all of this rebuilds from `analysis.json`** — the property
+[feature 14](14-scale-sqlite-state-and-sharding.md) makes a hard requirement. The practical
+consequence for this feature is large: a schema change here means **re-indexing, not
+re-inference**. Getting the person model wrong on the first attempt costs minutes of rebuild
+rather than hours of local inference over the corpus, which is what makes it reasonable to start
+building it before the entity model is fully settled.
+
+Two exceptions to "derived", both of which need a home a rebuild reads back in rather than
+regenerates: **user-authored data** — manual merges, alias corrections — which is not derivable
+from any artifact; and **LLM-adjudicated relations**, which are derivable in principle but only by
+re-running inference, so they belong in the same durable-artifact category as `analysis.json`
+itself rather than in the disposable index. Header-derived and heuristic edges are cheap enough to
+recompute on every rebuild.
+
+## Schema gaps these questions expose
+
+Four, in the order they bite:
+
+1. **Threading headers were not captured — now they are, and nothing reads them.**
+   `write_export_metadata` (`mail_exporter.py`) writes `message_id`, `in_reply_to` and `references`
+   into `export_metadata.json` as of this pass, normalised into plain join keys. No stage consumes
+   them yet, and the reconstruction on top of them is unbuilt. See
+   [feature 18](18-conversation-graph-from-threading-headers.md).
+2. **Amounts are not typed.** A `payment` event carries a `description` and nothing else numeric,
+   so every quantitative question dies at the first `SUM`. An `amount` and a `currency` on `Event`
+   — nullable, and empty for the kinds where they are meaningless — is the smallest change that
+   opens the whole Quantitative class. It interacts with
+   [feature 7](07-externalise-prompts-and-templates.md), since the model-facing schema and the
+   prompt both have to describe the new fields, and with
+   [entry 38](../bugs/analysis.md), which is the same lesson about a schema field the model was
+   never told how to fill.
+3. **OCR trust does not propagate into facts.** Captured at extraction, dropped before analysis —
+   see [the provenance section above](#provenance-which-facts-came-from-ocr).
+4. **There is no relation concept at all.** This is the largest gap and the actual product for the
+   highest-value questions. Everything in [Absence](#absence-questions-about-what-is-not-there) and
+   [Contradiction](#contradiction-and-consistency) is unanswerable without it, and it cannot be
+   retrofitted as a query — it is a stored artifact, a pass, and a table.
+
+Gaps 1 and 3 are cheap and deterministic. Gap 2 is a schema plus prompt change. Gap 4 is the
+feature.
+
+## Security: this is the project's first network-facing surface, and it must fail closed
+
+A UI means a process listening on a socket. Every other part of this pipeline is a batch command
+that opens nothing, in a project whose entire premise is that the corpus never leaves the
+machine. That premise is not weakened by a UI, but it now depends on a bind address instead of on
+there being no server at all.
+
+- **Bind loopback only by default** (`127.0.0.1`), never `0.0.0.0`.
+- **Refuse any other bind address unless explicitly overridden**, and refuse **loudly** — an
+  error that names what was requested and why it is being refused, not a warning line above a
+  server that started anyway.
+- **Treat this as the same class of gate as the LLM provider check** in
+  `llm/factory.py::create_provider`, which raises `RemoteProviderNotAllowedError` rather than
+  proceeding, and whose message states outright that "localhost is not a convenience default, it
+  is a requirement." That gate was probed with **31 crafted bypass attempts, all blocked** (see
+  "Cleared" in [`docs/bugs/README.md`](../bugs/README.md)). It is the pattern to copy — the
+  refusal, the explicit single opt-in flag, and the test suite that attacks it — not merely the
+  sentiment.
+
+Two further consequences worth writing down now: the corpus is the most sensitive data on the
+machine, so anything the UI logs is a copy of it in a new place; and any query interface that can
+be reached can be reached by something automated, so "it is only on my laptop" is an argument for
+loopback binding, not a substitute for it.
+
+## Sequencing
+
+**After the SQLite work ([feature 14](14-scale-sqlite-state-and-sharding.md)) and after entity
+resolution.** Both are prerequisites in the strict sense — without the database there is nothing
+to query, and without a person model three of the four example queries return answers that are
+wrong in the specific way this project cannot tolerate.
+
+**Two pieces can and should land earlier, because they are cheap and everything else waits on
+them.** [Feature 18](18-conversation-graph-from-threading-headers.md) — capturing the threading
+headers — is deterministic, needs no inference, and is the substrate the relation work runs on;
+capturing it now means the data is already accumulating by the time there is anything to query.
+Propagating `used_ocr` into the analysis record is a similarly small change with no dependency on
+any of this.
+
+**And the schema implications should inform 14 now**, while it is still being designed. Feature 14
+has not been built; its schema is currently a paragraph, not a migration. Designing the state
+store knowing a query UI is coming — that there will be a `person` entity, that units and
+documents are separate rows, that there will be a `relations` table and a `threads` table, that
+quotes and descriptions want an FTS index — is much cheaper than retrofitting it into a schema
+that already has a corpus in it. A forward reference has been added to
+[feature 14](14-scale-sqlite-state-and-sharding.md) for this reason. Nothing here asks 14 to
+change a decision; it asks 14 to draw its tables with one more reader in mind.

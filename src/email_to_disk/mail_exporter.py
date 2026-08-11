@@ -44,6 +44,9 @@ from email_to_disk.storage import (
 
 _UIDVALIDITY_PATTERN = re.compile(rb"UIDVALIDITY\s+(\d+)", re.IGNORECASE)
 
+# Matches one RFC 5322 angle-bracket-delimited identifier, e.g. "<abc@host>".
+_MESSAGE_ID_TOKEN = re.compile(r"<([^<>]+)>")
+
 # Charset labels that mail routinely gets wrong: us-ascii (the RFC default, so
 # it is often just never set correctly) and the single-byte legacy sets, which
 # clients keep declaring long after they switched their output to UTF-8.
@@ -513,6 +516,112 @@ def extract_body_and_attachments(msg: Message, target_dir: Path) -> ExtractionRe
 
 
 # --------------------------------------------------------------------------
+# Threading headers (Message-ID / In-Reply-To / References)
+# --------------------------------------------------------------------------
+#
+# RFC 5322 already encodes conversation structure for free: a reply carries
+# its parent's identifier in In-Reply-To, and the whole ancestor chain in
+# References. Capturing it turns a flat pile of exported messages into a
+# graph, with zero inference and zero LLM cost - the headers just have to be
+# read and normalised consistently.
+#
+# Normalisation decision: every identifier stored or compared here has its
+# RFC 5322 angle brackets ("<...>") stripped. The brackets are header syntax,
+# not part of the identifier, and stripping them once - in _strip_id_brackets
+# - and never re-adding them means a stored message_id and an entry in some
+# other message's references/in_reply_to compare equal with a plain string
+# equality check. That is the only property that matters for these fields:
+# they exist to be join keys.
+
+
+def _strip_id_brackets(value: str) -> str:
+    """Normalise one message identifier: trim whitespace and its "<" "/" ">"."""
+    return value.strip().strip("<>").strip()
+
+
+def parse_message_ids(header_value: str | None) -> list[str]:
+    """Every identifier in a header value, normalised, in the order they appear.
+
+    Handles the two shapes these headers take: References is a
+    whitespace-separated, possibly line-folded, list, and a nominally
+    single-valued In-Reply-To sometimes carries more than one identifier in
+    real mail. Both are, once folding is undone, just "however many <id>
+    tokens are in this header" - so one parser covers both, and the caller
+    decides how many of the result to keep.
+
+    ``EmailTools.decode_header_str`` absorbs header-level decode failures
+    (bogus encodings, stray non-ASCII bytes) and returns a clean string
+    rather than raising, which is what keeps a malformed header from
+    aborting the export - see module docstring convention of degrade-and-
+    continue. A missing header, or one that decodes to nothing usable,
+    produces an empty list; no identifier is ever fabricated here.
+    """
+    decoded = EmailTools.decode_header_str(header_value)
+    if not decoded:
+        return []
+    ids = [_strip_id_brackets(token) for token in _MESSAGE_ID_TOKEN.findall(decoded)]
+    ids = [i for i in ids if i]
+    if ids:
+        return ids
+    # Not spec-conformant (no angle brackets), but some servers/clients emit
+    # bare identifiers. Recovering them is better than silently dropping the
+    # header, so fall back to whitespace-splitting.
+    return [i for i in (_strip_id_brackets(t) for t in decoded.split()) if i]
+
+
+def parse_message_id(header_value: str | None) -> str:
+    """The single identifier a Message-ID header carries, or "" when absent.
+
+    Message-ID is defined as exactly one identifier. When a message violates
+    that and carries more than one, only the first is kept - one canonical id
+    is the whole point of this field. This never invents an id: a message
+    with no Message-ID header stays "" all the way through export, on
+    purpose (see ``ThreadingHeaders`` docstring).
+    """
+    ids = parse_message_ids(header_value)
+    return ids[0] if ids else ""
+
+
+@dataclass
+class ThreadingHeaders:
+    """RFC 5322 threading identifiers for one message, normalised.
+
+    ``in_reply_to`` is a list even though the header is nominally
+    single-valued: real mail sometimes carries several identifiers in it, and
+    keeping all of them is safer than arbitrarily discarding data a future
+    reader might need. ``references`` is a list because the header always is
+    one; order is preserved and is meaningful - root first, immediate parent
+    last, per RFC 5322 SS 3.6.4.
+
+    All three fields default to "absent" (``""`` / ``[]``), which is the only
+    value ever produced when a header is missing. A synthetic Message-ID is
+    deliberately never fabricated here: content-addressed identity for
+    messages that have none is a separate, later feature
+    (docs/features/05-content-addressed-message-identity.md), and inventing
+    one in this layer would collide with it.
+    """
+
+    message_id: str = ""
+    in_reply_to: list[str] = field(default_factory=list)
+    references: list[str] = field(default_factory=list)
+
+
+def extract_threading_headers(msg: Message) -> ThreadingHeaders:
+    """Read and normalise Message-ID/In-Reply-To/References from a parsed message.
+
+    Never raises: a header so malformed that ``msg.get`` hands back something
+    unparseable still degrades to an empty value via
+    ``EmailTools.decode_header_str``, matching the rest of this module's
+    convention that a bad header must not abort the export.
+    """
+    return ThreadingHeaders(
+        message_id=parse_message_id(msg.get("Message-ID")),
+        in_reply_to=parse_message_ids(msg.get("In-Reply-To")),
+        references=parse_message_ids(msg.get("References")),
+    )
+
+
+# --------------------------------------------------------------------------
 # Per-message export
 # --------------------------------------------------------------------------
 
@@ -526,7 +635,9 @@ def write_export_metadata(
     msg_date: datetime,
     date_synthesised: bool,
     result: ExtractionResult,
+    threading: ThreadingHeaders | None = None,
 ) -> None:
+    threading = threading or ThreadingHeaders()
     metadata = {
         "schema_version": EXPORT_STATE_SCHEMA_VERSION,
         "uid": uid,
@@ -541,6 +652,12 @@ def write_export_metadata(
         "has_html_body": result.has_html_body,
         "body_from_html": result.body_from_html,
         "attachments": result.attachments,
+        # Threading headers, normalised - see ThreadingHeaders docstring. All
+        # three are "" / [] when the message carried no such header; never
+        # fabricated.
+        "message_id": threading.message_id,
+        "in_reply_to": threading.in_reply_to,
+        "references": threading.references,
     }
     (target_dir / "export_metadata.json").write_text(
         json.dumps(metadata, indent=2), encoding="utf-8"
@@ -587,6 +704,7 @@ def process_single_email(
         msg_date=msg_date,
         date_synthesised=date_synthesised,
         result=result,
+        threading=extract_threading_headers(msg),
     )
 
     suffix = "  (date synthesised - no usable Date header)" if date_synthesised else ""
@@ -739,6 +857,80 @@ def export_emails(settings: PipelineSettings) -> None:
     )
 
 
+# --------------------------------------------------------------------------
+# Backfill: threading headers for exports written before this feature existed
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class BackfillStats:
+    scanned: int = 0
+    updated: int = 0
+    already_present: int = 0
+    missing_eml: int = 0
+    unreadable: int = 0
+
+
+def backfill_threading_headers(storage: MailboxStorage) -> BackfillStats:
+    """Add message_id/in_reply_to/references to every export_metadata.json missing them.
+
+    Re-reads each message's already-stored ``email.eml`` - no IMAP connection,
+    no network - and merges the three threading keys into the existing
+    ``export_metadata.json``. Every other key, including ones this version of
+    the pipeline does not know about, is left exactly as it was; only the
+    three threading keys are ever written.
+
+    Idempotent: a metadata file that already has a ``message_id`` key (even
+    one that is ``""``, meaning "checked, header absent") is left untouched,
+    so re-running costs nothing and can never clobber a hand-edited value.
+
+    Only ever reads and writes inside ``storage.base_path`` - the mailbox
+    directory the caller constructed ``storage`` with - by construction:
+    every path here comes from ``storage.list_email_dirs()``.
+    """
+    stats = BackfillStats()
+    for email_dir in storage.list_email_dirs():
+        metadata_path = email_dir / "export_metadata.json"
+        if not metadata_path.exists():
+            continue
+        stats.scanned += 1
+
+        try:
+            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as e:
+            print(f"Warning: failed to parse {metadata_path}: {e}")
+            stats.unreadable += 1
+            continue
+        if not isinstance(metadata, dict):
+            stats.unreadable += 1
+            continue
+
+        if "message_id" in metadata:
+            stats.already_present += 1
+            continue
+
+        eml_path = email_dir / "email.eml"
+        if not eml_path.exists():
+            stats.missing_eml += 1
+            continue
+
+        try:
+            raw = eml_path.read_bytes()
+        except OSError as e:
+            print(f"Warning: failed to read {eml_path}: {e}")
+            stats.unreadable += 1
+            continue
+
+        threading = extract_threading_headers(email.message_from_bytes(raw))
+        metadata["message_id"] = threading.message_id
+        metadata["in_reply_to"] = threading.in_reply_to
+        metadata["references"] = threading.references
+        metadata_path.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+        stats.updated += 1
+
+    return stats
+
+
 def main() -> None:
     migrate_plaintext_password(DEFAULT_CONFIG_FILE)
 
@@ -752,9 +944,29 @@ def main() -> None:
         default=None,
         help="Discard the stored export state and re-export the whole folder",
     )
+    parser.add_argument(
+        "--backfill-threading-headers",
+        action="store_true",
+        help=(
+            "Update every existing export_metadata.json with message_id/in_reply_to/"
+            "references read from the email.eml already on disk, then exit. Makes no "
+            "IMAP connection."
+        ),
+    )
     args = parser.parse_args()
 
     settings = PipelineSettings.resolve(overrides=build_overrides(args))
+
+    if args.backfill_threading_headers:
+        storage = MailboxStorage(settings.output_dir)
+        stats = backfill_threading_headers(storage)
+        print(
+            f"Backfilled threading headers: {stats.updated} updated, "
+            f"{stats.already_present} already had them, {stats.missing_eml} missing "
+            f"email.eml, {stats.unreadable} unreadable ({stats.scanned} scanned)."
+        )
+        return
+
     export_emails(settings)
 
 

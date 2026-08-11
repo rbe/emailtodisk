@@ -17,8 +17,13 @@ import pytest
 
 from email_to_disk import mail_exporter
 from email_to_disk.mail_exporter import (
+    ThreadingHeaders,
+    backfill_threading_headers,
     export_emails,
     extract_body_and_attachments,
+    extract_threading_headers,
+    parse_message_id,
+    parse_message_ids,
     quote_folder,
 )
 from email_to_disk.settings import ImapSettings, PipelineSettings
@@ -636,6 +641,233 @@ def test_metadata_flags_a_synthesised_date(tmp_path, fake_imap):
     assert metadata["date_synthesised"] is True
     # The synthesised timestamp is still a parseable datetime.
     assert datetime.fromisoformat(metadata["date"])
+
+
+# --------------------------------------------------------------------------
+# Threading headers (Message-ID / In-Reply-To / References)
+# --------------------------------------------------------------------------
+
+
+def raw_message(headers: str, body: str = "Body") -> bytes:
+    """A raw RFC 5322 message from a literal header block.
+
+    Used instead of EmailMessage for these tests: EmailMessage's own header
+    folding would normalise away the exact multi-line/multi-value shapes
+    being tested here.
+    """
+    return (headers.rstrip("\r\n") + "\r\n\r\n" + body + "\r\n").encode("utf-8")
+
+
+def test_threading_headers_are_captured_and_brackets_stripped(tmp_path, fake_imap):
+    fake_imap.messages = {
+        1: raw_message(
+            "Subject: Reply\r\n"
+            "From: a@example.invalid\r\n"
+            f"Date: {DATE}\r\n"
+            "Message-ID: <reply-1@example.invalid>\r\n"
+            "In-Reply-To: <root-1@example.invalid>\r\n"
+            "References: <root-1@example.invalid>"
+        )
+    }
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    metadata = json.loads(
+        (exported_dirs(settings.output_dir)[0] / "export_metadata.json").read_text()
+    )
+    assert metadata["message_id"] == "reply-1@example.invalid"
+    assert metadata["in_reply_to"] == ["root-1@example.invalid"]
+    assert metadata["references"] == ["root-1@example.invalid"]
+
+
+def test_threading_headers_absent_produce_clean_empty_values(tmp_path, fake_imap):
+    fake_imap.messages = {2: plain_message("No threading headers")}
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    metadata = json.loads(
+        (exported_dirs(settings.output_dir)[0] / "export_metadata.json").read_text()
+    )
+    assert metadata["message_id"] == ""
+    assert metadata["in_reply_to"] == []
+    assert metadata["references"] == []
+
+
+def test_a_folded_references_header_keeps_root_first_parent_last(tmp_path, fake_imap):
+    fake_imap.messages = {
+        3: raw_message(
+            "Subject: Thread\r\n"
+            "From: a@example.invalid\r\n"
+            f"Date: {DATE}\r\n"
+            "Message-ID: <leaf@example.invalid>\r\n"
+            "References: <root@example.invalid>\r\n"
+            " <middle@example.invalid>\r\n"
+            "\t<parent@example.invalid>"
+        )
+    }
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    metadata = json.loads(
+        (exported_dirs(settings.output_dir)[0] / "export_metadata.json").read_text()
+    )
+    assert metadata["references"] == [
+        "root@example.invalid",
+        "middle@example.invalid",
+        "parent@example.invalid",
+    ]
+
+
+def test_multiple_in_reply_to_identifiers_are_all_kept(tmp_path, fake_imap):
+    fake_imap.messages = {
+        4: raw_message(
+            "Subject: Merged reply\r\n"
+            "From: a@example.invalid\r\n"
+            f"Date: {DATE}\r\n"
+            "In-Reply-To: <first@example.invalid> <second@example.invalid>"
+        )
+    }
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    metadata = json.loads(
+        (exported_dirs(settings.output_dir)[0] / "export_metadata.json").read_text()
+    )
+    assert metadata["in_reply_to"] == ["first@example.invalid", "second@example.invalid"]
+
+
+def test_a_malformed_message_id_does_not_abort_the_export(tmp_path, fake_imap):
+    fake_imap.messages = {
+        5: (
+            b"Subject: Bad header\r\n"
+            b"From: a@example.invalid\r\n"
+            b"Date: " + DATE.encode() + b"\r\n"
+            b"Message-ID: <abc\xff\xfe@example.invalid>\r\n"
+            b"\r\nBody\r\n"
+        )
+    }
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)  # must not raise
+
+    directories = exported_dirs(settings.output_dir)
+    assert len(directories) == 1
+    metadata = json.loads((directories[0] / "export_metadata.json").read_text())
+    # Invalid bytes are dropped rather than raised on; the id stays usable.
+    assert metadata["message_id"] == "abc@example.invalid"
+
+
+def test_parse_message_id_keeps_only_the_first_of_several():
+    assert parse_message_id("<one@a> <two@b>") == "one@a"
+
+
+def test_parse_message_ids_recovers_bare_ids_without_brackets():
+    # Not RFC-conformant, but some servers emit ids with no delimiters at all.
+    assert parse_message_ids("bare-id@example.invalid") == ["bare-id@example.invalid"]
+
+
+def test_parse_message_ids_of_an_absent_header_is_empty():
+    assert parse_message_ids(None) == []
+    assert parse_message_id(None) == ""
+
+
+def test_extract_threading_headers_from_a_parsed_message():
+    msg = parse(
+        raw_message(
+            "Subject: X\r\n"
+            "Message-ID: <m@x>\r\n"
+            "In-Reply-To: <p@x>\r\n"
+            "References: <root@x> <p@x>"
+        )
+    )
+    threading = extract_threading_headers(msg)
+    assert threading == ThreadingHeaders(
+        message_id="m@x", in_reply_to=["p@x"], references=["root@x", "p@x"]
+    )
+
+
+# --------------------------------------------------------------------------
+# Backfilling threading headers into existing exports
+# --------------------------------------------------------------------------
+
+
+def test_backfill_adds_threading_headers_from_existing_eml_files(tmp_path):
+    storage = MailboxStorage(tmp_path / "Mailbox")
+    email_dir = storage.create_email_dir(datetime(2025, 3, 3, 10, 0), "Subj", "1")
+    (email_dir / "email.eml").write_bytes(
+        raw_message(
+            "Subject: Subj\r\n"
+            "From: a@example.invalid\r\n"
+            f"Date: {DATE}\r\n"
+            "Message-ID: <old-1@example.invalid>\r\n"
+            "In-Reply-To: <old-parent@example.invalid>"
+        )
+    )
+    (email_dir / "export_metadata.json").write_text(
+        json.dumps({"uid": 1, "subject": "Subj"}), encoding="utf-8"
+    )
+
+    stats = backfill_threading_headers(storage)
+
+    assert stats.updated == 1
+    assert stats.already_present == 0
+    metadata = json.loads((email_dir / "export_metadata.json").read_text())
+    assert metadata["uid"] == 1  # pre-existing keys untouched
+    assert metadata["subject"] == "Subj"
+    assert metadata["message_id"] == "old-1@example.invalid"
+    assert metadata["in_reply_to"] == ["old-parent@example.invalid"]
+    assert metadata["references"] == []
+
+
+def test_backfill_is_idempotent(tmp_path):
+    storage = MailboxStorage(tmp_path / "Mailbox")
+    email_dir = storage.create_email_dir(datetime(2025, 3, 3, 10, 0), "Subj", "1")
+    (email_dir / "email.eml").write_bytes(
+        raw_message(f"Subject: Subj\r\nDate: {DATE}\r\nMessage-ID: <a@x>")
+    )
+    (email_dir / "export_metadata.json").write_text(json.dumps({"uid": 1}), encoding="utf-8")
+
+    first = backfill_threading_headers(storage)
+    content_after_first = (email_dir / "export_metadata.json").read_text()
+    second = backfill_threading_headers(storage)
+    content_after_second = (email_dir / "export_metadata.json").read_text()
+
+    assert first.updated == 1
+    assert second.updated == 0
+    assert second.already_present == 1
+    assert content_after_first == content_after_second
+
+
+def test_backfill_handles_a_message_without_any_threading_headers(tmp_path):
+    storage = MailboxStorage(tmp_path / "Mailbox")
+    email_dir = storage.create_email_dir(datetime(2025, 3, 3, 10, 0), "Subj", "1")
+    (email_dir / "email.eml").write_bytes(raw_message(f"Subject: Subj\r\nDate: {DATE}"))
+    (email_dir / "export_metadata.json").write_text(json.dumps({"uid": 1}), encoding="utf-8")
+
+    stats = backfill_threading_headers(storage)
+
+    metadata = json.loads((email_dir / "export_metadata.json").read_text())
+    assert stats.updated == 1
+    assert metadata["message_id"] == ""
+    assert metadata["in_reply_to"] == []
+    assert metadata["references"] == []
+
+
+def test_backfill_skips_a_folder_with_no_stored_eml(tmp_path):
+    storage = MailboxStorage(tmp_path / "Mailbox")
+    email_dir = storage.create_email_dir(datetime(2025, 3, 3, 10, 0), "Subj", "1")
+    (email_dir / "export_metadata.json").write_text(json.dumps({"uid": 1}), encoding="utf-8")
+
+    stats = backfill_threading_headers(storage)
+
+    assert stats.missing_eml == 1
+    assert stats.updated == 0
+    metadata = json.loads((email_dir / "export_metadata.json").read_text())
+    assert "message_id" not in metadata
 
 
 # --------------------------------------------------------------------------

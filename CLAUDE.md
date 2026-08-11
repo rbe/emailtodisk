@@ -30,9 +30,10 @@ agreements that are not derivable from the code:
 
 ## Orientation
 
-`docs/WAVES.md` is the running development log: what each refactor wave changed, why, and
+`docs/waves/README.md` is the running development log: what each refactor wave changed, why, and
 what it deliberately left alone. Read it before proposing structural work.
-`docs/BUGS.md` and `docs/FEATURES.md` hold audit findings and ideas under discussion.
+`docs/bugs/README.md` and `docs/features/README.md` hold audit findings and ideas under
+discussion, split by area/idea; start at those indexes.
 
 Pipeline: `export → convert → summarize → render` (translate is opt-in). Stages take
 a single frozen `PipelineSettings`; commands come from one `cli.COMMANDS` registry.

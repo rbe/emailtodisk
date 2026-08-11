@@ -93,6 +93,14 @@ _PARAGRAPH_ELEMENTS = frozenset(
     {"blockquote", "div", "h1", "h2", "h3", "h4", "h5", "h6", "p", "pre", "table"}
 )
 
+# Sentinels wrapping the raw text of a top-level <pre> region, so
+# _normalise_whitespace can find and protect it. Private-use-area code
+# points: they cannot appear in real mail content, are single non-whitespace
+# characters (so line-stripping and whitespace-collapsing regexes leave them
+# alone), and need no escaping to use literally inside a regex.
+_PRE_START = ""
+_PRE_END = ""
+
 
 class _SkipRegion:
     """One open skip region, and whatever text it has swallowed so far."""
@@ -162,8 +170,10 @@ class HTMLTextExtractor(HTMLParser):
         elif tag in ("td", "th"):
             self._chunks.append("\t")
         elif tag == "pre":
-            self._pre_depth += 1
             self._break(2)
+            if self._pre_depth == 0:
+                self._chunks.append(_PRE_START)
+            self._pre_depth += 1
         elif tag in _PARAGRAPH_ELEMENTS:
             self._break(2)
         elif tag in _BLOCK_ELEMENTS:
@@ -204,6 +214,8 @@ class HTMLTextExtractor(HTMLParser):
             return
         if tag == "pre":
             self._pre_depth = max(0, self._pre_depth - 1)
+            if self._pre_depth == 0:
+                self._chunks.append(_PRE_END)
             self._break(2)
         elif tag in _PARAGRAPH_ELEMENTS:
             self._break(2)
@@ -262,12 +274,37 @@ def _normalise_whitespace(text: str) -> str:
     # Tabs are meaningful (table cells), so they are preserved while other
     # intra-line whitespace runs collapse to a single space.
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\xa0", " ")
+
+    # <pre> is the one place source whitespace (indentation, alignment) is
+    # significant - code, logs, fixed-width tables. Stash each region behind a
+    # single-line placeholder before the line-stripping below, which would
+    # otherwise flatten every line's leading/trailing spaces indiscriminately,
+    # then restore the verbatim text afterwards.
+    pre_blocks: list[str] = []
+
+    def _stash(match: re.Match[str]) -> str:
+        pre_blocks.append(match.group(1))
+        return f"\x00PRE{len(pre_blocks) - 1}\x00"
+
+    text = re.sub(
+        f"{re.escape(_PRE_START)}(.*?){re.escape(_PRE_END)}", _stash, text, flags=re.DOTALL
+    )
+
     text = re.sub(r"[^\S\n\t]+", " ", text)
     text = re.sub(r" *\t[ \t]*", "\t", text)
     lines = [line.strip(" \t") for line in text.split("\n")]
     text = "\n".join(lines)
     text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip()
+    # Strip before restoring pre content: the placeholder token is a single
+    # non-whitespace character, so strip() stops there and never eats into
+    # indentation a <pre> block happens to have at the very start/end of the
+    # document.
+    text = text.strip()
+
+    for index, block in enumerate(pre_blocks):
+        text = text.replace(f"\x00PRE{index}\x00", block)
+
+    return text
 
 
 def html_to_text(html: str) -> str:

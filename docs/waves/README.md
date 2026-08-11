@@ -1,0 +1,52 @@
+# Waves
+
+The running development log: what each refactor wave changed, why, and what it deliberately
+left alone. Read the relevant file before proposing structural work in that area — a lot of
+"why is it built this way" is answered here, not in the code.
+
+Originally one document; split here into one file per episode, in chronological order, because
+several episodes (a design proposal, an incident, a plain status update) aren't "a wave" in the
+project's own numbering but are still load-bearing context for the waves around them. File
+numbering is chronological order of the episodes, not the project's own Wave-N labels — those
+labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the right file.
+
+## Timeline
+
+1. [`00-initial-assessment-and-sequencing.md`](00-initial-assessment-and-sequencing.md) —
+   first codebase read, four issues found, the generalise-and-add-structured-extraction goals,
+   three-wave sequencing plan.
+2. [`01-wave1-settings-secrets-cli.md`](01-wave1-settings-secrets-cli.md) — Wave 1: a frozen
+   `PipelineSettings`, Keychain-backed `secrets.py`, one `cli.COMMANDS` registry; plus the
+   fact-extraction schema proposal raised while Wave 1 ran.
+3. [`02-organized-mailbox-incident.md`](02-organized-mailbox-incident.md) — `Organized_Mailbox/`
+   turns up empty, the investigation, and the local-only-processing constraint that came out of
+   it. Three design answers locked in here feed directly into Wave 2c.
+4. [`03-wave0-fixtures-and-wave2a-llm-layer.md`](03-wave0-fixtures-and-wave2a-llm-layer.md) —
+   Wave 0 (synthetic fixtures) and Wave 2a (LLM provider layer: factory, local-only gate,
+   retry, chunking) dispatched in parallel; Wave 2a verified.
+5. [`04-session2-kickoff-and-remaining-plan.md`](04-session2-kickoff-and-remaining-plan.md) —
+   a new session re-verifies the starting state and lays out Waves 0b, 3, 2b, 2c, sequenced by
+   file ownership.
+6. [`05-wave3-export-correctness.md`](05-wave3-export-correctness.md) — Wave 3: UID-based
+   incremental IMAP export, HTML-only bodies, and a batch of export-layer correctness fixes.
+7. [`06-wave0b-synthetic-fixtures-landed.md`](06-wave0b-synthetic-fixtures-landed.md) — Wave 0b:
+   the synthetic mailbox generator finished, `make testdata` wired in.
+8. [`07-wave2b-extractor-registry.md`](07-wave2b-extractor-registry.md) — Wave 2b: the
+   `extractors/` registry, the sidecar-collision fix, and the `<meta>`/`<link>` bug in
+   `html_text.py` caught by cross-checking two agents' reports.
+9. [`08-wave2c-typed-fact-extraction.md`](08-wave2c-typed-fact-extraction.md) — Wave 2c: the
+   `analysis/` package, quote verification, deterministic dedupe, the new `render` command.
+10. [`09-independent-verification-and-status.md`](09-independent-verification-and-status.md) —
+    a full export→convert→analyse→render integration check with a stub provider; development
+    declared complete, `translator.py` flagged as the one gap left.
+11. [`10-model-default-and-token-shorthand.md`](10-model-default-and-token-shorthand.md) —
+    default model moves to `gemma4:12b`, `16k`/`256k`/`1m` token-count shorthand added.
+12. [`11-schema-v2-verification-recorded.md`](11-schema-v2-verification-recorded.md) — schema
+    version 2: verification results are stored, not discarded; dropping unverified records
+    becomes a rendering choice.
+
+## See also
+
+[`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
+produced, and [`docs/features/README.md`](../features/README.md) for design ideas raised along
+the way but not yet built.

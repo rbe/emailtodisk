@@ -226,3 +226,33 @@ class TestMigratePlaintextPassword:
 
         assert result is False
         assert json.loads(config_file.read_text()) == original
+
+    def test_config_write_failure_after_keychain_success_does_not_raise(
+        self, tmp_path: Path, capsys
+    ):
+        """Bug 10: the Keychain write already succeeded (password is safe) when
+        the config.json rewrite fails - this must not propagate an uncaught
+        exception, since it runs unconditionally before every CLI command."""
+        config_file = tmp_path / "config.json"
+        original = {"USERNAME": "alice", "PASSWORD": "plaintext-secret"}
+        config_file.write_text(json.dumps(original, indent=2), encoding="utf-8")
+        keychain = KeychainSecretProvider()
+
+        with patch("subprocess.run", return_value=_completed(0)) as mock_run:  # Keychain write succeeds
+            with patch("builtins.input", return_value="y"):
+                with patch.object(Path, "write_text", side_effect=PermissionError("read-only filesystem")):
+                    result = migrate_plaintext_password(config_file, keychain=keychain)  # must not raise
+
+        assert result is False
+        assert mock_run.called  # the Keychain write really was attempted (and, per the mock, succeeded)
+        # The plaintext file is untouched (the failed write never landed) - it
+        # was never cleared, but it also was not corrupted or partially written.
+        assert json.loads(config_file.read_text()) == original
+
+        message = capsys.readouterr().out
+        assert "alice" in message
+        assert "Keychain" in message
+        assert str(config_file) in message
+        # The message must make the mixed state unambiguous: secret is safe,
+        # only the file is stale.
+        assert "saved" in message.lower() or "stored" in message.lower()

@@ -1,0 +1,214 @@
+# Features
+
+Design ideas not yet built, one file per idea. Two sources: the three audits behind
+[`docs/bugs/`](../bugs/README.md), and capability proposals from the project owner. These are
+things worth a conversation, not a backlog. None of them proposes a new runtime dependency, and
+none weakens the local-only guarantee; where a report considered and rejected a dependency,
+that's called out explicitly.
+
+Ideas 1–6 were originally one document, split here into one file per idea so a reader chasing a
+single idea (or a single cross-reference from `docs/bugs/`) doesn't have to page through the
+rest. File numbers are stable identifiers and are referenced from `docs/bugs/` and from each
+other; they are not a priority order on their own.
+
+## From the audits, in order of value
+
+1. [Modernise `translator.py`](01-modernise-translator.md) — the one pipeline stage that never
+   went through the refactor waves: no exclusion filter, no chunking, no structured result type,
+   its own hand-rolled argparse. Fixes [bugs 1, 2, and 4](../bugs/translator.md) at the root
+   instead of patching each symptom.
+2. [Record sidecar provenance instead of inferring it from filenames](02-sidecar-provenance-tracking.md) —
+   the structural root of the "guess a file's role from its name" bug family
+   ([bug 19](../bugs/extraction.md), [bugs 1 and 2](../bugs/translator.md)): nothing on disk
+   records *why* a `.md` file exists, so every heuristic trades one silent-loss direction for
+   the other. **Now a prerequisite** for [feature 12](12-text-and-markdown-as-input.md), not
+   just a nice-to-have.
+3. [Verification as a graded outcome, not a boolean](03-graded-verification-outcome.md) — replace
+   `verified: bool` with a match-quality value and source offsets, so a mailbox's verification
+   can be re-thresholded without re-running local inference. Targets the same production risk as
+   [bugs 20 and 28](../bugs/analysis.md).
+4. [Surface per-document extraction coverage, not just per-email verification counts](04-extraction-coverage-reporting.md) —
+   the same instrument that already caught the 4000-char truncation bug, applied one level up
+   (export) and one level deeper (per-chunk, during analysis).
+5. [Content-addressed message identity, so re-export cannot duplicate a mailbox](05-content-addressed-message-identity.md) —
+   key the on-disk folder on something stable about the message itself, closing the shape of bug
+   that [bugs 7 and 26](../bugs/export.md) are two angles on. Becomes more necessary, not less,
+   under [feature 10](10-multiple-accounts-and-folders.md).
+6. [Disambiguate `dd.mm.yyyy` dates using the analysis's own detected `language`](06-disambiguate-german-dates.md) —
+   a small, safe carve-out from [entry 33](../bugs/analysis.md)'s strict-ISO-only rule, licensed
+   by data already on the record. **No longer motivated:** the risk it repairs
+   ([entry 36](../bugs/analysis.md)) was measured and refuted — 1014 of 1025 dates in the owner's
+   419-message run are parseable ISO, 1 unparseable, 10 missing. Kept for the reasoning; revisit
+   only if a measurement changes.
+
+## Proposed capabilities
+
+Nine proposals from the project owner — 7, 8, 10–14, 16 and 17 — plus two documents they forced
+out. Four of them ([10](10-multiple-accounts-and-folders.md),
+[11](11-directory-as-input-source.md), [12](12-text-and-markdown-as-input.md),
+[13](13-chat-exports-as-a-source.md)) turned out to be one feature wearing four hats, so the
+shared abstraction they all need is written up separately as [9](09-source-abstraction.md) and
+they reference it. [15](15-report-command.md) was raised as a smaller item and earned its own
+page. [18](18-conversation-graph-from-threading-headers.md) is the third document forced out by
+another: it is the capability the threading-header capture unlocks, written up separately because
+[17](17-query-and-navigation-ui.md) depends on it and it is worth building on its own.
+
+7. [Externalise prompts and output templates](07-externalise-prompts-and-templates.md) — prompts
+   and the Markdown artifacts as editable files under `config/`, resolved with `string.Template`
+   rather than a template engine. Carries two requirements that are easy to miss: a prompt hash
+   on `analysis.json`, and escaping built into the template layer so
+   [bug 32](../bugs/analysis.md) cannot come back. **Decided:** the `prompt_version` fingerprint
+   covers the template *before* substitution, the variable names, and the JSON schema — not the
+   file's bytes (whitespace would invalidate everything) and not the resolved prompt (it differs
+   per message and so answers nothing). **Also decided:** bundled defaults are overridden
+   whole-file, with a `prompts init` that writes the current defaults out to start from and diff
+   against — same inherit-nothing tradeoff as `--print-config`. Made more urgent by
+   [entry 38](../bugs/analysis.md), where improving prompt and schema wording is the fix and
+   currently means editing Python.
+8. [Output language: source language throughout](08-output-language-evidence-vs-presentation.md) —
+   **Decided:** every field stays in the source language; nothing is translated during analysis.
+   The dual-store, render-time-language alternative was considered and rejected. Remaining work is
+   wording only — unify how the two analyzer prompts phrase the rule.
+9. [A `Source` abstraction: where documents come from](09-source-abstraction.md) — **the
+   keystone.** A `Source` yields analysis units (related documents plus identity, timestamp and
+   participants). A mailbox, a directory, a chat export and a second account are four
+   implementations of one interface. Also records three settled decisions — merged timeline (and
+   therefore globally unique message identity), that every Source operates on a tree the pipeline
+   owns (see 11), which keeps write placement out of the abstraction entirely, and that a `Source`
+   is thin: it enumerates, segments, identifies and materialises, and does not own extraction —
+   the format registry does, for every Source alike.
+10. [Multiple mail accounts and multiple folders](10-multiple-accounts-and-folders.md) — falls
+    out of 9. Forces the `(source, account, uidvalidity, uid)` key, because two accounts collide
+    on UID 4711 immediately. **Decided:** one output tree per account. New open question this
+    creates: where the merged, cross-account `MASTER_TIMELINE.md` lives, since it can no longer
+    live inside either account's tree — interacts with 14's sharding decision.
+11. [Any directory on disk as an input source](11-directory-as-input-source.md) — **Decided:**
+    `import` copies input into a pipeline-owned tree first, the same relationship `export` has to
+    IMAP, so no stage ever writes into a folder it does not own. **Also decided:** the unit is
+    the *subdirectory* — one subdirectory of the import root is one unit however many files it
+    holds, a loose file at the root is its own unit, and a subdirectory with an unreasonable file
+    count gets a size guard rather than silently becoming one enormous unit. Open: re-import
+    behavior (content hash, provenance) — overlaps
+    [feature 5](05-content-addressed-message-identity.md).
+12. [`.txt` and `.md` as input documents](12-text-and-markdown-as-input.md) — `.txt` already
+    works. `.md` is excluded from discovery by construction, and unblocking it *is*
+    [feature 2](02-sidecar-provenance-tracking.md).
+13. [Chat exports as a source, and how to segment them](13-chat-exports-as-a-source.md) — the
+    parser is the easy part; the feature is a segmentation policy. Burst-based grouping with
+    overlap, using the mechanism `llm/chunking.py` already implements for documents. **Decided:**
+    burst (not day) is the unit, and the threshold is computed adaptively per conversation on
+    first import, then frozen in the state store — later imports reuse it rather than
+    re-segmenting and invalidating history already analysed.
+14. [Prepare for a large dataset: SQLite state, day sharding, `reorganize`](14-scale-sqlite-state-and-sharding.md) —
+    state in a stdlib `sqlite3` database, content in files. Not urgent: the corpus is a few
+    hundred messages and nothing is breaking. Sequenced deliberately after 9. **Decided:** the
+    database is derived, not authoritative — verified feasible from `export_metadata.json`'s
+    existing fields — so a rebuild path is a hard requirement; and the timeline shards into
+    per-period files plus an index rather than one file with a ceiling. **Also decided:** the
+    timeline stays **pre-rendered**. Querying it at read time is an additional view added later
+    if a real need appears, never a replacement — the database is derived and the files are the
+    source of truth, so making the primary deliverable a view over a rebuildable cache inverts
+    that. Now carries a forward reference to [17](17-query-and-navigation-ui.md), whose schema
+    needs should shape 14's tables while they are still on paper.
+15. [A `report` command over the stored analyses](15-report-command.md) — no LLM calls; reports
+    the *distribution* of the verification drop rate rather than one number, and separates run
+    errors from quality failures. **Decided:** a separate command, not a flag on `render` —
+    `render` writes artifacts, `report` only reads and summarises, and different side effects
+    should not share a name.
+16. [PDF review comments are never extracted](16-pdf-comment-annotations-not-extracted.md) — a
+    genuine capability gap, not an implementation bug: comment text lives in annotation objects
+    outside the content stream, so neither the MarkItDown text-layer pass nor the OCR fallback
+    can ever see it. Open: represent comments inline at their position in the sidecar, or as a
+    separate section.
+17. [A UI to query and navigate content, facts, links and people](17-query-and-navigation-ui.md) —
+    three of the owner's four example queries are structured joins, not semantic search. SQLite
+    FTS5 first (stdlib, and lexically *better* for names, reference numbers and amounts than
+    embeddings competing for memory with a 12B model); embeddings only if a real query defeats
+    it. The hard part is **entity resolution** — `Event.actors` is model-authored free text while
+    participants come from headers, so one person is several strings and a person query silently
+    returns part of the truth. Also the project's first network-facing surface: loopback-only,
+    fail-closed, modelled on the provider gate in `llm/factory.py`. Sequenced after
+    [14](14-scale-sqlite-state-and-sharding.md), but informs it now.
+    **Now much larger**, and the reason is one section: **questions about what is *not* there** —
+    what was asked and never answered, which commitments went unfulfilled, who went quiet. No
+    search engine can answer those, at any size; only a structured model can, and that is the
+    return on the typed-record investment. The document now carries a taxonomy of question classes
+    by what each costs, a short list of what genuinely earns a vector index (chiefly *the same
+    thing asked again in different words*), and the conclusion that this is **two** stacks:
+    tiered search, and **typed relations** — request→response, commitment→fulfilment — computed
+    once offline and stored, in the same artifact model as `analysis.json`. Records four schema
+    gaps: threading headers (18 — now captured, nothing reads them), untyped amounts (every
+    quantitative question dies at the first `SUM`), OCR trust not propagated into facts, and no
+    relation concept at all.
+18. [A conversation graph from threading headers](18-conversation-graph-from-threading-headers.md) —
+    `Message-ID`/`In-Reply-To`/`References` are now written into `export_metadata.json`; the
+    capability on top of them is unbuilt. Buys real
+    conversation reconstruction, request/response pairing, reply latency, "who went quiet", and
+    thread grouping that survives a subject change — **deterministically, with no inference**.
+    Reconstruction must degrade gracefully (headers are often absent or rewritten in real mail), a
+    missing `Message-ID` is never fabricated because
+    [5](05-content-addressed-message-identity.md) owns that decision, and an existing export
+    backfills from the stored `email.eml` without touching IMAP.
+
+## Suggested sequencing
+
+A recommendation, with the reasoning, not a decided plan.
+**Changed this pass:** [18](18-conversation-graph-from-threading-headers.md) is now recommended
+first. It was not on this list before, and it moves to the front for three reasons — it is small
+and deterministic, it is the substrate every relation query in
+[17](17-query-and-navigation-ui.md) runs on, and its export-time half is already done, so what is
+left is a local scan over data the pipeline now has. It also gates nothing and is gated by
+nothing: no other item on this list has to move for it.
+
+1. **Threading headers** ([18](18-conversation-graph-from-threading-headers.md)). The capture has
+   landed; the graph on top of it has not. Cheap, deterministic, no dependency on anything else
+   here, and it makes reply latency and "who went quiet" answerable long before there is a UI.
+2. **Prompts, templates, and the language rule** ([7](07-externalise-prompts-and-templates.md),
+   [8](08-output-language-evidence-vs-presentation.md)). Self-contained, immediately useful,
+   low risk, and touches nothing the rest of this list depends on.
+3. **The `Source` abstraction** ([9](09-source-abstraction.md)). The unlock for everything
+   below it, and the only large item here.
+4. **Multiple accounts** ([10](10-multiple-accounts-and-folders.md)). Mostly falls out of 9;
+   decide it together with [feature 5](05-content-addressed-message-identity.md), which it asks
+   the same identity question as.
+5. **Scale** ([14](14-scale-sqlite-state-and-sharding.md)). After 9, because 9 changes what
+   state has to record — schema-first means schema twice.
+6. **Chats** ([13](13-chat-exports-as-a-source.md)). A `Source` implementation plus a
+   segmentation policy, now decided (burst, adaptive-then-frozen threshold) — the remaining work
+   is per-format parsers.
+
+[11](11-directory-as-input-source.md) and [12](12-text-and-markdown-as-input.md) fall out of 9
+cheaply and can land whenever; 12 is gated on
+[feature 2](02-sidecar-provenance-tracking.md). [15](15-report-command.md) is independent of all
+of it and can be written today. [17](17-query-and-navigation-ui.md) comes last — it needs 14's
+database and an entity model before it — but its schema requirements belong in the 14
+conversation now, not after 14 ships, and its two cheap prerequisites
+([18](18-conversation-graph-from-threading-headers.md), and propagating the extractor's `used_ocr`
+flag into the analysis record) do not have to wait for any of it.
+
+## Smaller items considered, not written up in full
+
+- **`--print-config`, regenerating a complete `config.json` from the dataclass defaults.** The
+  current `config.json` has every configurable value written into it, which pins today's defaults
+  and means future improvements to them are not inherited. A regenerator makes the file
+  reproducible rather than hand-maintained, and makes "what can I even set?" answerable without
+  reading `settings.py`. Two constraints: it must never emit `PASSWORD` (`settings.py`
+  deliberately never reads it — see `email_to_disk.secrets`), and it has to pick one of the two accepted
+  config shapes, since the flat legacy keys win over the nested ones on read.
+- **Give the chunker a hard budget contract, verified by an assertion**, converting
+  [bug 21](../bugs/llm.md)'s overflow from silent to loud even where the underlying split logic
+  isn't perfect. Worth doing regardless of which larger idea above gets picked up — it's a
+  small, mostly mechanical addition on top of code (`_split_oversized_block`) that already
+  exists.
+- **Skip-reason channel for filesystem entries that never make it into extraction stats** (broken
+  symlinks, permission-denied files) — closes the same "invisible to every counter" gap as idea 4,
+  scoped to discovery rather than extraction.
+- **Scope CLI flags to the subcommands they actually affect** (e.g. `--to-lang` currently parses
+  silently on `export`). A discoverability fix, not a correctness one — lower priority than
+  anything above.
+
+**Explicitly not proposed by any of the three audits:** an HTML parsing library
+(`lxml`/`BeautifulSoup`) to replace `html_text.py`'s stdlib `HTMLParser` use.
+[Bug 18](../bugs/export.md) is a missing implicit-close rule — on the order of ten lines — not a
+reason to take a C-extension dependency into a project whose whole premise is local, auditable
+processing.

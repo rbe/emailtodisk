@@ -12,8 +12,10 @@ from pathlib import Path
 import pytest
 
 from email_to_disk.analysis import store
+from email_to_disk.analysis.analyzers.structured import SYSTEM_PROMPT
 from email_to_disk.analysis.schema import (
     ANALYSIS_JSON_SCHEMA,
+    EVENT_KIND_DEFINITIONS,
     EXTRACTION_JSON_SCHEMA,
     SCHEMA_VERSION,
     ActionItem,
@@ -130,6 +132,112 @@ def test_dict_round_trip_is_lossless():
 def test_unknown_event_kind_falls_back_to_other_instead_of_raising():
     assert EventKind.coerce("custody") is EventKind.OTHER
     assert EventKind.coerce("PAYMENT") is EventKind.PAYMENT
+
+
+# ---------------------------------------------------------------------------
+# The kind vocabulary reaches the model
+# ---------------------------------------------------------------------------
+#
+# 90% of a real corpus came back as 'other' because the enum was handed over as
+# eight bare strings. These tests make an undocumented member a test failure
+# rather than a measurement six months later.
+
+
+def test_every_event_kind_is_defined_and_the_definition_reaches_the_model():
+    # The schema's `kind.description` is documentation only - Ollama compiles
+    # `format` into a GBNF sampling grammar, which has no known way to carry
+    # `description` prose through. SYSTEM_PROMPT is the delivery path that is
+    # actually guaranteed, so every member's definition must be legible in the
+    # text sent to the model, not merely in the schema handed alongside it.
+    # An EventKind member added without a definition here must fail this test.
+    kind_property = EXTRACTION_JSON_SCHEMA["properties"]["events"]["items"]["properties"]["kind"]
+    description = kind_property["description"]
+
+    for member in EventKind:
+        definition = EVENT_KIND_DEFINITIONS.get(member, "")
+        assert definition.strip(), f"{member.value} has no definition"
+        assert f"'{member.value}' = {definition}" in description
+        assert f"{member.value}: {definition}" in SYSTEM_PROMPT
+
+    # The prompt must stand on its own; it must not point the model at the
+    # schema for meanings the grammar likely never delivers.
+    assert "schema defines" not in SYSTEM_PROMPT.lower()
+    assert "the schema" not in SYSTEM_PROMPT.lower()
+
+
+def test_the_kind_property_stays_a_plain_enum_so_the_grammar_still_compiles():
+    # Constrained decoding is the reason the definitions live in `description`
+    # and not in a oneOf-of-const: a plain enum is what Ollama's format field
+    # compiles today, and it is all validate_against_schema understands.
+    kind_property = EXTRACTION_JSON_SCHEMA["properties"]["events"]["items"]["properties"]["kind"]
+    assert kind_property["type"] == "string"
+    assert kind_property["enum"] == [m.value for m in EventKind]
+    assert not {"oneOf", "anyOf", "allOf", "$ref"} & set(kind_property)
+    assert validate_against_schema("statement", kind_property) == []
+    assert validate_against_schema("litigation", kind_property) != []
+
+
+def test_the_model_facing_schema_still_validates_a_well_formed_extraction():
+    _assert_schemas_in_sync()
+    payload = {
+        "language": "German",
+        "gist": "Kurze Zusammenfassung.",
+        "participants": [{"name": "Anna", "address": "anna@example.test", "role": "sender"}],
+        "events": [
+            {
+                "date": "2024-02-01",
+                "precision": "day",
+                "kind": "statement",
+                "subtype": "",
+                "description": "Anna bestaetigt den Eingang.",
+                "actors": ["Anna"],
+                "source": {"file": BODY, "quote": "Eingang bestaetigt"},
+                "confidence": 0.9,
+            }
+        ],
+        "action_items": [
+            {
+                "description": "Unterlagen senden",
+                "owner": "Ralf",
+                "due": None,
+                "source": {"file": BODY, "quote": "Unterlagen senden"},
+            }
+        ],
+    }
+    assert validate_against_schema(payload, EXTRACTION_JSON_SCHEMA) == []
+
+
+def test_the_prompt_and_the_schema_stay_domain_neutral():
+    # tests/test_analysis_render.py guards the rendered output; this guards the
+    # two strings that go the other way, into the model.
+    descriptions = json.dumps(EXTRACTION_JSON_SCHEMA, ensure_ascii=False)
+    text = f"{SYSTEM_PROMPT}\n{descriptions}\n{' '.join(EVENT_KIND_DEFINITIONS.values())}".lower()
+    for word in (
+        "legal",
+        "court",
+        "custody",
+        "case file",
+        "lawsuit",
+        "attorney",
+        "plaintiff",
+        "defendant",
+        "gericht",
+        "anwalt",
+        "klage",
+        "urteil",
+        "sorgerecht",
+        "verfahren",
+    ):
+        assert word not in text
+
+
+def test_the_prompt_presents_the_vocabulary_before_the_escape_hatch():
+    assert "last resort" in SYSTEM_PROMPT
+    # kind is what happened, not the channel and not the people.
+    assert "WHAT HAPPENED" in SYSTEM_PROMPT
+    assert "not the medium" in SYSTEM_PROMPT
+    # ...and the message's own transmission is not one of the facts in it.
+    assert "Do not report the transmission of the text you were given" in SYSTEM_PROMPT
 
 
 # ---------------------------------------------------------------------------

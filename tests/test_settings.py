@@ -486,3 +486,106 @@ def test_drop_unverified_env_unrecognised_values_keep_the_filter_on(value):
         config_file=None, env={"EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED": value}
     )
     assert settings.analysis.drop_unverified is True
+
+
+# --------------------------------------------------------------------------
+# Bug 5: a `~` in a user-supplied path must expand to the home directory,
+# wherever it enters settings (config.json, env, CLI override) - not become
+# a literal directory named "~".
+# --------------------------------------------------------------------------
+
+
+def test_tilde_in_output_dir_from_config_json_is_expanded(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config_file = write_config(tmp_path, {"OUTPUT_DIR": "~/Desktop/Mailbox_vN"})
+
+    settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
+
+    assert settings.output_dir == tmp_path / "Desktop" / "Mailbox_vN"
+    assert "~" not in str(settings.output_dir)
+
+
+def test_tilde_in_output_dir_from_cli_override_is_expanded(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    settings = PipelineSettings.resolve(
+        config_file=None, env={}, overrides={"output_dir": "~/mail"}
+    )
+
+    assert settings.output_dir == tmp_path / "mail"
+    assert "~" not in str(settings.output_dir)
+
+
+def test_tilde_in_output_dir_from_env_is_expanded(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    settings = PipelineSettings.resolve(
+        config_file=None, env={"IMAP_OUTPUT_DIR": "~/from-env"}, overrides={}
+    )
+
+    assert settings.output_dir == tmp_path / "from-env"
+    assert "~" not in str(settings.output_dir)
+
+
+def test_tilde_in_translate_files_override_is_expanded(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    settings = PipelineSettings.resolve(
+        config_file=None, env={}, overrides={"files": ["~/notes/a.md", "plain.md"]}
+    )
+
+    assert settings.files == (str(tmp_path / "notes" / "a.md"), "plain.md")
+
+
+def test_output_dir_without_tilde_is_unaffected(tmp_path: Path):
+    """The fix must be a no-op for ordinary relative/absolute paths."""
+    settings = PipelineSettings.resolve(
+        config_file=None, env={}, overrides={"output_dir": "./Organized_Mailbox"}
+    )
+    assert str(settings.output_dir) == "Organized_Mailbox"
+
+
+# --------------------------------------------------------------------------
+# Bug 6: config.json that parses as valid JSON but isn't a top-level object
+# (a list, string, or number) must degrade the same way malformed JSON
+# already does - a warning naming the file, then fall back to defaults -
+# instead of an uncaught AttributeError from deep inside resolution.
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ['["a", "b", "c"]', '"just a string"', "42", "true", "null"],
+    ids=["list", "string", "number", "bool", "null"],
+)
+def test_non_object_config_json_falls_back_to_defaults_with_a_warning(tmp_path, capsys, raw):
+    config_file = tmp_path / "config.json"
+    config_file.write_text(raw, encoding="utf-8")
+
+    settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
+
+    # No crash, and every field is at its built-in default.
+    assert str(settings.output_dir) == "Organized_Mailbox"
+    assert settings.imap.server == ""
+    assert settings.llm.model == "gemma4:12b"
+
+    captured = capsys.readouterr()
+    assert "Warning" in captured.out
+    assert str(config_file) in captured.out
+
+
+def test_non_object_config_json_warning_matches_malformed_json_warning_shape(tmp_path, capsys):
+    """Same degrade-gracefully contract as unparsable JSON, not a special case."""
+    malformed = tmp_path / "malformed.json"
+    malformed.write_text("{not valid json", encoding="utf-8")
+    PipelineSettings.resolve(config_file=malformed, env={}, overrides={})
+    malformed_warning = capsys.readouterr().out
+    assert "Warning" in malformed_warning
+
+    non_object = tmp_path / "non_object.json"
+    non_object.write_text("[1, 2, 3]", encoding="utf-8")
+    settings = PipelineSettings.resolve(config_file=non_object, env={}, overrides={})
+    non_object_warning = capsys.readouterr().out
+
+    assert "Warning" in non_object_warning
+    assert settings.imap.server == ""  # defaults, not a crash

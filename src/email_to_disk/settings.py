@@ -316,6 +316,13 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
         print(f"Warning: failed to parse {path}: {e}")
         return {}
 
+    if not isinstance(data, dict):
+        print(
+            f"Warning: {path} must contain a JSON object at the top level, "
+            f"got {type(data).__name__}. Ignoring it and using defaults."
+        )
+        return {}
+
     layer: dict[str, Any] = {}
 
     def section(name: str) -> dict[str, Any]:
@@ -488,8 +495,15 @@ def _env_layer(env: Mapping[str, str]) -> dict[str, Any]:
 
 
 def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
+    # .expanduser() only: "~/mail" is a common, unambiguous convention for "my
+    # home directory" and Path already has a safe, well-defined expansion for
+    # it. Shell-style $VAR/${VAR} expansion is deliberately NOT applied here -
+    # it would make a path's meaning depend on which process environment
+    # happens to be present when config.json is read (the opposite of this
+    # module's explicit-layering design), and paths can already be templated
+    # explicitly via CLI overrides or EMAIL_TO_DISK_* env vars if needed.
     return PipelineSettings(
-        output_dir=Path(layer["output_dir"]),
+        output_dir=Path(layer["output_dir"]).expanduser(),
         imap=ImapSettings(
             server=layer["imap.server"],
             username=layer["imap.username"],
@@ -528,7 +542,7 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
         verbose=bool(layer["verbose"]),
         retry_failed=bool(layer["retry_failed"]),
         inplace=bool(layer["inplace"]),
-        files=tuple(layer["files"]),
+        files=tuple(str(Path(f).expanduser()) for f in layer["files"]),
         patterns=tuple(layer["patterns"]),
         exclude_patterns=tuple(layer["exclude_patterns"]),
     )

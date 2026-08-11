@@ -80,6 +80,51 @@ def test_pre_blocks_keep_their_line_breaks():
     assert text == "line one\nline two"
 
 
+def test_pre_blocks_keep_their_indentation():
+    """Bug: _normalise_whitespace stripped every line unconditionally,
+    including inside <pre>, so code/log/table indentation was destroyed
+    before anything downstream saw it."""
+    html = "<pre>  def foo():\n      return 1</pre>"
+    text = html_to_text(html)
+    assert "  def foo():" in text
+    assert "      return 1" in text
+
+
+def test_pre_block_indentation_survives_surrounding_paragraphs():
+    html = "<p>before</p><pre>  indented\n    more indented</pre><p>after</p>"
+    text = html_to_text(html)
+    assert "before" in text
+    assert "  indented" in text
+    assert "    more indented" in text
+    assert "after" in text
+    # Surrounding text still gets normal whitespace collapsing/line-stripping.
+    assert not text.startswith(" ")
+
+
+def test_pre_block_at_very_start_of_document_keeps_leading_indentation():
+    """Regression guard: the final overall .strip() must not eat into a
+    <pre> block's own indentation just because it happens to sit at the
+    very start of the document, after only whitespace."""
+    text = html_to_text("<pre>    indented from the start</pre>")
+    assert "    indented from the start" in text
+
+
+def test_multiple_pre_blocks_each_keep_their_own_indentation():
+    html = "<pre>  one\n    two</pre><p>middle</p><pre>   three</pre>"
+    text = html_to_text(html)
+    assert "  one" in text
+    assert "    two" in text
+    assert "middle" in text
+    assert "   three" in text
+
+
+def test_non_pre_indentation_is_still_collapsed_as_before():
+    """The fix must be scoped to <pre> only - ordinary paragraph indentation
+    stays normalised, matching every other existing whitespace test."""
+    text = html_to_text("<p>   lots   of   space   </p>")
+    assert text == "lots of space"
+
+
 def test_malformed_html_does_not_raise():
     text = html_to_text("<p>unclosed <b>bold <div>nested</p></b>")
     assert "unclosed" in text

@@ -22,12 +22,14 @@ from email_to_disk.analysis.analyzers import (
 from email_to_disk.analysis.analyzers.prose import build_analysis_prompt, get_system_prompt
 from email_to_disk.analysis.analyzers.structured import (
     ExtractionResult,
+    count_unspecified_other,
     merge_results,
     parse_extraction,
 )
 from email_to_disk.analysis.pipeline import process_mailbox_timeline
 from email_to_disk.analysis.schema import (
     ANALYSIS_JSON_SCHEMA,
+    UNSPECIFIED_SUBTYPE,
     EventKind,
     analysis_to_dict,
     validate_against_schema,
@@ -358,6 +360,83 @@ def test_a_chunk_the_model_answers_with_a_list_is_counted_as_a_failure(
     out = capsys.readouterr().out
     assert "1 failed" in out
     assert list(root.rglob("analysis.json")) == []
+
+
+# ---------------------------------------------------------------------------
+# The 'other' contract
+# ---------------------------------------------------------------------------
+#
+# 'other' is only tolerable because 'subtype' says what the event was. Neither
+# the required list nor the sampling grammar can say "non-empty when kind is
+# 'other'", so parse_extraction enforces it - keeping and marking the record,
+# never dropping it.
+
+
+def one_event(**overrides) -> dict:
+    event = {
+        "date": "2024-02-01",
+        "precision": "day",
+        "kind": "other",
+        "subtype": "",
+        "description": "Irgendetwas geschah",
+        "actors": [],
+        "source": {"file": "message_body.txt", "quote": "q"},
+        "confidence": 0.9,
+    }
+    event.update(overrides)
+    return {
+        "language": "German",
+        "gist": "",
+        "participants": [],
+        "events": [event],
+        "action_items": [],
+    }
+
+
+@pytest.mark.parametrize("subtype", ["", "   ", "\n\t"])
+def test_an_other_event_without_a_subtype_is_kept_and_marked(subtype):
+    result = parse_extraction(one_event(subtype=subtype), "message_body.txt")
+
+    assert len(result.events) == 1  # kept, never dropped
+    assert result.events[0].kind is EventKind.OTHER
+    assert result.events[0].subtype == UNSPECIFIED_SUBTYPE
+    assert count_unspecified_other(result.events) == 1
+
+
+def test_a_named_subtype_survives_and_is_only_trimmed():
+    result = parse_extraction(one_event(subtype="  geruecht  "), "message_body.txt")
+
+    assert result.events[0].subtype == "geruecht"
+    assert count_unspecified_other(result.events) == 0
+
+
+def test_a_missing_subtype_on_a_classified_event_is_left_empty():
+    # The contract is about 'other' only: a payment has nothing to refine.
+    result = parse_extraction(one_event(kind="payment", subtype=""), "message_body.txt")
+
+    assert result.events[0].kind is EventKind.PAYMENT
+    assert result.events[0].subtype == ""
+    assert count_unspecified_other(result.events) == 0
+
+
+def test_unspecified_other_events_are_counted_once_after_the_merge(
+    tmp_path: Path, settings_for, monkeypatch, capsys
+):
+    root = small_mailbox(tmp_path)
+    patch_provider(
+        monkeypatch,
+        FakeProvider(structured=lambda prompt: one_event(subtype="")),
+    )
+
+    process_mailbox_timeline(settings_for(root, **{"analysis.strategy": "structured"}))
+
+    # Visible, like the drop rate - a vocabulary going unused is the user's to see.
+    out = capsys.readouterr().out
+    assert f"1 'other' event(s) with no subtype, kept as '{UNSPECIFIED_SUBTYPE}'" in out
+
+    stored = store.load(next(root.rglob("analysis.json")).parent)
+    assert len(stored.events) == 1
+    assert stored.events[0].subtype == UNSPECIFIED_SUBTYPE
 
 
 def test_merge_of_nothing_is_empty_not_an_error():
