@@ -356,3 +356,22 @@ def test_report_command_registered():
 
     assert "report" in COMMANDS_BY_NAME
     assert COMMANDS_BY_NAME["report"].run is run_report
+
+
+def test_json_carries_the_same_grade_counts_as_the_text(tmp_path):
+    """--json is what gets diffed between runs, so it must not lag the text."""
+    d = tmp_path / "msg"
+    d.mkdir()
+    store.save(d, analysis(events=(
+        event(verified=True, overlap=1.0),
+        event(verified=False, overlap=0.9),
+        event(verified=False, overlap=0.1),
+    )))
+
+    data = build_report([d])
+    grades = render_json(data)["verification"]["grades"]
+
+    assert grades == {"verified": 1, "near_miss": 1, "unsupported": 1}
+    text = render_text(data)
+    for grade, count in grades.items():
+        assert f"{grade:<14}{count:>6}" in text

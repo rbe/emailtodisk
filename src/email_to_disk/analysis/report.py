@@ -350,6 +350,7 @@ def render_json(data: ReportData) -> dict[str, Any]:
             "mean_drop_rate": statistics.mean(data.drop_rates) if data.drop_rates else 0.0,
             "median_drop_rate": statistics.median(data.drop_rates) if data.drop_rates else 0.0,
             "drop_rate_histogram": {label: hist[label] for label, _pred in DROP_RATE_BUCKETS},
+            "grades": {grade.value: data.grade_counts.get(grade.value, 0) for grade in VerificationGrade},
         },
         "event_kinds": {
             "counts": {kind.value: data.kind_counts.get(kind.value, 0) for kind in EventKind},
