@@ -4,7 +4,9 @@ One design idea, part of the set indexed in [`docs/features/README.md`](README.m
 
 ---
 
-**Status: the capture has landed; nothing reads it yet.** `write_export_metadata`
+**Status: BUILT** (`422ad17`) — the `threads` command. The proposal below is kept as written; what was actually built, and where it diverges, is in *What shipped* at the end.
+
+**Original status: the capture has landed; nothing reads it yet.** `write_export_metadata`
 (`mail_exporter.py`) now writes `message_id`, `in_reply_to` and `references` alongside uid,
 uidvalidity, folder, subject, date, `date_synthesised`, the HTML-body flags and the attachment
 list, parsed by `read_threading_headers` and normalised with the angle brackets stripped so a
@@ -60,3 +62,74 @@ feature is not gated on re-running anything expensive.
 derived store, a reconstruction that tolerates the mess described above, and a backfill that walks
 existing folders. The value is disproportionate to that: it is the substrate
 [feature 17](17-query-and-navigation-ui.md)'s absence queries run on.
+
+---
+
+## What shipped
+
+`src/email_to_disk/threads.py` plus an `email-pipeline threads` command
+(`--json` for the machine-readable form). No LLM calls, writes nothing — it
+joins `report` and `reverify` in the pure tier.
+
+**Everything the page asked for, except one thing it did not ask for.** Reply
+structure, thread grouping that survives subject drift, reply latency, and
+"who went quiet" are all there. The addition is **provenance on every edge**:
+each resolved parent records *why* it was chosen — `in-reply-to`, `references`,
+`dangling`, `cycle`, or `root`. That was not in the proposal and turned out to
+matter, because "how many of these edges came from a truncated `References`
+chain rather than a real `In-Reply-To`" is a data-quality question about the
+reconstruction itself, and it is unanswerable once the provenance is discarded.
+
+**How the degradation requirements were met.** The page demanded dangling
+parents, forests, and cycle tolerance. Each got a concrete mechanism:
+
+- A reply whose parent is absent keeps the id it pointed at and is marked
+  `dangling` with `present=False`. It is explicitly *not* a root — "this
+  reply's parent is missing from the archive" and "this message started a
+  conversation" are different facts, and collapsing them is exactly the
+  silent root-invention the page forbade.
+- Grouping unions on the identifiers a message **names**, not on the edges that
+  resolved. This is the load-bearing choice: two replies to a message this
+  archive never exported still form one conversation, joined *through* the
+  absent id, and the id is recorded as a `missing_ancestor` on the thread. The
+  same mechanism is what makes a truncated `References` harmless — `References`
+  is one thread's ancestor chain by definition, so everything named in it
+  belongs to the same conversation whether or not it is present.
+- Cycles are cut at the node the upward walk revisits and marked `cycle`.
+  Confirmed load-bearing by removing the pass: a two-message cycle then leaves
+  its conversation with **no root at all** — no entry point, and any future
+  ancestor walk would not terminate.
+
+**The identity rule held, and was cheap.** Nodes are keyed by folder (unique on
+disk); `message_id` stays a separate field and may be `""`. A message with no
+`Message-ID` can still be a *child* — it is resolved by what it points at — and
+simply cannot be anyone's parent. Nothing needed to be invented to make that
+work, which is some evidence the rule was the right one. Duplicate ids resolve
+first-wins, deterministically, and are reported rather than merged: an id that
+identifies two messages breaks the assumption every edge rests on.
+
+**Backfill needs no re-export, as predicted.** `export_metadata.json` wins where
+it exists; the stored `email.eml` is the fallback, parsed with the exporter's
+own `extract_threading_headers` and `MESSAGE_POLICY` so a backfilled identifier
+is byte-identical to a captured one. Two spellings of the same id would not
+compare equal, and comparing equal is this data's only job.
+
+**Where the proposal was thin.** It said "a `threads` table in the derived
+store". There is no derived store yet ([feature 14](14-scale-sqlite-state-and-sharding.md)
+is unbuilt), so the graph is computed on demand from a local scan. At the
+owner's corpus size that is fast and has the advantage of never going stale;
+persisting it becomes worthwhile when feature 14 exists, not before.
+
+**Measured on the fixture mailbox** (24 messages): 21 conversations, one of
+them a 4-message chain reconstructed across two month folders with the subject
+drifting `Vertragsverhandlung` → `Re:` → `AW:` → `Re: AW:` and `References`
+truncated to the root on two of the four. Reply latencies 25.2h / 70.2h / 80.2h,
+matching the fixture dates exactly. Subject-based grouping would have produced
+either four threads or one wrong one.
+
+**What is still not built.** Request-and-response *pairing* — the page lists it,
+and the edges now make it mechanical, but nothing pairs a question with its
+answer yet; that is [feature 17](17-query-and-navigation-ui.md)'s relation tier
+sitting on top of this. The graph is also not yet joined to `analysis.json`, so
+"this deadline was never acknowledged" still needs the two halves brought
+together.

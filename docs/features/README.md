@@ -14,7 +14,7 @@ and its file rather than being removed.
 
 ## Built
 
-Four ideas have shipped. Each page keeps its original proposal untouched and carries a **What
+Five ideas have shipped. Each page keeps its original proposal untouched and carries a **What
 shipped** section at the end recording what was actually built, where it diverges from the
 proposal, and how the page's open questions were answered — including the places the proposal was
 wrong. They stay in the lists below at their own numbers, marked, because everything that
@@ -26,6 +26,7 @@ referenced them still does.
 | [3. Verification as a graded outcome](03-graded-verification-outcome.md) | `8e8f351` (schema 3), `79f886f` | A measured `overlap` per record, a grade *derived* from it at render time, and a `reverify` command that re-measures with no model calls. Offsets were not built. |
 | [15. A `report` command](15-report-command.md) | `75ef5fb`, `0ba9373` | Terminal-only plus `--json`; distribution rather than one number, aggregate-only by test, and which facts rest on OCR text. |
 | [16. PDF review comments](16-pdf-comment-annotations-not-extracted.md) | `b3015db` | Recovered via `pdfplumber` (already present transitively) under a provenance heading; the separate-section shape won over inline placement. |
+| [18. A conversation graph from threading headers](18-conversation-graph-from-threading-headers.md) | `422ad17` | A `threads` command: grouping that survives subject drift, reply latency, and who went quiet — all deterministic. Backfills from the stored `.eml`, so no re-export. |
 
 Two more moved without being built. [Feature 2](02-sidecar-provenance-tracking.md) is **partly
 delivered**: the translator now records provenance in front matter for files it writes, which is
@@ -166,15 +167,14 @@ another: it is the capability the threading-header capture unlocks, written up s
     thing asked again in different words*), and the conclusion that this is **two** stacks:
     tiered search, and **typed relations** — request→response, commitment→fulfilment — computed
     once offline and stored, in the same artifact model as `analysis.json`. Records four schema
-    gaps, of which **two have since been closed or half-closed**: threading headers (18 — now
-    captured, nothing reads them, still open); untyped amounts — **closed**, schema 4 gave
+    gaps, of which **three have since been closed or half-closed**: threading headers (18 — now
+    captured *and* consumed by the `threads` command, **closed**); untyped amounts — **closed**, schema 4 gave
     `Event` an `amount: float | None` and a `currency`, so a quantitative question no longer dies
     at the first `SUM`; OCR trust — **half-closed**, `report` derives it per record from the
     sidecar's OCR markers but nothing on the record carries it; and no relation concept at all,
     still open and still the largest of the four.
 18. [A conversation graph from threading headers](18-conversation-graph-from-threading-headers.md) —
-    `Message-ID`/`In-Reply-To`/`References` are now written into `export_metadata.json`; the
-    capability on top of them is unbuilt. Buys real
+    **Built** (`422ad17`), see the Built table above and the page's *What shipped* section. Buys real
     conversation reconstruction, request/response pairing, reply latency, "who went quiet", and
     thread grouping that survives a subject change — **deterministically, with no inference**.
     Reconstruction must degrade gracefully (headers are often absent or rewritten in real mail), a
