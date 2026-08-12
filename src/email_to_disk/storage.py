@@ -679,7 +679,7 @@ class MailboxStorage:
             return None
 
         folder_name = email_dir.name
-        metadata = self._load_export_metadata(email_dir)
+        metadata = self.load_export_metadata(email_dir)
         uid, subject, sent_at, date_str = _identify_message(folder_name, metadata)
         sender, recipients = _read_addresses(email_dir / "email.eml")
         message_id, in_reply_to, references = _read_threading(metadata)
@@ -701,7 +701,7 @@ class MailboxStorage:
         )
 
     @staticmethod
-    def _load_export_metadata(email_dir: Path) -> dict | None:
+    def load_export_metadata(email_dir: Path) -> dict | None:
         path = email_dir / "export_metadata.json"
         if not path.exists():
             return None

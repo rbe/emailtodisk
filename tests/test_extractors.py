@@ -839,3 +839,15 @@ def test_convert_command_passes_only_through_from_the_cli(tmp_path):
 
     history = MailboxStorage(tmp_path).load_history()
     assert history.total_found == 1
+
+
+def test_threads_command_is_registered_with_its_json_flag():
+    """Both --json commands are registered from one loop; a regression there
+    would silently drop the flag from one of them."""
+    from email_to_disk.cli import COMMANDS_BY_NAME, build_parser
+
+    assert "threads" in COMMANDS_BY_NAME
+    parser = build_parser()
+    assert parser.parse_args(["threads", "--json"]).json is True
+    assert parser.parse_args(["report", "--json"]).json is True
+    assert parser.parse_args(["threads"]).json is False

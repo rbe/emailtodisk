@@ -16,6 +16,12 @@ from email_to_disk.settings import (
     default_config_document,
 )
 from email_to_disk.storage import MailboxStorage, atomic_write_text
+from email_to_disk.threads import (
+    build_thread_graph,
+    format_report,
+    load_thread_messages,
+    summarise,
+)
 from email_to_disk.timeline_summarizer import process_mailbox_timeline, render_mailbox
 from email_to_disk.analysis.pipeline import reverify_mailbox
 from email_to_disk.translator import translate_markdown_exports
@@ -62,6 +68,21 @@ def run_reverify(settings: PipelineSettings, args: argparse.Namespace | None = N
 
 def run_translate(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
     translate_markdown_exports(settings)
+
+
+def run_threads(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """Reconstruct conversations from threading headers. No LLM calls, writes nothing.
+
+    Reads ``export_metadata.json`` where it exists and falls back to the stored
+    ``email.eml``, so an archive exported before those headers were captured is
+    covered by the same local scan - no re-export, no network.
+    """
+    storage = MailboxStorage(settings.output_dir)
+    graph = build_thread_graph(load_thread_messages(storage))
+    if args is not None and getattr(args, "json", False):
+        print(json.dumps(summarise(graph), indent=2, ensure_ascii=False))
+        return
+    print(format_report(graph))
 
 
 def run_config(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -161,6 +182,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("render", "Rebuild summaries and MASTER_TIMELINE.md from analysis.json (no LLM calls)", run_render),
     Command("report", "Report on stored analysis.json files: coverage, verification, event mix (no LLM calls, writes nothing)", run_report),
     Command("reverify", "Re-check stored records against their sources (no LLM calls)", run_reverify),
+    Command("threads", "Reconstruct conversations from threading headers (no LLM calls, writes nothing)", run_threads),
     Command("translate", "Translate Markdown exports to another language (not part of 'all')", run_translate),
     Command("config", "Write a config.json with every setting at its default value", run_config),
     Command("stats", "Show attachment extraction statistics history", run_stats),
@@ -362,12 +384,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Show records whose quote could not be found in the cited source",
     )
-    subparser_by_name["report"].add_argument(
-        "--json",
-        action="store_true",
-        default=False,
-        help="Emit the report as machine-readable JSON instead of plain text",
-    )
+    for name in ("report", "threads"):
+        subparser_by_name[name].add_argument(
+            "--json",
+            action="store_true",
+            default=False,
+            help="Emit as machine-readable JSON instead of plain text",
+        )
     subparser_by_name["secrets"].add_argument(
         "--set",
         action="store_true",
