@@ -26,7 +26,11 @@ def run_export(settings: PipelineSettings, args: argparse.Namespace | None = Non
 
 
 def run_convert(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
-    run_extraction(settings)
+    # --only narrows re-extraction to the formats that actually changed. It
+    # matters most with --force: redoing every attachment to pick up a
+    # PDF-only improvement re-runs OCR over the whole archive for nothing.
+    only = list(getattr(args, "only", None) or []) if args is not None else []
+    run_extraction(settings, only=only or None)
 
 
 def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -295,7 +299,14 @@ def interactive_menu(settings: PipelineSettings) -> None:
     COMMANDS[index].run(settings, None)
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
+    """The full CLI parser, including every per-command flag.
+
+    Split out of ``main`` so the wiring is testable. It was not, and
+    ``convert --only`` shipped existing on ``run_extraction`` and on the
+    standalone entry point while failing on ``email-pipeline convert`` with
+    "unrecognized arguments" - a gap no test could reach.
+    """
     common_parser = argparse.ArgumentParser(add_help=False)
     _add_common_arguments(common_parser)
 
@@ -319,6 +330,16 @@ def main() -> None:
             "Re-analyse messages whose stored analysis was generated before this "
             "instant (e.g. 2026-08-11T17:00), reusing the rest. Resumes an "
             "interrupted --force run without redoing what it already did."
+        ),
+    )
+    subparser_by_name["convert"].add_argument(
+        "--only",
+        nargs="+",
+        default=None,
+        metavar="SUFFIX",
+        help=(
+            "Only process these file suffixes, e.g. --only pdf, or --only png jpg "
+            "(default: every registered format). Accepts 'pdf' or '.pdf'"
         ),
     )
     subparser_by_name["config"].add_argument(
@@ -356,7 +377,11 @@ def main() -> None:
         "--clear", action="store_true", help="Remove the stored IMAP password from the Keychain"
     )
 
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> None:
+    args = build_parser().parse_args()
 
     migrate_plaintext_password(DEFAULT_CONFIG_FILE)
     settings = PipelineSettings.resolve(overrides=build_overrides(args))

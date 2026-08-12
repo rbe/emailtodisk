@@ -156,6 +156,11 @@ def run_extraction(
         if unknown:
             print(f"Warning: no extractor is registered for {', '.join(sorted(unknown))}")
         known_suffixes = known_suffixes & only_suffixes
+        print(
+            f"Only processing {', '.join(sorted(known_suffixes))} - this run's history "
+            f"will describe those formats alone, so 'stats' will under-report until a "
+            f"full 'convert' rebuilds it. Nothing on disk is removed."
+        )
 
     all_files = storage.find_convertible_attachments(known_suffixes)
 

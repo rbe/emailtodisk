@@ -784,3 +784,58 @@ def test_unreadable_annotations_never_break_extraction(tmp_path):
 
     # The page text still matters even when the annotations cannot be read.
     assert _with_comments("recovered page text", broken) == "recovered page text"
+
+
+def test_only_narrows_conversion_to_the_named_suffixes(tmp_path):
+    """--force with --only is the cheap path for a format-specific improvement:
+    redoing every attachment to pick up a PDF-only change re-runs OCR over the
+    whole archive for nothing."""
+    email_dir = tmp_path / "2024-01" / "msg"
+    email_dir.mkdir(parents=True)
+    (email_dir / "a.pdf").write_bytes(b"%PDF-1.4")
+    (email_dir / "b.txt").write_text("plain text", encoding="utf-8")
+
+    settings = PipelineSettings.resolve(
+        config_file=None, env={}, overrides={"output_dir": str(tmp_path)}
+    )
+    history = run_extraction(settings, only=["pdf"])
+
+    assert history.total_found == 1
+    assert [Path(r.source_path).name for r in history.records] == ["a.pdf"]
+
+
+def test_only_accepts_a_suffix_with_or_without_its_dot(tmp_path):
+    email_dir = tmp_path / "2024-01" / "msg"
+    email_dir.mkdir(parents=True)
+    (email_dir / "a.pdf").write_bytes(b"%PDF-1.4")
+    (email_dir / "b.txt").write_text("plain text", encoding="utf-8")
+
+    settings = PipelineSettings.resolve(
+        config_file=None, env={}, overrides={"output_dir": str(tmp_path)}
+    )
+    assert run_extraction(settings, only=[".pdf"]).total_found == 1
+    assert run_extraction(settings, only=["PDF"]).total_found == 1
+
+
+def test_convert_command_passes_only_through_from_the_cli(tmp_path):
+    """Regression guard: --only existed on run_extraction and on the standalone
+    convert-pdfs entry point, but was never wired to `email-pipeline convert`,
+    so the documented flag failed with 'unrecognized arguments'."""
+    from email_to_disk.cli import build_parser, run_convert
+
+    parser = build_parser()
+    args = parser.parse_args(["convert", "--only", "pdf", "--dir", str(tmp_path)])
+    assert args.only == ["pdf"]
+
+    email_dir = tmp_path / "2024-01" / "msg"
+    email_dir.mkdir(parents=True)
+    (email_dir / "a.pdf").write_bytes(b"%PDF-1.4")
+    (email_dir / "b.txt").write_text("plain text", encoding="utf-8")
+
+    settings = PipelineSettings.resolve(
+        config_file=None, env={}, overrides={"output_dir": str(tmp_path)}
+    )
+    run_convert(settings, args)
+
+    history = MailboxStorage(tmp_path).load_history()
+    assert history.total_found == 1
