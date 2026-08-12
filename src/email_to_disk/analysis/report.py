@@ -69,6 +69,8 @@ class ReportData:
     records_total: int = 0
     records_verified: int = 0
     grade_counts: Counter = field(default_factory=Counter)
+    records_from_ocr: int = 0
+    records_from_text_layer: int = 0
     # One entry per message that had at least one record to verify - messages
     # with none are excluded here (they are already visible as
     # messages_zero_events) so they cannot masquerade as a perfect 0% score.
@@ -149,12 +151,42 @@ def build_report(
             data.messages_unreadable += 1
             continue
         data.messages_with_analysis += 1
-        _fold_analysis(data, analysis, near_miss_threshold)
+        _fold_analysis(data, analysis, near_miss_threshold, _ocr_derived_sources(email_dir))
 
     return data
 
 
-def _fold_analysis(data: ReportData, analysis: EmailAnalysis, near_miss_threshold: float) -> None:
+# A sidecar produced by the OCR fallback carries these markers; one produced
+# from a real text layer does not. The marker lives in the sidecar itself, which
+# makes it durable - `conversion_history.json` is rebuilt from scratch on every
+# run and so cannot answer this question about a past extraction.
+_OCR_MARKER = re.compile(r"<!--\s*Page\s+\d+\s+\(OCR\)\s*-->")
+
+
+def _ocr_derived_sources(email_dir: Path) -> set[str]:
+    """Names of this folder's sidecars whose text came from OCR, not a text layer."""
+    ocr: set[str] = set()
+    try:
+        entries = list(email_dir.iterdir())
+    except OSError:
+        return ocr
+    for path in entries:
+        if path.suffix.lower() != ".md":
+            continue
+        try:
+            if _OCR_MARKER.search(path.read_text(encoding="utf-8", errors="ignore")):
+                ocr.add(path.name)
+        except OSError:
+            continue
+    return ocr
+
+
+def _fold_analysis(
+    data: ReportData,
+    analysis: EmailAnalysis,
+    near_miss_threshold: float,
+    ocr_sources: set[str] | None = None,
+) -> None:
     if not analysis.events:
         data.messages_zero_events += 1
 
@@ -164,7 +196,12 @@ def _fold_analysis(data: ReportData, analysis: EmailAnalysis, near_miss_threshol
     if summary.total > 0:
         data.drop_rates.append(summary.drop_rate)
 
+    ocr_sources = ocr_sources or set()
     for record in (*analysis.events, *analysis.action_items):
+        if record.source.file in ocr_sources:
+            data.records_from_ocr += 1
+        else:
+            data.records_from_text_layer += 1
         data.grade_counts[
             grade_for(record.verified, record.overlap, near_miss_threshold).value
         ] += 1
@@ -311,6 +348,13 @@ def render_text(data: ReportData) -> str:
     else:
         for kind, count in data.source_kinds.most_common():
             lines.append(f"  {kind:<24}{count:>6}")
+        attributed = data.records_from_ocr + data.records_from_text_layer
+        if attributed:
+            lines.append(
+                f"  {'-- from OCR text':<24}{data.records_from_ocr:>6}  "
+                f"({100 * data.records_from_ocr / attributed:.1f}% - a noisier source "
+                f"than a real text layer)"
+            )
 
     lines += ["", "Provenance", "-" * 60]
     versions = ", ".join(str(v) for v in sorted(data.schema_versions))
@@ -351,6 +395,8 @@ def render_json(data: ReportData) -> dict[str, Any]:
             "median_drop_rate": statistics.median(data.drop_rates) if data.drop_rates else 0.0,
             "drop_rate_histogram": {label: hist[label] for label, _pred in DROP_RATE_BUCKETS},
             "grades": {grade.value: data.grade_counts.get(grade.value, 0) for grade in VerificationGrade},
+            "records_from_ocr": data.records_from_ocr,
+            "records_from_text_layer": data.records_from_text_layer,
         },
         "event_kinds": {
             "counts": {kind.value: data.kind_counts.get(kind.value, 0) for kind in EventKind},

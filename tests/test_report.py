@@ -375,3 +375,37 @@ def test_json_carries_the_same_grade_counts_as_the_text(tmp_path):
     text = render_text(data)
     for grade, count in grades.items():
         assert f"{grade:<14}{count:>6}" in text
+
+
+def test_records_resting_on_ocr_text_are_counted_separately(tmp_path):
+    """OCR text is noisier than a text layer, so a fact resting on it is worth less.
+
+    The signal is the page marker the OCR fallback writes into the sidecar
+    itself - durable, unlike conversion_history.json, which is rebuilt from
+    scratch on every run and cannot answer this about a past extraction.
+    """
+    d = tmp_path / "msg"
+    d.mkdir()
+    (d / "scan.pdf.md").write_text("<!-- Page 1 (OCR) -->\nscanned", encoding="utf-8")
+    (d / "letter.pdf.md").write_text("clean text layer", encoding="utf-8")
+    store.save(d, analysis(events=(
+        event(source=SourceRef(file="scan.pdf.md", quote="q")),
+        event(source=SourceRef(file="letter.pdf.md", quote="q")),
+    )))
+
+    data = build_report([d])
+
+    assert data.records_from_ocr == 1
+    assert data.records_from_text_layer == 1
+    assert "from OCR text" in render_text(data)
+    assert render_json(data)["verification"]["records_from_ocr"] == 1
+
+
+def test_a_folder_with_no_sidecars_attributes_everything_to_the_text_layer(tmp_path):
+    d = tmp_path / "msg"
+    d.mkdir()
+    store.save(d, analysis(events=(event(),)))
+
+    data = build_report([d])
+    assert data.records_from_ocr == 0
+    assert data.records_from_text_layer == 1
