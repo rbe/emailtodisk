@@ -244,6 +244,22 @@ class VerificationGrade(str, Enum):
     NEAR_MISS = "near_miss"
     UNSUPPORTED = "unsupported"
 
+    @classmethod
+    def coerce(cls, value: Any) -> "VerificationGrade":
+        """Best-effort parse, matching the other enums here.
+
+        Falls back to VERIFIED rather than to the weakest member: this parses
+        user input for "how much am I willing to trust", and an unrecognised
+        answer must not quietly widen that to include unsupported records.
+        """
+        if isinstance(value, cls):
+            return value
+        text = str(value or "").strip().lower().replace("-", "_")
+        for member in cls:
+            if member.value == text:
+                return member
+        return cls.VERIFIED
+
 
 def grade_for(verified: bool, overlap: float, near_miss_threshold: float) -> VerificationGrade:
     """Classify a record. VERIFIED is exactly `verified` - the gate is unchanged.

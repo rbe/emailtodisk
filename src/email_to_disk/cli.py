@@ -16,6 +16,13 @@ from email_to_disk.settings import (
     default_config_document,
 )
 from email_to_disk.storage import MailboxStorage, atomic_write_text
+from email_to_disk.analysis.conversations import (
+    build_conversations,
+    format_absence,
+    summarise_absence,
+    unanswered_obligations,
+)
+from email_to_disk.analysis.schema import VerificationGrade
 from email_to_disk.threads import (
     build_thread_graph,
     format_report,
@@ -79,10 +86,39 @@ def run_threads(settings: PipelineSettings, args: argparse.Namespace | None = No
     """
     storage = MailboxStorage(settings.output_dir)
     graph = build_thread_graph(load_thread_messages(storage))
+
+    # Absence needs the extracted facts as well as the headers, so it is opt-in:
+    # `threads` alone stays a pure header scan that works on an archive with no
+    # analyses at all.
+    grade = VerificationGrade.coerce(getattr(args, "grade", None) or "verified")
+    as_of = getattr(args, "as_of", None) or "" if args is not None else ""
+    want_absence = bool(getattr(args, "absence", False)) if args is not None else False
+
+    payload = summarise(graph)
+    conversations = None
+    if want_absence:
+        conversations = build_conversations(graph, storage)
+        payload["absence"] = summarise_absence(
+            graph,
+            conversations,
+            near_miss_threshold=settings.analysis.near_miss_threshold,
+            minimum_grade=grade,
+            as_of=as_of,
+        )
+
     if args is not None and getattr(args, "json", False):
-        print(json.dumps(summarise(graph), indent=2, ensure_ascii=False))
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
         return
+
     print(format_report(graph))
+    if conversations is not None:
+        findings = unanswered_obligations(
+            graph,
+            conversations,
+            near_miss_threshold=settings.analysis.near_miss_threshold,
+            minimum_grade=grade,
+        )
+        print(format_absence(findings))
 
 
 def run_config(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -391,6 +427,31 @@ def build_parser() -> argparse.ArgumentParser:
             default=False,
             help="Emit as machine-readable JSON instead of plain text",
         )
+    subparser_by_name["threads"].add_argument(
+        "--absence",
+        action="store_true",
+        default=False,
+        help=(
+            "Also report obligations nothing in the archive answers. Needs "
+            "analysis.json files; plain 'threads' is a header-only scan"
+        ),
+    )
+    subparser_by_name["threads"].add_argument(
+        "--grade",
+        choices=[g.value for g in VerificationGrade],
+        default=None,
+        help=(
+            "Weakest verification grade an absence finding may rest on "
+            "(default: verified). Lowering it trades precision for recall"
+        ),
+    )
+    subparser_by_name["threads"].add_argument(
+        "--as-of",
+        type=str,
+        default=None,
+        metavar="ISO8601",
+        help="Also count unanswered obligations already past this date",
+    )
     subparser_by_name["secrets"].add_argument(
         "--set",
         action="store_true",
