@@ -94,6 +94,7 @@ class OllamaProvider(BaseLLMProvider):
             top_p: float = 1.0,
             top_k: int = 0,
             seed: int | None = 0,
+            num_predict: int = 8192,
     ):
         self.model = model
         self.host = host.rstrip("/")
@@ -104,6 +105,7 @@ class OllamaProvider(BaseLLMProvider):
         self.top_p = top_p
         self.top_k = top_k
         self.seed = seed
+        self.num_predict = num_predict
 
     @classmethod
     def is_local_for(cls, settings: "LLMSettings") -> bool:
@@ -121,6 +123,7 @@ class OllamaProvider(BaseLLMProvider):
             top_p=settings.top_p,
             top_k=settings.top_k,
             seed=settings.seed,
+            num_predict=settings.num_predict,
         )
 
     def generate(self, prompt: str, system_prompt: str = "") -> str:
@@ -182,6 +185,8 @@ class OllamaProvider(BaseLLMProvider):
             "top_p": self.top_p,
             "top_k": self.top_k,
         }
+        if self.num_predict:
+            options["num_predict"] = self.num_predict
         if self.seed is not None:
             options["seed"] = self.seed
         payload = {
@@ -219,7 +224,18 @@ class OllamaProvider(BaseLLMProvider):
                         f" port 11434?\nError: {e}"
                     ) from e
                 last_exc = e
-            except (TimeoutError, OSError) as e:
+            except TimeoutError as e:
+                # Deliberately NOT retried. A read-phase timeout means the
+                # generation exceeded its budget; running it again spends the
+                # same budget on the same work, so max_retries turns one slow
+                # message into timeout x (max_retries + 1) of wall clock. Seen
+                # in practice: a single message held a run for hours.
+                raise RuntimeError(
+                    f"Ollama did not respond within {self.timeout}s. The model is "
+                    f"generating too slowly for this budget, or has run away - raise "
+                    f"llm.timeout, lower llm.num_ctx, or lower llm.num_predict."
+                ) from e
+            except OSError as e:
                 # Connect-phase failures are already OSErrors wrapped as URLError by
                 # urllib and handled above; this catches what urlopen does NOT wrap -
                 # a timeout or a reset raised while reading the response body

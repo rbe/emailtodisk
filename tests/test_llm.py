@@ -78,6 +78,9 @@ class TestGenerate:
             "top_p": 0.9,
             "top_k": 40,
             "seed": 42,
+            # A cap on generation length, so an unbounded array in the schema
+            # cannot let a repeating model run until the timeout.
+            "num_predict": 8192,
         }
 
     def test_generate_defaults_are_deterministic_and_unfiltered(self):
@@ -213,20 +216,25 @@ class TestRetryPolicy:
 
         assert mock_urlopen.call_count == 2  # initial attempt + 1 retry
 
-    def test_read_phase_timeout_is_retried_then_succeeds(self):
-        """Bug 31: a TimeoutError raised while reading the response body (not
-        while connecting) is a bare OSError subclass, not a URLError - it must
-        still hit the retry ladder like every other transient failure."""
+    def test_read_phase_timeout_is_not_retried(self):
+        """A read-phase timeout means the generation exceeded its budget.
+
+        Retrying spends the same budget on the same work, so `max_retries` turns
+        one slow message into timeout x (max_retries + 1) of wall clock. Observed
+        in practice: a single two-page document held a real run for hours. Bug 31
+        was right that a bare TimeoutError escaped the ladder; retrying it was the
+        wrong remedy. A connection reset mid-read is still retried below - that
+        one really is transient.
+        """
         provider = _provider(max_retries=3)
-        ok_response = _ok_response({"response": "recovered"})
         with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
                 patch("email_to_disk.llm.ollama.time.sleep") as mock_sleep:
-            mock_urlopen.side_effect = [TimeoutError("timed out"), ok_response]
-            result = provider.generate("prompt")
+            mock_urlopen.side_effect = TimeoutError("timed out")
+            with pytest.raises(RuntimeError, match="did not respond within"):
+                provider.generate("prompt")
 
-        assert result == "recovered"
-        assert mock_urlopen.call_count == 2
-        assert mock_sleep.call_count == 1
+        assert mock_urlopen.call_count == 1, "a timeout must cost one attempt, not four"
+        assert mock_sleep.call_count == 0
 
     def test_read_phase_timeout_class_including_connection_reset_is_retried(self):
         """Not just TimeoutError specifically - any bare OSError from the read
@@ -241,16 +249,6 @@ class TestRetryPolicy:
         assert result == "recovered"
         assert mock_urlopen.call_count == 2
         assert mock_sleep.call_count == 1
-
-    def test_read_phase_timeout_exhausts_retries_and_raises(self):
-        provider = _provider(max_retries=1)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
-                patch("email_to_disk.llm.ollama.time.sleep"):
-            mock_urlopen.side_effect = TimeoutError("timed out")
-            with pytest.raises(RuntimeError, match="Timed out"):
-                provider.generate("prompt")
-
-        assert mock_urlopen.call_count == 2  # initial attempt + 1 retry
 
     def test_404_still_not_retried_alongside_the_new_timeout_handling(self):
         """The deliberate exclusion (bug 31's own caution): adding a broad
@@ -418,3 +416,25 @@ class TestLocalOnlyGate:
         settings = LLMSettings(provider="does-not-exist")
         with pytest.raises(UnknownProviderError):
             create_provider(settings)
+
+
+class TestGenerationCap:
+    """Constrained decoding bounds the output's shape, never its length."""
+
+    def test_num_predict_is_sent_so_a_runaway_generation_is_bounded(self):
+        provider = _provider(num_predict=2048)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response({"response": "ok"})
+            provider.generate("prompt")
+
+        sent = json.loads(mock_urlopen.call_args[0][0].data.decode("utf-8"))
+        assert sent["options"]["num_predict"] == 2048
+
+    def test_zero_means_uncapped_and_sends_nothing(self):
+        provider = _provider(num_predict=0)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response({"response": "ok"})
+            provider.generate("prompt")
+
+        sent = json.loads(mock_urlopen.call_args[0][0].data.decode("utf-8"))
+        assert "num_predict" not in sent["options"]

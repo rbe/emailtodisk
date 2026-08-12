@@ -180,6 +180,11 @@ class LLMSettings:
     # randomness (tie-breaks, a backend that doesn't special-case temperature=0)
     # silently turning analysis.json into a moving target between runs.
     seed: int | None = 0
+    # A runaway cap, not a target. Constrained decoding bounds the *shape* of the
+    # output but not its length: a schema whose arrays have no upper bound lets a
+    # repeating model generate until the timeout, every attempt. Seen in practice
+    # on a two-page document. 0 means uncapped, which is what caused that.
+    num_predict: int = 8192
 
 
 @dataclass(frozen=True)
@@ -290,6 +295,7 @@ def _default_layer() -> dict[str, Any]:
         "llm.top_p": 1.0,
         "llm.top_k": 0,
         "llm.seed": 0,
+        "llm.num_predict": 8192,
         "extraction.ocr_lang": "deu+eng",
         "translation.source_language": "English",
         "translation.target_language": "German",
@@ -478,6 +484,8 @@ def _env_layer(env: Mapping[str, str]) -> dict[str, Any]:
         layer["llm.top_p"] = float(env["EMAIL_TO_DISK_LLM_TOP_P"])
     if env.get("EMAIL_TO_DISK_LLM_TOP_K"):
         layer["llm.top_k"] = int(env["EMAIL_TO_DISK_LLM_TOP_K"])
+    if env.get("EMAIL_TO_DISK_LLM_NUM_PREDICT"):
+        layer["llm.num_predict"] = env["EMAIL_TO_DISK_LLM_NUM_PREDICT"]
     if env.get("EMAIL_TO_DISK_LLM_SEED"):
         layer["llm.seed"] = int(env["EMAIL_TO_DISK_LLM_SEED"])
     if env.get("EMAIL_TO_DISK_OCR_LANG"):
@@ -534,6 +542,7 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
             top_p=parse_top_p(layer["llm.top_p"], name="llm.top_p"),
             top_k=parse_top_k(layer["llm.top_k"], name="llm.top_k"),
             seed=parse_seed(layer["llm.seed"], name="llm.seed"),
+            num_predict=parse_token_count(layer["llm.num_predict"], name="llm.num_predict"),
         ),
         extraction=ExtractionSettings(ocr_lang=layer["extraction.ocr_lang"]),
         translation=TranslationSettings(
