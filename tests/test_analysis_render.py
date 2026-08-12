@@ -7,13 +7,14 @@ the "zero provider calls" part of the claim.
 
 from __future__ import annotations
 
+from dataclasses import replace
 import re
 from pathlib import Path
 
 import pytest
 
 from email_to_disk.analysis import store
-from email_to_disk.analysis.pipeline import render_mailbox
+from email_to_disk.analysis.pipeline import render_mailbox, reverify_mailbox
 from email_to_disk.analysis.render import (
     _code_span,
     _date_sort_key,
@@ -699,3 +700,44 @@ def test_the_reproduction_from_the_audit_no_longer_reshapes_the_page():
         # Still on the page, just not as structure.
         assert "Injected Heading" in _unescaped(output)
         assert "Alles bezahlt." in output
+
+
+def test_reverify_repairs_a_contradictory_precision_without_a_model_call(
+    tmp_path: Path, settings_for, monkeypatch, corpus
+):
+    """A precision that its own date cannot support is fixed in an existing
+    archive by reverify, which makes no LLM calls - so the repair costs seconds
+    rather than another pass over the whole mailbox."""
+    monkeypatch.setattr(
+        "email_to_disk.analysis.pipeline.create_provider",
+        lambda *a, **k: ExplodingProvider(),
+    )
+    root = tmp_path / "mailbox"
+    item = corpus[0]
+    email_dir = root / "2024-01" / item.folder
+    email_dir.mkdir(parents=True)
+
+    body = email_dir / "message_body.txt"
+    body.write_text("Die Besprechung ist bestaetigt.", encoding="utf-8")
+
+    broken = replace(
+        item,
+        events=(
+            replace(
+                item.events[0],
+                date="2024-07",
+                precision="day",  # a day its own date never named
+                source=SourceRef(file="message_body.txt", quote="Die Besprechung"),
+            ),
+        ),
+        action_items=(),
+    )
+    store.save(email_dir, broken)
+
+    rewritten = reverify_mailbox(settings_for(root))
+
+    assert rewritten == 1
+    reloaded = store.load(email_dir)
+    assert reloaded.events[0].precision == "month"
+    assert reloaded.events[0].date == "2024-07"
+    assert reloaded.events[0].description == item.events[0].description

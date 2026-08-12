@@ -180,8 +180,14 @@ def reverify_mailbox(settings: PipelineSettings) -> int:
     rather than hours - the same reasoning that keeps rendering pure, one
     layer up.
 
-    Only verification fields are rewritten. Nothing the model produced -
-    descriptions, dates, quotes, kinds - is touched.
+    Verification fields are rewritten, and so is ``Event.precision`` - the one
+    model-authored field verification is allowed to correct, because it is a
+    claim *about* another field (``date``) that can be checked against it. The
+    substance is never touched: descriptions, dates, quotes, kinds and amounts
+    come back exactly as the model wrote them.
+
+    So this also repairs precision in an existing archive for free, without a
+    model call.
 
     Returns the number of analyses rewritten.
     """
