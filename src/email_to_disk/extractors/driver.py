@@ -16,12 +16,19 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime
+import os
 from pathlib import Path
 
 from email_to_disk.extractors.base import ExtractionResult
 from email_to_disk.extractors.registry import ExtractorRegistry, default_registry
 from email_to_disk.settings import PipelineSettings, build_overrides
-from email_to_disk.storage import ConversionHistory, ConversionRecord, MailboxStorage
+from email_to_disk.storage import (
+    ConversionHistory,
+    ConversionRecord,
+    MailboxStorage,
+    atomic_write_text,
+    is_broken_symlink,
+)
 
 # Documents past this size get a printed heads-up that the analysis stage will
 # chunk them. Nothing is truncated - this is purely informational.
@@ -43,6 +50,20 @@ def convert_file(
     registry = registry or default_registry()
     sidecar_path = MailboxStorage.sidecar_path_for(path)
     extractor = registry.for_path(path)
+
+    if is_broken_symlink(path):
+        # Named here rather than left to the extractor's own read error, which
+        # would report it as an unhandled failure and bury the one detail that
+        # makes it actionable: the link's target is what is missing, not the
+        # attachment's content.
+        return (
+            "failed",
+            sidecar_path,
+            ExtractionResult.failure(
+                extractor.name if extractor is not None else "none",
+                f"Broken symlink: {path.name} points at {os.readlink(path)}, which does not exist",
+            ),
+        )
 
     if extractor is None:
         return (
@@ -80,7 +101,7 @@ def convert_file(
         return "failed", sidecar_path, result
 
     try:
-        sidecar_path.write_text(result.text, encoding="utf-8")
+        atomic_write_text(sidecar_path, result.text)
     except OSError as e:
         print(f"❌ Error writing sidecar for [{path.resolve()}]: {e}")
         return "failed", sidecar_path, ExtractionResult.failure(extractor.name, f"Write failed: {e}")

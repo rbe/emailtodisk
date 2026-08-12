@@ -438,3 +438,22 @@ class TestGenerationCap:
 
         sent = json.loads(mock_urlopen.call_args[0][0].data.decode("utf-8"))
         assert "num_predict" not in sent["options"]
+
+
+def test_malformed_bracketed_host_is_refused_not_raised():
+    """Bug 15: urlparse raises on "http://[::1", and that ValueError escaped
+    the privacy gate as a raw urllib traceback - from the one component whose
+    job is to answer a yes/no question and explain a "no". Unparseable must
+    read as "not loopback", so the gate keeps failing closed."""
+    assert is_loopback_host("http://[::1") is False
+    assert is_loopback_host("[[[[") is False
+    assert is_loopback_host("http://[") is False
+
+
+def test_valid_bracketed_ipv6_loopback_still_recognised():
+    # The fix must not turn a legitimate IPv6 loopback into a refusal.
+    assert is_loopback_host("http://[::1]:11434") is True
+    assert is_loopback_host("[::1]") is True
+    assert is_loopback_host("localhost") is True
+    assert is_loopback_host("127.0.0.1") is True
+    assert is_loopback_host("example.com") is False

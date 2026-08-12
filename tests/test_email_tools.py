@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
+from pathlib import Path
 
 import pytest
 
@@ -164,3 +165,28 @@ def test_decode_header_str_handles_missing_header():
 def test_decode_header_str_placeholder_is_the_callers_choice():
     assert EmailTools.decode_header_str(None, default="No_Subject") == "No_Subject"
     assert EmailTools.decode_header_str("Betreff", default="No_Subject") == "Betreff"
+
+
+def test_extension_only_filename_keeps_its_suffix():
+    """Bug 9: stripping the leading dot that guards against hidden files and
+    ".."-traversal also ate the dot that made the name an extension, so ".pdf"
+    became the extensionless "pdf". Discovery dispatches on Path.suffix, so the
+    attachment was then never handed to any extractor - a silent skip."""
+    assert EmailTools.sanitize_filename(".pdf") == "attachment.pdf"
+    assert EmailTools.sanitize_filename("..pdf") == "attachment.pdf"
+    assert Path(EmailTools.sanitize_filename(".docx")).suffix == ".docx"
+
+
+def test_extension_only_repair_does_not_touch_ordinary_names():
+    # A file genuinely named "pdf", with no leading dot, is not an extension.
+    assert EmailTools.sanitize_filename("pdf") == "pdf"
+    assert EmailTools.sanitize_filename("report.pdf") == "report.pdf"
+    # Already has a stem once the dots come off.
+    assert EmailTools.sanitize_filename(".tar.gz") == "tar.gz"
+    # Too long to be an extension - left alone rather than given a stem.
+    assert EmailTools.sanitize_filename(".verylongextension") == "verylongextension"
+
+
+def test_name_of_only_dots_is_still_untitled():
+    assert EmailTools.sanitize_filename(".....") == "Untitled"
+    assert EmailTools.sanitize_filename("...") == "Untitled"

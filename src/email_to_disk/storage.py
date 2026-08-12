@@ -187,6 +187,55 @@ PIPELINE_OUTPUT_NAMES = frozenset(
 PIPELINE_OUTPUT_SUFFIXES = frozenset({".md", ".json", ".eml", ".tmp"})
 
 
+def atomic_write_text(path: Path, content: str) -> Path:
+    """Write ``content`` to ``path`` so an interrupt cannot leave it truncated.
+
+    Every artifact this pipeline writes is a file some later run reads back, and
+    a run over thousands of messages is interrupted routinely - by a timeout, a
+    lid closing, a Ctrl-C when a generation is taking too long. A bare
+    ``write_text`` that is cut halfway leaves valid-looking JSON prefix or half a
+    Markdown document; the temp-file-and-rename below leaves either the old file
+    or the new one, never a blend of the two.
+
+    The temp file is a sibling so the rename stays on one filesystem, where it
+    is atomic; ``/tmp`` would not be.
+    """
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(content, encoding="utf-8")
+    tmp.replace(path)
+    return path
+
+
+def is_broken_symlink(path: Path) -> bool:
+    """A symlink whose target does not exist."""
+    return path.is_symlink() and not path.exists()
+
+
+def _is_convertible_entry(path: Path) -> bool:
+    """A regular file, or a dangling symlink that is shaped like one.
+
+    ``Path.is_file()`` follows a symlink and answers False for a broken one, so
+    a bare ``is_file()`` filter drops it before any extractor sees it: not
+    converted, not counted in ``total_found``, and - unlike every other failure
+    in this pipeline, which produces a failed ``ConversionRecord`` - not
+    reported either. It is the one way an attachment can go missing in silence.
+    Admitting it here lets it travel the normal path and be recorded as the
+    failure it is.
+    """
+    return path.is_file() or is_broken_symlink(path)
+
+
+def _stable_path(path: Path) -> Path:
+    """``resolve()`` for a real file; the link's own path for a broken symlink.
+
+    Resolving a dangling link would report the *target* it points at, which is
+    a name that exists nowhere - the useful thing to name in an error is the
+    entry actually sitting in the mailbox.
+    """
+    return path.absolute() if is_broken_symlink(path) else path.resolve()
+
+
 def is_pipeline_output(path: Path) -> bool:
     """True when ``path`` is something this pipeline wrote, rather than an attachment."""
     path = Path(path)
@@ -507,10 +556,7 @@ class MailboxStorage:
         """Write the export state atomically so an interrupt cannot truncate it."""
         state.schema_version = EXPORT_STATE_SCHEMA_VERSION
         state.last_run = datetime.now().isoformat()
-        tmp = self.export_state_file.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(asdict(state), indent=2), encoding="utf-8")
-        tmp.replace(self.export_state_file)
-        return self.export_state_file
+        return atomic_write_text(self.export_state_file, json.dumps(asdict(state), indent=2))
 
     def clear_export_state(self) -> None:
         self.export_state_file.unlink(missing_ok=True)
@@ -688,9 +734,9 @@ class MailboxStorage:
         wanted = {s.lower() for s in suffixes}
 
         found = [
-            p.resolve()
+            _stable_path(p)
             for p in self.base_path.rglob("*")
-            if p.is_file()
+            if _is_convertible_entry(p)
             and p.suffix.lower() in wanted
             and not is_pipeline_output(p)
             # A hidden *directory* hides its contents too, which is what keeps a
@@ -895,7 +941,7 @@ class MailboxStorage:
         history.schema_version = CONVERSION_HISTORY_SCHEMA_VERSION
         history.last_run = datetime.now().isoformat()
         data = asdict(history)
-        self.history_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        atomic_write_text(self.history_file, json.dumps(data, indent=2))
 
     def save_pdf_history(self, history: ConversionHistory) -> None:
         """Deprecated alias for ``save_history``."""
@@ -903,11 +949,9 @@ class MailboxStorage:
 
     def write_master_timeline(self, content: str) -> Path:
         timeline_file = self.base_path / MASTER_TIMELINE_FILENAME
-        timeline_file.write_text(content, encoding="utf-8")
-        return timeline_file
+        return atomic_write_text(timeline_file, content)
 
     @staticmethod
     def write_email_summary(email_dir: Path, content: str) -> Path:
         summary_file = Path(email_dir) / EMAIL_SUMMARY_FILENAME
-        summary_file.write_text(content, encoding="utf-8")
-        return summary_file
+        return atomic_write_text(summary_file, content)

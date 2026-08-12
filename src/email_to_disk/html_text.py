@@ -170,8 +170,12 @@ class HTMLTextExtractor(HTMLParser):
         elif tag in ("td", "th"):
             self._chunks.append("\t")
         elif tag == "pre":
-            self._break(2)
+            # Only the outermost <pre> is a block boundary. A nested one is
+            # already inside preformatted text, where an injected break would
+            # be preserved verbatim by the sentinel region and show up as a
+            # blank line the source never had.
             if self._pre_depth == 0:
+                self._break(2)
                 self._chunks.append(_PRE_START)
             self._pre_depth += 1
         elif tag in _PARAGRAPH_ELEMENTS:
@@ -216,8 +220,12 @@ class HTMLTextExtractor(HTMLParser):
             self._pre_depth = max(0, self._pre_depth - 1)
             if self._pre_depth == 0:
                 self._chunks.append(_PRE_END)
-            self._break(2)
-        elif tag in _PARAGRAPH_ELEMENTS:
+                self._break(2)
+            # An inner </pre> closes nothing the reader can see - the text is
+            # still preformatted - so it must not punch a paragraph break into
+            # the middle of the block it is nested in.
+            return
+        if tag in _PARAGRAPH_ELEMENTS:
             self._break(2)
         elif tag in _BLOCK_ELEMENTS:
             self._break(1)

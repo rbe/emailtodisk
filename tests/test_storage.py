@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest import mock
+
+import pytest
 
 from email_to_disk.extractors import run_extraction
 from email_to_disk.settings import PipelineSettings
@@ -665,3 +668,101 @@ def test_malformed_threading_values_in_export_metadata_do_not_raise(tmp_path):
     assert ctx.message_id == ""
     assert ctx.in_reply_to == ()
     assert ctx.references == ()
+
+
+# --- atomic writes (bug 14) ------------------------------------------------
+
+def test_atomic_write_leaves_the_old_file_intact_when_interrupted(tmp_path, monkeypatch):
+    """A run over thousands of messages gets interrupted routinely. A bare
+    write_text cut halfway leaves a truncated file that later reads back as
+    corrupt; the temp-and-rename must leave either the old content or the new,
+    never a blend."""
+    from email_to_disk.storage import atomic_write_text
+
+    target = tmp_path / "analysis.json"
+    target.write_text('{"old": "intact"}', encoding="utf-8")
+
+    real_write_text = Path.write_text
+
+    def interrupted(self, content, **kwargs):
+        if self.name.endswith(".tmp"):
+            real_write_text(self, content[: len(content) // 2], **kwargs)
+            raise KeyboardInterrupt("interrupted mid-write")
+        return real_write_text(self, content, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        atomic_write_text(target, '{"new": "a much longer replacement payload"}')
+    monkeypatch.undo()
+
+    assert json.loads(target.read_text(encoding="utf-8")) == {"old": "intact"}
+
+
+def test_atomic_write_replaces_content_on_success(tmp_path):
+    from email_to_disk.storage import atomic_write_text
+
+    target = tmp_path / "out.md"
+    atomic_write_text(target, "first")
+    atomic_write_text(target, "second")
+    assert target.read_text(encoding="utf-8") == "second"
+    assert not (tmp_path / "out.md.tmp").exists()
+
+
+def test_every_json_writer_is_atomic(tmp_path):
+    """Bug 14: save_export_state was atomic and the other three were not.
+    Asserts the property for all of them rather than for the one that had it."""
+    from email_to_disk.storage import MailboxStorage
+
+    storage = MailboxStorage(tmp_path)
+    writes: list[str] = []
+    real_replace = Path.replace
+
+    def tracking_replace(self, target):
+        writes.append(Path(target).name)
+        return real_replace(self, target)
+
+    email_dir = tmp_path / "2024-01" / "msg"
+    email_dir.mkdir(parents=True)
+
+    with mock.patch.object(Path, "replace", tracking_replace):
+        storage.save_export_state(storage.load_export_state())
+        storage.save_history(storage.load_history())
+        storage.write_master_timeline("# Timeline")
+        storage.write_email_summary(email_dir, "# Summary")
+
+    assert writes == [
+        "export_state.json",
+        "conversion_history.json",
+        "MASTER_TIMELINE.md",
+        "email_summary.md",
+    ]
+
+
+# --- broken symlinks (bug 11) ----------------------------------------------
+
+def test_broken_symlink_attachment_is_found_not_silently_dropped(tmp_path):
+    """Path.is_file() is False for a dangling symlink, so a bare filter dropped
+    it before any extractor saw it: not converted, not counted, and not
+    recorded as failed either - the one silent way to lose an attachment."""
+    from email_to_disk.storage import MailboxStorage
+
+    email_dir = tmp_path / "2024-01" / "msg"
+    email_dir.mkdir(parents=True)
+    (email_dir / "real.pdf").write_bytes(b"%PDF-1.4")
+    (email_dir / "gone.pdf").symlink_to(email_dir / "never_existed.pdf")
+
+    found = MailboxStorage(tmp_path).find_convertible_attachments({".pdf"})
+    assert sorted(p.name for p in found) == ["gone.pdf", "real.pdf"]
+
+
+def test_broken_symlink_keeps_its_own_name_not_its_missing_target(tmp_path):
+    """resolve() on a dangling link reports the target, which exists nowhere.
+    The actionable name is the entry sitting in the mailbox."""
+    from email_to_disk.storage import MailboxStorage
+
+    email_dir = tmp_path / "2024-01" / "msg"
+    email_dir.mkdir(parents=True)
+    (email_dir / "invoice.pdf").symlink_to(tmp_path / "elsewhere" / "target.pdf")
+
+    found = MailboxStorage(tmp_path).find_convertible_attachments({".pdf"})
+    assert [p.name for p in found] == ["invoice.pdf"]

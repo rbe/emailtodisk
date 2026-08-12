@@ -33,10 +33,15 @@ def is_loopback_host(host: str) -> bool:
     if not host:
         return False
     candidate = host if "//" in host else f"//{host}"
-    hostname = (urlparse(candidate).hostname or host).lower()
-    if hostname == "localhost":
-        return True
+    # urlparse itself raises on a malformed bracketed host ("http://[::1"), and
+    # that ValueError used to escape as a raw urllib traceback from inside the
+    # privacy gate - the one place whose whole job is to answer a yes/no
+    # question and explain itself when the answer is no. Unparseable is not
+    # loopback, which keeps the gate failing closed.
     try:
+        hostname = (urlparse(candidate).hostname or host).lower()
+        if hostname == "localhost":
+            return True
         return ipaddress.ip_address(hostname).is_loopback
     except ValueError:
         return False

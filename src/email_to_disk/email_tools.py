@@ -15,6 +15,10 @@ _EXTENSION_PATTERN = re.compile(r"\.[A-Za-z0-9]{1,8}$")
 # "../../etc/passwd" collapses to "....etcpasswd" - a plain, harmless name.
 _ILLEGAL_CHARS = re.compile(r'[\\/*?:"<>|\x00-\x1f]')
 
+# Stem given to an attachment whose name is nothing but an extension (".pdf"),
+# so that stripping the leading dot cannot cost it its suffix.
+EXTENSION_ONLY_STEM = "attachment"
+
 
 class EmailTools:
     """Utility functions for decoding headers, sanitizing paths, and parsing email dates."""
@@ -64,8 +68,21 @@ class EmailTools:
         clean = _ILLEGAL_CHARS.sub("", name or "")
         clean = re.sub(r"\s+", "_", clean).strip("_")
         # Leading dots would produce hidden files or "."/".." traversal.
-        clean = clean.lstrip(". ").rstrip(" .")
+        stripped = clean.lstrip(". ").rstrip(" .")
 
+        # Stripping those dots can eat the very thing that makes the name an
+        # extension: ".pdf" becomes the extensionless "pdf", and since
+        # find_convertible_attachments dispatches on Path.suffix, the file is
+        # then never handed to any extractor - a silent skip, not an error.
+        # Give it a stem instead of letting it lose its suffix.
+        if (
+            clean.startswith(".")
+            and "." not in stripped
+            and _EXTENSION_PATTERN.fullmatch(f".{stripped}")
+        ):
+            stripped = f"{EXTENSION_ONLY_STEM}.{stripped}"
+
+        clean = stripped
         if not clean:
             return "Untitled"
         if len(clean) <= max_length:

@@ -28,6 +28,7 @@ from email_to_disk.analysis.schema import (
     analysis_from_dict,
     analysis_to_dict,
 )
+from email_to_disk.storage import atomic_write_text
 
 ANALYSIS_FILENAME = "analysis.json"
 
@@ -197,10 +198,7 @@ def save(email_dir: Path, analysis: EmailAnalysis) -> Path:
     target = analysis_path(email_dir)
     payload = analysis_to_dict(analysis)
     payload["schema_version"] = SCHEMA_VERSION
-    tmp = target.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(target)
-    return target
+    return atomic_write_text(target, json.dumps(payload, indent=2, ensure_ascii=False))
 
 
 def load(email_dir: Path, *, upgrade_in_place: bool = True) -> EmailAnalysis | None:

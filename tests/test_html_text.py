@@ -259,3 +259,21 @@ def test_unclosed_style_inside_an_unclosed_head_still_yields_the_body():
 
 def test_a_document_that_is_only_an_unclosed_skip_element_stays_empty():
     assert html_to_text("<html><head><style>p{color:red}") == ""
+
+
+def test_nested_pre_does_not_inject_a_paragraph_break():
+    """Bug 12, second half: <pre> emitted a paragraph break on every start and
+    end tag, including nested ones. Inside a sentinel-protected region those
+    breaks were preserved *verbatim*, so a nested <pre> put two blank lines
+    into the middle of a block that had none in the source."""
+    text = html_to_text("<pre>outer <pre>inner</pre> after</pre>")
+    assert text == "outer inner after"
+    assert "\n" not in text
+
+
+def test_nested_pre_still_preserves_indentation_throughout():
+    html = "<pre>  outer\n<pre>    inner</pre>\n  tail</pre>"
+    text = html_to_text(html)
+    assert "  outer" in text
+    assert "    inner" in text
+    assert "  tail" in text
