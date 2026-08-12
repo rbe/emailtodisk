@@ -23,7 +23,7 @@ severity govern order, not the number.
 
 | area | file | Open | Partially fixed | Fixed | Closed | Total |
 |---|---|---|---|---|---|---|
-| Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 2 | 0 | 8 | 0 | **10** |
+| Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 1 | 0 | 9 | 0 | **10** |
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 4 | 0 | **4** |
 | Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 0 | 10 | 2 | **12** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 1 | 3 | 1 | **5** |
@@ -34,17 +34,25 @@ severity govern order, not the number.
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 0 | 2 | 0 | **2** |
+| **Open** | 0 | 0 | 1 | 0 | **1** |
 | **Partially fixed** | 0 | 1 | 0 | 0 | **1** |
-| **Fixed** | 9 | 10 | 7 | 6 | **32** |
+| **Fixed** | 9 | 10 | 8 | 6 | **33** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
 | **Total** | 9 | 11 | 12 | 6 | **38** |
 
-Two entries remain Open, both Medium, both in [`export.md`](export.md): [bug 7](export.md)
-(a `--full` re-export of a Date-less message creates a second folder for the same UID) and
-[bug 8](export.md) (raw 8-bit bytes in a `filename` parameter become U+FFFD). Neither loses
-content; both misname or duplicate it.
+One entry remains Open: [bug 7](export.md), Medium — a `--full` re-export of a message with no
+`Date` header creates a second folder for the same UID, because the folder name embeds a
+timestamp synthesised from `datetime.now()`. It does not lose content; it duplicates it, and the
+duplicate is analysed twice.
+
+[Bug 8](export.md) (raw 8-bit bytes in a `filename` parameter becoming U+FFFD) closed after this
+count was last written. Worth recording *how*, because the entry's own suggested fix was one of
+two options and the other one was impossible: U+FFFD is a lossy substitution, so the "re-encode
+via `latin-1`/`surrogateescape`" fallback the entry offered had nothing left to work from.
+Parsing with `email.policy.default` was the only route, and it was checked against the malformed
+shapes this pipeline must survive before being adopted, so that a stricter parser could not
+become a new way to lose a message.
 
 **"Closed" is not "Fixed," and there are two kinds of it.** Both mean the entry is finished
 without its reported behaviour having been repaired, and they are kept apart because they say
@@ -90,14 +98,15 @@ count rose rather than fell; verification rate fell rather than held flat), whic
 the entry rather than smoothed over. See [`analysis.md`](analysis.md) for the full before/after
 table.
 
-**Since then, five further passes closed everything except the two export entries above.** In
+**Since then, six further passes closed everything except [bug 7](export.md).** In
 order: the translator rewrite and the first `<pre>` fix (`75ef5fb`), which also brought the
 `report` command and the OOXML container check; graded verification and schema 3 (`8e8f351`);
 the bounded-generation and timeout revert that came out of a production stall (`a6ce709`,
 [entry 31](llm.md)); PDF comments, typed amounts and schema 4 (`b3015db`); the atomic-write and
-silent-loss batch (`4f6cf12`, bugs 9, 11, 12, 14, 15); and the precision derivation (`7050224`,
-bugs 37 and 30). The arc through the middle of that list, including the stall and what it cost, is
-written up in [wave 12](../waves/12-graded-verification-and-the-schema-4-batch.md).
+silent-loss batch (`4f6cf12`, bugs 9, 11, 12, 14, 15); the precision derivation (`7050224`,
+bugs 37 and 30); and the message-parsing policy switch (`adb57ec`, bug 8). The arc through the
+middle of that list, including the stall and what it cost, is written up in
+[wave 12](../waves/12-graded-verification-and-the-schema-4-batch.md).
 
 ## Recurring patterns
 

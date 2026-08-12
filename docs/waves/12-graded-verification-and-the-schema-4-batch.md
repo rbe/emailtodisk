@@ -175,7 +175,9 @@ cannot say when it was made cannot vouch for itself.
 
 The two `export.md` entries it did not touch, [bug 7](../bugs/export.md) and
 [bug 8](../bugs/export.md), are both about a message being misnamed or duplicated
-rather than lost, and both remain Open. Nothing here read the `Message-ID` /
+rather than lost. Bug 8 has since been fixed by a later pass (`adb57ec`, parsing
+with `email.policy.default`); bug 7 remains the one Open entry in the tracker.
+Nothing here read the `Message-ID` /
 `In-Reply-To` / `References` headers now written into `export_metadata.json`, so
 [feature 18](../features/18-conversation-graph-from-threading-headers.md) is
 still entirely unbuilt. And `generate_structured` still returns whatever

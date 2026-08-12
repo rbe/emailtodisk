@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 2 · Fixed: 8 · **Total: 10**
+**In this file:** Open: 1 · Fixed: 9 · **Total: 10**
 
 ---
 
@@ -16,7 +16,7 @@ renumbered here; within a status/severity group they appear in numeric order.
 
 #### 7. `--full` re-export of a message with no `Date` header creates a second folder for the same UID
 
-**Severity:** Medium · **Location:** `src/email_to_disk/mail_exporter.py:698` (`existing = None if settings.force else state.path_for(uid)`), `:663-675` (force branch)
+**Severity:** Medium · **Location:** `src/email_to_disk/mail_exporter.py:843` (`existing = None if settings.force else state.path_for(uid)`), `:816-817` (the UIDVALIDITY-supersede branch, which this does not take)
 
 A missing `Date` header synthesises a timestamp from `datetime.now()`, which becomes part of the folder name. `--full` sets `existing = None` unconditionally for every UID, so a re-export of the same Date-less message lands in a freshly-named folder every time. The old folder stays on disk and `list_email_dirs()` still returns it, so the message is analysed twice.
 
@@ -26,24 +26,9 @@ A missing `Date` header synthesises a timestamp from `datetime.now()`, which bec
 state.messages: {'7': '2026-08/2026-08-09_1845_Kein_Datum_7'}
 ```
 
-**Re-verified today**, reproduces identically. Worth noting explicitly: this is *not* fixed by bug 26's UIDVALIDITY-supersede mechanism — `supersede_exported_dirs` is only called from the `uidvalidity_changed(...)` branch (`mail_exporter.py:671-673`); a plain `--full` re-export with an unchanged UIDVALIDITY takes neither that branch nor any other path that moves the old folder aside. Bugs 7 and 26 were the same underlying shape (a folder name encodes something unstable) but only the UIDVALIDITY trigger got a fix.
+**Re-verified today**, reproduces identically. Worth noting explicitly: this is *not* fixed by bug 26's UIDVALIDITY-supersede mechanism — `supersede_exported_dirs` is only called from the `uidvalidity_changed(...)` branch (`mail_exporter.py:816-817`); a plain `--full` re-export with an unchanged UIDVALIDITY takes neither that branch nor any other path that moves the old folder aside. Bugs 7 and 26 were the same underlying shape (a folder name encodes something unstable) but only the UIDVALIDITY trigger got a fix.
 
 **Fix:** when re-exporting a UID already in `ExportState.messages`, reuse its recorded folder rather than deriving a fresh name — regardless of `--force`. Probe: `probe-export/p10.py`.
-
-#### 8. Raw 8-bit bytes in a `filename` parameter become U+FFFD in the attachment name
-
-**Severity:** Medium · **Location:** `src/email_to_disk/mail_exporter.py:408-412` (`write_attachment`), `:564` (`email.message_from_bytes`, default Compat32 policy)
-
-`decode_header_str` handles RFC 2047 encoded words, but a filename sent as raw 8-bit bytes (common from older/misconfigured clients) is already mangled to replacement characters by the time `msg.get_filename()` returns it, because the message is parsed with the default Compat32 policy rather than `email.policy.default` (which does `surrogateescape` and proper RFC 2231 continuations). Content is intact; the name — which `SourceRef.file` cites — is not.
-
-```
-header filename="Résumé.pdf" sent as raw UTF-8
-get_filename repr: 'R�sum��.pdf'   (survives decode_header_str + sanitize_filename unchanged)
-```
-
-**Re-verified today**, reproduces byte-for-byte identically through `write_attachment`.
-
-**Fix:** parse with `email.policy.default`, or re-encode via `latin-1`/`surrogateescape` and re-decode as UTF-8 when it round-trips. Probe: `probe-export/p8.py`.
 
 ## Fixed
 
@@ -159,6 +144,29 @@ result: has_html_body=True body_from_html=True body_chars=129
 ```
 
 The real offer text (amount, validity date) now reaches `message_body.txt`; the placeholder sentence is discarded instead. Probe: `probe-export/p12.py` (adapted).
+
+### Medium
+
+#### 8. Raw 8-bit bytes in a `filename` parameter become U+FFFD in the attachment name
+
+**Severity:** Medium (was) · **Status:** Fixed, verified through the export path
+
+`decode_header_str` handles RFC 2047 encoded words, but a filename sent as raw 8-bit bytes (common from older/misconfigured clients) was already mangled to replacement characters by the time `msg.get_filename()` returned it, because the message was parsed with the default Compat32 policy. Content was intact; the name — which `SourceRef.file` cites — was not, so an extracted fact pointed at a filename that existed nowhere and verification could not load its source.
+
+**The entry's own suggested fallback was refuted before the fix was chosen.** It offered "or re-encode via `latin-1`/`surrogateescape` and re-decode as UTF-8 when it round-trips" as an alternative to changing the policy. That cannot work: U+FFFD is a lossy substitution, so the original bytes are gone before any downstream code sees the name. Measured both ways on the same message:
+
+```
+compat32   -> 'R��sum��.pdf'   repair attempt: UnicodeEncodeError (bytes already gone)
+default    -> 'Résumé.pdf'               correct
+```
+
+So the policy is the fix, and there is no in-place alternative. `mail_exporter.MESSAGE_POLICY = email.policy.default` is now used at both parse sites (`:696`, `:939`).
+
+**A stricter parser was not allowed to become a new way to lose a message.** Before switching, both policies were run over the malformed shapes this pipeline has to survive — no headers at all, unterminated boundary, unknown charset, null bytes in a header, empty input. Neither raises on any of them, and subjects, dates, addresses, threading headers and decoded payloads come back identical under both.
+
+**One genuine behaviour difference, and where it was handled.** Compat32 *dropped* undecodable bytes in a Message-ID; `policy.default` replaces them with U+FFFD, which changed `abc@example.invalid` to `abc��@example.invalid` and broke `test_a_malformed_message_id_does_not_abort_the_export`. Fixed at `_strip_id_brackets` (`:552`) rather than at the parse site, so Message-ID, In-Reply-To and References are all normalised identically and threading still matches — a message identifier is opaque, so a replacement character in one carries no information worth keeping. Two ids differing *solely* in undecodable bytes still collapse together, but they collapsed under Compat32's dropping too, so this is not a new collision.
+
+Covered by `test_raw_8bit_attachment_filename_survives_export`, which drives a real export and was confirmed to fail under the old policy.
 
 ### Low
 
