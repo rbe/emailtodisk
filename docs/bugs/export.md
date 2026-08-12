@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 3 · Fixed: 7 · **Total: 10**
+**In this file:** Open: 2 · Fixed: 8 · **Total: 10**
 
 ---
 
@@ -44,23 +44,6 @@ get_filename repr: 'R�sum��.pdf'   (survives decode_header_str + sanitize_
 **Re-verified today**, reproduces byte-for-byte identically through `write_attachment`.
 
 **Fix:** parse with `email.policy.default`, or re-encode via `latin-1`/`surrogateescape` and re-decode as UTF-8 when it round-trips. Probe: `probe-export/p8.py`.
-
-### Low
-
-#### 12. `<pre>` content loses all indentation, and nested `<pre>` closes early
-
-**Severity:** Low · **Location:** `src/email_to_disk/html_text.py:267` (`_normalise_whitespace`), `:221-223` (`_pre_depth` handling in `handle_data`)
-
-`_pre_depth` correctly suppresses whitespace collapsing during parsing (`handle_data` appends `<pre>` content verbatim when `_pre_depth` is set), but `_normalise_whitespace` then runs `line.strip(" \t")` over *every* line of the finished document — undoing the `<pre>` handling after the fact, regardless of whether that line came from inside a preformatted block. Nested `<pre>` also still emits a stray paragraph break on the inner close.
-
-```
-<pre>def f():\n    return 1\n        deeper\n</pre>  ->  'def f():\nreturn 1\ndeeper'   (indentation gone)
-<pre>outer <pre>inner</pre> after</pre>              ->  'outer\n\ninner\n\nafter'      (stray break survives)
-```
-
-**Re-verified today, and worth flagging explicitly**: `html_text.py` is the same file where bug 18 (the unclosed-`<head>` bug) received a genuine, general, class-level fix this pass — content-model-based implicit closing plus end-of-document text recovery. Bug 12, in the exact same module, was left completely untouched: no sentinel, no character-range tracking, `_normalise_whitespace` still unconditional. This is precisely the pattern this project has hit twice before (the `<meta>` regression): a reported instance in a file gets fixed while a different defect in the same function/module survives because it wasn't the one that was reported.
-
-**Fix:** emit preformatted chunks through a sentinel (or track character ranges) so `_normalise_whitespace` can skip them. Probe: `probe-export/p4.py`.
 
 ## Fixed
 
@@ -108,7 +91,7 @@ unclosed <title> (no <head>)  -> real body text recovered
 nested unclosed <head><style> -> real body text recovered
 ```
 
-All five produce the real body text; none return `""`. This closes the specific case bug 18 reported *and* the class it belongs to — worth stating plainly given this project has twice before fixed one reported instance of an `html_to_text` defect while leaving the mechanism-level bug in place (see bug 12, in this same file, which is the counter-example: still open). Probe: `probe-export/p4.py`, `p5.py` (adapted).
+All five produce the real body text; none return `""`. This closes the specific case bug 18 reported *and* the class it belongs to — worth stating plainly given this project has twice before fixed one reported instance of an `html_to_text` defect while leaving the mechanism-level bug in place. Bug 12, in this same file, was the standing counter-example when that was written — it has since been closed the same way, with a mechanism rather than a special case, in two passes. Probe: `probe-export/p4.py`, `p5.py` (adapted).
 
 ### High
 
@@ -178,6 +161,50 @@ result: has_html_body=True body_from_html=True body_chars=129
 The real offer text (amount, validity date) now reaches `message_body.txt`; the placeholder sentence is discarded instead. Probe: `probe-export/p12.py` (adapted).
 
 ### Low
+
+#### 12. `<pre>` content loses all indentation, and nested `<pre>` closes early
+
+**Severity:** Low (was) · **Status:** Fixed, in two passes, verified in current source
+
+`_pre_depth` correctly suppressed whitespace collapsing during parsing, but `_normalise_whitespace`
+then ran `line.strip(" \t")` over *every* line of the finished document, undoing the `<pre>`
+handling after the fact. Separately, a nested `<pre>` emitted a stray paragraph break on the inner
+close.
+
+**The indentation half (commit `75ef5fb`).** Top-level `<pre>` regions are now wrapped at parse
+time in the private-use-area sentinels `_PRE_START`/`_PRE_END` (`html_text.py:96-102`), and
+`_normalise_whitespace` (`:281-315`) stashes each sentinel-delimited region behind a
+single-character placeholder before the line-stripping pass and restores it verbatim afterwards.
+The sentinel choice is load-bearing and the comment says why: private-use code points cannot occur
+in real mail, are single non-whitespace characters (so the collapsing and stripping regexes step
+over them), and need no escaping inside a regex. The `text.strip()` deliberately runs *before*
+restoration (`:283-312`), so a document that begins or ends inside a `<pre>` does not lose its
+leading indentation to the outer strip.
+
+**The nested half (commit `4f6cf12`).** The remaining defect was that both `<pre>` tags emitted a
+paragraph break unconditionally, and inside a sentinel-protected region those breaks were preserved
+verbatim — the first fix's own protection turned a cosmetic break into a durable one. Only the
+outermost `<pre>` is a block boundary now: `handle_starttag` breaks and opens the sentinel only at
+`_pre_depth == 0` (`:172-180`), and `handle_endtag` closes the sentinel and breaks only when the
+depth returns to 0, returning early otherwise (`:219-227`).
+
+```
+<pre>def f():\n    return 1\n        deeper\n</pre>  ->  'def f():\n    return 1\n        deeper\n'
+<pre>outer <pre>inner</pre> after</pre>              ->  'outer inner after'
+```
+
+Both verified by calling `html_to_text` directly against current source; the first previously gave
+`'def f():\nreturn 1\ndeeper'` and the second `'outer \n\ninner\n\n after'`.
+
+**This closes the criticism the entry itself raised, and it is worth recording that it closed the
+way the entry wanted rather than by patching the reported case.** The entry's sharpest point was
+not the missing indentation: it was that `html_text.py` had just received a genuine class-level fix
+for bug 18 while a different defect in the same module survived, which is the `<meta>`-regression
+pattern this project had already hit twice. The repair is a mechanism — a marked region that
+whitespace normalisation is structurally unable to touch — not a special case for `<pre>`, and the
+second pass then had to fix the interaction the mechanism itself created. That sequence is the
+honest version: the class-level fix was right, and it still took a second look to be complete.
+Probe: `probe-export/p4.py`.
 
 #### 13. `export_metadata.json` recorded `body_from_html: true` alongside `body_chars: 0`
 

@@ -230,6 +230,13 @@ class OllamaProvider(BaseLLMProvider):
                     ) from e
                 last_exc = e
             except TimeoutError as e:
+                # MUST stay above the `except OSError` clause below.
+                # TimeoutError subclasses OSError, so clause order is the only
+                # thing keeping a timeout out of the retry ladder - swap these
+                # two and the hours-long hang described below comes straight
+                # back. test_read_phase_timeout_is_not_retried fails if they
+                # are reordered; it is guarding this comment, not decorating it.
+                #
                 # Deliberately NOT retried. A read-phase timeout means the
                 # generation exceeded its budget; running it again spends the
                 # same budget on the same work, so max_retries turns one slow

@@ -82,14 +82,19 @@ timeline. Cost is a date index.
 Sums of amounts by month and by party. Response latency per person. How many appointments were
 rescheduled.
 
-This is the first class that **hits a wall in the current schema**. `EventKind.PAYMENT` is defined
+This was the first class that **hit a wall in the current schema**. `EventKind.PAYMENT` is defined
 to the model as "money transferred, demanded, owed or falling due - an amount, an invoice, a fee, a
-reimbursement" (`analysis/schema.py`, `EVENT_KIND_DEFINITIONS`), but the `Event` dataclass has
+reimbursement" (`analysis/schema.py`, `EVENT_KIND_DEFINITIONS`), but the `Event` dataclass had
 fields `date`, `precision`, `kind`, `subtype`, `description`, `actors`, `source`, `confidence`,
-`verified`, `verification_reason` — and no amount and no currency. The number lives inside
-`description` as prose. So "what did this total" is not a hard query, it is an **impossible** one:
-there is nothing to sum. Response latency has the same shape for a different reason — it needs
-reply edges, which is [feature 18](18-conversation-graph-from-threading-headers.md).
+`verified`, `verification_reason` — and no amount and no currency. The number lived inside
+`description` as prose, so "what did this total" was not a hard query but an **impossible** one:
+there was nothing to sum.
+
+**Schema 4 (`b3015db`) closed that half.** `Event` now carries `amount: float | None` and
+`currency: str`, null when the text names no figure. The wall is gone; what remains for this class
+is somewhere to run the query, which is [feature 14](14-scale-sqlite-state-and-sharding.md)'s
+database. Response latency still has the other shape — it needs reply edges, which is
+[feature 18](18-conversation-graph-from-threading-headers.md).
 
 ### Evidence — walking fact → quote → document → message
 
@@ -374,23 +379,33 @@ Four, in the order they bite:
    into `export_metadata.json` as of this pass, normalised into plain join keys. No stage consumes
    them yet, and the reconstruction on top of them is unbuilt. See
    [feature 18](18-conversation-graph-from-threading-headers.md).
-2. **Amounts are not typed.** A `payment` event carries a `description` and nothing else numeric,
-   so every quantitative question dies at the first `SUM`. An `amount` and a `currency` on `Event`
-   — nullable, and empty for the kinds where they are meaningless — is the smallest change that
-   opens the whole Quantitative class. It interacts with
-   [feature 7](07-externalise-prompts-and-templates.md), since the model-facing schema and the
-   prompt both have to describe the new fields, and with
-   [entry 38](../bugs/analysis.md), which is the same lesson about a schema field the model was
-   never told how to fill.
-3. **OCR trust does not propagate into facts.** Captured at extraction, dropped before analysis —
-   see [the provenance section above](#provenance-which-facts-came-from-ocr).
+2. **Amounts are not typed — closed.** A `payment` event carried a `description` and nothing else
+   numeric, so every quantitative question died at the first `SUM`. Schema 4 (`b3015db`) added
+   `amount: float | None` and `currency: str` to `Event`, exactly as proposed here: nullable, empty
+   for the kinds where they are meaningless, digits only, and **null when the text names no
+   figure — never estimated**. The entry-38 lesson was applied as well as cited: the prompt tells
+   the model how to fill the fields (`SYSTEM_PROMPT` rule 5, `analyzers/structured.py`) rather than
+   leaving a schema field undescribed. The 3→4 migration deliberately refuses to scrape an amount
+   out of an older record's description, so an archive analysed before schema 4 has null amounts
+   until it is re-analysed — a figure recovered from prose after the fact is a guess, and a guessed
+   amount is worse than none. The Quantitative class is now open at the schema level; what it still
+   needs is somewhere to run the `SUM`.
+3. **OCR trust does not propagate into facts — half-closed.** Still captured at extraction and
+   dropped before analysis, so no record carries it. But `report` (`0ba9373`) answers the question
+   at read time instead, deriving it per record from the `<!-- Page N (OCR) -->` markers the OCR
+   fallback already writes into the sidecar — deliberately not from `conversion_history.json`,
+   which clears its records every run and so cannot speak about a past extraction. That settles
+   *whether* the signal is worth carrying (it is, and it needed no schema change to prove) without
+   settling *where* it should live. See
+   [the provenance section above](#provenance-which-facts-came-from-ocr).
 4. **There is no relation concept at all.** This is the largest gap and the actual product for the
    highest-value questions. Everything in [Absence](#absence-questions-about-what-is-not-there) and
    [Contradiction](#contradiction-and-consistency) is unanswerable without it, and it cannot be
    retrofitted as a query — it is a stored artifact, a pass, and a table.
 
-Gaps 1 and 3 are cheap and deterministic. Gap 2 is a schema plus prompt change. Gap 4 is the
-feature.
+Gap 1 is cheap and deterministic and still outstanding. Gaps 2 and 3 closed on their own, ahead of
+this feature and for reasons of their own, which is the useful pattern: the schema work this page
+identified is worth doing whether or not the UI is ever built. Gap 4 is the feature.
 
 ## Security: this is the project's first network-facing surface, and it must fail closed
 

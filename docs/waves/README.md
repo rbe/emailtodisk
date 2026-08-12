@@ -44,9 +44,13 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
 12. [`11-schema-v2-verification-recorded.md`](11-schema-v2-verification-recorded.md) — schema
     version 2: verification results are stored, not discarded; dropping unverified records
     becomes a rendering choice.
+13. [`12-graded-verification-and-the-schema-4-batch.md`](12-graded-verification-and-the-schema-4-batch.md) —
+    schema 3 grades a failing record by measured overlap and adds `reverify`; a real run stalls
+    for hours and turns out to be broken twice over by this project's own changes; schema 4 adds
+    PDF comments, typed payment amounts, and `--redo-before`.
 
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
 produced, and [`docs/features/README.md`](../features/README.md) for design ideas raised along
-the way but not yet built.
+the way, built and unbuilt.

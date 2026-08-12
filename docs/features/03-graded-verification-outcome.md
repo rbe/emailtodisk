@@ -1,6 +1,9 @@
 # 3. Verification as a graded outcome, not a boolean
 
-One design idea from the audits, part of the set indexed in [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each other and what they have in common.
+**Status: built** (commit `8e8f351`, schema 3; grade counts added to `report --json` in `79f886f`).
+The proposal below is kept as written; what actually shipped, and where it diverges from this
+page, is recorded at the end under [What shipped](#what-shipped). Part of the set indexed in
+[`docs/features/README.md`](README.md).
 
 ---
 
@@ -60,3 +63,62 @@ the user, or a third category nobody reads? If nobody would act on it differentl
 "unverified," the simpler move is just to make the verbatim check strict and accept a higher
 drop rate — which is arguably what the module's own docstring already wants ("a high drop rate
 is the user's signal that the model or the prompt is bad").
+
+---
+
+## What shipped
+
+Schema 3, in commit `8e8f351`. The shape is close to the proposal but not the same, and three
+of the differences are deliberate.
+
+**What is stored.** One number, not a match object: `overlap` on both `Event` (`schema.py:244`)
+and `ActionItem` (`:262`) — the longest contiguous run of the quote present in the cited source,
+as a fraction of the quote, measured by `quote_overlap` (`verify.py:101-117`) during the pass
+verification already makes. `UNMEASURED_OVERLAP = -1.0` (`schema.py:151`) is the "never measured"
+sentinel, distinct from a measured 0.0.
+
+**The boolean/derived relationship is inverted from the proposal, and this is the improvement.**
+This page suggested replacing `verified: bool` with a match value and keeping the boolean as a
+derived property. What shipped keeps `verified` as the stored gate and derives the *grade* from it:
+`grade_for(verified, overlap, near_miss_threshold)` (`schema.py:162-174`) returns `VERIFIED`
+exactly when `verified` is true, and only partitions the failing set into `NEAR_MISS` and
+`UNSUPPORTED`. Two consequences the other direction would not have given: the grade can never
+contradict `verified`, because it is computed from it, and **nothing that failed before can pass
+now** — the trust boundary this page's "corollary that makes this safe" section insisted on is
+enforced structurally rather than by care.
+
+**Two grades, not three.** The measurement below distinguished near-miss (>80%), partial (40–80%)
+and unrelated (<40%). What shipped is a single threshold, `analysis.near_miss_threshold`, defaulting
+to 0.8 from that measurement (`settings.py:240`) — so the 40–80% band grades `UNSUPPORTED` with the
+inventions. It is a **presentation cut applied at render time**, never stored, so retuning it is one
+`render` and no rewrite of any file.
+
+**What the user sees.** A near-miss is shown with `— ⚠️ paraphrased, not found verbatim`
+(`render.py:177-184`); an unsupported record stays hidden unless `--include-unverified`
+(`render.py:268-273` for the per-message summary, `:333-337` for the timeline). That answers this
+page's own open question — the paraphrase bucket *is* actionable, because it is the difference
+between recovering the 11 grounded records and burying them with the 18 inventions.
+
+**`reverify`, which the proposal did not anticipate needing.** This page argued the feature was "a
+`render.py` change, not a re-run", and that was very nearly right but not quite: the overlap has to
+be *measured*, and a file written before schema 3 has no measurement in it. The 2→3 migration
+(`store.py:144-166`) refuses to invent one — a verified record gets 1.0, a failing one is marked
+unmeasured, which grades `UNSUPPORTED`, provisional and wrong in the safe direction. The new
+`reverify` command (`cli.py:124`, `pipeline.py:174`) then measures them properly against the
+documents already on disk, **with no model calls**. That keeps the page's central promise —
+improving verification must not cost another pass of the model over the archive — which is the
+same reasoning that keeps rendering pure, one layer up.
+
+`reverify` rewrites verification fields only, with one deliberate exception added later
+(`ff018cc`): `Event.precision`, which verification now derives from the record's own `date` rather
+than trusting the model's separate claim about it ([entry 37](../bugs/analysis.md)). It qualifies
+because it is a claim *about* another stored field and can be checked against it. Descriptions,
+dates, quotes, kinds and amounts come back exactly as the model wrote them.
+
+**Not shipped: offsets.** The proposal's `span: [1204, 1279]` and the "show me this quote in
+context" view it was for do not exist. The open question about mapping normalised offsets back to
+the original file is therefore still open, and still costs more than the rest of the feature did.
+
+**Reported on.** `report` breaks records down by grade, and `report --json` carries the same counts
+(`79f886f`) with a parity test asserting the text and JSON outputs agree — `--json` is what gets
+diffed between runs, so it must not lag.

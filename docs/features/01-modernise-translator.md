@@ -1,6 +1,8 @@
 # 1. Modernise `translator.py`
 
-One design idea from the audits, part of the set indexed in [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each other and what they have in common.
+**Status: built** (commit `75ef5fb`). The proposal below is kept as written; what shipped, and how
+the open question was answered, is at the end under [What shipped](#what-shipped). Part of the set
+indexed in [`docs/features/README.md`](README.md).
 
 ---
 
@@ -39,3 +41,48 @@ CLI-mapping changes are small and mechanical.
 output (opt-in only, via something like `--include-generated`), or should "translate the whole
 archive including my summaries" be a first-class, clearly-labelled mode? Right now it does the
 latter by accident, with none of the safety the former would need.
+
+---
+
+## What shipped
+
+All four items, plus a fifth the proposal did not ask for. The three bugs closed together, which
+is the claim this page made: they were one design gap, not three coding mistakes. Details are in
+[`docs/bugs/translator.md`](../bugs/translator.md); the design-level summary is here.
+
+1. **Discovery through the shared filter** — `_looks_like_translation` (`translator.py:169-181`)
+   delegates to `storage.is_generated_markdown` rather than re-deriving its rules, inverting
+   exactly one branch: analysis output (`email_summary.md`, `MASTER_TIMELINE.md`) *is* generated,
+   but by another stage, which makes it a legitimate thing to translate.
+2. **Chunking through `llm.chunking`** — and the page was right that this is a sibling rather than
+   a reuse. Two divergences from the analyzers' map-reduce, both because a translation reproduces
+   its input rather than summarising it: overlap is **zero** (overlapped text would come back twice
+   as a duplicated paragraph), and the response reserve **scales with the chunk** rather than being
+   a flat 1024 tokens, at `1 : 1.35` (`compute_translation_budget`, `:281-308`).
+3. **A structured `TranslationResult`** (`:372-383`) with four statuses —
+   `translated`/`skipped`/`refused`/`failed` — so "skipped, already exists" is distinguishable from
+   "refused, that file is not ours to write" from "failed".
+4. **`main()` on the shared settings path** — it now builds `PipelineSettings.resolve(
+   overrides=build_overrides(args))` (`:606`) like every other entry point, so `cli.py`'s
+   `translate` subcommand and the standalone `main()` can no longer diverge in meaning. The
+   standalone `argparse` block itself remains, as the module's direct-invocation surface.
+
+**The fifth thing, and the most important one: it records provenance instead of inferring it.**
+Every translation is written with a front-matter block naming the stage, the source file and the
+language pair (`:85-103`, `:530-546`), and authorship is decided by that record first and by
+filename shape only as a fallback for files written before the block existed (`:184-193`). That
+is the narrow first slice of [feature 2](02-sidecar-provenance-tracking.md), on the write side of
+one stage, and it is why the "filename-based provenance guessing" pattern in
+[`docs/bugs/README.md`](../bugs/README.md) is now closed rather than merely rebalanced.
+
+**The open question was answered in a third way.** Neither an opt-in flag nor a labelled
+whole-archive mode: the two file classes were separated instead. An **attachment sidecar is a
+legitimate source and never a destination** — translating `report.pdf.md` produces
+`report.pdf_German.md` and leaves the extracted text alone — so "translate the whole archive
+including my summaries" is simply the default, and safe, because nothing it reads is anything it
+writes. `--inplace`, the flag that made the two overlap, was removed rather than restricted:
+restricting it to files translation itself produced would have left it with an empty domain, since
+those files are never inputs, and a flag that silently does nothing is worse than one that is gone.
+
+**Coverage**: `tests/test_translator.py` now exists with 37 tests, against zero when this page was
+written.

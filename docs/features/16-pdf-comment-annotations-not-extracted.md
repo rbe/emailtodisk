@@ -1,6 +1,8 @@
 # 16. PDF review comments are never extracted
 
-One design idea raised by the project owner, part of the set indexed in [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each other and what they have in common.
+**Status: built** (commit `b3015db`). The analysis below is kept as written; what shipped, and how
+the open question was answered, is at the end under [What shipped](#what-shipped). Part of the set
+indexed in [`docs/features/README.md`](README.md).
 
 ---
 
@@ -57,3 +59,40 @@ object — the work is unpacking and formatting them, not inferring anything.
   losing the comment's context unless the model or a later step reconnects the two.
 
 Not decided here.
+
+---
+
+## What shipped
+
+**The separate-section shape**, and the cost analysis above turned out to be the deciding
+argument: mapping an annotation's page-coordinate rectangle back to a position in MarkItDown's
+extracted Markdown is a coordinate-system problem that inline placement would have had to solve
+before recovering a single character of text, and the text is what was missing.
+
+`_annotation_texts` (`extractors/pdf.py:42-68`) opens the file a second time with `pdfplumber`,
+walks `page.annots` in page order, and keeps every annotation whose `contents` is non-empty,
+formatted as `[author, page N] text` so both attributions survive. `_with_comments` (`:71-77`)
+appends them under `COMMENTS_HEADING` (`:39`), which is an HTML comment —
+`<!-- PDF comments (annotations, not page text) -->` — rather than a Markdown heading, so it
+cannot be confused with a heading the document itself contains, and reads as provenance rather
+than as content.
+
+**No new dependency**, as predicted: `pdfplumber` was already installed transitively via
+`markitdown[pdf]`, and the import is guarded so a future environment without it degrades to "no
+comments" rather than to a failed extraction (`:49-52`).
+
+**Applied to both extraction paths, which the page did not ask for and should have.** `extract`
+calls `_with_comments` on the text-layer result (`:110-112`) *and* on the OCR result
+(`:125-127`). The reasoning in the page — that OCR rasterises the page and a comment is not drawn
+on it — is precisely why the OCR path needs this too: it is the path where the content is most
+certainly absent, not least.
+
+**Failure is never fatal** (`:65-67`): an unreadable annotation object prints a warning and yields
+no comments, leaving the document's page text extracted as normal. A comment is additional
+evidence; losing it must not cost the document.
+
+**Measured on real correspondence** before the fix: one three-page document carried 878 characters
+across 15 annotations, none of which reached the model — recorded at `:33-38`, in the comment
+above `COMMENTS_HEADING`. That is the number that turned this from a plausible gap into a funded
+one. Note the shipped heading is an HTML comment rather than the `## Comments` block sketched
+above, so nothing added to the sidecar can be mistaken for a heading of the document's own.

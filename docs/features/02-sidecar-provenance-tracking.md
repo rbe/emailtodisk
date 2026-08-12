@@ -11,9 +11,9 @@ question then becomes a lookup instead of a guess. `is_generated_markdown`'s nam
 become a fallback for pre-provenance archives only.
 
 **Problem it solves.** This is the structural root of the "guess the file's role from its name"
-family: `is_generated_markdown` ([bug 19](../bugs/extraction.md), in flight) drops genuine attachments as false-positive
-translations; `translator.py`'s complete absence of any such filter ([bug 1](../bugs/translator.md), [bug 2](../bugs/translator.md), open) is the
-opposite failure — it treats generated output as ordinary input. Both are symptoms of the same
+family: `is_generated_markdown` ([bug 19](../bugs/extraction.md), since fixed) dropped genuine attachments as false-positive
+translations; `translator.py`'s complete absence of any such filter ([bug 1](../bugs/translator.md), [bug 2](../bugs/translator.md), also since fixed) was the
+opposite failure — it treated generated output as ordinary input. Both were symptoms of the same
 missing fact: nothing on disk records *why* a `.md` file exists. Deciding whether
 `Angebot_final.md` is a translation of `Angebot.md` or an unrelated document is genuinely
 undecidable from names alone — the `_parse_folder_name` docstring already concedes this about
@@ -29,3 +29,34 @@ either way. This reduces its blast radius rather than eliminating it.
 **Open question.** Is the migration and dual-path complexity worth it, versus making the
 heuristic strictly conservative (never exclude a `.md` whose corresponding attachment is present
 on disk, accepting some duplicate/feedback text as the price) as a smaller interim fix?
+
+---
+
+## Partly delivered
+
+**The write side of one stage, in commit `75ef5fb`.** The translator rewrite
+([feature 1](01-modernise-translator.md)) took the front-matter option rather than the
+`conversion_history.json` option, for the file class it produces: every translation is written
+with a fenced `key: value` block naming the generator, the source file, the language pair and a
+timestamp (`translator.py:85-103`), and authorship is decided by reading that block back
+(`:143-193`), with the filename rules demoted to a fallback for files written before it existed.
+Only the first 4096 bytes are read to make that decision, so recognising a file does not mean
+reading the whole mailbox.
+
+Three details worth carrying into the rest of this idea when it is built:
+
+- **Not YAML-the-library.** Five flat string fields, no parser dependency; `parse_front_matter`
+  splits on the first colon only, so a colon inside a filename round-trips.
+- **Only a positive, recognised record counts as proof of authorship.** A document with no front
+  matter, a malformed block, and a block written by something else are treated identically —
+  unknown, therefore not ours, therefore not a thing we may overwrite.
+- **The dual path did not turn out to be the expensive part.** The heuristic was needed anyway as
+  the pre-provenance fallback, exactly as this page's cost section predicted, and reusing
+  `storage.is_generated_markdown` for it rather than re-deriving the rules meant the second path
+  cost roughly a function.
+
+**What is still missing is the half that motivated the idea.** Extraction still writes sidecars
+with no record of why they exist, so `is_generated_markdown` is still guessing for every `.md` the
+translator did not write — including the `report.pdf.md`-shaped ambiguity listed under "Suspected
+but unproven" in [`docs/bugs/README.md`](../bugs/README.md).
+[Feature 12](12-text-and-markdown-as-input.md) is blocked on that half, not on this one.

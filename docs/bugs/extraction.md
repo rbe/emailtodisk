@@ -6,62 +6,9 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 3 · Fixed: 1 · **Total: 4**
+**In this file:** Fixed: 4 · **Total: 4**
 
 ---
-
-## Open
-
-### High
-
-#### 3. `OfficeExtractor`'s container check accepts any valid ZIP, not just a real OOXML document
-
-**Severity:** High · **Location:** `src/email_to_disk/extractors/office.py:26-47`
-
-The module's own docstring says the `zipfile.is_zipfile(path)` guard exists to stop MarkItDown's lenient plain-zip fallback from "happily succeeding" on garbage. But `is_zipfile` only checks "is this a zip," not "is this Office" — no check for `[Content_Types].xml` or `word/document.xml`. Any well-formed non-Office ZIP passes the guard, gets converted, and is recorded as a normal success (`ok=True`, extractor `"office"`, no error) whose content is a listing of the zip's internal filenames, not the document.
-
-```
-fake.docx = a ZIP containing only readme.txt
-status: converted ok: True extractor: office
-text: 'Content from the zip file `.../not_really_office.docx`:\n\n## File: readme.txt\n\n...'
-```
-
-**Re-verified:** unchanged — still a bare `zipfile.is_zipfile(path)` check, no `[Content_Types].xml`/part inspection. Not a file either fix agent touched.
-
-**Fix:** after the zip check, verify the container actually looks like OOXML (`[Content_Types].xml` plus the expected part), or inspect MarkItDown's returned converter and reject the generic zip-listing fallback explicitly. Probe: `probe-extract/probe10_valid_zip_not_office.py`.
-
-### Medium
-
-#### 9. Attachment names that are only an extension, or only dots, lose their suffix and are never converted
-
-**Severity:** Medium · **Location:** `src/email_to_disk/email_tools.py:67` (`sanitize_filename`)
-
-`clean.lstrip(". ").rstrip(" .")` strips the leading dot that makes a name an extension, so `.pdf` becomes the extensionless `pdf` and `.....` becomes `Untitled`. `find_convertible_attachments` dispatches on `Path.suffix`, so the file is silently never handed to an extractor.
-
-```
-'.pdf'    -> 'pdf'       (extensionless; never dispatched to a converter)
-'..pdf'   -> 'pdf'
-'.....'   -> 'Untitled'
-```
-
-**Re-verified today**, reproduces identically; no re-attach-extension logic was added.
-
-**Fix:** after stripping leading dots, if the result has no suffix but the original matched an extension pattern, re-attach it (`.pdf` → `attachment.pdf`); fall back to `mimetypes.guess_extension`. Probe: `probe-export/p6.py`, `p7.py`.
-
-#### 11. Broken symlinked attachments are completely invisible — not converted, not counted, not reported as failed
-
-**Severity:** Medium · **Location:** `src/email_to_disk/storage.py:647` (`find_convertible_attachments`, bare `p.is_file()` filter)
-
-`Path.is_file()` follows a symlink and returns `False` for a broken one, so the entry is dropped before any extractor sees it — not in `all_files`, never in `total_found`, never recorded as `"failed"`, unlike every other failure path in this codebase (corrupt file, zero-byte file, unknown suffix all get an explicit failed `ConversionRecord`).
-
-```
-invoice.pdf -> symlink to a file that doesn't exist
-find_convertible_attachments found: ['normal.pdf']   (invoice.pdf simply absent; total_found: 1)
-```
-
-**Re-verified today**, reproduces identically; still a bare `p.is_file()` filter with no `is_symlink()`/`exists()` branch.
-
-**Fix:** check `p.is_symlink() and not p.exists()` explicitly and emit a failed `ConversionRecord` instead of silently dropping the entry. Probe: `probe-extract/probe5_symlink.py`.
 
 ## Fixed
 
@@ -73,7 +20,7 @@ find_convertible_attachments found: ['normal.pdf']   (invoice.pdf simply absent;
 
 Rule 3 used to strip the last `_segment` from a sidecar's stem and, if the remainder named an existing sibling `.md`, call it a translation — which fired on ordinary legacy-named attachments (`Angebot_final.pdf`/`.md`) whose names merely differed by an underscore suffix, including names the exporter's own collision-suffix (`unique_path`) produces.
 
-Current source (`storage.py:193-243`, rule 3) now requires the derived-from candidate to itself demonstrably be a sidecar, via `_sidecar_sources` (`:246-258`) and `_is_superseded_legacy_sidecar` (`:261-270`), rather than merely sharing an underscore-split prefix. All three original repro cases now keep every file:
+Current source (`storage.py:250`, rule 3 of `is_generated_markdown`) now requires the derived-from candidate to itself demonstrably be a sidecar, via `_sidecar_sources` (`:317`) and `_is_superseded_legacy_sidecar` (`:332`), rather than merely sharing an underscore-split prefix. All three original repro cases now keep every file:
 
 ```
 Rechnung.pdf + Rechnung_2.pdf (exporter's own collision suffix): analysed = ['Rechnung.md', 'Rechnung_2.md']   (was: only Rechnung.md)
@@ -81,4 +28,90 @@ Angebot.pdf + Angebot_final.pdf (legacy sidecars):                analysed = ['A
 Vertrag_German.md (legacy name + language suffix):                analysed = ['Vertrag_German.md']               (was: dropped entirely)
 ```
 
-Probe: `probe-export/p11.py` (adapted).
+These rules are now also the translator's fallback rather than a second, divergent
+implementation — `translator._looks_like_translation` delegates here (see
+[bug 1](translator.md)). Probe: `probe-export/p11.py` (adapted).
+
+### High
+
+#### 3. `OfficeExtractor`'s container check accepts any valid ZIP, not just a real OOXML document
+
+**Severity:** High (was) · **Status:** Fixed, verified in current source
+
+The module's own docstring said the `zipfile.is_zipfile(path)` guard existed to stop MarkItDown's
+lenient plain-zip fallback from "happily succeeding" on garbage, but `is_zipfile` only answers "is
+this a zip." Any well-formed non-Office ZIP passed the guard, was converted, and was recorded as a
+normal success (`ok=True`, extractor `"office"`, no error) whose content was a listing of the
+zip's internal filenames.
+
+Current source adds `_looks_like_ooxml` (`extractors/office.py:34-55`), which opens the archive
+and requires two things of its part list: `[Content_Types].xml` (`:52`), which every part-based
+OOXML container must carry, and the main part for the suffix the file claims —
+`word/document.xml`, `xl/workbook.xml` or `ppt/presentation.xml`, from `_MAIN_PART_BY_SUFFIX`
+(`:27-31`) — checked at `:54-55`. A suffix not in that map falls back to the `[Content_Types].xml`
+test alone rather than failing closed on a format the map has not heard of.
+
+The placement matters as much as the check: `extract` (`:62-68`) refuses **before** MarkItDown is
+called at all, so the lenient converter chain is never reached and cannot produce its zip-listing
+"success". A rejected file gets an ordinary failed record with a message that names all three
+possibilities it cannot distinguish between:
+
+```
+Not a readable Office document (invalid, truncated, or not a genuine OOXML container for this file type)
+```
+
+Probe: `probe-extract/probe10_valid_zip_not_office.py`.
+
+### Medium
+
+#### 9. Attachment names that are only an extension, or only dots, lose their suffix and are never converted
+
+**Severity:** Medium (was) · **Status:** Fixed, verified in current source
+
+`clean.lstrip(". ").rstrip(" .")` stripped the leading dot that makes a name an extension, so
+`.pdf` became the extensionless `pdf`; `find_convertible_attachments` dispatches on `Path.suffix`,
+so the file was silently never handed to an extractor.
+
+Current source (`email_tools.py:71-85`) keeps the dot-stripping — it is what stops a hidden file or
+a `..` traversal component — and then repairs the one case where it costs a suffix: if the original
+started with a dot, the stripped result contains no dot of its own, and the whole thing matches
+`_EXTENSION_PATTERN` (`:11`), the name is given the stem `EXTENSION_ONLY_STEM = "attachment"`
+(`:20`) instead of losing its extension. Verified by calling `EmailTools.sanitize_filename`
+directly:
+
+```
+'.pdf'    -> 'attachment.pdf'    (was: 'pdf', extensionless, never dispatched)
+'..pdf'   -> 'attachment.pdf'
+'.docx'   -> 'attachment.docx'
+'.tar.gz' -> 'tar.gz'            (unchanged: the strip cost it nothing)
+'.....'   -> 'Untitled'          (unchanged, and correct: there is no suffix to preserve)
+```
+
+The `.....` case still yields `Untitled` and that is the right answer — a name made only of dots
+names no extension, so there is nothing for the repair above to re-attach. The entry originally
+listed it alongside the others; only the extension-only half was a defect. Probe:
+`probe-export/p6.py`, `p7.py`.
+
+#### 11. Broken symlinked attachments are completely invisible — not converted, not counted, not reported as failed
+
+**Severity:** Medium (was) · **Status:** Fixed, verified in current source
+
+`Path.is_file()` follows a symlink and returns `False` for a broken one, so the entry was dropped
+before any extractor saw it — not in `all_files`, never in `total_found`, never recorded as
+`"failed"`, unlike every other failure path in this codebase.
+
+Current source admits the entry into discovery instead of filtering it out, then lets it fail
+normally. `is_broken_symlink` (`storage.py:210-212`) is the predicate; `_is_convertible_entry`
+(`:215-226`) is what `find_convertible_attachments` now filters on (`:739`) in place of the bare
+`p.is_file()`. `_stable_path` (`:229-236`, used at `:737`) is the detail that makes the resulting
+message useful: `resolve()` on a dangling link reports the *target*, a name that exists nowhere,
+so a broken link is reported under its own path. `extractors/driver.py:54-66` then produces the
+failed `ConversionRecord`, naming the target via `os.readlink` rather than letting the extractor
+report an unhandled read error.
+
+```
+invoice.pdf -> symlink to a file that doesn't exist, alongside a real normal.pdf
+find_convertible_attachments() -> ['invoice.pdf', 'normal.pdf']   (was: ['normal.pdf'], total_found 1)
+```
+
+Probe: `probe-extract/probe5_symlink.py`.

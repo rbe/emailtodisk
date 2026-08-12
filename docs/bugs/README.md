@@ -8,57 +8,69 @@ fixtures or throwaway files — nothing was run against a real mailbox. Probe sc
 This directory splits that original single document into one file per pipeline area, so a
 reader can find the part they need without paging through all 38 findings. Grouped by
 **status** first, severity second, because "what still bites me" is the first question on a
-re-run. Open criticals are at the top of each file.
+re-run.
 
 This document was first written while two fix agents were still mid-edit, so it originally
-carried 17 entries marked "Fix in flight." Those agents have since finished. Every one of those
-17 entries, every entry already marked Fixed, and every Open entry living in a file either agent
-touched has since been re-verified by executing its reproduction directly against current
-source — not by trusting the fix agents' own claims about what they did. A "Fixed" label below
-means the reproduction was re-run just now and produces correct output. Bug numbers are
-preserved from the original audits for traceability (into `docs/features/` and elsewhere), so
-numbering within a section is no longer strictly sequential — status and severity govern order,
-not the number.
+carried 17 entries marked "Fix in flight." Those agents have since finished, and several later
+passes have moved entries again. A "Fixed" label means the reproduction was re-run against
+current source and produces correct output, or — where the entry's own reproduction is not
+mechanically re-runnable — that the current implementation was read and its mechanism described
+here. Bug numbers are preserved from the original audits for traceability (into `docs/features/`
+and elsewhere), so numbering within a section is no longer strictly sequential — status and
+severity govern order, not the number.
 
 ## Areas
 
 | area | file | Open | Partially fixed | Fixed | Closed | Total |
 |---|---|---|---|---|---|---|
-| Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 3 | 0 | 7 | 0 | **10** |
-| Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 3 | 0 | 1 | 0 | **4** |
-| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 3 | 0 | 8 | 1 | **12** |
-| LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 2 | 1 | 2 | 0 | **5** |
-| Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 3 | 0 | 1 | 0 | **4** |
-| Translator | [`translator.md`](translator.md) | 3 | 0 | 0 | 0 | **3** |
+| Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 2 | 0 | 8 | 0 | **10** |
+| Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 4 | 0 | **4** |
+| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 0 | 10 | 2 | **12** |
+| LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 1 | 3 | 1 | **5** |
+| Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 4 | 0 | **4** |
+| Translator | [`translator.md`](translator.md) | 0 | 0 | 3 | 0 | **3** |
 
 ## Summary
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 2 | 4 | 7 | 4 | **17** |
+| **Open** | 0 | 0 | 2 | 0 | **2** |
 | **Partially fixed** | 0 | 1 | 0 | 0 | **1** |
-| **Fixed** | 7 | 6 | 4 | 2 | **19** |
+| **Fixed** | 9 | 10 | 7 | 6 | **32** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
+| **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
 | **Total** | 9 | 11 | 12 | 6 | **38** |
 
-**"Closed" is a third status, and it is not "Fixed."** It means a filed risk was refuted by
-measurement with **no code change** — the mechanism described in the entry is still present, it
-just does not occur at a rate that matters against real data. Kept distinct from Fixed so nobody
-reads it as a change that was made, and so it is clear what would have to be redone (the
-measurement) if the model, prompt or schema changes. One entry currently holds this status:
-[entry 36](analysis.md), the German-date risk.
+Two entries remain Open, both Medium, both in [`export.md`](export.md): [bug 7](export.md)
+(a `--full` re-export of a Date-less message creates a second folder for the same UID) and
+[bug 8](export.md) (raw 8-bit bytes in a `filename` parameter become U+FFFD). Neither loses
+content; both misname or duplicate it.
 
-Net over this pass: 16 entries fixed cleanly (14 from the original pass, plus bugs 32 and 33,
-re-verified against current `render.py` and moved from Open/Partially-fixed this update), 1 fixed
-only in part (the specific reported case is handled, the underlying class is not), 1 entry's
-status changed with no behaviour change (bug 30 is now documented as intentional rather than an
-oversight, but the functional gap is identical). One entry (bug 15) and four entries in files the
-fix agents never touched (bugs 1-4) are unaffected and remain exactly as audited. Two new entries
-(36, 37) were opened this update: a risk the entry-33 fix itself creates, and a pre-existing
-`schema.py` inconsistency the entry-32/33 fix deliberately left unresolved outside `render.py`.
-They were not part of the original three audits, so their numbers are not "preserved from" those
-audits the way 1-35 are — they continue the same numbering sequence for traceability going
-forward.
+**"Closed" is not "Fixed," and there are two kinds of it.** Both mean the entry is finished
+without its reported behaviour having been repaired, and they are kept apart because they say
+different things about what a future reader should do:
+
+- **Closed, not observed** — a filed risk refuted by measurement, with **no code change**. The
+  mechanism is still present; it does not occur at a rate that matters against real data. What
+  would have to be redone if the model, prompt or schema changes is the *measurement*, not a fix,
+  because there was none. One entry: [entry 36](analysis.md), the German-date risk.
+- **Closed by decision** — the entry's recommended fix was considered on the merits and refused,
+  with the reasoning recorded in the code at the point where a future reader would look for it.
+  Two entries. [Entry 31](llm.md) is the stronger case: its recommendation was *implemented*,
+  measured in production, found to make a single slow message cost two hours, and withdrawn — the
+  entry now records the opposite advice. [Entry 30](analysis.md) is the quieter one: `confidence`
+  was deliberately not added to `ActionItem`, because it is the model's opinion of its own output
+  where `overlap` is a measurement, and `overlap` is on both record types already.
+
+The distinction earns its keep in exactly the case entry 31 is: an Open entry is an instruction to
+a future reader, and leaving that one Open would have been an instruction to reintroduce a
+two-hour stall.
+
+Two new entries (36, 37) were opened after the original three audits: a risk the entry-33 fix
+itself created, and a `schema.py` inconsistency the entry-32/33 fix deliberately left unresolved
+outside `render.py`. Entry 38 came later still, from production measurement rather than a probe.
+Their numbers are not "preserved from" those audits the way 1-35 are — they continue the same
+numbering sequence for traceability going forward.
 
 **Since then, one completed run over the owner's real data (419 analysed messages, 1025 extracted
 events) moved two entries.** [Entry 36](analysis.md) is **Closed, not observed**: it predicted
@@ -78,38 +90,66 @@ count rose rather than fell; verification rate fell rather than held flat), whic
 the entry rather than smoothed over. See [`analysis.md`](analysis.md) for the full before/after
 table.
 
+**Since then, five further passes closed everything except the two export entries above.** In
+order: the translator rewrite and the first `<pre>` fix (`75ef5fb`), which also brought the
+`report` command and the OOXML container check; graded verification and schema 3 (`8e8f351`);
+the bounded-generation and timeout revert that came out of a production stall (`a6ce709`,
+[entry 31](llm.md)); PDF comments, typed amounts and schema 4 (`b3015db`); the atomic-write and
+silent-loss batch (`4f6cf12`, bugs 9, 11, 12, 14, 15); and the precision derivation (`7050224`,
+bugs 37 and 30). The arc through the middle of that list, including the stall and what it cost, is
+written up in [wave 12](../waves/12-graded-verification-and-the-schema-4-batch.md).
+
 ## Recurring patterns
 
-Two shapes of bug showed up often enough to be worth naming as a class. Both are now partially
-closed by this pass rather than fully closed:
+Two shapes of bug showed up often enough to be worth naming as a class. One is now fully closed;
+the other has a single known survivor.
 
-- **Filename-based provenance guessing.** `is_generated_markdown` ([bug 19](extraction.md)) is now
-  fixed — it no longer misclassifies a genuine sidecar as a translation. `translator.py`'s complete
-  lack of an exclusion filter ([bugs 1 and 2](translator.md)) is untouched and remains the same
-  failure in the opposite direction: it still feeds the pipeline's own generated Markdown back into
-  a model as if it were untouched input. Two of the three places that guess "did the pipeline write
-  this file?" from a filename are now closed or improved; `translator.py` is the one that still
-  isn't. See the [provenance-tracking idea](../features/02-sidecar-provenance-tracking.md).
-- **Silent, uncounted loss that looks like success.** Substantially closed. Bugs 17, 18, and 27 on
-  the export side ([`export.md`](export.md)), and 21 ([`llm.md`](llm.md)) and 28 ([`analysis.md`](analysis.md))
-  on the analysis side, are all fixed: a forwarded message's
+- **Filename-based provenance guessing. Closed.** `is_generated_markdown` ([bug 19](extraction.md))
+  no longer misclassifies a genuine sidecar as a translation, and `translator.py`'s complete lack of
+  an exclusion filter ([bugs 1 and 2](translator.md)) — the same failure pointing the other way,
+  feeding the pipeline's own generated Markdown back into a model as input — is fixed too. The
+  translator did not just adopt the heuristic, it stopped needing it for files it writes: every
+  translation now carries a front-matter block naming the stage, the source and the language pair,
+  and the filename rules are consulted only as a fallback for files written before that block
+  existed. That is the narrow first slice of the
+  [provenance-tracking idea](../features/02-sidecar-provenance-tracking.md), and the rest of that
+  idea is still worth building — extraction still writes sidecars with no record of why they
+  exist, so `is_generated_markdown` is still guessing for every file the translator did not write.
+  What changed is that guessing is no longer the *only* mechanism anywhere.
+- **Silent, uncounted loss that looks like success. One survivor.** Bugs 17, 18 and 27 on the
+  export side ([`export.md`](export.md)), 21 ([`llm.md`](llm.md)) and 28
+  ([`analysis.md`](analysis.md)) on the analysis side, and 3, 9 and 11
+  ([`extraction.md`](extraction.md)) on the extraction side are all fixed: a forwarded message's
   content is inlined rather than dropped, an unclosed `<head>`/`<style>` no longer erases the
   whole body, a degenerate `text/plain` stub no longer suppresses a real HTML body, an unclosed
-  code fence or oversized table no longer bypasses chunking, and fuzzy verification no longer
-  silently gives up on long documents. Bug 29 ([`llm.md`](llm.md)) is only partially closed: the one
-  real call site (`analyzers/structured.py`) now raises and counts a non-dict model payload as a
-  failure instead of discarding it silently, but `generate_structured`'s own interface still hands
-  back an unchecked payload, so the silent-loss shape still exists at the provider boundary for any
-  caller that doesn't defensively check. This was the same failure mode that let the `<meta>`
-  regression return `""` for every HTML email while 285 tests stayed green. See the
+  code fence or oversized table no longer bypasses chunking, fuzzy verification no longer silently
+  gives up on long documents, a renamed zip is no longer converted into a listing of its own
+  filenames and recorded as a success, an attachment named `.pdf` no longer loses the suffix that
+  would have dispatched it, and a broken symlink now produces a failed record instead of vanishing
+  before any counter sees it. [Bug 14](analysis.md) is adjacent and also fixed — an interrupted
+  write no longer leaves a truncated artifact for the next run to read back as corrupt.
+  Bug 29 ([`llm.md`](llm.md)) is the survivor and is only partially closed: the one real call site
+  (`analyzers/structured.py`) now raises and counts a non-dict model payload as a failure instead
+  of discarding it silently, but `generate_structured`'s own interface still hands back an
+  unchecked payload, so the silent-loss shape still exists at the provider boundary for any caller
+  that doesn't defensively check. This was the same failure mode that let the `<meta>` regression
+  return `""` for every HTML email while 285 tests stayed green. See the
   [coverage-accounting idea](../features/04-extraction-coverage-reporting.md).
+- **A third shape, named late: a failure that is loud but is then multiplied.** Only one instance,
+  and it cost more than most of the silent ones. [Entry 31](llm.md)'s timeout retry did not hide
+  anything — it reported honestly, four times, at half an hour each. The lesson it leaves is that
+  "retry the transient failure" is a remote-service reflex, and against a local model the same
+  prompt on the same machine fails the same way, so a retry multiplies the cost of a failure
+  instead of recovering from it.
 
 ## Suspected but unproven
 
 Findings the audits flagged but could not reproduce deterministically. Kept separate so they
-aren't mistaken for confirmed defects. Not re-investigated this pass — none live in a file either
-fix agent touched in a way that would plausibly have resolved them, and none were reproducible to
-begin with.
+aren't mistaken for confirmed defects. Not re-investigated since they were filed; none were
+reproducible to begin with. One of them is worth a second look now that the numbered entries are
+essentially clear — the `report.pdf.md` case below is the last surviving corner of the
+filename-guessing pattern above, and it is exactly what
+[feature 2](../features/02-sidecar-provenance-tracking.md) removes rather than rebalances.
 
 - **Concurrent runs clobber `export_state.json`.** No lock file; `save_export_state` is
   last-writer-wins. Looks self-healing (dropped UIDs re-export on the next run) — no
@@ -155,7 +195,17 @@ determinism, and Unicode/German casefolding in verification. Full lists are in
 `bugs-export.md` and `bugs-analysis.md` under "Probed and found sound" / "What I probed that
 turned out fine."
 
-As of this pass, the *implicit-close* class of `html_text` bug ([bug 18](export.md) — an unclosed
-`<head>`, `<style>`, `<script>`, or `<title>` swallowing the rest of the document) joins this list
-too, verified general rather than case-specific. The *whitespace-normalisation* class in the same
-file ([bug 12](export.md) — `<pre>` losing indentation) does not; it remains Open.
+The *implicit-close* class of `html_text` bug ([bug 18](export.md) — an unclosed `<head>`,
+`<style>`, `<script>` or `<title>` swallowing the rest of the document) joined this list earlier,
+verified general rather than case-specific.
+
+**The *whitespace-normalisation* class in the same file ([bug 12](export.md)) now joins it too,
+and it is worth recording how, because an earlier version of this section used it as the
+counter-example.** It was called out then as the standing proof that this project fixes reported
+instances while leaving the mechanism in place — the `<meta>`-regression pattern. It did not close
+that way. The first pass gave it a class-level repair (a marked region that whitespace
+normalisation is structurally unable to touch, not a special case for `<pre>`), and a second pass
+closed the nested-`<pre>` defect that the first pass's own protection had turned from cosmetic into
+durable. Two passes, both at the mechanism, and the second one existed because the first was
+mechanical rather than narrow. That is a better outcome than the criticism predicted, and the
+sequence — not just the end state — is the part worth remembering.

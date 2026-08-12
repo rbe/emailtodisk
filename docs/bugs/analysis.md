@@ -6,51 +6,9 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 3 · Fixed: 8 · Closed, not observed: 1 · **Total: 12**
+**In this file:** Fixed: 10 · Closed, not observed: 1 · Closed by decision: 1 · **Total: 12**
 
 ---
-
-## Open
-
-### Medium
-
-#### 30. `min_confidence` is applied to events but silently ignored for action items
-
-**Severity:** Medium · **Location:** `src/email_to_disk/analysis/verify.py:284-303` (event loop at `:285-286` checks `min_confidence`, action-item loop at `:296-303` does not), `analysis/schema.py:134-140` (`ActionItem` has no `confidence` field)
-
-The event loop applies the `min_confidence` check; the action-item loop doesn't, because `ActionItem` has no `confidence` field at all.
-
-```
-min_confidence=0.8, both records citing the same quote:
-  event      verified=False reason='confidence' (confidence 0.10)
-  actionitem verified=True  reason=''
-```
-
-**Re-verified today** — behaviour is byte-for-byte identical to the original report. What changed is documentation, not function: the module docstring (`verify.py:40-44`) now states outright that "`min_confidence` applies to events only, because `ActionItem` carries no confidence field to compare." That converts this from a silent gap into an acknowledged, named limitation, which is worth something, but the setting itself is still not documented at its own definition site (`AnalysisSettings.min_confidence`) as event-only, and `ActionItem` still cannot express low confidence at all.
-
-**Fix:** add `confidence` to `ActionItem` (the schema drift guard will enforce it), or document the setting as event-only at its own definition, not just in `verify.py`'s module docstring. Probe: `probe-analysis/p7_merge_verify.py`.
-
-### Low
-
-#### 14. Three of four JSON writers are not atomic
-
-**Severity:** Low · **Location:** `src/email_to_disk/storage.py:464-471` (`save_export_state`, atomic tmp+`replace`) vs `:848-852` (`save_history`), `:858-861` (`write_master_timeline`), `:863-867` (`write_email_summary`)
-
-`save_export_state` uses write-temp-then-`replace` and documents why; `save_history`, `write_master_timeline`, and `write_email_summary` still call `write_text` directly, so an interrupt truncates the file. Bounded damage for conversion history (there's a disk-scan fallback), but the asymmetry looks unintentional.
-
-**Re-verified today** by reading all four functions — the three non-atomic writers are unchanged, no `.tmp`/`replace()` was added to any of them.
-
-**Fix:** factor the temp-file-and-`replace` pattern out of `save_export_state` and reuse it in all four writers.
-
-#### 37. `Event.precision` is model-authored and can contradict the `date` string it describes
-
-**Severity:** Low · **Location:** `src/email_to_disk/analysis/schema.py:110` (`Event.precision: str  # day | month | year | unknown`), `:65-77` (`DatePrecision.coerce`, validates only that the value is one of the four enum members, not that it matches `date`), contrasted with `analysis/render.py:104-112` (`_date_sort_key`, which derives precision-like behaviour from parsing `date` itself)
-
-`precision` is a separate free-text field the model fills in alongside `date`, with no cross-check against what `date` actually contains — nothing stops a stored record with `date="2024-07"` and `precision="day"`, or `date="2024-07-15"` and `precision="year"`. The extraction prompt asks the model to keep them consistent (`analyzers/structured.py:74`), but nothing enforces it, and `DatePrecision.coerce` only validates enum membership.
-
-This surfaced while re-verifying entries 32/33: the render fix deliberately made the renderer *independent* of `precision` — sort order, dated-vs-undated placement, and the `⚠️ date not recognised` marker are all derived by parsing `date` itself (`parse_date`), never by reading `precision` — so a contradictory `precision` can no longer produce wrong rendered output. The contradiction in the stored data itself is unresolved, though, and lives in `schema.py`, not `render.py`. Any future direct consumer of `analysis.json` that trusts `precision` at face value (rather than re-deriving it from `date`, the way `render.py` now does) would reproduce a version of entry 33's original bug.
-
-**Fix:** either drop `precision` as a stored field and derive it from `date` on read (a schema 3 change), or validate it against the parsed `date` at verification/storage time and downgrade or flag records where they disagree.
 
 ## Fixed
 
@@ -62,7 +20,7 @@ This surfaced while re-verifying entries 32/33: the render fix deliberately made
 
 The old fallback (`_fuzzy_contains`) scored scattered character coverage against a window three times the quote's width, accepting at ≥0.92 — small enough that inserting "nicht", changing `1.250,00` to `9.250,00`, or stitching two unrelated words together all cleared the bar.
 
-Current source (`analysis/verify.py`) replaces this entirely with a word-alignment near-miss check: `quote_occurs` (`:99`) → `_near_miss_contains` (`:118`) → `_words_align` (`:184`, same word count and order required) → `_within_one_edit` (`:200`, at most one word may differ, by at most one character, with digits matched exactly). All four original false-positive cases are now rejected:
+Current source (`analysis/verify.py`) replaces this entirely with a word-alignment near-miss check: `quote_occurs` (`:120`) → `_near_miss_contains` (`:139`) → `_words_align` (`:205`, same word count and order required) → `_within_one_edit` (`:221`, at most one word may differ, by at most one character, with digits matched exactly). All four original false-positive cases are now rejected:
 
 ```
 negation flipped ("...nicht faellig")   -> rejected
@@ -79,7 +37,7 @@ Verbatim, reflowed-whitespace, and case-changed quotes are still accepted — no
 
 The dedupe key used to be `(date, kind, normalised description)` — excluding the quote, amount, and actors — so two different payments on the same day with a generic model-written description ("Zahlung geleistet") collided, and the second record was destroyed with no count or warning.
 
-Current source (`analysis/analyzers/structured.py:155-180`, `_event_key`) now includes the source file and the normalised quote (`normalise_for_matching(event.source.quote)`) in the key, plus `subtype`.
+Current source (`analysis/analyzers/structured.py:202`, `_event_key`) now includes the source file and the normalised quote (`normalise_for_matching(event.source.quote)`) in the key, plus `subtype`.
 
 ```
 two events, same date/kind/description, different amounts and actors:
@@ -96,7 +54,7 @@ Both events now survive. Probe: `probe-analysis/p7_merge_verify.py` (adapted).
 
 `load()` deliberately refuses a newer-schema file; `load_quietly` used to convert that refusal into `None`, and the pipeline treated `None` as "no analysis yet," re-ran inference, and called `store.save()` — replacing the newer file.
 
-Current source adds `load_for_update` (`analysis/store.py:226-244`), returning `(analysis, writable)` so "absent" and "present but unreadable" are distinguishable. `analysis/pipeline.py:89-93` now checks `writable` and leaves the file untouched (counted as `skipped`, not re-analysed) when it's `False`; `load_quietly` (still `None`-collapsing) is only used by the read-only `render_mailbox` path now, never before a `save()`.
+Current source adds `load_for_update` (`analysis/store.py:274`), returning `(analysis, writable)` so "absent" and "present but unreadable" are distinguishable. `analysis/pipeline.py:109-110` now checks `writable` and leaves the file untouched (counted as `skipped`, not re-analysed) when it's `False`; `load_quietly` (still `None`-collapsing) is only used by the read-only `render_mailbox` path now, never before a `save()`.
 
 ```
 before: schema_version 999 (simulated future version), real content on disk
@@ -115,7 +73,7 @@ Probe: `probe-analysis/p11_future_overwrite.py` (adapted).
 
 The old 40-occurrence anchor budget was shared across all anchors and never reset; anchors were the quote's three *longest* words, which repeat throughout contracts, so the budget was spent on early irrelevant occurrences and the true match was never reached in a large document — the same quote verified differently depending purely on document length.
 
-Current source (`analysis/verify.py`) ranks candidate anchors by **rarity** in the source rather than length (`_anchor_indices`, `:221-238`, `sorted((len(positions[token]), ...))`), and the `_MAX_ALIGNMENTS = 1000` budget (`:81`) is a local counter reset per `_near_miss_contains` call rather than a single global budget shared across all anchors.
+Current source (`analysis/verify.py`) ranks candidate anchors by **rarity** in the source rather than length (`_anchor_indices`, `:242`, `sorted((len(positions[token]), ...))`), and the `_MAX_ALIGNMENTS = 1000` budget (`:83`) is a local counter reset per `_near_miss_contains` call rather than a single global budget shared across all anchors.
 
 ```
 95,659-char fixture, quote correct except one dropped character:
@@ -127,7 +85,7 @@ Same near-miss quote, same verdict regardless of document length. Probe: `probe-
 
 #### 38. The `kind` vocabulary is not being used: 90% of events are `other` and `statement` is never emitted
 
-**Severity:** High (was) · **Status:** Fixed, measured in a controlled experiment (single month, 40 messages, same corpus and model before/after — `gemma4:12b`, temperature 0, seed 0, `num_ctx` 32768) · **Location:** `src/email_to_disk/analysis/schema.py:384` (`"kind": {"type": "string", "enum": [m.value for m in EventKind]}` — a bare enum, no per-value descriptions), `analysis/analyzers/structured.py:72-73` (`SYSTEM_PROMPT` rule 4, the only instruction about the vocabulary anywhere), `analysis/schema.py:41-62` (`EventKind`)
+**Severity:** High (was) · **Status:** Fixed, measured in a controlled experiment (single month, 40 messages, same corpus and model before/after — `gemma4:12b`, temperature 0, seed 0, `num_ctx` 32768) · **Location:** `src/email_to_disk/analysis/schema.py:649-652` (`kind`, which was a bare enum with no per-value descriptions), `analysis/analyzers/structured.py:73` (`SYSTEM_PROMPT`, whose rule 4 was the only instruction about the vocabulary anywhere), `analysis/schema.py:142` (`EventKind`)
 
 Measured over the owner's most recent completed run at the time this entry was filed, 419 analysed messages and 1025 extracted events:
 
@@ -204,7 +162,7 @@ graded-outcome proposal.
 
 `_migrate_1_to_2` used to map a non-dict record to `{}`, and `event_from_dict` filled in defaults — including `verified=True` — so junk in a v1 file became verified records the renderer printed as `(no description)`.
 
-Current source (`analysis/store.py:110-117`) now checks `isinstance(record, dict)` and skips (with a printed warning) any record that isn't one, rather than materialising an empty one. A non-list `events`/`action_items` value is likewise now caught and replaced with `[]` with a warning (`:105-107`), rather than silently dropped.
+Current source (`analysis/store.py:113`) now checks `isinstance(record, dict)` and skips (with a printed warning) any record that isn't one, rather than materialising an empty one. A non-list `events`/`action_items` value is likewise now caught and replaced with `[]` with a warning, rather than silently dropped.
 
 ```
 v1 file events: ["just a string", 42]
@@ -220,7 +178,7 @@ Verified by reading and by direct migration of a crafted v1 file.
 
 `_quote_line` used to flatten only the quote; `description`, `actors`, `subtype`, and `date` were interpolated raw. A newline in a model-written description — which happens routinely — turned one bullet into several, or opened a new `##` section, and the following `- source:` line attached to whatever the injected text left behind rather than to the actual event. The same hole was reachable via the `date` field: a model-authored date containing `"2024-07-15\n\n# Fake Timeline Section"` produced a literal injected `#`-heading in `render_master_timeline`'s output too, via `_date_sort_key`'s raw pass-through.
 
-Current source (`render.py:151-183`, `_escaped`/`_code_span`) runs every model-authored field through one of two escaping helpers before interpolation: `_escaped`, for ordinary text, translates the characters that are dangerous anywhere on a line (`` \ ` | < > [ ] * _ ~ ``) and backslash-escapes a leading block-starter character or a leading `1.`/`1)`-style ordered-list marker; `_code_span`, for anything placed inside backticks, widens the fence past the longest backtick run already in the content instead of escaping, because a backslash is literal inside a code span. Nothing is deleted anywhere — the model's original text is recoverable by removing backslashes.
+Current source (`render.py:119`/`:127`, `_escaped`/`_code_span`) runs every model-authored field through one of two escaping helpers before interpolation: `_escaped`, for ordinary text, translates the characters that are dangerous anywhere on a line (`` \ ` | < > [ ] * _ ~ ``) and backslash-escapes a leading block-starter character or a leading `1.`/`1)`-style ordered-list marker; `_code_span`, for anything placed inside backticks, widens the fence past the longest backtick run already in the content instead of escaping, because a backslash is literal inside a code span. Nothing is deleted anywhere — the model's original text is recoverable by removing backslashes.
 
 ```
 eight hostile strings (injected "## " heading, a table row, a fenced code block, an
@@ -249,7 +207,7 @@ Originally: unparseable date components became `0` rather than being rejected, s
 a bare month and sorting ahead of `2024-07-01`. A missing date also sorted to `(0, 0, 0)` — the
 front of the timeline.
 
-Current source (`render.py:47-112`, `_ISO_DATE`/`parse_date`/`_date_sort_key`) accepts strict ISO 8601 only — `YYYY[-MM[-DD[(T| )hh[:mm[:ss]]][zone]]]` — validated through `datetime.date` for the day component (so `2024-02-30` is rejected, not silently accepted), and refuses to guess at anything else. A date that can't be read this way, including the literal string `"None"`, is routed to the existing Undated Events section in `MASTER_TIMELINE.md` (or shown with the `⚠️ date not recognised` marker in a per-message summary) rather than being assigned a position in the chronology — but the model's original text is still printed, never dropped. Action-item `due` sorting goes through the same `_date_sort_key` now (`_action_item_sort_key`, `render.py:126-127`); it previously used a raw string compare that put `15.07.2024` ahead of every ISO date.
+Current source (`schema.py:67`/`:83-117`, `_ISO_DATE`/`parse_date`; `render.py:63`, `_date_sort_key` — the parser moved to `schema.py` with entry 37's fix below, so there is one date rule rather than two) accepts strict ISO 8601 only — `YYYY[-MM[-DD[(T| )hh[:mm[:ss]]][zone]]]` — validated through `datetime.date` for the day component (so `2024-02-30` is rejected, not silently accepted), and refuses to guess at anything else. A date that can't be read this way, including the literal string `"None"`, is routed to the existing Undated Events section in `MASTER_TIMELINE.md` (or shown with the `⚠️ date not recognised` marker in a per-message summary) rather than being assigned a position in the chronology — but the model's original text is still printed, never dropped. Action-item `due` sorting goes through the same `_date_sort_key` now (`_action_item_sort_key`, `render.py:85`); it previously used a raw string compare that put `15.07.2024` ahead of every ISO date.
 
 | value | before | after |
 |---|---|---|
@@ -263,6 +221,69 @@ Current source (`render.py:47-112`, `_ISO_DATE`/`parse_date`/`_date_sort_key`) a
 | missing / `""` | `(0, 0, 0)` | `(9999, 99, 99, 999999)` — undated, last |
 
 Re-verified today by calling `parse_date`/`_date_sort_key` directly against current source for every value above; all match. Probe: `probe-analysis/p8_render_store.py`.
+
+### Low
+
+#### 37. `Event.precision` is model-authored and can contradict the `date` string it describes
+
+**Severity:** Low (was) · **Status:** Fixed, verified in current source
+
+`precision` was a separate model-authored field alongside `date` with no cross-check between them:
+nothing stopped a stored record carrying `date="2024-07"` with `precision="day"` — a day no text
+ever named — or `date="2024-07-15"` with `precision="year"`, throwing away a day the model did
+read. `DatePrecision.coerce` validated enum membership only.
+
+Current source derives the value instead of trusting it. `precision_for(date)`
+(`analysis/schema.py:120-139`) returns the precision the date string actually supports, and
+`verify.py` replaces a disagreeing `precision` during the pass it already makes
+(`_with_corrected_precision`, `:348-370`, called at `:305`). It cannot invent precision: an
+unreadable or absent date yields `unknown`, which is exactly what `unknown` means.
+
+Two structural notes worth keeping:
+
+- **The date is the better witness, and that is the general rule this applies.** Verification's
+  whole job is to prefer the checkable artifact to the model's claim about it; `precision` was the
+  one field exempt from that. The fix is the existing rule extended, not a new mechanism.
+- **`parse_date` and the strict-ISO rule moved from `render.py` to `schema.py`** (`:67`, `:83-117`),
+  with `render.py` importing them (`render.py:27-34`, and the note at `:54`). What a date string may
+  contain describes the *data*, not the renderer, and verification needed the same answer — one
+  parser rather than a second one free to drift from it. This also makes entry 33's fix harder to
+  regress, since the rule now has a single home.
+
+Why this mattered even though nothing rendered wrongly: entry 33's fix had already made the
+renderer independent of `precision`, so a contradictory value corrupted the *artifact* while the
+view stayed correct. That is the worse of the two failures, because a future consumer trusting the
+field at face value would reproduce entry 33's bug from the data rather than from the code. No
+schema change was needed, so this costs no migration.
+
+Because the correction runs inside `verify_analysis`, `reverify` picks it up: an existing archive
+is repaired in seconds with no model call. That made `reverify`'s own docstring false — it claimed
+nothing the model produced is touched, and `precision` is model-produced — so the claim was
+narrowed rather than left reassuring (`ff018cc`). `precision` is the one model-authored field
+verification may correct, and it qualifies because it is a claim *about* another field that can be
+checked against it.
+
+#### 14. Three of four JSON writers are not atomic
+
+**Severity:** Low (was) · **Status:** Fixed, verified in current source
+
+`save_export_state` used write-temp-then-`replace` and documented why; `save_history`,
+`write_master_timeline` and `write_email_summary` called `write_text` directly, so an interrupt
+truncated the file. The damage was bounded for conversion history (there is a disk-scan fallback),
+but the asymmetry looked unintentional, and it was.
+
+Current source factors the pattern out as `storage.atomic_write_text` (`storage.py:190-208`) and
+routes every artifact write through it: `save_export_state` (`:559`), `save_history` (`:944`),
+`write_master_timeline` (`:952`), `write_email_summary` (`:957`), `analysis/store.save`
+(`store.py:201`) and the attachment sidecars (`extractors/driver.py:104`). Two of those were not
+in the entry's count of four — `analysis.json` had its own inline copy of the same tmp-and-rename,
+and the sidecar write had none at all, which mattered more than the three named here: a sidecar is
+the OCR output an interrupted run cannot cheaply regenerate.
+
+The docstring at `:191-202` records the two things a reader would otherwise have to rediscover:
+that an interrupted run is the normal case rather than the exceptional one in a pipeline that
+takes hours over thousands of messages, and that the temp file is a *sibling* so the rename stays
+on one filesystem, where it is atomic — `/tmp` would not be.
 
 ## Closed — not observed in practice
 
@@ -293,3 +314,41 @@ One event in a thousand carries a date the strict parser cannot read. The timeli
 **Why this is "not observed" rather than "fixed."** No code was changed in response to this entry. `render.py` still accepts strict ISO only and still refuses to guess, exactly as entry 33 left it. What closed the entry was a measurement, and the entry was speculative from the day it was written — it says so itself ("a plausible consequence of the entry 33 fix, not an observed defect"). Recording it as Fixed would credit a change that never happened and would suggest the mechanism is gone; it isn't.
 
 **Consequence for the proposed fix:** the `language`-aware disambiguation idea it pointed at ([feature 6](../features/06-disambiguate-german-dates.md)) loses its motivation with it. That feature is now marked as unmotivated rather than pending.
+
+## Closed — by decision
+
+A fourth status, distinct from the one above it: here the code *was* examined against the entry's
+recommendation and the recommendation was refused on the merits, with the reasoning written down at
+the point where a future reader would look for it. The described behaviour is unchanged and is now
+documented as intended. See also [entry 31](llm.md), the other entry holding this status, where the
+recommendation was implemented, measured, and withdrawn.
+
+### Medium
+
+#### 30. `min_confidence` is applied to events but silently ignored for action items
+
+**Severity:** Medium · **Status:** Closed by decision · **Location:** `src/email_to_disk/analysis/verify.py:303-330` (event loop at `:303-305` checks `min_confidence`, action-item loop at `:321-330` does not), `analysis/schema.py:255-263` (`ActionItem`, still no `confidence` field)
+
+The behaviour is exactly as filed and is unchanged:
+
+```
+min_confidence=0.8, both records citing the same quote:
+  event      verified=False reason='confidence' (confidence 0.10)
+  actionitem verified=True  reason=''
+```
+
+The entry offered two fixes: add `confidence` to `ActionItem`, or document the setting as
+event-only at its own definition. The second was taken and the first was refused, and the
+refusal has a reason beyond cost. `AnalysisSettings.min_confidence` (`settings.py:214-230`) now
+opens with `EVENTS ONLY`, states that the setting cannot filter action items and does not try,
+and gives the argument: **`confidence` is the model's own opinion of its own output — precisely
+the kind of claim this pipeline exists to distrust — while `overlap` is measured**, and since
+schema 3 `overlap` is present on *both* record types. Action items are therefore not
+unfilterable; they are filterable by the better of the two signals. Adding `confidence` to
+`ActionItem` would spend a schema version and a slice of every extraction prompt to extend the
+weaker one.
+
+The same comment records why `min_confidence` sits at `0.0` and inert by default, which is the
+part that makes the asymmetry cheap: `near_miss_threshold` cuts on measurement and costs one
+`render` to retune, so it is the preferred instrument for both record types. Probe:
+`probe-analysis/p7_merge_verify.py`.

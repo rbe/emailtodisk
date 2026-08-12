@@ -1,6 +1,6 @@
 # Features
 
-Design ideas not yet built, one file per idea. Two sources: the three audits behind
+Design ideas, one file per idea. Two sources: the three audits behind
 [`docs/bugs/`](../bugs/README.md), and capability proposals from the project owner. These are
 things worth a conversation, not a backlog. None of them proposes a new runtime dependency, and
 none weakens the local-only guarantee; where a report considered and rejected a dependency,
@@ -9,24 +9,51 @@ that's called out explicitly.
 Ideas 1–6 were originally one document, split here into one file per idea so a reader chasing a
 single idea (or a single cross-reference from `docs/bugs/`) doesn't have to page through the
 rest. File numbers are stable identifiers and are referenced from `docs/bugs/` and from each
-other; they are not a priority order on their own.
+other; they are not a priority order on their own — which is why a built idea keeps its number
+and its file rather than being removed.
+
+## Built
+
+Four ideas have shipped. Each page keeps its original proposal untouched and carries a **What
+shipped** section at the end recording what was actually built, where it diverges from the
+proposal, and how the page's open questions were answered — including the places the proposal was
+wrong. They stay in the lists below at their own numbers, marked, because everything that
+referenced them still does.
+
+| idea | shipped in | in one line |
+|---|---|---|
+| [1. Modernise `translator.py`](01-modernise-translator.md) | `75ef5fb` | All four items, plus provenance front matter the proposal did not ask for; closed [bugs 1, 2 and 4](../bugs/translator.md) together, as the page argued they would be. |
+| [3. Verification as a graded outcome](03-graded-verification-outcome.md) | `8e8f351` (schema 3), `79f886f` | A measured `overlap` per record, a grade *derived* from it at render time, and a `reverify` command that re-measures with no model calls. Offsets were not built. |
+| [15. A `report` command](15-report-command.md) | `75ef5fb`, `0ba9373` | Terminal-only plus `--json`; distribution rather than one number, aggregate-only by test, and which facts rest on OCR text. |
+| [16. PDF review comments](16-pdf-comment-annotations-not-extracted.md) | `b3015db` | Recovered via `pdfplumber` (already present transitively) under a provenance heading; the separate-section shape won over inline placement. |
+
+Two more moved without being built. [Feature 2](02-sidecar-provenance-tracking.md) is **partly
+delivered**: the translator now records provenance in front matter for files it writes, which is
+the narrow first slice of it, while extraction still writes sidecars with no record of why they
+exist — so the idea remains open where it always mattered most.
+[Feature 6](06-disambiguate-german-dates.md) is **unmotivated** rather than pending: the risk it
+repairs was measured and refuted.
 
 ## From the audits, in order of value
 
-1. [Modernise `translator.py`](01-modernise-translator.md) — the one pipeline stage that never
-   went through the refactor waves: no exclusion filter, no chunking, no structured result type,
-   its own hand-rolled argparse. Fixes [bugs 1, 2, and 4](../bugs/translator.md) at the root
-   instead of patching each symptom.
-2. [Record sidecar provenance instead of inferring it from filenames](02-sidecar-provenance-tracking.md) —
+1. **[BUILT]** [Modernise `translator.py`](01-modernise-translator.md) — the one pipeline stage that
+   never went through the refactor waves: no exclusion filter, no chunking, no structured result
+   type, its own hand-rolled argparse. Fixed [bugs 1, 2, and 4](../bugs/translator.md) at the root
+   instead of patching each symptom, which is what it predicted it would do.
+2. **[PARTLY DELIVERED]**
+   [Record sidecar provenance instead of inferring it from filenames](02-sidecar-provenance-tracking.md) —
    the structural root of the "guess a file's role from its name" bug family
    ([bug 19](../bugs/extraction.md), [bugs 1 and 2](../bugs/translator.md)): nothing on disk
    records *why* a `.md` file exists, so every heuristic trades one silent-loss direction for
    the other. **Now a prerequisite** for [feature 12](12-text-and-markdown-as-input.md), not
-   just a nice-to-have.
-3. [Verification as a graded outcome, not a boolean](03-graded-verification-outcome.md) — replace
-   `verified: bool` with a match-quality value and source offsets, so a mailbox's verification
-   can be re-thresholded without re-running local inference. Targets the same production risk as
-   [bugs 20 and 28](../bugs/analysis.md).
+   just a nice-to-have. The translator's front-matter block (feature 1) is the first slice, on the
+   write side of one stage; the extraction side is untouched, and that is the side feature 12 is
+   blocked on.
+3. **[BUILT]** [Verification as a graded outcome, not a boolean](03-graded-verification-outcome.md) —
+   replace `verified: bool` with a match-quality value and source offsets, so a mailbox's
+   verification can be re-thresholded without re-running local inference. Targeted the same
+   production risk as [bugs 20 and 28](../bugs/analysis.md). Shipped as schema 3 with the
+   boolean/derived relationship inverted from the proposal, and without the offsets.
 4. [Surface per-document extraction coverage, not just per-email verification counts](04-extraction-coverage-reporting.md) —
    the same instrument that already caught the 4000-char truncation bug, applied one level up
    (export) and one level deeper (per-chunk, during analysis).
@@ -110,16 +137,18 @@ another: it is the capability the threading-header capture unlocks, written up s
     source of truth, so making the primary deliverable a view over a rebuildable cache inverts
     that. Now carries a forward reference to [17](17-query-and-navigation-ui.md), whose schema
     needs should shape 14's tables while they are still on paper.
-15. [A `report` command over the stored analyses](15-report-command.md) — no LLM calls; reports
-    the *distribution* of the verification drop rate rather than one number, and separates run
-    errors from quality failures. **Decided:** a separate command, not a flag on `render` —
+15. **[BUILT]** [A `report` command over the stored analyses](15-report-command.md) — no LLM calls;
+    reports the *distribution* of the verification drop rate rather than one number, and separates
+    run errors from quality failures. **Decided:** a separate command, not a flag on `render` —
     `render` writes artifacts, `report` only reads and summarises, and different side effects
-    should not share a name.
-16. [PDF review comments are never extracted](16-pdf-comment-annotations-not-extracted.md) — a
-    genuine capability gap, not an implementation bug: comment text lives in annotation objects
+    should not share a name. **Also decided, by shipping:** terminal-only plus `--json`, so
+    nothing is written into the mailbox.
+16. **[BUILT]** [PDF review comments are never extracted](16-pdf-comment-annotations-not-extracted.md) —
+    a genuine capability gap, not an implementation bug: comment text lives in annotation objects
     outside the content stream, so neither the MarkItDown text-layer pass nor the OCR fallback
-    can ever see it. Open: represent comments inline at their position in the sidecar, or as a
-    separate section.
+    can ever see it. **Decided, by shipping:** a separate section under a provenance heading, not
+    inline at position — the coordinate mapping inline would need is a larger problem than the
+    text recovery it was blocking.
 17. [A UI to query and navigate content, facts, links and people](17-query-and-navigation-ui.md) —
     three of the owner's four example queries are structured joins, not semantic search. SQLite
     FTS5 first (stdlib, and lexically *better* for names, reference numbers and amounts than
@@ -137,9 +166,12 @@ another: it is the capability the threading-header capture unlocks, written up s
     thing asked again in different words*), and the conclusion that this is **two** stacks:
     tiered search, and **typed relations** — request→response, commitment→fulfilment — computed
     once offline and stored, in the same artifact model as `analysis.json`. Records four schema
-    gaps: threading headers (18 — now captured, nothing reads them), untyped amounts (every
-    quantitative question dies at the first `SUM`), OCR trust not propagated into facts, and no
-    relation concept at all.
+    gaps, of which **two have since been closed or half-closed**: threading headers (18 — now
+    captured, nothing reads them, still open); untyped amounts — **closed**, schema 4 gave
+    `Event` an `amount: float | None` and a `currency`, so a quantitative question no longer dies
+    at the first `SUM`; OCR trust — **half-closed**, `report` derives it per record from the
+    sidecar's OCR markers but nothing on the record carries it; and no relation concept at all,
+    still open and still the largest of the four.
 18. [A conversation graph from threading headers](18-conversation-graph-from-threading-headers.md) —
     `Message-ID`/`In-Reply-To`/`References` are now written into `export_metadata.json`; the
     capability on top of them is unbuilt. Buys real
@@ -179,22 +211,30 @@ nothing: no other item on this list has to move for it.
 
 [11](11-directory-as-input-source.md) and [12](12-text-and-markdown-as-input.md) fall out of 9
 cheaply and can land whenever; 12 is gated on
-[feature 2](02-sidecar-provenance-tracking.md). [15](15-report-command.md) is independent of all
-of it and can be written today. [17](17-query-and-navigation-ui.md) comes last — it needs 14's
-database and an entity model before it — but its schema requirements belong in the 14
-conversation now, not after 14 ships, and its two cheap prerequisites
-([18](18-conversation-graph-from-threading-headers.md), and propagating the extractor's `used_ocr`
-flag into the analysis record) do not have to wait for any of it.
+[feature 2](02-sidecar-provenance-tracking.md), whose remaining half is the extraction side.
+[17](17-query-and-navigation-ui.md) comes last — it needs 14's database and an entity model before
+it — but its schema requirements belong in the 14 conversation now, not after 14 ships. Of the two
+cheap prerequisites it named, [18](18-conversation-graph-from-threading-headers.md) is still
+outstanding, and **propagating the extractor's OCR provenance into the analysis is now half
+answered**: `report` derives it per record from the sidecar's own `<!-- Page N (OCR) -->` markers
+([feature 15](15-report-command.md)), which is a read-time derivation rather than a field on the
+record, and it settles the question of whether the signal is worth carrying — it is — without
+settling where it should live.
 
 ## Smaller items considered, not written up in full
 
-- **`--print-config`, regenerating a complete `config.json` from the dataclass defaults.** The
-  current `config.json` has every configurable value written into it, which pins today's defaults
-  and means future improvements to them are not inherited. A regenerator makes the file
-  reproducible rather than hand-maintained, and makes "what can I even set?" answerable without
-  reading `settings.py`. Two constraints: it must never emit `PASSWORD` (`settings.py`
-  deliberately never reads it — see `email_to_disk.secrets`), and it has to pick one of the two accepted
-  config shapes, since the flat legacy keys win over the nested ones on read.
+- **~~`--print-config`, regenerating a complete `config.json` from the dataclass defaults.~~
+  Built** (commit `c25c0da`), as `email-pipeline config` rather than a flag, with `make config`
+  now calling it. The idea was that a hand-maintained template pins today's defaults and cannot
+  inherit improvements to them; the drift had already happened, since two settings added after the
+  rule was set (`llm.num_predict`, `analysis.near_miss_threshold`) were missing from the template
+  and it named five of the twenty-nine settings that exist. `settings.default_config_document()`
+  now renders it from `_default_layer()`, so a setting added to the resolver appears in the file
+  automatically, and a test asserts the two agree — the *class* of drift is closed, not the
+  instance. Both constraints held: it emits the nested shape rather than the legacy flat keys, and
+  it emits no `PASSWORD` field at all, on the grounds that a slot for a secret is what invites one
+  to be typed in plaintext. It also refuses to overwrite an existing file without `--force`,
+  printing the defaults instead.
 - **Give the chunker a hard budget contract, verified by an assertion**, converting
   [bug 21](../bugs/llm.md)'s overflow from silent to loud even where the underlying split logic
   isn't perfect. Worth doing regardless of which larger idea above gets picked up — it's a

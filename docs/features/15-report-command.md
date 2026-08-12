@@ -1,6 +1,9 @@
 # 15. A `report` command over the stored analyses
 
-One design idea proposed by the project owner, part of the set indexed in [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each other and what they have in common.
+**Status: built** (commit `75ef5fb`; grade counts in `8e8f351`/`79f886f`, OCR provenance in
+`0ba9373`). The proposal below is kept as written; what shipped, and where it diverges, is at the
+end under [What shipped](#what-shipped). Part of the set indexed in
+[`docs/features/README.md`](README.md).
 
 ---
 
@@ -33,11 +36,19 @@ aggregate could not have shown that either.
 
 **Run errors are a separate axis, and must not be pooled with them.** In that same run, all 10
 failures were `timed out` — not the model producing bad records, but the call never completing.
-That is [bug 31](../bugs/llm.md): read-phase timeouts and connection resets escape `_call`'s
-retry ladder as bare exceptions. A report that folds those 10 into a quality number reports a
-model problem that does not exist, and hides a retry bug that does. "The model answered and the
-quote did not check out" and "the call never returned" are different diagnoses and want different
-lines in the output.
+A report that folds those 10 into a quality number reports a model problem that does not exist and
+hides a run problem that does. "The model answered and the quote did not check out" and "the call
+never returned" are different diagnoses and want different lines in the output.
+
+> **Later correction.** This paragraph attributed those 10 timeouts to
+> [bug 31](../bugs/llm.md) — read-phase timeouts escaping the retry ladder — and that diagnosis
+> was wrong twice over. Retrying them was implemented and made things far worse (one message could
+> then consume `max_retries + 1` × `timeout`, two hours at the configured settings), and the actual
+> cause of the timeouts was unbounded generation: no `num_predict` was ever sent, so a repeating
+> model generated until the clock ran out. Both are recorded in
+> [entry 31](../bugs/llm.md), now closed by decision. The paragraph's *point* survives intact and
+> is what the shipped report does: a message whose call never returned has no `analysis.json`, so
+> it is counted under coverage and never reaches the drop rate.
 
 **Relation to [feature 4](04-extraction-coverage-reporting.md).** Complementary, not overlapping.
 Feature 4 instruments the *run* — counters threaded through export and chunking so a silent loss
@@ -77,3 +88,47 @@ another generated `.md` inside the tree, which is the exact ambiguity
 [feature 12](12-text-and-markdown-as-input.md) is blocked on. Note that writing one would also
 undercut the distinction just decided above, which is an argument for terminal-only unless the
 diffability turns out to matter more.
+
+---
+
+## What shipped
+
+`analysis/report.py` plus one entry in `cli.COMMANDS` (`cli.py:123`), exactly as costed. No LLM
+calls, writes nothing, reads only stored `analysis.json` files. `--dir` already scopes it to any
+subdirectory — one month, say — because `MailboxStorage` walks whatever directory it is handed, so
+no separate scoping flag was added (`report.py:428-433`).
+
+**The open question was settled as terminal-only, plus `--json`** (`cli.py:297-301`). Nothing is
+written into the mailbox, so the `render` writes / `report` reads distinction decided above holds
+without exception. `--json` gives the diffability a written report would have given, without adding
+a generated `.md` to the tree — and it is the form that gets diffed between runs, so two tests
+assert the JSON and the text render the same figures rather than letting one lag the other
+(`test_json_and_text_report_the_same_numbers`, `test_json_carries_the_same_grade_counts_as_the_text`).
+
+**Sections, in output order:** coverage (folders found, with analysis, without, unreadable),
+verification (aggregate plus mean *and* median per-message drop rate, plus a bucketed distribution
+— the central argument of this page), grades ([feature 3](03-graded-verification-outcome.md)),
+event kinds with the `other` share and the distinct `other` subtypes, date classification
+(ISO-parseable / unparseable / absent — the instrument that closed
+[entry 36](../bugs/analysis.md)), sources by extension bucket, and provenance (schema versions,
+migrated/legacy count, models, strategies).
+
+**Aggregate-only, and pinned as such.** `test_report_never_prints_free_text_content` asserts the
+report emits counts and never a description, quote or filename body — a source is reduced to an
+extension bucket by `_source_kind` (`report.py:113`), never named. This was not in the proposal and
+matters more than it looks: a report is the artifact most likely to be pasted somewhere, and this
+mailbox is not the kind whose contents may travel.
+
+**Added after the fact: which facts rest on OCR text** (`0ba9373`). OCR output is noisier than a
+real text layer, so a record derived from it is worth less than one derived from clean text — and
+`decision` and `statement` already fail verification 25–33% of the time, so knowing which sources
+are noisy is directly actionable. Detection is from the `<!-- Page N (OCR) -->` markers the OCR
+fallback already writes into the sidecar (`_OCR_MARKER`, `report.py:163`; `_ocr_derived_sources`,
+`:166-181`), **deliberately not from `conversion_history.json`**, which clears and rebuilds its
+records on every run and therefore cannot answer a question about a past extraction. The signal
+costs nothing, needs no schema change, and applies to analyses already on disk.
+
+**The one gap.** The report reads artifacts, so it can say a message has no `analysis.json` but not
+*why*. "Timed out" versus "crashed" versus "never attempted" is a run-log question, and this
+command does not read run logs — which is the boundary [feature 4](04-extraction-coverage-reporting.md)
+is on the other side of.
