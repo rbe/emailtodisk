@@ -18,14 +18,14 @@ setup:
 	@echo "==> Setup complete! Run 'make config' or 'make run'."
 
 # 2. Configuration Setup
+#
+# Delegates to the CLI, which renders the file from the settings defaults
+# themselves. A template written out here would be a second copy of those
+# defaults and would drift from them silently - as it did: it still offered a
+# PASSWORD field long after passwords moved to the Keychain, and named five
+# settings out of the twenty-nine that exist.
 config:
-	@if [ ! -f config.json ]; then \
-		echo 'Creating config.json from template...'; \
-		printf '{\n  "IMAP_SERVER": "imap.example.com",\n  "USERNAME": "your_email@example.com",\n  "PASSWORD": "your_app_password",\n  "FOLDER": "INBOX",\n  "OUTPUT_DIR": "./Organized_Mailbox"\n}\n' > config.json; \
-		echo '==> Created config.json. Please edit it with your credentials.'; \
-	else \
-		echo '==> config.json already exists.'; \
-	fi
+	@uv run email-pipeline config
 
 # 3. System Dependency Check
 check-deps:

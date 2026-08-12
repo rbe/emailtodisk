@@ -1,4 +1,5 @@
 import argparse
+from dataclasses import asdict
 import json
 from pathlib import Path
 
@@ -6,7 +7,9 @@ import pytest
 
 from email_to_disk.settings import (
     PipelineSettings,
+    _default_layer,
     build_overrides,
+    default_config_document,
     parse_seed,
     parse_temperature,
     parse_token_count,
@@ -589,3 +592,51 @@ def test_non_object_config_json_warning_matches_malformed_json_warning_shape(tmp
 
     assert "Warning" in non_object_warning
     assert settings.imap.server == ""  # defaults, not a crash
+
+
+# ---------------------------------------------------------------------------
+# The generated config.json template
+# ---------------------------------------------------------------------------
+
+
+def test_default_config_document_round_trips_to_the_defaults(tmp_path):
+    """The template must resolve to exactly the defaults, or it is lying about
+    what it contains."""
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(default_config_document(), indent=2), encoding="utf-8")
+
+    from_template = PipelineSettings.resolve(config_file=path, env={})
+    from_defaults = PipelineSettings.resolve(config_file=None, env={})
+    assert asdict(from_template) == asdict(from_defaults)
+
+
+def test_default_config_document_covers_every_configurable_setting():
+    """Guards the drift this template exists to prevent: a setting added to
+    _default_layer but missing here would be invisible to anyone who started
+    from the generated file."""
+    document = default_config_document()
+    flattened = {
+        f"{section}.{name}"
+        for section, values in document.items()
+        if isinstance(values, dict)
+        for name in values
+    }
+    flattened |= {key for key, value in document.items() if not isinstance(value, dict)}
+
+    expected = {key for key in _default_layer() if "." in key} | {"output_dir"}
+    assert flattened == expected
+
+
+def test_default_config_document_offers_no_password_field():
+    """A slot for a password is what invites one to be typed in plaintext; the
+    password belongs in the Keychain."""
+    document = default_config_document()
+    assert "PASSWORD" not in document
+    assert not any("password" in str(key).lower() for key in document)
+    assert "password" not in json.dumps(document).lower()
+
+
+def test_default_config_document_omits_per_run_cli_flags():
+    document = default_config_document()
+    for flag in ("force", "verbose", "retry_failed", "inplace", "files", "patterns"):
+        assert flag not in document

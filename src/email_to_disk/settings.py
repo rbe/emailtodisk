@@ -332,6 +332,32 @@ def _default_layer() -> dict[str, Any]:
     }
 
 
+def default_config_document() -> dict[str, Any]:
+    """A fully-populated ``config.json``, every value at its default.
+
+    Built from ``_default_layer()`` rather than written out by hand, because a
+    hand-written template is a second copy of the defaults and drifts from them
+    silently: a setting added to the resolver is simply invisible to anyone who
+    started from the template, which is the opposite of "every configurable
+    value is in the file with its default".
+
+    Two deliberate omissions. The bare (undotted) keys in the layer - ``force``,
+    ``verbose``, ``files`` and friends - are per-run CLI flags, not settings, so
+    they have no place in a config file. And there is no ``PASSWORD`` field: the
+    password belongs in the Keychain (see ``secrets.py``), and offering a slot
+    for it here is what invites it to be typed in plaintext.
+    """
+    document: dict[str, Any] = {}
+    for key, value in _default_layer().items():
+        if "." not in key:
+            if key == "output_dir":
+                document[key] = value
+            continue
+        section, _, name = key.partition(".")
+        document.setdefault(section, {})[name] = value
+    return document
+
+
 def _config_layer(config_file: Path | None) -> dict[str, Any]:
     if config_file is None:
         return {}

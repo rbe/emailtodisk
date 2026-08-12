@@ -1,14 +1,21 @@
 import argparse
 from dataclasses import dataclass
 from getpass import getpass
+import json
+from pathlib import Path
 from typing import Callable
 
 from email_to_disk.analysis.report import run_report
 from email_to_disk.mail_exporter import export_emails
 from email_to_disk.extractors import print_stats_summary, run_extraction
 from email_to_disk.secrets import KeychainSecretProvider, SERVICE_NAME, migrate_plaintext_password
-from email_to_disk.settings import DEFAULT_CONFIG_FILE, PipelineSettings, build_overrides
-from email_to_disk.storage import MailboxStorage
+from email_to_disk.settings import (
+    DEFAULT_CONFIG_FILE,
+    PipelineSettings,
+    build_overrides,
+    default_config_document,
+)
+from email_to_disk.storage import MailboxStorage, atomic_write_text
 from email_to_disk.timeline_summarizer import process_mailbox_timeline, render_mailbox
 from email_to_disk.analysis.pipeline import reverify_mailbox
 from email_to_disk.translator import translate_markdown_exports
@@ -51,6 +58,34 @@ def run_reverify(settings: PipelineSettings, args: argparse.Namespace | None = N
 
 def run_translate(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
     translate_markdown_exports(settings)
+
+
+def run_config(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """Write a config.json holding every setting at its default value.
+
+    Refuses to overwrite an existing file unless --force: a config holds a
+    server, a folder and an output path that took effort to get right, and
+    silently replacing them with defaults would be a small disaster in a
+    command whose whole purpose is convenience.
+    """
+    path = Path(getattr(args, "out", None) or DEFAULT_CONFIG_FILE)
+    force = bool(getattr(args, "force", False))
+
+    if path.exists() and not force:
+        print(f"{path} already exists. Showing what a default config looks like instead;")
+        print("pass --force to overwrite the file (your current settings would be lost).\n")
+        print(json.dumps(default_config_document(), indent=2))
+        return
+
+    try:
+        atomic_write_text(path, json.dumps(default_config_document(), indent=2) + "\n")
+    except OSError as e:
+        print(f"❌ Could not write {path}: {e}")
+        return
+
+    print(f"Wrote {path} with every setting at its default.")
+    print("Edit imap.server, imap.username, imap.folder and output_dir to match your account.")
+    print(f"The password is not stored here - run 'email-pipeline secrets' to put it in the Keychain.")
 
 
 def run_stats(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -123,6 +158,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("report", "Report on stored analysis.json files: coverage, verification, event mix (no LLM calls, writes nothing)", run_report),
     Command("reverify", "Re-check stored records against their sources (no LLM calls)", run_reverify),
     Command("translate", "Translate Markdown exports to another language (not part of 'all')", run_translate),
+    Command("config", "Write a config.json with every setting at its default value", run_config),
     Command("stats", "Show attachment extraction statistics history", run_stats),
     Command("secrets", "Manage the stored IMAP password in the macOS Keychain", run_secrets),
 )
@@ -196,7 +232,11 @@ def _add_common_arguments(parser: argparse.ArgumentParser) -> None:
         "--min-confidence",
         type=float,
         default=None,
-        help="Drop extracted records the model scored below this confidence (default: 0.0)",
+        help=(
+            "Flag EVENTS the model scored below this confidence (default: 0.0, off). "
+            "Events only - action items carry no confidence. Nothing is dropped: "
+            "flagged records are stored and filtered at render time"
+        ),
     )
     parser.add_argument(
         "--keep-unverified",
@@ -280,6 +320,13 @@ def main() -> None:
             "instant (e.g. 2026-08-11T17:00), reusing the rest. Resumes an "
             "interrupted --force run without redoing what it already did."
         ),
+    )
+    subparser_by_name["config"].add_argument(
+        "--out",
+        type=str,
+        default=None,
+        metavar="PATH",
+        help=f"Where to write the config (default: {DEFAULT_CONFIG_FILE})",
     )
     subparser_by_name["render"].add_argument(
         "--kinds",
