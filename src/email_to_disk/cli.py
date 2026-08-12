@@ -23,7 +23,11 @@ def run_convert(settings: PipelineSettings, args: argparse.Namespace | None = No
 
 
 def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
-    process_mailbox_timeline(settings)
+    # --redo-before resumes an interrupted --force run: reuse what that run
+    # already produced, redo what predates it. Keyed on the analysis's own
+    # generated_at, not file mtime, which a schema migration silently refreshes.
+    redo_before = getattr(args, "redo_before", None) if args is not None else None
+    process_mailbox_timeline(settings, redo_before=redo_before)
 
 
 def run_render(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -266,6 +270,17 @@ def main() -> None:
         cmd.name: subparsers.add_parser(cmd.name, parents=[common_parser], help=cmd.help)
         for cmd in COMMANDS
     }
+    subparser_by_name["summarize"].add_argument(
+        "--redo-before",
+        type=str,
+        default=None,
+        metavar="ISO8601",
+        help=(
+            "Re-analyse messages whose stored analysis was generated before this "
+            "instant (e.g. 2026-08-11T17:00), reusing the rest. Resumes an "
+            "interrupted --force run without redoing what it already did."
+        ),
+    )
     subparser_by_name["render"].add_argument(
         "--kinds",
         nargs="+",

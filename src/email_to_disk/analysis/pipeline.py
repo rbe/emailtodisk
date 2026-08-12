@@ -56,7 +56,21 @@ def _write_rendered(email_dir: Path, analysis: EmailAnalysis, *, include_unverif
     )
 
 
-def process_mailbox_timeline(settings: PipelineSettings) -> None:
+def _is_stale(analysis: EmailAnalysis, redo_before: str | None) -> bool:
+    """True when this analysis predates the cutoff and should be redone.
+
+    Keyed on `generated_at` - when the *model* produced the record - not the
+    file's mtime, which any read can refresh: loading a file from an older
+    schema migrates and rewrites it in place, so mtime says "touched", not
+    "analysed". An analysis carrying no timestamp counts as old, because a
+    record that cannot say when it was made cannot vouch for itself.
+    """
+    if not redo_before:
+        return False
+    return (analysis.generated_at or "") < redo_before
+
+
+def process_mailbox_timeline(settings: PipelineSettings, redo_before: str | None = None) -> None:
     """Analyze every exported email, then write the master timeline once."""
     storage = MailboxStorage(settings.output_dir)
     email_dirs = storage.list_email_dirs()
@@ -98,6 +112,9 @@ def process_mailbox_timeline(settings: PipelineSettings) -> None:
             skipped += 1
             continue
 
+        if existing is not None and _is_stale(existing, redo_before):
+            # Produced before the cutoff: treat it as if it were not there.
+            existing = None
         if existing is not None and not settings.force:
             analyses.append(existing)
             reused += 1

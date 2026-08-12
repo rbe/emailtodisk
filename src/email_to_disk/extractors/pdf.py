@@ -30,6 +30,53 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from email_to_disk.settings import PipelineSettings
 
 
+# Review comments live in PDF *annotation objects*, not in the content stream,
+# so neither the text layer nor OCR can ever see them - OCR rasterises the page,
+# and a comment is not drawn on it. Measured on real correspondence: one
+# three-page document carried 878 characters across 15 annotations, none of
+# which reached the model. Comments routinely carry commitments and deadlines,
+# which is exactly what this pipeline exists to extract.
+COMMENTS_HEADING = "<!-- PDF comments (annotations, not page text) -->"
+
+
+def _annotation_texts(pdf_path: Path) -> list[str]:
+    """Text of every annotation carrying content, in page order.
+
+    Uses pdfplumber, already present transitively via markitdown[pdf]. Failure
+    is never fatal: a document whose annotations cannot be read is still worth
+    extracting for its page text.
+    """
+    try:
+        import pdfplumber
+    except ImportError:  # pragma: no cover - dependency is transitive but not declared
+        return []
+
+    texts: list[str] = []
+    try:
+        with pdfplumber.open(str(pdf_path)) as pdf:
+            for index, page in enumerate(pdf.pages, 1):
+                for annot in page.annots or []:
+                    body = (annot.get("contents") or "").strip()
+                    if not body:
+                        continue
+                    author = (annot.get("title") or "").strip()
+                    who = f"{author}, " if author else ""
+                    texts.append(f"[{who}page {index}] {body}")
+    except Exception as e:
+        print(f"⚠️ Could not read annotations from {pdf_path.name}: {e}")
+        return []
+    return texts
+
+
+def _with_comments(text: str, pdf_path: Path) -> str:
+    """Append annotation text under a heading, so its provenance stays legible."""
+    comments = _annotation_texts(pdf_path)
+    if not comments:
+        return text
+    print(f"    + {len(comments)} PDF comment(s) recovered from {pdf_path.name}")
+    return f"{text.rstrip()}\n\n{COMMENTS_HEADING}\n" + "\n".join(comments)
+
+
 def _ocr_pdf_pages(pdf_path: Path, lang: str = "deu+eng") -> tuple[list[str], int]:
     """OCR every page, returning the non-empty page texts and the total page count."""
     images = convert_from_path(str(pdf_path))
@@ -60,7 +107,9 @@ class PdfExtractor(Extractor):
         try:
             result = markitdown_engine().convert(str(path))
             if result and result.text_content.strip():
-                return ExtractionResult.success(result.text_content, self.name)
+                return ExtractionResult.success(
+                    _with_comments(result.text_content, path), self.name
+                )
         except Exception as e:
             print(
                 f"⚠️ Direct extraction failed for {path.name} ({e}). Triggering"
@@ -75,7 +124,8 @@ class PdfExtractor(Extractor):
 
             if ocr_text.strip():
                 return ExtractionResult.success(
-                    ocr_text, self.name, used_ocr=True, page_count=page_count
+                    _with_comments(ocr_text, path), self.name,
+                    used_ocr=True, page_count=page_count,
                 )
             return ExtractionResult.failure(
                 self.name,

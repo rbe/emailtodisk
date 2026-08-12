@@ -167,6 +167,27 @@ def _migrate_2_to_3(data: dict[str, Any]) -> dict[str, Any]:
     return upgraded
 
 
+@register_migration(3)
+def _migrate_3_to_4(data: dict[str, Any]) -> dict[str, Any]:
+    """Version 3 -> 4: a payment event can carry a numeric amount.
+
+    Nothing is inferred. An older record's amount stays None rather than being
+    parsed out of its description - a number scraped from prose after the fact
+    is a guess, and this pipeline's whole premise is that a fact is only as
+    good as the text backing it. Re-run `summarize` to have the model fill them.
+    """
+    upgraded = dict(data)
+    upgraded["schema_version"] = 4
+    records = upgraded.get("events")
+    if isinstance(records, list):
+        upgraded["events"] = [
+            {**record, "amount": record.get("amount"), "currency": record.get("currency", "")}
+            for record in records
+            if isinstance(record, dict)
+        ]
+    return upgraded
+
+
 def analysis_path(email_dir: Path) -> Path:
     return Path(email_dir) / ANALYSIS_FILENAME
 

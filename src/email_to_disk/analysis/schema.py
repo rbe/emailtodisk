@@ -50,7 +50,7 @@ from dataclasses import dataclass, field, fields, is_dataclass
 from enum import Enum
 from typing import Any
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 class EventKind(str, Enum):
@@ -226,6 +226,12 @@ class Event:
     actors: tuple[str, ...]
     source: SourceRef
     confidence: float
+    # Only meaningful on a payment. A `payment` event described in prose cannot
+    # be summed, filtered by size, or reconciled - "what am I owed" needs a
+    # number, not a sentence. None means the text named no amount.
+    amount: float | None = None
+    # ISO 4217 where the text says so ("EUR"), else "".
+    currency: str = ""
     # Set by verify.py. Since schema 2 an unverified record is *stored* with
     # verified=False rather than discarded, and filtered at render time - so
     # nothing the model produced is lost to an expensive re-run.
@@ -331,6 +337,8 @@ def event_to_dict(event: Event) -> dict[str, Any]:
         "actors": list(event.actors),
         "source": source_ref_to_dict(event.source),
         "confidence": float(event.confidence),
+        "amount": None if event.amount is None else float(event.amount),
+        "currency": str(event.currency),
         "verified": bool(event.verified),
         "verification_reason": str(event.verification_reason),
         "overlap": float(event.overlap),
@@ -350,6 +358,8 @@ def event_from_dict(data: Any) -> Event:
         actors=tuple(str(a) for a in actors) if isinstance(actors, list) else (),
         source=source_ref_from_dict(data.get("source")),
         confidence=_as_float(data.get("confidence")),
+        amount=_optional_float(data.get("amount")),
+        currency=str(data.get("currency", "") or ""),
         verified=bool(data.get("verified", True)),
         verification_reason=str(data.get("verification_reason", "") or ""),
         overlap=_as_float(data.get("overlap", UNMEASURED_OVERLAP), UNMEASURED_OVERLAP),
@@ -469,6 +479,16 @@ def analysis_from_dict(data: Any) -> EmailAnalysis:
     )
 
 
+def _optional_float(value: Any) -> float | None:
+    """A number, or None when the model named no amount. Never guesses zero."""
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def _as_float(value: Any, default: float = 0.0) -> float:
     try:
         return float(value)
@@ -557,6 +577,14 @@ _EVENT_PROPERTIES: dict[str, Any] = {
     "actors": {"type": "array", "items": {"type": "string"}},
     "source": _SOURCE_REF_SCHEMA,
     "confidence": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+    "amount": {
+        "type": ["number", "null"],
+        "description": "Numeric amount when the text names one, else null. Digits only - no currency symbol, no thousands separator.",
+    },
+    "currency": {
+        "type": "string",
+        "description": "Currency code when the text names one (EUR, CHF, USD), else an empty string.",
+    },
 }
 
 _ACTION_ITEM_PROPERTIES: dict[str, Any] = {

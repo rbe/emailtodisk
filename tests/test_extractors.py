@@ -723,3 +723,64 @@ def test_extraction_result_provenance_defaults():
     assert result.ok and not result.used_ocr and result.page_count is None
     assert not ExtractionResult.success("   ", "pdf").ok
     assert not ExtractionResult.failure("pdf", "nope").ok
+
+
+# ---------------------------------------------------------------------------
+# PDF comment annotations
+# ---------------------------------------------------------------------------
+#
+# Comments live in annotation objects, not the content stream, so neither the
+# text layer nor OCR can see them. Measured on real correspondence: one
+# document carried 878 characters of comments that never reached the model.
+
+
+def _pdf_with_annotation(body: str, comment: str, author: str = "Reviewer") -> bytes:
+    """A one-page PDF whose single page carries a text annotation."""
+    from tests.fixtures.documents import make_pdf
+
+    base = make_pdf([body])
+    # Splice a /Annots array with one /Text annotation into the page object.
+    annot = (
+        f"<< /Type /Annot /Subtype /Text /Rect [10 10 30 30] "
+        f"/T ({author}) /Contents ({comment}) >>"
+    ).encode("latin-1")
+    marker = b"/Type /Page "
+    assert marker in base
+    # Append the annotation as a new object and reference it from the page.
+    obj_num = base.count(b" obj\n") + 1
+    with_ref = base.replace(marker, f"/Type /Page /Annots [{obj_num} 0 R] ".encode(), 1)
+    tail = f"\n{obj_num} 0 obj\n".encode() + annot + b"\nendobj\n"
+    return with_ref.replace(b"xref\n", tail + b"xref\n", 1)
+
+
+def test_pdf_comments_are_recovered_and_labelled(tmp_path):
+    from email_to_disk.extractors.pdf import COMMENTS_HEADING, _annotation_texts
+
+    pdf = tmp_path / "reviewed.pdf"
+    pdf.write_bytes(_pdf_with_annotation("Body text of the letter.", "Frist beachten!"))
+
+    found = _annotation_texts(pdf)
+
+    assert any("Frist beachten!" in t for t in found), found
+    assert any("Reviewer" in t for t in found)
+    assert COMMENTS_HEADING.startswith("<!--")
+
+
+def test_a_pdf_without_annotations_is_unchanged(tmp_path):
+    from tests.fixtures.documents import make_text_pdf
+    from email_to_disk.extractors.pdf import _with_comments
+
+    pdf = tmp_path / "plain.pdf"
+    pdf.write_bytes(make_text_pdf("Just body text."))
+
+    assert _with_comments("Just body text.", pdf) == "Just body text."
+
+
+def test_unreadable_annotations_never_break_extraction(tmp_path):
+    from email_to_disk.extractors.pdf import _with_comments
+
+    broken = tmp_path / "broken.pdf"
+    broken.write_bytes(b"%PDF-1.4\ntruncated")
+
+    # The page text still matters even when the annotations cannot be read.
+    assert _with_comments("recovered page text", broken) == "recovered page text"

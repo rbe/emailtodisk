@@ -196,6 +196,8 @@ def test_the_model_facing_schema_still_validates_a_well_formed_extraction():
                 "actors": ["Anna"],
                 "source": {"file": BODY, "quote": "Eingang bestaetigt"},
                 "confidence": 0.9,
+                "amount": None,
+                "currency": "",
             }
         ],
         "action_items": [
@@ -849,3 +851,52 @@ def test_schema_2_file_migrates_with_provisional_overlaps(tmp_path: Path):
     assert migrated.schema_version == SCHEMA_VERSION
     assert migrated.events[0].overlap == UNMEASURED_OVERLAP   # unmeasured, conservative
     assert migrated.action_items[0].overlap == 1.0            # it verified, so it was found
+
+
+# ---------------------------------------------------------------------------
+# Schema 4: a payment carries a number, not just a sentence
+# ---------------------------------------------------------------------------
+
+
+def test_amount_and_currency_round_trip():
+    paid = Event(
+        date="2024-02-01", precision="day", kind=EventKind.PAYMENT, subtype="",
+        description="Rechnung beglichen", actors=(),
+        source=SourceRef(file=BODY, quote="1.250,00 EUR"), confidence=0.9,
+        amount=1250.0, currency="EUR",
+    )
+    analysis = make_analysis(events=(paid,), action_items=())
+    assert analysis_from_dict(analysis_to_dict(analysis)) == analysis
+
+
+def test_a_missing_amount_stays_none_and_is_never_guessed_as_zero():
+    """None means 'the text named no figure'. Zero would be a claim about money."""
+    for value in (None, "", "not a number", [], {}):
+        payload = analysis_to_dict(make_analysis())
+        payload["events"][0]["amount"] = value
+        assert analysis_from_dict(payload).events[0].amount is None
+
+
+def test_the_model_is_asked_for_the_amount():
+    props = EXTRACTION_JSON_SCHEMA["properties"]["events"]["items"]["properties"]
+    assert props["amount"]["type"] == ["number", "null"]
+    assert "currency" in props
+    assert "amount: digits" not in SYSTEM_PROMPT  # not a literal instruction leak
+    assert "'amount'" in SYSTEM_PROMPT and "'currency'" in SYSTEM_PROMPT
+
+
+def test_schema_3_file_migrates_without_inventing_an_amount(tmp_path: Path):
+    payload = analysis_to_dict(make_analysis())
+    payload["schema_version"] = 3
+    for record in payload["events"]:
+        del record["amount"]
+        del record["currency"]
+    payload["events"][0]["description"] = "Zahlung von 1.250,00 EUR"
+    (tmp_path / "analysis.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    migrated = store.load(tmp_path)
+
+    # The number is right there in the description; scraping it out would be a
+    # guess, and a guessed figure is worse than an absent one.
+    assert migrated.events[0].amount is None
+    assert migrated.schema_version == SCHEMA_VERSION

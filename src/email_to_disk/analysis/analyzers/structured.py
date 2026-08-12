@@ -86,12 +86,15 @@ SYSTEM_PROMPT = (
     "description. The fixed values, and what each one means ('other' is the last "
     "resort, only for what none of the rest describes):\n"
     f"{_KIND_VOCABULARY}\n"
-    "5. Do not report the transmission of the text you were given as an event. "
+    "5. On a 'payment' event, put the figure in 'amount' as digits only and the "
+    "code in 'currency': a text saying 1.250,00 EUR is amount 1250.00, currency "
+    "EUR. Leave 'amount' null when the text names no figure - never estimate one.\n"
+    "6. Do not report the transmission of the text you were given as an event. "
     "That it was sent, received, forwarded or filed is not a fact extracted from "
     "it - the record of that already exists. Report what the text says happened.\n"
-    "6. Give a partial date ('2024-07', '2024') with the matching 'precision' rather "
+    "7. Give a partial date ('2024-07', '2024') with the matching 'precision' rather "
     "than inventing a day.\n"
-    "7. Reply with JSON only."
+    "8. Reply with JSON only."
 )
 
 

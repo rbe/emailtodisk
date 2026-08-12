@@ -874,3 +874,28 @@ def test_kept_unverified_records_are_stored_flagged(
     assert stored.events[0].verified is False
     assert stored.events[0].kind is EventKind.OTHER
     assert stored.events[0].subtype == "geruecht"
+
+
+# ---------------------------------------------------------------------------
+# --redo-before: resuming an interrupted --force run
+# ---------------------------------------------------------------------------
+
+
+def test_redo_before_treats_an_older_analysis_as_absent():
+    from email_to_disk.analysis.pipeline import _is_stale
+    from email_to_disk.analysis.schema import EmailAnalysis, SCHEMA_VERSION
+
+    def at(ts: str) -> EmailAnalysis:
+        return EmailAnalysis(
+            schema_version=SCHEMA_VERSION, message_uid="1", sent_at="x", subject="s",
+            language="de", participants=(), gist="g", events=(), action_items=(),
+            model="m", generated_at=ts,
+        )
+
+    cutoff = "2026-08-10T17:01"
+    assert _is_stale(at("2026-08-10T12:00"), cutoff) is True
+    assert _is_stale(at("2026-08-11T09:00"), cutoff) is False
+    # No timestamp: cannot vouch for itself, so it is redone.
+    assert _is_stale(at(""), cutoff) is True
+    # No cutoff: nothing is stale, and the flag costs nothing when unused.
+    assert _is_stale(at("2026-08-10T12:00"), None) is False
