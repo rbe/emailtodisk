@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 import email
 from email.message import Message
+import email.policy
 import imaplib
 import json
 import mimetypes
@@ -41,6 +42,20 @@ from email_to_disk.storage import (
     ExportState,
     MailboxStorage,
 )
+
+# Every message is parsed with this policy, never the ``email`` package's
+# default (Compat32). The difference that matters is RFC 2231 parameter
+# handling: a filename sent as raw 8-bit bytes - common from older and
+# misconfigured clients - reaches Compat32 already mangled to U+FFFD, and
+# U+FFFD is lossy, so by the time ``get_filename()`` returns there is nothing
+# left to repair. ``policy.default`` decodes those bytes and returns the real
+# name, which is what ``SourceRef.file`` ends up citing.
+#
+# Verified not to be a stricter-parser trade: neither policy raises on any of
+# the malformed shapes this pipeline must survive (no headers, unterminated
+# boundary, unknown charset, null bytes, empty input), and subjects, dates,
+# addresses and decoded payloads come back identical under both.
+MESSAGE_POLICY = email.policy.default
 
 _UIDVALIDITY_PATTERN = re.compile(rb"UIDVALIDITY\s+(\d+)", re.IGNORECASE)
 
@@ -535,8 +550,20 @@ def extract_body_and_attachments(msg: Message, target_dir: Path) -> ExtractionRe
 
 
 def _strip_id_brackets(value: str) -> str:
-    """Normalise one message identifier: trim whitespace and its "<" "/" ">"."""
-    return value.strip().strip("<>").strip()
+    """Normalise one message identifier: trim whitespace, its "<" ">", and U+FFFD.
+
+    A message identifier is opaque - its only job is to equal another one - so
+    a replacement character in it carries no information and is dropped rather
+    than kept. Undecodable bytes in a Message-ID are dropped by Compat32 and
+    turned into U+FFFD by ``policy.default``; stripping them here means the id
+    is the same either way, and that In-Reply-To and References are normalised
+    identically to Message-ID, which is what makes threading match at all.
+
+    This cannot merge two ids that were distinct in readable text: only the
+    unreadable bytes go. Two ids differing *solely* in undecodable bytes do
+    collapse together, but they collapsed under Compat32's dropping too.
+    """
+    return value.strip().strip("<>").replace("�", "").strip()
 
 
 def parse_message_ids(header_value: str | None) -> list[str]:
@@ -678,7 +705,7 @@ def process_single_email(
         print(f"Skipping UID {uid}: server returned an empty payload.")
         return None
 
-    msg = email.message_from_bytes(raw_email)
+    msg = email.message_from_bytes(raw_email, policy=MESSAGE_POLICY)
 
     header_date = EmailTools.parse_header_date(msg)
     date_synthesised = header_date is None
@@ -921,7 +948,7 @@ def backfill_threading_headers(storage: MailboxStorage) -> BackfillStats:
             stats.unreadable += 1
             continue
 
-        threading = extract_threading_headers(email.message_from_bytes(raw))
+        threading = extract_threading_headers(email.message_from_bytes(raw, policy=MESSAGE_POLICY))
         metadata["message_id"] = threading.message_id
         metadata["in_reply_to"] = threading.in_reply_to
         metadata["references"] = threading.references

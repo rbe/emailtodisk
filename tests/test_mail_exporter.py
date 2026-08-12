@@ -1106,3 +1106,44 @@ def test_a_genuine_alternative_pair_still_keeps_the_plain_rendering(tmp_path):
 
     assert result.body_from_html is False
     assert (target / "message_body.txt").read_text(encoding="utf-8").count("84.500 EUR") == 1
+
+
+def test_raw_8bit_attachment_filename_survives_export(tmp_path, fake_imap):
+    """Bug 8: a filename sent as raw 8-bit bytes rather than as an RFC 2047
+    encoded word reached the default Compat32 policy already mangled to U+FFFD.
+    U+FFFD is lossy, so nothing downstream could repair it - and the name is
+    what SourceRef.file cites, so an extracted fact pointed at a file whose
+    name did not exist."""
+    fake_imap.messages = {
+        6: (
+            b"Subject: Anhang\r\n"
+            b"From: a@example.invalid\r\n"
+            b"Date: " + DATE.encode() + b"\r\n"
+            b'Content-Type: multipart/mixed; boundary="X"\r\n'
+            b"MIME-Version: 1.0\r\n"
+            b"\r\n--X\r\n"
+            b"Content-Type: text/plain\r\n\r\nHallo\r\n"
+            b"--X\r\n"
+            b"Content-Type: application/pdf\r\n"
+            b'Content-Disposition: attachment; filename="R\xc3\xa9sum\xc3\xa9.pdf"\r\n'
+            b"\r\n%PDF-1.4\r\n--X--\r\n"
+        )
+    }
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    directories = exported_dirs(settings.output_dir)
+    assert len(directories) == 1
+    names = {p.name for p in directories[0].iterdir()}
+    assert "Résumé.pdf" in names
+    assert not any("�" in name for name in names)
+
+
+def test_malformed_message_id_normalises_the_same_under_either_policy(tmp_path):
+    """The identifier is opaque, so undecodable bytes carry no information and
+    must not survive normalisation - however the parser represented them."""
+    from email_to_disk.mail_exporter import parse_message_id
+
+    assert parse_message_id("<abc��@example.invalid>") == "abc@example.invalid"
+    assert parse_message_id("<abc@example.invalid>") == "abc@example.invalid"
