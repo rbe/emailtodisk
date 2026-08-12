@@ -28,6 +28,7 @@ from email_to_disk.analysis.schema import (
     VerificationGrade,
     _assert_schemas_in_sync,
     grade_for,
+    precision_for,
     analysis_from_dict,
     analysis_to_dict,
     validate_against_schema,
@@ -900,3 +901,75 @@ def test_schema_3_file_migrates_without_inventing_an_amount(tmp_path: Path):
     # guess, and a guessed figure is worse than an absent one.
     assert migrated.events[0].amount is None
     assert migrated.schema_version == SCHEMA_VERSION
+
+
+# ---------------------------------------------------------------------------
+# Precision must agree with the date it describes (bug 37)
+# ---------------------------------------------------------------------------
+
+
+def test_precision_for_derives_from_the_date_string():
+    assert precision_for("2024-07-15") == "day"
+    assert precision_for("2024-07-15T09:30") == "day"
+    assert precision_for("2024-07") == "month"
+    assert precision_for("2024") == "year"
+
+
+def test_precision_for_refuses_to_invent_precision():
+    """An unreadable or absent date has no precision to derive."""
+    assert precision_for("15.07.2024") == "unknown"   # ambiguous, refused by design
+    assert precision_for("2024-02-30") == "unknown"   # not a real day
+    assert precision_for("") == "unknown"
+    assert precision_for(None) == "unknown"
+
+
+def _event_with(date: str, precision: str) -> Event:
+    return Event(
+        date=date,
+        precision=precision,
+        kind=EventKind.APPOINTMENT,
+        subtype="",
+        description="Besprechung",
+        actors=(),
+        source=SourceRef(file=BODY, quote="die Besprechung"),
+        confidence=0.9,
+    )
+
+
+def test_verification_downgrades_a_precision_the_date_cannot_support():
+    """Bug 37: precision and date are two separate model-authored fields and
+    nothing cross-checked them, so a record could claim a day that its own date
+    never named."""
+    analysis = make_analysis(events=(_event_with("2024-07", "day"),))
+    checked = verify_analysis(analysis, {BODY: "die Besprechung ist bestaetigt"})
+    assert checked.events[0].precision == "month"
+    assert checked.events[0].date == "2024-07"   # the date itself is never rewritten
+
+
+def test_verification_upgrades_a_precision_that_discards_a_known_day():
+    analysis = make_analysis(events=(_event_with("2024-07-15", "year"),))
+    checked = verify_analysis(analysis, {BODY: "die Besprechung ist bestaetigt"})
+    assert checked.events[0].precision == "day"
+
+
+def test_unreadable_date_yields_unknown_precision_not_an_invented_one():
+    analysis = make_analysis(events=(_event_with("naechsten Dienstag", "day"),))
+    checked = verify_analysis(analysis, {BODY: "die Besprechung ist bestaetigt"})
+    assert checked.events[0].precision == "unknown"
+
+
+def test_agreeing_precision_is_left_exactly_as_it_was():
+    analysis = make_analysis(events=(_event_with("2024-07-15", "day"),))
+    checked = verify_analysis(analysis, {BODY: "die Besprechung ist bestaetigt"})
+    assert checked.events[0].precision == "day"
+
+
+def test_precision_correction_does_not_disturb_verification():
+    """Correcting precision must not change whether a record is verified: the
+    event's quote is present, so it verifies, and its overlap is untouched."""
+    analysis = make_analysis(events=(_event_with("2024-07", "day"),), action_items=())
+    checked = verify_analysis(analysis, {BODY: "die Besprechung ist bestaetigt"})
+    assert checked.events[0].precision == "month"
+    assert checked.events[0].verified is True
+    assert checked.events[0].overlap == 1.0
+    assert (checked.verification.total, checked.verification.verified) == (1, 1)

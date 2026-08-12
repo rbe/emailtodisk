@@ -47,10 +47,96 @@ rather than accepted in silence.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields, is_dataclass
+import datetime
 from enum import Enum
+import re
 from typing import Any
 
 SCHEMA_VERSION = 4
+
+# Only unambiguous ISO 8601 (or a leading-truncated prefix of it - "2024",
+# "2024-07") is accepted. A German "15.07.2024" is readable to a human but
+# "03/04/2024" is not readable to anyone - day-month or month-day is a coin
+# flip - and neither a sort key nor a precision claim is the place to gamble,
+# so the whole class is refused rather than the safe half of it guessed at.
+#
+# This lives in the schema module rather than in render.py because it describes
+# what ``Event.date`` may contain, which is a property of the data. Both the
+# renderer (for sort order) and verification (for checking ``precision`` against
+# ``date``) read it from here, so there is exactly one date parser.
+_ISO_DATE = re.compile(
+    r"""
+    (?P<year>\d{4})
+    (?: - (?P<month>\d{2})
+        (?: - (?P<day>\d{2})
+            (?: [Tt ] (?P<hour>\d{2})
+                (?: : (?P<minute>\d{2}) (?: : (?P<second>\d{2}) (?: \.\d+ )? )? )?
+                (?: [Zz] | [+-] \d{2} :? \d{2} )?
+            )?
+        )?
+    )?
+    """,
+    re.VERBOSE,
+)
+
+
+def parse_date(value: str | None) -> tuple[int, int, int, int] | None:
+    """``(year, month, day, seconds-into-day)`` for a readable date, else ``None``.
+
+    Absent components are 0, so a partial date sorts to the *start* of the
+    period it names: ``2024`` < ``2024-07`` < ``2024-07-15`` < ``2024-07-15T09:30``.
+    That ordering is derived from the string itself and not from ``Event.precision``,
+    which is a separate model-authored field and can disagree with the date it
+    describes; the string is also what the timeline prints as its date heading,
+    and heading order must not contradict heading text.
+
+    A datetime's offset is parsed but deliberately not applied: the entry is
+    filed under the calendar date the model wrote, which is the date the reader
+    sees. Time-of-day breaks ties within a day.
+    """
+    if value is None:
+        return None
+    match = _ISO_DATE.fullmatch(str(value).strip())
+    if match is None:
+        return None
+    year = int(match["year"])
+    month = int(match["month"] or 0)
+    day = int(match["day"] or 0)
+    hour = int(match["hour"] or 0)
+    minute = int(match["minute"] or 0)
+    second = int(match["second"] or 0)
+    if year < 1 or (month and not 1 <= month <= 12):
+        return None
+    if day:
+        try:
+            datetime.date(year, month, day)  # rejects 2024-02-30 and friends
+        except ValueError:
+            return None
+    if hour > 23 or minute > 59 or second > 60:  # 60: leap second
+        return None
+    return (year, month, day, hour * 3600 + minute * 60 + second)
+
+
+def precision_for(date: str | None) -> str:
+    """The precision a date string actually has, derived from the string itself.
+
+    ``DatePrecision.coerce`` only checks that the model's ``precision`` is one
+    of the four enum members, never that it agrees with ``date`` - so nothing
+    stopped a stored record claiming ``date="2024-07"`` with ``precision="day"``.
+    This is the second opinion that makes the disagreement detectable.
+
+    An unreadable or missing date has no precision to derive, which is exactly
+    what ``unknown`` means.
+    """
+    parsed = parse_date(date)
+    if parsed is None:
+        return DatePrecision.UNKNOWN.value
+    _, month, day, _ = parsed
+    if day:
+        return DatePrecision.DAY.value
+    if month:
+        return DatePrecision.MONTH.value
+    return DatePrecision.YEAR.value
 
 
 class EventKind(str, Enum):

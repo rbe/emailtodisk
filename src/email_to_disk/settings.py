@@ -212,6 +212,21 @@ class AnalysisSettings:
     """
 
     strategy: str = "structured"
+    # EVENTS ONLY. ``ActionItem`` has no confidence field, so this setting
+    # cannot filter action items and silently does not try.
+    #
+    # That asymmetry is deliberate rather than an oversight waiting for a
+    # matching field. ``confidence`` is the model's own opinion of its own
+    # output - precisely the kind of claim this pipeline is built to distrust -
+    # whereas ``overlap`` is a measured quantity: how much of a cited quote is
+    # actually present in the file it cites. ``overlap`` already exists on
+    # *both* record types, so action items are not in fact unfilterable; they
+    # are filterable by the better of the two signals. Adding ``confidence`` to
+    # ``ActionItem`` would spend a schema version, and a slice of every
+    # extraction prompt, to extend the weaker one.
+    #
+    # Left at 0.0 (inert) for the same reason: prefer ``near_miss_threshold``,
+    # which cuts on measurement and costs only a re-render to change.
     min_confidence: float = 0.0
     drop_unverified: bool = True
     # 1.0 disables the fuzzy fallback, leaving exact-after-normalisation only.

@@ -21,7 +21,6 @@ assigned a position in the chronology the model never claimed.
 
 from __future__ import annotations
 
-import datetime
 import re
 from collections.abc import Iterable, Sequence
 
@@ -32,6 +31,7 @@ from email_to_disk.analysis.schema import (
     EventKind,
     VerificationGrade,
     grade_for,
+    parse_date,
 )
 from email_to_disk.settings import AnalysisSettings
 
@@ -51,66 +51,13 @@ UNREADABLE_DATE_MARKER = "⚠️ date not recognised"
 # Dates
 # ---------------------------------------------------------------------------
 
-# Strict ISO 8601: YYYY[-MM[-DD[(T| )hh[:mm[:ss[.frac]]][zone]]]]. Nothing else
-# is accepted. A German "15.07.2024" is readable to a human but "03/04/2024" is
-# not readable to anyone - day-month or month-day is a coin flip - and a sort
-# key is the wrong place to gamble, so the whole class is refused rather than
-# the safe half of it guessed at.
-_ISO_DATE = re.compile(
-    r"""
-    (?P<year>\d{4})
-    (?: - (?P<month>\d{2})
-        (?: - (?P<day>\d{2})
-            (?: [Tt ] (?P<hour>\d{2})
-                (?: : (?P<minute>\d{2}) (?: : (?P<second>\d{2}) (?: \.\d+ )? )? )?
-                (?: [Zz] | [+-] \d{2} :? \d{2} )?
-            )?
-        )?
-    )?
-    """,
-    re.VERBOSE,
-)
+# ``parse_date`` and the strict-ISO rule behind it live in ``schema.py``: what a
+# date string may contain is a property of the data, not of this renderer, and
+# verification needs the same answer to check ``precision`` against ``date``.
 
 # Sorts after every real date: 99 is not a month, so no readable date can reach
 # it, not even year 9999.
 _UNDATED_KEY = (9999, 99, 99, 999999)
-
-
-def parse_date(value: str | None) -> tuple[int, int, int, int] | None:
-    """``(year, month, day, seconds-into-day)`` for a readable date, else ``None``.
-
-    Absent components are 0, so a partial date sorts to the *start* of the
-    period it names: ``2024`` < ``2024-07`` < ``2024-07-15`` < ``2024-07-15T09:30``.
-    That ordering is derived from the string itself and not from ``Event.precision``,
-    which is a separate model-authored field and can disagree with the date it
-    describes; the string is also what the timeline prints as its date heading,
-    and heading order must not contradict heading text.
-
-    A datetime's offset is parsed but deliberately not applied: the entry is
-    filed under the calendar date the model wrote, which is the date the reader
-    sees. Time-of-day breaks ties within a day.
-    """
-    if value is None:
-        return None
-    match = _ISO_DATE.fullmatch(str(value).strip())
-    if match is None:
-        return None
-    year = int(match["year"])
-    month = int(match["month"] or 0)
-    day = int(match["day"] or 0)
-    hour = int(match["hour"] or 0)
-    minute = int(match["minute"] or 0)
-    second = int(match["second"] or 0)
-    if year < 1 or (month and not 1 <= month <= 12):
-        return None
-    if day:
-        try:
-            datetime.date(year, month, day)  # rejects 2024-02-30 and friends
-        except ValueError:
-            return None
-    if hour > 23 or minute > 59 or second > 60:  # 60: leap second
-        return None
-    return (year, month, day, hour * 3600 + minute * 60 + second)
 
 
 def _date_sort_key(date: str | None) -> tuple[int, ...]:

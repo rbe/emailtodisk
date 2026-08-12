@@ -57,6 +57,7 @@ from email_to_disk.analysis.schema import (
     Event,
     SourceRef,
     VerificationSummary,
+    precision_for,
 )
 
 _WHITESPACE_RE = re.compile(r"\s+")
@@ -301,6 +302,7 @@ def verify_analysis(
 
     for event in analysis.events:
         total += 1
+        event = _with_corrected_precision(event)
         ok, reason = _check(event.source.file, event.source.quote, sources, fuzzy_threshold, missing)
         if ok and event.confidence < min_confidence:
             ok, reason = False, "confidence"
@@ -341,6 +343,31 @@ def verify_analysis(
         action_items=tuple(checked_items),
         verification=summary,
     )
+
+
+def _with_corrected_precision(event: Event) -> Event:
+    """Replace a ``precision`` that its own ``date`` does not support.
+
+    ``precision`` and ``date`` are two separate model-authored fields, and
+    ``DatePrecision.coerce`` only ever checked that ``precision`` is one of the
+    four enum members - never that it agrees with the date beside it. So a
+    stored record could claim ``date="2024-07"`` with ``precision="day"``, an
+    invented day that no text supports, or ``date="2024-07-15"`` with
+    ``precision="year"``, which throws away a day the model did read.
+
+    The date string is the better witness of the two: it is what the renderer
+    sorts by and prints, and it is what a reader sees. So precision is derived
+    from it rather than trusted alongside it. This is the same move verification
+    makes everywhere else - prefer the checkable artifact to the model's claim
+    about it - applied to a field that had been exempt from it.
+
+    Downgrading here cannot invent precision: an unreadable or absent date
+    yields ``unknown``.
+    """
+    derived = precision_for(event.date)
+    if derived == event.precision:
+        return event
+    return replace(event, precision=derived)
 
 
 def _overlap_for(source: SourceRef, sources: dict[str, str]) -> float:
