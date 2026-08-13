@@ -19,11 +19,13 @@ from .factory import (
     create_provider,
 )
 from .ollama import OllamaProvider, is_loopback_host
+from .omlx import OMLXProvider
 from .openai_provider import OpenAIProvider
 
 __all__ = [
     "BaseLLMProvider",
     "OllamaProvider",
+    "OMLXProvider",
     "OpenAIProvider",
     "create_provider",
     "is_loopback_host",

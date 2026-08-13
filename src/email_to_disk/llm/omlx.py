@@ -1,0 +1,307 @@
+"""Provider for a local OpenAI-compatible server (oMLX / MLX on Apple silicon).
+
+Why this is a separate class rather than a setting on ``OpenAIProvider``. That
+class is ``is_local = False`` and carries no base URL: it exists to talk to
+api.openai.com. Bending it toward localhost would mean the one guard that keeps
+correspondence on this machine - ``create_provider``'s locality gate - had to be
+switched off to reach a server that is *more* local than Ollama. Pointing a
+mailbox at oMLX would then have required ``allow_remote_providers=true``, which
+is precisely the flag that also permits a hosted API. The gate stays on; this
+class satisfies it honestly, by host.
+
+So locality is decided the same way Ollama decides it: ``is_local_for`` returns
+whether the configured host is a loopback address. A misconfigured host still
+fails closed, and nothing about that check is weakened by this file existing.
+
+The API key is read from the environment or the Keychain and never from
+config.json. A local server's key is usually a placeholder, but "usually" is not
+a reason to teach the project to keep credentials in a file that gets copied,
+diffed and pasted into bug reports.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+from typing import TYPE_CHECKING
+
+from .base import BaseLLMProvider
+from .ollama import Completion, ResponseTruncated, _backoff_delay, is_loopback_host
+
+if TYPE_CHECKING:
+    from email_to_disk.settings import LLMSettings
+
+_RETRYABLE_HTTP_STATUSES = range(500, 600)
+
+#: Environment variable holding the key, checked before the Keychain.
+API_KEY_ENV = "EMAIL_TO_DISK_LLM_API_KEY"
+#: Keychain account under the project's existing service name.
+KEYCHAIN_ACCOUNT = "llm-api-key"
+
+
+class _SchemaFormatUnsupported(Exception):
+    """The server rejected a response_format it does not implement."""
+
+
+def _error_body(e: urllib.error.HTTPError) -> str:
+    try:
+        raw = e.read().decode("utf-8", errors="ignore")
+    except Exception:
+        return str(e)
+    try:
+        payload = json.loads(raw)
+    except Exception:
+        return raw or str(e)
+    error = payload.get("error")
+    if isinstance(error, dict):
+        return str(error.get("message") or raw)
+    return str(error or raw)
+
+
+def resolve_api_key() -> str:
+    """Environment first, then Keychain. Empty string when neither has one."""
+    from_env = os.environ.get(API_KEY_ENV, "").strip()
+    if from_env:
+        return from_env
+    try:
+        from email_to_disk.secrets import SERVICE_NAME, KeychainSecretProvider
+
+        stored = KeychainSecretProvider().get(SERVICE_NAME, KEYCHAIN_ACCOUNT)
+    except Exception:
+        return ""
+    return (stored or "").strip()
+
+
+class OMLXProvider(BaseLLMProvider):
+    """OpenAI chat-completions protocol against a local server."""
+
+    # False at class level so the default is untrusted; is_local_for decides.
+    is_local = False
+
+    def __init__(
+        self,
+        model: str = "Qwen3.5-9B-8bit",
+        host: str = "http://localhost:8000/v1",
+        timeout: int = 600,
+        max_retries: int = 3,
+        temperature: float = 0.0,
+        top_p: float = 1.0,
+        seed: int | None = 0,
+        num_predict: int = 4096,
+        api_key: str = "",
+    ):
+        self.model = model
+        self.host = host.rstrip("/")
+        self.timeout = timeout
+        self.max_retries = max_retries
+        self.temperature = temperature
+        self.top_p = top_p
+        self.seed = seed
+        self.num_predict = num_predict
+        self.api_key = api_key or resolve_api_key()
+        self._send_schema = True
+
+    @classmethod
+    def is_local_for(cls, settings: "LLMSettings") -> bool:
+        return is_loopback_host(settings.host)
+
+    @classmethod
+    def from_settings(cls, settings: "LLMSettings") -> "OMLXProvider":
+        return cls(
+            model=settings.model,
+            host=settings.host,
+            timeout=settings.timeout,
+            max_retries=settings.max_retries,
+            temperature=settings.temperature,
+            top_p=settings.top_p,
+            seed=settings.seed,
+            num_predict=settings.num_predict,
+        )
+
+    # -- public interface ---------------------------------------------------
+
+    def generate(self, prompt: str, system_prompt: str = "") -> str:
+        return self._call(prompt, system_prompt, response_format=None).text
+
+    def generate_structured(
+        self, prompt: str, system_prompt: str = "", schema: dict | None = None
+    ) -> dict:
+        schema = schema or {}
+
+        if schema and self._send_schema:
+            spec = {
+                "type": "json_schema",
+                "json_schema": {"name": "extraction", "strict": True, "schema": schema},
+            }
+            try:
+                done = self._call(prompt, system_prompt, response_format=spec)
+                self._refuse_if_truncated(done)
+                return json.loads(done.text)
+            except _SchemaFormatUnsupported:
+                # Remembered for the session: the server will keep rejecting it,
+                # and re-learning that on every chunk costs a request each time.
+                self._send_schema = False
+                print("   server does not support json_schema, falling back to JSON mode")
+            except json.JSONDecodeError as e:
+                print(f"   schema-constrained output did not parse ({e}), retrying in JSON mode")
+
+        try:
+            done = self._call(
+                prompt, system_prompt, response_format={"type": "json_object"}
+            )
+            self._refuse_if_truncated(done)
+            return json.loads(done.text)
+        except _SchemaFormatUnsupported:
+            print("   JSON mode rejected too, retrying free-form")
+        except json.JSONDecodeError as e:
+            print(f"   JSON mode did not parse either ({e}), retrying free-form")
+
+        from .ollama import _lenient_json_parse
+
+        done = self._call(prompt, system_prompt, response_format=None)
+        self._refuse_if_truncated(done)
+        return _lenient_json_parse(done.text)
+
+    def generate_explained(self, prompt: str, system_prompt: str = "") -> Completion:
+        """Unconstrained, for the --explain diagnostic. See analysis/explain.py."""
+        return self._call(prompt, system_prompt, response_format=None)
+
+    def check_health(self) -> None:
+        url = f"{self.host}/models"
+        try:
+            with urllib.request.urlopen(
+                self._request(url), timeout=min(self.timeout, 10)
+            ) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                raise RuntimeError(
+                    f"{self.host} rejected the API key ({e.code}).\n"
+                    f"Set it with:  export {API_KEY_ENV}=...\n"
+                    f"or store it in the Keychain under service 'email-to-disk', "
+                    f"account '{KEYCHAIN_ACCOUNT}'."
+                ) from e
+            raise RuntimeError(f"HTTP {e.code} from {url}: {_error_body(e)}") from e
+        except urllib.error.URLError as e:
+            raise RuntimeError(
+                f"Failed to connect to an OpenAI-compatible server at {self.host}.\n"
+                f"Is oMLX running? Error: {e}"
+            ) from e
+        except (json.JSONDecodeError, OSError) as e:
+            raise RuntimeError(f"Unexpected response from {url}: {e}") from e
+
+        available = [str(m.get("id", "")) for m in data.get("data", [])]
+        if self.model not in available:
+            raise RuntimeError(
+                f"Model '{self.model}' is not served by {self.host}.\n"
+                f"Available: {', '.join(available) or '(none)'}"
+            )
+
+    # -- internals ----------------------------------------------------------
+
+    def _request(self, url: str, payload: dict | None = None) -> urllib.request.Request:
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        return urllib.request.Request(url, data=data, headers=headers)
+
+    def _call(self, prompt: str, system_prompt: str, response_format) -> Completion:
+        messages = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": prompt})
+
+        payload: dict = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": self.temperature,
+            "top_p": self.top_p,
+            "stream": False,
+        }
+        if self.num_predict:
+            payload["max_tokens"] = self.num_predict
+        if self.seed is not None:
+            payload["seed"] = self.seed
+        if response_format is not None:
+            payload["response_format"] = response_format
+
+        url = f"{self.host}/chat/completions"
+        last_exc: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                return self._post(url, payload)
+            except urllib.error.HTTPError as e:
+                body = _error_body(e)
+                if e.code == 400 and response_format is not None:
+                    raise _SchemaFormatUnsupported() from e
+                if e.code in (401, 403):
+                    raise RuntimeError(
+                        f"{self.host} rejected the API key ({e.code}): {body}"
+                    ) from e
+                if e.code == 404:
+                    raise RuntimeError(
+                        f"Model '{self.model}' not found at {self.host}: {body}"
+                    ) from e
+                if e.code not in _RETRYABLE_HTTP_STATUSES or attempt == self.max_retries:
+                    raise RuntimeError(f"HTTP {e.code} from {url}: {body}") from e
+                last_exc = e
+            except urllib.error.URLError as e:
+                if attempt == self.max_retries:
+                    raise RuntimeError(
+                        f"Failed to connect to {self.host}. Is oMLX running?\nError: {e}"
+                    ) from e
+                last_exc = e
+            except TimeoutError as e:
+                # MUST stay above `except OSError` - TimeoutError subclasses it.
+                # Not retried, for the same reason as in ollama.py: a read-phase
+                # timeout means the generation exceeded its budget, and running
+                # it again spends the same budget on the same work.
+                raise RuntimeError(
+                    f"{self.host} did not respond within {self.timeout}s. Raise "
+                    f"llm.timeout, or lower llm.num_predict."
+                ) from e
+            except OSError as e:
+                if attempt == self.max_retries:
+                    raise RuntimeError(
+                        f"Lost the connection to {self.host} (timeout={self.timeout}s).\n"
+                        f"Error: {e}"
+                    ) from e
+                last_exc = e
+
+            time.sleep(_backoff_delay(attempt))
+
+        raise RuntimeError(f"Request to {self.host} failed after {self.max_retries} retries") from last_exc
+
+    def _post(self, url: str, payload: dict) -> Completion:
+        with urllib.request.urlopen(self._request(url, payload), timeout=self.timeout) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        choices = data.get("choices") or [{}]
+        choice = choices[0] if isinstance(choices[0], dict) else {}
+        message = choice.get("message") or {}
+        usage = data.get("usage") or {}
+        return Completion(
+            text=(message.get("content") or "").strip(),
+            # Some OpenAI-compatible servers expose a thinking model's
+            # deliberation here; kept for the same reason ollama.py keeps it.
+            thinking=(message.get("reasoning_content") or "").strip(),
+            done_reason=str(choice.get("finish_reason") or ""),
+            eval_count=int(usage.get("completion_tokens") or 0),
+        )
+
+    def _refuse_if_truncated(self, completion: Completion) -> None:
+        """Same two-signal guard as ollama.py, for the same measured reason."""
+        hit_the_cap = bool(self.num_predict) and completion.eval_count >= self.num_predict
+        if completion.done_reason != "length" and not hit_the_cap:
+            return
+        raise ResponseTruncated(
+            f"{self.host} stopped at the max_tokens limit ({self.num_predict}) with "
+            f"{len(completion.text)} characters of partial JSON. Not retrying: the "
+            f"prompt and model are unchanged, so another attempt runs away the same "
+            f"way under a looser format.\n"
+            f"Lower llm.num_predict to cap the cost, or reduce the schema's maxItems "
+            f"if genuine output needs it."
+        )

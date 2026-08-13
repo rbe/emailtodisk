@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from .base import BaseLLMProvider
 from .ollama import OllamaProvider
+from .omlx import OMLXProvider
 from .openai_provider import OpenAIProvider
 
 if TYPE_CHECKING:
@@ -13,6 +14,7 @@ if TYPE_CHECKING:
 # class itself); it still goes through the local-only gate in create_provider.
 PROVIDER_REGISTRY: dict[str, type[BaseLLMProvider]] = {
     "ollama": OllamaProvider,
+    "omlx": OMLXProvider,
     "openai": OpenAIProvider,
 }
 
