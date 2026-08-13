@@ -49,11 +49,13 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     for hours and turns out to be broken twice over by this project's own changes; schema 4 adds
     PDF comments, typed payment amounts, and `--redo-before`.
 14. [`13-closing-the-tracker-and-the-absence-join.md`](13-closing-the-tracker-and-the-absence-join.md) —
-    twelve commits take the tracker down to one open entry (atomic writes, derived date
+    fourteen commits take the tracker down to one open entry (atomic writes, derived date
     precision, a generated `config.json`, 8-bit filenames), build the conversation graph and join
     it to the facts (`threads --absence`), and make re-extraction selective and concurrent —
-    with the measurement showing concurrency helps OCR by 1.8x and *hurts* text-layer work. Four
-    of its findings are about the project's own verification habits rather than its code.
+    with the measurement showing concurrency helps OCR by 1.8x and *hurts* text-layer work. It ends
+    by finding, in a production Ollama log, an unbounded output schema and a retry ladder that
+    tripled the cost of every runaway. Five of its findings are about the project's own
+    verification habits rather than its code.
 
 ## See also
 

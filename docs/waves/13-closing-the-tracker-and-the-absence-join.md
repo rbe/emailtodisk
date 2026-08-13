@@ -1,6 +1,6 @@
 # Closing the tracker, and joining the graph to the facts
 
-Twelve code commits (plus four documentation ones) that take the bug tracker down to a single open entry, build the thing all of it was for — the conversation graph, and the join between that graph and the extracted facts that makes questions about *absence* answerable — and end by making re-extraction selective and concurrent. Four of the findings along the way are about this project's own verification habits rather than about its code — including the discovery that the "confirm the test fails without the fix" discipline the whole log rests on was itself unsound for one class of check. Part of the development log split described in
+Fourteen code commits (plus five documentation ones) that take the bug tracker down to a single open entry, build the thing all of it was for — the conversation graph, and the join between that graph and the extracted facts that makes questions about *absence* answerable — and end by making re-extraction selective and concurrent. Five of the findings along the way are about this project's own verification habits rather than about its code — including the discovery that the "confirm the test fails without the fix" discipline the whole log rests on was itself unsound for one class of check. Part of the development log split described in
 [`docs/waves/README.md`](README.md); see that index for the full timeline.
 
 ---
@@ -351,6 +351,71 @@ It also found a bug that has nothing to do with concurrency: the driver rebuilt 
 with `path.resolve()`, and resolving a broken symlink yields the missing *target*, so the failed
 record named a file that exists nowhere — undoing [bug 11](../bugs/extraction.md)'s fix at the
 record level while discovery's half of it still worked. 798 tests.
+
+
+## A runaway, and the retry ladder that tripled it
+
+The owner's archive run was moving at four messages an hour. Three findings came
+out of the Ollama log, in increasing order of how much they cost.
+
+**The output was unbounded.** `EXTRACTION_JSON_SCHEMA`'s arrays carried no
+`maxItems`, so the compiled sampling grammar permitted an array to grow without
+limit. Nothing stopped a model that had started repeating itself until
+`num_predict` truncated the JSON — which discards the whole chunk, having spent
+the entire token budget producing it. The log caught one call decoding the full
+8192-token budget at 6.5 tokens/s: **22 minutes, for output that was thrown
+away**, against a corpus average of 2.4 events per message measured over the
+previous complete run.
+
+**The fallback ladder then ran it twice more.** `generate_structured` has three
+tiers for one failure: the server not understanding the `format` asked for. Each
+tier re-runs the entire generation. A truncated response raised
+`JSONDecodeError`, the ladder read that as "this server dislikes my schema", and
+the same prompt ran again under a *looser* format — which constrains a runaway
+less, not more. The log shows it exactly: task 296112 ran 22m10s, then task
+304314 began with a byte-identical prompt (`f_sim = 1.000, 4839/4839`). One
+chunk, three runaways, over an hour.
+
+`_post` now surfaces `done_reason`, and a `"length"` stop raises
+`ResponseTruncated` instead of climbing. The distinction is the whole fix:
+malformed-but-complete output *may* be a format the server mishandled, and
+another tier can fix it; truncated output cannot be, because the prompt and the
+model are unchanged.
+
+**And `llm.num_predict` in `config.json` was silently ignored.** `_config_layer`
+never read it, so the value sat in the file doing nothing while the run used the
+built-in default. This is the third instance in this arc of the same shape,
+after `--only` and `--as-of`: something documented as configurable that quietly
+was not.
+
+It was found by perturbing every key in the generated config and checking which
+ones survive the round trip. That check is worth more than the fix, because the
+*existing* round-trip test could not have caught it: it compares a
+defaults-derived document against the defaults, so a key that is written but
+never parsed still round-trips perfectly. The new test writes a different legal
+value for every key, and a table that must cover every generated key means the
+next setting added cannot repeat this.
+
+### What the numbers became
+
+Bounds chosen against the measured speed, because at 6.5 tokens/s bounding
+output *is* bounding wall clock — every 1000 tokens is about 2.5 minutes:
+
+| | before | after |
+|---|---|---|
+| `num_predict` | 8192 (~21 min) | 4096 (~10 min) |
+| events per extraction | unbounded | 25 (~8 min worst case) |
+| generations per truncated chunk | 3 | 1 |
+
+The bounds still sit ten times above the corpus average, so they cannot bite on
+real output.
+
+**Measured after the change: 6.4 tokens/s became 11.5–12.** More than bounding
+alone predicts, and the log explains why. Decode slows as a sequence grows —
+within the old 8192-token call, `tg` decayed from 7.53 to 6.54 as `n_decoded`
+climbed toward a ~13,000-token total. Shorter generations keep the rate near the
+top of that curve instead of sliding down it, and they produce smaller prompt-cache
+entries, which on a 16 GB machine holding a 7 GB model matters on its own.
 
 
 ## What this arc did not do

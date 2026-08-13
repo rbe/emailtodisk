@@ -169,6 +169,15 @@ the "via OCR" count in `stats` first. Analysis is excluded on purpose: a local
 model serialises generation anyway, and a second slot's KV cache buys swapping
 rather than throughput on a 16 GB machine.
 
+**Output is bounded, in the schema and in tokens.** The extraction schema caps
+its arrays (`maxItems`), and `llm.num_predict` caps the token budget under that.
+Both exist because constrained decoding bounds the *shape* of a response but not
+its length: a model that starts repeating itself will otherwise generate until
+the token budget truncates the JSON, discarding the chunk after paying for it in
+full. A response that stops at the budget is refused outright rather than
+retried under a looser format, because the prompt and model are unchanged and a
+retry runs away the same way.
+
 **Analysis emits typed records, not prose.** The model returns `Event`,
 `ActionItem`, and `Participant` records under a JSON Schema that constrains Ollama's
 sampling, so "the model wrote prose instead of JSON" stops being a failure mode.
