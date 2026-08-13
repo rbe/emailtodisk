@@ -172,6 +172,50 @@ def test_a_provider_without_a_thinking_channel_stops_immediately(
     assert not (mailbox / EXPLAIN_FILENAME).exists()
 
 
+def test_warns_when_the_token_budget_cannot_finish_inside_the_timeout(
+    mailbox, settings_for, monkeypatch, capsys
+):
+    """Raising num_predict without the timeout moves the failure from truncation
+    to timeout, and charges the full wall clock before it happens."""
+    _install(monkeypatch, ThinkingProvider())
+    settings = settings_for(mailbox, **{"llm.num_predict": 12288, "llm.timeout": 600})
+
+    explain_mailbox(settings, 1)
+
+    out = capsys.readouterr().out
+    assert "12288" in out and "600s" in out
+    assert "--timeout" in out
+
+
+def test_no_warning_when_the_budget_fits(mailbox, settings_for, monkeypatch, capsys):
+    _install(monkeypatch, ThinkingProvider())
+    settings = settings_for(mailbox, **{"llm.num_predict": 4096, "llm.timeout": 600})
+
+    explain_mailbox(settings, 1)
+
+    assert "⚠️" not in capsys.readouterr().out
+
+
+def test_progress_is_printed_before_each_chunk_not_after(
+    mailbox, settings_for, monkeypatch, capsys
+):
+    """A chunk can hold the terminal for ten minutes; silence reads as a hang."""
+    announced: list[str] = []
+
+    class Announcing(ThinkingProvider):
+        def generate_explained(self, prompt, system_prompt=""):
+            announced.append(capsys.readouterr().out)
+            return super().generate_explained(prompt, system_prompt)
+
+    _install(monkeypatch, Announcing())
+    explain_mailbox(settings_for(mailbox), 1)
+
+    assert announced, "the provider was never called"
+    assert any("asking about" in seen for seen in announced), (
+        "nothing was printed before the call that blocks"
+    )
+
+
 def test_the_report_states_what_it_does_not_observe(mailbox, settings_for, monkeypatch):
     """The grammar-off caveat must reach whoever reads the file, not just the source."""
     _install(monkeypatch, ThinkingProvider())

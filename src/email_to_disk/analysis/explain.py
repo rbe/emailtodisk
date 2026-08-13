@@ -83,7 +83,10 @@ def explain_mailbox(settings: PipelineSettings, limit: int) -> int:
     print(
         f"Explaining {len(email_dirs)} message(s) with {settings.llm.model}, thinking channel ON.\n"
         f"No analysis.json, summary or timeline will be written.\n"
+        f"Expect minutes per chunk: unconstrained reasoning is long, and every token "
+        f"of it is generated at full price.\n"
     )
+    _warn_if_budget_exceeds_timeout(settings)
 
     sections: list[str] = []
     traced = failed = 0
@@ -136,7 +139,17 @@ def _explain_one(ctx, llm, settings: PipelineSettings) -> str:
         for part_no, prompt in enumerate(prompts, 1):
             prompt_count += 1
             label = filename if len(prompts) == 1 else f"{filename} (part {part_no} of {len(prompts)})"
+            # Printed BEFORE the call, not after. A single chunk can hold the
+            # terminal for ten minutes, and a command that prints nothing for
+            # ten minutes is indistinguishable from a hung one.
+            chunk_started = datetime.now()
+            print(f"   [{chunk_started:%H:%M:%S}] asking about {label}...", flush=True)
             completion = llm.generate_explained(prompt, system_prompt=SYSTEM_PROMPT)
+            print(
+                f"   [{datetime.now():%H:%M:%S}] {len(completion.thinking)} chars of reasoning"
+                f" in {(datetime.now() - chunk_started).total_seconds():.1f}s",
+                flush=True,
+            )
             parts.append(f"### {label}\n")
             if completion.done_reason == "length":
                 # A trace cut mid-sentence is worse than useless: it invites a
@@ -152,6 +165,34 @@ def _explain_one(ctx, llm, settings: PipelineSettings) -> str:
     if prompt_count == 0:
         parts.append("_No source documents to send._\n")
     return "\n".join(parts)
+
+
+    # A conservative floor for a local 9B on consumer hardware. Being wrong low
+    # only costs a warning; being silent costs the whole generation, because a
+    # read-phase timeout is deliberately never retried.
+TOKENS_PER_SECOND_FLOOR = 10.0
+
+
+def _warn_if_budget_exceeds_timeout(settings: PipelineSettings) -> None:
+    """Say so when num_predict cannot physically finish inside llm.timeout.
+
+    Raising num_predict without raising the timeout does not buy a longer
+    answer - it moves the failure from truncation to timeout, and costs the
+    full wall clock first. Worth one line before the wait, not after it.
+    """
+    budget = settings.llm.num_predict
+    if not budget:
+        return
+    needed = budget / TOKENS_PER_SECOND_FLOOR
+    if needed <= settings.llm.timeout:
+        return
+    print(
+        f"⚠️  llm.num_predict is {budget} tokens but llm.timeout is only "
+        f"{settings.llm.timeout}s. At ~{TOKENS_PER_SECOND_FLOOR:.0f} tokens/s that "
+        f"budget needs ~{needed:.0f}s, so a long trace will time out rather than "
+        f"finish. Raise --timeout to at least {int(needed) + 60}, or lower "
+        f"--num-predict.\n"
+    )
 
 
 def _quote_block(heading: str, body: str) -> str:

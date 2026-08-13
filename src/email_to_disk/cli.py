@@ -309,6 +309,17 @@ def _add_llm_options(parser: argparse.ArgumentParser) -> None:
         ),
     )
     parser.add_argument(
+        "--timeout",
+        type=int,
+        default=None,
+        metavar="SECONDS",
+        help=(
+            "How long to wait for one generation (default: 600). Raise this whenever "
+            "you raise --num-predict: a bigger token budget the clock cannot cover just "
+            "moves the failure from truncation to timeout"
+        ),
+    )
+    parser.add_argument(
         "--seed", type=int, default=None, help="Sampling seed for reproducible runs (default: 0)"
     )
 
