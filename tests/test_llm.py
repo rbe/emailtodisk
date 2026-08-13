@@ -10,7 +10,12 @@ from email_to_disk.llm.factory import (
     UnknownProviderError,
     create_provider,
 )
-from email_to_disk.llm.ollama import OllamaProvider, _backoff_delay, is_loopback_host
+from email_to_disk.llm.ollama import (
+    OllamaProvider,
+    ResponseTruncated,
+    _backoff_delay,
+    is_loopback_host,
+)
 from email_to_disk.llm.openai_provider import OpenAIProvider
 from email_to_disk.settings import LLMSettings
 
@@ -457,3 +462,76 @@ def test_valid_bracketed_ipv6_loopback_still_recognised():
     assert is_loopback_host("localhost") is True
     assert is_loopback_host("127.0.0.1") is True
     assert is_loopback_host("example.com") is False
+
+
+class TestTruncatedResponses:
+    """A response cut off at num_predict must not climb the fallback ladder.
+
+    The ladder exists for one failure - the server not understanding the format
+    asked for - and every rung re-runs the whole generation. A truncated payload
+    raised JSONDecodeError, which read as a capability problem, so the same
+    prompt ran again under a *looser* format: more likely to run away, not less.
+    Measured on a real archive at 22 minutes per attempt, three attempts for one
+    chunk.
+    """
+
+    def test_a_truncated_structured_response_is_not_retried(self):
+        provider = _provider(max_retries=3)
+        truncated = _ok_response(
+            {"response": '{"language": "German", "events": [{"date": "2024', "done_reason": "length"}
+        )
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+                patch("email_to_disk.llm.ollama.time.sleep") as mock_sleep:
+            mock_urlopen.return_value = truncated
+            with pytest.raises(ResponseTruncated, match="num_predict"):
+                provider.generate_structured("prompt", schema={"type": "object"})
+
+        assert mock_urlopen.call_count == 1, "a truncated response must cost one generation, not three"
+        assert mock_sleep.call_count == 0
+
+    def test_the_error_names_the_cause_and_the_lever(self):
+        provider = _provider()
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response({"response": "{", "done_reason": "length"})
+            with pytest.raises(ResponseTruncated) as excinfo:
+                provider.generate_structured("prompt", schema={"type": "object"})
+
+        message = str(excinfo.value)
+        assert "repeating itself" in message
+        assert "num_predict" in message
+        assert "maxItems" in message
+
+    def test_a_complete_but_malformed_response_still_climbs_the_ladder(self):
+        """The distinction that matters: malformed-but-complete may genuinely be
+        a format the server mishandled, and a different format setting can fix
+        it. Truncated cannot be."""
+        provider = _provider()
+        malformed = _ok_response({"response": "not json at all", "done_reason": "stop"})
+        recovered = _ok_response({"response": '{"language": "German"}', "done_reason": "stop"})
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.side_effect = [malformed, recovered]
+            result = provider.generate_structured("prompt", schema={"type": "object"})
+
+        assert result == {"language": "German"}
+        assert mock_urlopen.call_count == 2
+
+    def test_prose_generation_keeps_a_truncated_answer(self):
+        """A cut-off summary is degraded but usable; a cut-off JSON document is
+        worthless. Only the structured path refuses."""
+        provider = _provider()
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response(
+                {"response": "Eine abgeschnittene Zusammenfassung", "done_reason": "length"}
+            )
+            assert provider.generate("prompt") == "Eine abgeschnittene Zusammenfassung"
+
+    def test_a_normal_completion_is_unaffected(self):
+        provider = _provider()
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response(
+                {"response": '{"language": "German"}', "done_reason": "stop"}
+            )
+            assert provider.generate_structured("p", schema={"type": "object"}) == {
+                "language": "German"
+            }
+        assert mock_urlopen.call_count == 1

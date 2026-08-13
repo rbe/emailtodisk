@@ -204,11 +204,17 @@ class LLMSettings:
     # randomness (tie-breaks, a backend that doesn't special-case temperature=0)
     # silently turning analysis.json into a moving target between runs.
     seed: int | None = 0
-    # A runaway cap, not a target. Constrained decoding bounds the *shape* of the
-    # output but not its length: a schema whose arrays have no upper bound lets a
-    # repeating model generate until the timeout, every attempt. Seen in practice
-    # on a two-page document. 0 means uncapped, which is what caused that.
-    num_predict: int = 8192
+    # A runaway cap, not a target. Constrained decoding bounds the *shape* of
+    # the output but not its length, so this is the backstop under the schema's
+    # own maxItems.
+    #
+    # 4096 rather than something larger because at the 6.5 tokens/s measured on
+    # this machine, every token here is wall clock: 4096 is about 10 minutes,
+    # 8192 was 22 - and a run that hits this cap has produced truncated JSON,
+    # so the entire time is spent on output that is thrown away. The schema's
+    # 25-event bound needs roughly 3000 tokens, so this leaves real headroom
+    # above legitimate output while cutting the worst case in half.
+    num_predict: int = 4096
 
 
 @dataclass(frozen=True)
@@ -351,7 +357,7 @@ def _default_layer() -> dict[str, Any]:
         "llm.top_p": 1.0,
         "llm.top_k": 0,
         "llm.seed": 0,
-        "llm.num_predict": 8192,
+        "llm.num_predict": 4096,
         "extraction.ocr_lang": "deu+eng",
         "extraction.workers": 1,
         "translation.source_language": "English",
@@ -467,6 +473,8 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
         layer["llm.top_k"] = llm_section["top_k"]
     if "seed" in llm_section:
         layer["llm.seed"] = llm_section["seed"]
+    if "num_predict" in llm_section:
+        layer["llm.num_predict"] = llm_section["num_predict"]
     if "ocr_lang" in extraction_section:
         layer["extraction.ocr_lang"] = extraction_section["ocr_lang"]
     if "workers" in extraction_section:

@@ -83,6 +83,22 @@ class _SchemaFormatUnsupported(Exception):
     """Raised internally when the server rejects a JSON-Schema 'format' payload."""
 
 
+class ResponseTruncated(RuntimeError):
+    """Generation stopped because it hit ``num_predict``, not because it finished.
+
+    Distinct from "the JSON did not parse" because the remedies are opposite.
+    Malformed JSON from a *complete* response can be worth another attempt with
+    a different format setting - the server may not support the one asked for.
+    A response cut off at the token limit cannot be: the prompt and the model
+    are unchanged, so a retry produces the same runaway and truncation again,
+    only with less constraint each time.
+
+    Observed costing 22 minutes per attempt on a real run before this existed,
+    three times over for one chunk, because a truncated payload raised
+    JSONDecodeError and the fallback ladder read that as a capability problem.
+    """
+
+
 class OllamaProvider(BaseLLMProvider):
     """Talks to a local Ollama server's /api/generate and /api/tags endpoints."""
 
@@ -132,14 +148,29 @@ class OllamaProvider(BaseLLMProvider):
         )
 
     def generate(self, prompt: str, system_prompt: str = "") -> str:
-        return self._call(prompt, system_prompt, format_spec=None)
+        # Prose tolerates truncation - a cut-off summary is degraded but usable,
+        # unlike a cut-off JSON document, which is worthless.
+        text, _ = self._call(prompt, system_prompt, format_spec=None)
+        return text
 
     def generate_structured(self, prompt: str, system_prompt: str = "", schema: dict | None = None) -> dict:
         schema = schema or {}
 
+        # Three tiers, for ONE failure: the server not understanding the format
+        # asked for. Each retry re-runs the whole generation, so the ladder must
+        # never be climbed for a reason a retry cannot fix.
+        #
+        # A response truncated at num_predict is exactly such a reason, and used
+        # to climb it: the cut-off JSON raised JSONDecodeError, which read as
+        # "this server dislikes my schema", so the same prompt ran again under a
+        # *looser* format - more likely to run away, not less. Measured at 22
+        # minutes per attempt on a real archive, three attempts per chunk.
+        # ResponseTruncated now stops at the first one.
+
         # 1) Best case: constrain sampling with the full JSON Schema.
         try:
-            raw = self._call(prompt, system_prompt, format_spec=schema)
+            raw, done_reason = self._call(prompt, system_prompt, format_spec=schema)
+            self._refuse_if_truncated(done_reason, len(raw))
             return json.loads(raw)
         except _SchemaFormatUnsupported:
             pass
@@ -148,14 +179,29 @@ class OllamaProvider(BaseLLMProvider):
 
         # 2) Older servers / models that choke on a full schema: loose JSON mode.
         try:
-            raw = self._call(prompt, system_prompt, format_spec="json")
+            raw, done_reason = self._call(prompt, system_prompt, format_spec="json")
+            self._refuse_if_truncated(done_reason, len(raw))
             return json.loads(raw)
         except (_SchemaFormatUnsupported, json.JSONDecodeError):
             pass
 
         # 3) Last resort: free-form generation, lenient parse (strip ```json fences).
-        raw = self._call(prompt, system_prompt, format_spec=None)
+        raw, done_reason = self._call(prompt, system_prompt, format_spec=None)
+        self._refuse_if_truncated(done_reason, len(raw))
         return _lenient_json_parse(raw)
+
+    def _refuse_if_truncated(self, done_reason: str, length: int) -> None:
+        """Stop the fallback ladder when the response was cut off, not malformed."""
+        if done_reason != "length":
+            return
+        raise ResponseTruncated(
+            f"Ollama stopped at the num_predict limit ({self.num_predict} tokens) with "
+            f"{length} characters of partial JSON, so the response is incomplete rather "
+            f"than merely unparseable. Not retrying: the prompt and model are unchanged, "
+            f"so another attempt runs away the same way under a looser format.\\n"
+            f"This usually means the model is repeating itself. Lower llm.num_predict to "
+            f"cap the cost, or reduce the schema's maxItems if genuine output needs it."
+        )
 
     def check_health(self) -> None:
         """Verify Ollama is reachable and the configured model is present.
@@ -183,7 +229,7 @@ class OllamaProvider(BaseLLMProvider):
                 f"Run 'ollama pull {self.model}' to download it."
             )
 
-    def _call(self, prompt: str, system_prompt: str, format_spec) -> str:
+    def _call(self, prompt: str, system_prompt: str, format_spec) -> tuple[str, str]:
         options = {
             "num_ctx": self.num_ctx,
             "temperature": self.temperature,
@@ -268,7 +314,8 @@ class OllamaProvider(BaseLLMProvider):
         # Unreachable in practice (loop always returns or raises), but keeps mypy/readers happy.
         raise RuntimeError(f"Ollama request failed after {self.max_retries} retries") from last_exc
 
-    def _post(self, payload: dict) -> str:
+    def _post(self, payload: dict) -> tuple[str, str]:
+        """``(text, done_reason)``. Ollama reports "length" when it hit num_predict."""
         url = f"{self.host}/api/generate"
         req = urllib.request.Request(
             url,
@@ -277,4 +324,4 @@ class OllamaProvider(BaseLLMProvider):
         )
         with urllib.request.urlopen(req, timeout=self.timeout) as response:
             res_data = json.loads(response.read().decode("utf-8"))
-            return res_data.get("response", "").strip()
+            return res_data.get("response", "").strip(), str(res_data.get("done_reason", "") or "")

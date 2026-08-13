@@ -640,3 +640,94 @@ def test_default_config_document_omits_per_run_cli_flags():
     document = default_config_document()
     for flag in ("force", "verbose", "retry_failed", "inplace", "files", "patterns"):
         assert flag not in document
+
+
+# A legal value that differs from the default, for every key the generated
+# config contains. The table is the point: a key added to _default_layer but
+# never read back by _config_layer resolves to its default, and comparing
+# defaults to defaults - which the round-trip test above does - cannot see that.
+# llm.num_predict shipped exactly that way and was silently inert in config.json.
+NON_DEFAULT_VALUES = {
+    "output_dir": "./Somewhere_Else",
+    "imap.server": "imap.example.invalid",
+    "imap.username": "someone@example.invalid",
+    "imap.folder": "Archive",
+    "imap.use_ssl": False,
+    "imap.port": 993,
+    "llm.provider": "openai",
+    "llm.model": "some-other-model",
+    "llm.host": "http://127.0.0.1:99",
+    "llm.num_ctx": 8192,
+    "llm.timeout": 900,
+    "llm.max_retries": 5,
+    "llm.allow_remote_providers": True,
+    "llm.temperature": 0.5,
+    "llm.top_p": 0.9,
+    "llm.top_k": 40,
+    "llm.seed": 11,
+    "llm.num_predict": 1234,
+    "extraction.ocr_lang": "eng",
+    "extraction.workers": 3,
+    "translation.source_language": "Dutch",
+    "translation.target_language": "Polish",
+    "analysis.strategy": "prose",
+    "analysis.min_confidence": 0.5,
+    "analysis.drop_unverified": False,
+    "analysis.fuzzy_threshold": 0.8,
+    "analysis.near_miss_threshold": 0.6,
+    "analysis.prompt_overhead_tokens": 500,
+    "analysis.response_reserve_tokens": 2048,
+    "analysis.chunk_overlap_tokens": 64,
+}
+
+
+def _flatten(settings: PipelineSettings) -> dict:
+    from dataclasses import asdict
+
+    flat = {"output_dir": str(settings.output_dir)}
+    for name, section in (
+        ("imap", settings.imap),
+        ("llm", settings.llm),
+        ("extraction", settings.extraction),
+        ("translation", settings.translation),
+        ("analysis", settings.analysis),
+    ):
+        for key, value in asdict(section).items():
+            flat[f"{name}.{key}"] = value
+    return flat
+
+
+def test_the_value_table_covers_every_generated_key():
+    """Forces this test to be updated when a setting is added, which is what
+    makes the check below a guard rather than a snapshot."""
+    document = default_config_document()
+    generated = {
+        f"{section}.{name}" if isinstance(values, dict) else section
+        for section, values in document.items()
+        for name in (values if isinstance(values, dict) else [section])
+    }
+    assert generated == set(NON_DEFAULT_VALUES)
+
+
+def test_every_setting_in_config_json_is_actually_read_back(tmp_path):
+    """The round-trip test above compares defaults to defaults, so a key that is
+    written to config.json but never parsed out of it still 'round-trips'. This
+    writes a different, legal value for every key and asserts each one arrives."""
+    document = default_config_document()
+    for section, values in document.items():
+        if isinstance(values, dict):
+            for name in values:
+                values[name] = NON_DEFAULT_VALUES[f"{section}.{name}"]
+        else:
+            document[section] = NON_DEFAULT_VALUES[section]
+
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    resolved = _flatten(PipelineSettings.resolve(config_file=path, env={}))
+
+    ignored = {
+        key: (want, resolved.get(key))
+        for key, want in NON_DEFAULT_VALUES.items()
+        if key != "output_dir" and resolved.get(key) != want
+    }
+    assert not ignored, f"written to config.json but ignored when read back: {ignored}"

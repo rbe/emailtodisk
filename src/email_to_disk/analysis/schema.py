@@ -662,15 +662,19 @@ def _kind_description() -> str:
 # ``num_predict`` truncates the JSON - which discards the whole chunk, having
 # spent the entire budget producing it.
 #
-# Measured on a real 434-message run: 6269 tokens decoded in one call at
-# 6.4 tokens/s, i.e. **16 minutes for a single extraction**, against a corpus
-# average of 2.4 events per message over the previous complete run (419
-# messages, 1025 events). The bounds below are more than an order of magnitude
-# above that average, so they cannot bite on real output; they exist to make a
-# runaway terminate in bounded time instead of burning the token budget.
-MAX_EVENTS = 40
-MAX_ACTION_ITEMS = 25
-MAX_PARTICIPANTS = 30
+# Measured on a real 434-message run: one call decoded the full 8192-token
+# num_predict budget at 6.5 tokens/s - **22 minutes**, ending in truncated JSON
+# that was worth nothing - against a corpus average of 2.4 events per message
+# over the previous complete run (419 messages, 1025 events).
+#
+# The numbers below are chosen against that measured speed, because at 6.5
+# tokens/s bounding the output *is* bounding the wall clock: every 1000 tokens
+# is about 2.5 minutes. 25 events at roughly 120 tokens each is ~3000 tokens,
+# so a worst case costs about 8 minutes instead of 22. They still sit ten times
+# above the corpus average, so they cannot bite on real output.
+MAX_EVENTS = 25
+MAX_ACTION_ITEMS = 15
+MAX_PARTICIPANTS = 20
 
 _EVENT_PROPERTIES: dict[str, Any] = {
     "date": {
