@@ -326,6 +326,16 @@ def _add_analysis_options(parser: argparse.ArgumentParser) -> None:
         help="Analysis strategy: typed records (default) or the original free prose",
     )
     parser.add_argument(
+        "--debug-payloads",
+        action="store_true",
+        default=None,
+        help=(
+            "Print one line per model request: the calling method (and which tier of "
+            "the structured fallback ladder) plus every non-content field. Message "
+            "bodies are reduced to character counts and never printed"
+        ),
+    )
+    parser.add_argument(
         "--prompt-dir",
         type=str,
         default=None,

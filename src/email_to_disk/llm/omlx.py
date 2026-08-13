@@ -29,6 +29,7 @@ import urllib.request
 from typing import TYPE_CHECKING
 
 from .base import BaseLLMProvider
+from .debug import describe_payload
 from .ollama import Completion, ResponseTruncated, _backoff_delay, is_loopback_host
 
 if TYPE_CHECKING:
@@ -92,6 +93,7 @@ class OMLXProvider(BaseLLMProvider):
         seed: int | None = 0,
         num_predict: int = 4096,
         api_key: str = "",
+        debug_payloads: bool = False,
     ):
         self.model = model
         self.host = host.rstrip("/")
@@ -102,6 +104,7 @@ class OMLXProvider(BaseLLMProvider):
         self.seed = seed
         self.num_predict = num_predict
         self.api_key = api_key or resolve_api_key()
+        self.debug_payloads = debug_payloads
         self._send_schema = True
         # oMLX has no `think` parameter and no separate reasoning field: a
         # thinking model's deliberation lands in `content`, and - measured - it
@@ -127,12 +130,13 @@ class OMLXProvider(BaseLLMProvider):
             top_p=settings.top_p,
             seed=settings.seed,
             num_predict=settings.num_predict,
+            debug_payloads=settings.debug_payloads,
         )
 
     # -- public interface ---------------------------------------------------
 
     def generate(self, prompt: str, system_prompt: str = "") -> str:
-        return self._call(prompt, system_prompt, response_format=None).text
+        return self._call(prompt, system_prompt, response_format=None, caller="generate").text
 
     def generate_structured(
         self, prompt: str, system_prompt: str = "", schema: dict | None = None
@@ -145,7 +149,10 @@ class OMLXProvider(BaseLLMProvider):
                 "json_schema": {"name": "extraction", "strict": True, "schema": schema},
             }
             try:
-                done = self._call(prompt, system_prompt, response_format=spec)
+                done = self._call(
+                    prompt, system_prompt, response_format=spec,
+                    caller="generate_structured[1/3 json_schema]",
+                )
                 self._refuse_if_truncated(done)
                 return json.loads(done.text)
             except _SchemaFormatUnsupported:
@@ -158,7 +165,8 @@ class OMLXProvider(BaseLLMProvider):
 
         try:
             done = self._call(
-                prompt, system_prompt, response_format={"type": "json_object"}
+                prompt, system_prompt, response_format={"type": "json_object"},
+                caller="generate_structured[2/3 json_object]",
             )
             self._refuse_if_truncated(done)
             return json.loads(done.text)
@@ -169,7 +177,10 @@ class OMLXProvider(BaseLLMProvider):
 
         from .ollama import _lenient_json_parse
 
-        done = self._call(prompt, system_prompt, response_format=None)
+        done = self._call(
+            prompt, system_prompt, response_format=None,
+            caller="generate_structured[3/3 free-form]",
+        )
         self._refuse_if_truncated(done)
         return _lenient_json_parse(done.text)
 
@@ -181,7 +192,10 @@ class OMLXProvider(BaseLLMProvider):
         is - a trace that files the model's thinking under "Answer" tells the
         reader the opposite of the truth.
         """
-        done = self._call(prompt, system_prompt, response_format=None, think=True)
+        done = self._call(
+            prompt, system_prompt, response_format=None, think=True,
+            caller="generate_explained",
+        )
         if done.thinking or not done.text:
             return done
         return Completion(
@@ -230,7 +244,13 @@ class OMLXProvider(BaseLLMProvider):
         return urllib.request.Request(url, data=data, headers=headers)
 
     def _call(
-        self, prompt: str, system_prompt: str, response_format, *, think: bool = False
+        self,
+        prompt: str,
+        system_prompt: str,
+        response_format,
+        *,
+        think: bool = False,
+        caller: str = "?",
     ) -> Completion:
         messages = []
         if system_prompt:
@@ -252,6 +272,9 @@ class OMLXProvider(BaseLLMProvider):
             payload["response_format"] = response_format
         if not think and self._send_template_kwargs:
             payload["chat_template_kwargs"] = {"enable_thinking": False}
+
+        if self.debug_payloads:
+            print(describe_payload(caller, payload), flush=True)
 
         url = f"{self.host}/chat/completions"
         last_exc: Exception | None = None

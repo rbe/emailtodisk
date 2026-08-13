@@ -180,6 +180,10 @@ class LLMSettings:
     # personal correspondence, so any non-local provider (or an Ollama host that isn't
     # loopback) is refused unless this is explicitly set to True.
     allow_remote_providers: bool = False
+    # Print a one-line summary of every request: the calling method (and, for
+    # the structured ladder, which tier) plus every non-content field. Message
+    # bodies are reduced to character counts - see llm/debug.py for why.
+    debug_payloads: bool = False
 
     # Sampling. The pipeline's whole premise is that the model extracts verbatim
     # quotes from source documents, which downstream code then verifies against the
@@ -358,6 +362,7 @@ def _default_layer() -> dict[str, Any]:
         "llm.timeout": 600,
         "llm.max_retries": 3,
         "llm.allow_remote_providers": False,
+        "llm.debug_payloads": False,
         "llm.temperature": 0.0,
         "llm.top_p": 1.0,
         "llm.top_k": 0,
@@ -471,6 +476,8 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
         layer["llm.max_retries"] = llm_section["max_retries"]
     if "allow_remote_providers" in llm_section:
         layer["llm.allow_remote_providers"] = llm_section["allow_remote_providers"]
+    if "debug_payloads" in llm_section:
+        layer["llm.debug_payloads"] = llm_section["debug_payloads"]
     if "temperature" in llm_section:
         layer["llm.temperature"] = llm_section["temperature"]
     if "top_p" in llm_section:
@@ -638,6 +645,7 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
             timeout=layer["llm.timeout"],
             max_retries=layer["llm.max_retries"],
             allow_remote_providers=bool(layer["llm.allow_remote_providers"]),
+            debug_payloads=bool(layer["llm.debug_payloads"]),
             temperature=parse_temperature(layer["llm.temperature"], name="llm.temperature"),
             top_p=parse_top_p(layer["llm.top_p"], name="llm.top_p"),
             top_k=parse_top_k(layer["llm.top_k"], name="llm.top_k"),
@@ -681,6 +689,7 @@ CLI_ARG_MAPPING: dict[str, str] = {
     "model": "llm.model",
     "num_ctx": "llm.num_ctx",
     "num_predict": "llm.num_predict",
+    "debug_payloads": "llm.debug_payloads",
     "timeout": "llm.timeout",
     "temperature": "llm.temperature",
     "seed": "llm.seed",

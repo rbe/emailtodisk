@@ -661,6 +661,7 @@ NON_DEFAULT_VALUES = {
     "llm.timeout": 900,
     "llm.max_retries": 5,
     "llm.allow_remote_providers": True,
+    "llm.debug_payloads": True,
     "llm.temperature": 0.5,
     "llm.top_p": 0.9,
     "llm.top_k": 40,

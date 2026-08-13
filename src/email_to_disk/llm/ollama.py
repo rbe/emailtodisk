@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 from .base import BaseLLMProvider
+from .debug import describe_payload
 
 if TYPE_CHECKING:
     from email_to_disk.settings import LLMSettings
@@ -133,6 +134,7 @@ class OllamaProvider(BaseLLMProvider):
             top_k: int = 0,
             seed: int | None = 0,
             num_predict: int = 8192,
+            debug_payloads: bool = False,
     ):
         self.model = model
         self.host = host.rstrip("/")
@@ -144,6 +146,7 @@ class OllamaProvider(BaseLLMProvider):
         self.top_k = top_k
         self.seed = seed
         self.num_predict = num_predict
+        self.debug_payloads = debug_payloads
         # Ollama routes a thinking model's chain-of-thought into a separate
         # "thinking" field and leaves "response" empty until the thinking ends.
         # qwen3.5 thinks by default, so an extraction call would spend its whole
@@ -169,12 +172,13 @@ class OllamaProvider(BaseLLMProvider):
             top_k=settings.top_k,
             seed=settings.seed,
             num_predict=settings.num_predict,
+            debug_payloads=settings.debug_payloads,
         )
 
     def generate(self, prompt: str, system_prompt: str = "") -> str:
         # Prose tolerates truncation - a cut-off summary is degraded but usable,
         # unlike a cut-off JSON document, which is worthless.
-        return self._call(prompt, system_prompt, format_spec=None).text
+        return self._call(prompt, system_prompt, format_spec=None, caller="generate").text
 
     def generate_structured(self, prompt: str, system_prompt: str = "", schema: dict | None = None) -> dict:
         schema = schema or {}
@@ -192,7 +196,10 @@ class OllamaProvider(BaseLLMProvider):
 
         # 1) Best case: constrain sampling with the full JSON Schema.
         try:
-            done = self._call(prompt, system_prompt, format_spec=schema)
+            done = self._call(
+                prompt, system_prompt, format_spec=schema,
+                caller="generate_structured[1/3 schema]",
+            )
             self._refuse_if_truncated(done)
             return json.loads(done.text)
         except _SchemaFormatUnsupported:
@@ -206,7 +213,10 @@ class OllamaProvider(BaseLLMProvider):
 
         # 2) Older servers / models that choke on a full schema: loose JSON mode.
         try:
-            done = self._call(prompt, system_prompt, format_spec="json")
+            done = self._call(
+                prompt, system_prompt, format_spec="json",
+                caller="generate_structured[2/3 json]",
+            )
             self._refuse_if_truncated(done)
             return json.loads(done.text)
         except _SchemaFormatUnsupported:
@@ -215,7 +225,10 @@ class OllamaProvider(BaseLLMProvider):
             print(f"   loose JSON mode did not parse either ({e}), retrying free-form")
 
         # 3) Last resort: free-form generation, lenient parse (strip ```json fences).
-        done = self._call(prompt, system_prompt, format_spec=None)
+        done = self._call(
+            prompt, system_prompt, format_spec=None,
+            caller="generate_structured[3/3 free-form]",
+        )
         self._refuse_if_truncated(done)
         return _lenient_json_parse(done.text)
 
@@ -233,7 +246,10 @@ class OllamaProvider(BaseLLMProvider):
         So what this observes is the *prompt*, not the pipeline. That limit is
         the reason this is a separate method rather than a flag on the others.
         """
-        return self._call(prompt, system_prompt, format_spec=None, think=True)
+        return self._call(
+            prompt, system_prompt, format_spec=None, think=True,
+            caller="generate_explained",
+        )
 
     def _refuse_if_truncated(self, completion: Completion) -> None:
         """Stop the fallback ladder when the response was cut off, not malformed."""
@@ -296,7 +312,15 @@ class OllamaProvider(BaseLLMProvider):
                 f"Run 'ollama pull {self.model}' to download it."
             )
 
-    def _call(self, prompt: str, system_prompt: str, format_spec, *, think: bool = False) -> Completion:
+    def _call(
+        self,
+        prompt: str,
+        system_prompt: str,
+        format_spec,
+        *,
+        think: bool = False,
+        caller: str = "?",
+    ) -> Completion:
         options = {
             "num_ctx": self.num_ctx,
             "temperature": self.temperature,
@@ -332,6 +356,9 @@ class OllamaProvider(BaseLLMProvider):
             payload["think"] = True
         elif self._send_think:
             payload["think"] = False
+
+        if self.debug_payloads:
+            print(describe_payload(caller, payload), flush=True)
 
         last_exc: Exception | None = None
         for attempt in range(self.max_retries + 1):
