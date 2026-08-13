@@ -25,6 +25,8 @@ from pathlib import Path
 
 from email_to_disk.analysis import store
 from email_to_disk.analysis.analyzers import get_analyzer
+from email_to_disk.analysis.analyzers.structured import system_prompt_for
+from email_to_disk.analysis.prompts import prompt_id
 from email_to_disk.analysis.render import render_email_summary, render_master_timeline
 from email_to_disk.analysis.schema import (
     EmailAnalysis,
@@ -129,10 +131,23 @@ def _sources_changed_since_analysis(email_dir: Path, analysis: EmailAnalysis) ->
     return False
 
 
+def _prompt_changed_since_analysis(settings: PipelineSettings, analysis: EmailAnalysis) -> bool:
+    """True when this analysis was not produced by the prompt now in force.
+
+    An empty stored hash means the file predates schema 5, so the prompt behind
+    it is unknown - treated as stale, because the alternative is skipping the
+    messages most likely to need redoing.
+    """
+    if settings.analysis.strategy != "structured":
+        return False
+    return analysis.prompt_hash != prompt_id(system_prompt_for(settings))
+
+
 def process_mailbox_timeline(
     settings: PipelineSettings,
     redo_before: str | None = None,
     redo_changed_sources: bool = False,
+    redo_changed_prompt: bool = False,
 ) -> None:
     """Analyze every exported email, then write the master timeline once."""
     storage = MailboxStorage(settings.output_dir)
@@ -159,7 +174,7 @@ def process_mailbox_timeline(
         return
 
     analyses: list[EmailAnalysis] = []
-    analyzed = reused = failed = skipped = resummarised = 0
+    analyzed = reused = failed = skipped = resummarised = reprompted = 0
 
     for idx, email_dir in enumerate(email_dirs, 1):
         ctx = storage.load_email_context(email_dir, translation_languages=languages)
@@ -184,6 +199,14 @@ def process_mailbox_timeline(
             and _sources_changed_since_analysis(email_dir, existing)
         ):
             resummarised += 1
+            existing = None
+
+        if (
+            existing is not None
+            and redo_changed_prompt
+            and _prompt_changed_since_analysis(settings, existing)
+        ):
+            reprompted += 1
             existing = None
         if existing is not None and not settings.force:
             analyses.append(existing)
@@ -212,9 +235,10 @@ def process_mailbox_timeline(
     )
     skipped_note = f", {skipped} skipped (unreadable analysis.json)" if skipped else ""
     changed_note = f", {resummarised} redone because their sources changed" if resummarised else ""
+    prompt_note = f", {reprompted} redone under a changed prompt" if reprompted else ""
     print(
         f"\nFinished. {analyzed} analyzed, {reused} reused from analysis.json,"
-        f" {failed} failed{skipped_note}{changed_note}."
+        f" {failed} failed{skipped_note}{changed_note}{prompt_note}."
         f" MASTER_TIMELINE.md written with {len(analyses)} message(s)."
     )
 

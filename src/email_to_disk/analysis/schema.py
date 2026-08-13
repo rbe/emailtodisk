@@ -52,7 +52,7 @@ from enum import Enum
 import re
 from typing import Any
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 # Only unambiguous ISO 8601 (or a leading-truncated prefix of it - "2024",
 # "2024-07") is accepted. A German "15.07.2024" is readable to a human but
@@ -410,6 +410,12 @@ class EmailAnalysis:
     # no typed records to render, so its summary is emitted verbatim) and it
     # belongs with `model` as reproducibility metadata anyway.
     strategy: str = "structured"
+    # Short digest of the system prompt that produced this analysis. Belongs
+    # with `model` and `strategy` as reproducibility metadata, and earns its
+    # place beyond that: it is what lets `summarize --redo-changed-prompt` find
+    # the messages a prompt edit actually invalidated. Empty on anything
+    # analysed before schema 5, which reads as "unknown", not "current".
+    prompt_hash: str = ""
     # Mailbox-relative folder name, so the timeline can point back at a message
     # without the renderer needing filesystem access.
     folder: str = ""
@@ -550,6 +556,7 @@ def analysis_to_dict(analysis: EmailAnalysis) -> dict[str, Any]:
         "model": analysis.model,
         "generated_at": analysis.generated_at,
         "strategy": analysis.strategy,
+        "prompt_hash": analysis.prompt_hash,
         "folder": analysis.folder,
         "verification": verification_to_dict(analysis.verification),
     }
@@ -577,6 +584,7 @@ def analysis_from_dict(data: Any) -> EmailAnalysis:
         model=str(data.get("model", "") or ""),
         generated_at=str(data.get("generated_at", "") or ""),
         strategy=str(data.get("strategy", "structured") or "structured"),
+        prompt_hash=str(data.get("prompt_hash", "") or ""),
         folder=str(data.get("folder", "") or ""),
         verification=verification_from_dict(data.get("verification")),
     )
@@ -846,6 +854,7 @@ ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
         "model": {"type": "string"},
         "generated_at": {"type": "string"},
         "strategy": {"type": "string"},
+        "prompt_hash": {"type": "string"},
         "folder": {"type": "string"},
         "verification": _VERIFICATION_SUMMARY_SCHEMA,
     },
@@ -862,6 +871,7 @@ ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
         "model",
         "generated_at",
         "strategy",
+        "prompt_hash",
         "folder",
         "verification",
     ],

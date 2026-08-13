@@ -671,6 +671,7 @@ NON_DEFAULT_VALUES = {
     "translation.source_language": "Dutch",
     "translation.target_language": "Polish",
     "analysis.strategy": "prose",
+    "analysis.prompt_dir": "/tmp/custom-prompts",
     "analysis.min_confidence": 0.5,
     "analysis.drop_unverified": False,
     "analysis.fuzzy_threshold": 0.8,

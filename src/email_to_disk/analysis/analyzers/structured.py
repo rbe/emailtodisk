@@ -39,6 +39,7 @@ import json
 from typing import TYPE_CHECKING
 
 from email_to_disk.analysis.analyzers.base import utc_timestamp
+from email_to_disk.analysis.prompts import load_prompt, prompt_id
 from email_to_disk.analysis.schema import (
     EXTRACTION_JSON_SCHEMA,
     MAX_ACTION_ITEMS,
@@ -64,73 +65,24 @@ if TYPE_CHECKING:
     from email_to_disk.storage import EmailContext
 
 
-# The vocabulary text itself lives in one place, schema.EVENT_KIND_DEFINITIONS,
-# and is rendered here rather than retyped: the schema's `kind.description` and
-# this prompt both call event_kind_vocabulary_lines(), so a member added or
-# reworded there changes both texts automatically and cannot drift between
-# them. This is also, unlike the schema copy, the delivery path that is
-# actually guaranteed to reach the model - see the note on schema._kind_description.
-_KIND_VOCABULARY = "\n".join(f"   - {line}" for line in event_kind_vocabulary_lines())
+# The prompt itself now lives in src/email_to_disk/prompts/structured_system.md.
+# It took twelve recorded --explain iterations to reach a working form, and
+# every one of them meant editing a triple-quoted f-string full of JSON with
+# each brace doubled. See analysis/prompts.py for why string.Template.
+#
+# The kind vocabulary and the capacity limits are still substituted from the
+# schema rather than typed into the file, so they cannot drift from
+# EVENT_KIND_DEFINITIONS - that property survived the move intact.
 
-SYSTEM_PROMPT = f"""
-<system_role>
-You are a meticulous communications analyst extracting structured, verifiable records from correspondence.
-</system_role>
+#: The packaged prompt, with no override applied. Kept as a module constant
+#: because chunk budgeting and a good deal of the test suite reach for it
+#: directly; anything that has settings should call system_prompt_for instead.
+SYSTEM_PROMPT = load_prompt("structured_system")
 
-<task>
-Analyze the input text and generate a single JSON object adhering strictly to <output_format>.
-</task>
 
-<output_format>
-{{
-  "language": "de",
-  "gist": "1-2 sentence summary in source language",
-  "participants": ["Actor 1", "Actor 2"],
-  "events": [
-    {{
-      "kind": "appointment | deadline | payment | decision | request | commitment | statement | other",
-      "subtype": null,
-      "description": "Free text summary of event",
-      "quote": "Verbatim quote from text",
-      "date": "YYYY-MM-DD or partial ISO date",
-      "amount": 1250.00,
-      "currency": "EUR"
-    }}
-  ],
-  "action_items": [
-    {{
-      "description": "Task to be done",
-      "quote": "Verbatim quote from text",
-      "due_date": "YYYY-MM-DD"
-    }}
-  ]
-}}
-</output_format>
-
-<extraction_rules>
-1. Quoting Boundaries: Extract events and action items ONLY from text between BEGIN and END markers. Subject lines and timestamps are context ONLY—never extract quotes or events from them. Every item MUST include a 'quote' copied verbatim, character-for-character.
-2. Taxonomy & Classification: Assign the most specific 'kind' to every event:
-{_KIND_VOCABULARY}
-   // Reason: Reserve 'other' (with 'subtype') strictly as a last resort. Put specific context into 'description'.
-3. Data Normalization:
-   - Payments: Format 'amount' as numeric digits only (e.g., 1250.00) and 'currency' as standard codes (e.g., EUR). Leave 'amount' null if unstated.
-   - Dates: Use partial ISO dates ('2024-07') with matching precision when exact days are missing.
-4. Capacity Limits: Record distinct facts once. Limit output to a maximum of {MAX_EVENTS} events and {MAX_ACTION_ITEMS} action items.
-</extraction_rules>
-
-<critical_rules>
-- ZERO INFERENCE: Report exclusively what the text explicitly states. Do not fill gaps or assume context.
-- STRICT SCHEMA: Output ONLY the keys shown in <output_format>. Do NOT add extra fields like 'file' or 'metadata'.
-- CLEAN PARTICIPANTS: Normalize participant names (e.g., 'Ralf', not 'Hallo Ralf').
-- NON-BUSINESS & EMPTY MESSAGES:
-  * Greetings, signatures, pleasantries, and administrative meta-notes (e.g., "no attachments") are filler, NOT business events.
-  * If the text between BEGIN and END markers contains no actionable business events: populate 'participants', write a 1-sentence 'gist', set events: [] and action_items: [], and finalize immediately.
-</critical_rules>
-
-<reminder>
-Respond with valid JSON only. Do not output preamble, markdown commentary, or text outside the JSON structure.
-</reminder>
-""".strip()
+def system_prompt_for(settings: "PipelineSettings") -> str:
+    """The system prompt this run should use, honouring analysis.prompt_dir."""
+    return load_prompt("structured_system", settings.analysis.prompt_dir or None)
 
 
 @dataclass(frozen=True)
@@ -177,7 +129,7 @@ def chunk_prompts(
     analysis_settings = settings.analysis
     budget_tokens = compute_chunk_budget(
         settings.llm.num_ctx,
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=system_prompt_for(settings),
         prompt_overhead_tokens=analysis_settings.prompt_overhead_tokens,
         response_reserve_tokens=analysis_settings.response_reserve_tokens,
     )
@@ -209,7 +161,7 @@ def chunk_budget_for(settings: "PipelineSettings") -> int:
     """The per-chunk token budget ``analyze`` uses. Exposed for the same reason."""
     return compute_chunk_budget(
         settings.llm.num_ctx,
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=system_prompt_for(settings),
         prompt_overhead_tokens=settings.analysis.prompt_overhead_tokens,
         response_reserve_tokens=settings.analysis.response_reserve_tokens,
     )
@@ -432,6 +384,7 @@ class StructuredAnalyzer:
         settings: "PipelineSettings",
     ) -> EmailAnalysis:
         budget_tokens = chunk_budget_for(settings)
+        system_prompt = system_prompt_for(settings)
 
         per_source: list[ExtractionResult] = []
         # Prompts are built up front and map_reduce maps over *them*, so the
@@ -441,7 +394,7 @@ class StructuredAnalyzer:
 
             def extract(prompt: str, _file: str = filename) -> ExtractionResult:
                 payload = llm.generate_structured(
-                    prompt, system_prompt=SYSTEM_PROMPT, schema=EXTRACTION_JSON_SCHEMA
+                    prompt, system_prompt=system_prompt, schema=EXTRACTION_JSON_SCHEMA
                 )
                 return parse_extraction(payload, _file)
 
@@ -481,6 +434,10 @@ class StructuredAnalyzer:
             model=settings.llm.model,
             generated_at=utc_timestamp(),
             strategy=self.name,
+            # Which prompt produced this. Lets a later run tell the messages
+            # analysed under the current prompt from the ones that are stale,
+            # instead of re-running all 434 because one rule changed.
+            prompt_hash=prompt_id(system_prompt),
             folder=ctx.folder_name,
         )
 

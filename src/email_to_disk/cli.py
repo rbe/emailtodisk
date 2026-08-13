@@ -65,8 +65,16 @@ def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = 
     # but "built from inputs that have since moved", which is what an extractor
     # improvement leaves behind.
     redo_changed = bool(getattr(args, "redo_changed_sources", False)) if args is not None else False
+    # --redo-changed-prompt is the third staleness axis: not "made before an
+    # instant" and not "built from moved inputs", but "produced by a prompt that
+    # is no longer the prompt". Twelve prompt iterations over 434 messages is
+    # what makes the difference between this and --force worth having.
+    redo_prompt = bool(getattr(args, "redo_changed_prompt", False)) if args is not None else False
     process_mailbox_timeline(
-        settings, redo_before=redo_before, redo_changed_sources=redo_changed
+        settings,
+        redo_before=redo_before,
+        redo_changed_sources=redo_changed,
+        redo_changed_prompt=redo_prompt,
     )
 
 
@@ -318,6 +326,18 @@ def _add_analysis_options(parser: argparse.ArgumentParser) -> None:
         help="Analysis strategy: typed records (default) or the original free prose",
     )
     parser.add_argument(
+        "--prompt-dir",
+        type=str,
+        default=None,
+        metavar="DIR",
+        help=(
+            "Directory of prompt files that override the packaged ones (currently "
+            "structured_system.md). Lets a prompt variant be tried against a real "
+            "archive without editing the repo; combine with --explain to read what "
+            "the model makes of it"
+        ),
+    )
+    parser.add_argument(
         "--min-confidence",
         type=float,
         default=None,
@@ -506,6 +526,16 @@ def build_parser() -> argparse.ArgumentParser:
             "Re-analyse messages whose extracted text has changed since their "
             "analysis was made, and reuse the rest. Use after a `convert` that "
             "improved extraction, so only the affected messages cost inference"
+        ),
+    )
+    sub["summarize"].add_argument(
+        "--redo-changed-prompt",
+        action="store_true",
+        default=False,
+        help=(
+            "Re-analyse messages whose stored prompt_hash is not the hash of the "
+            "prompt now in force, and reuse the rest. An analysis written before "
+            "schema 5 records no prompt at all and counts as stale"
         ),
     )
     sub["summarize"].add_argument(

@@ -168,6 +168,23 @@ def _migrate_2_to_3(data: dict[str, Any]) -> dict[str, Any]:
     return upgraded
 
 
+@register_migration(4)
+def _migrate_4_to_5(data: dict[str, Any]) -> dict[str, Any]:
+    """Version 4 -> 5: record which system prompt produced the analysis.
+
+    Left EMPTY rather than stamped with the current prompt's hash. The honest
+    value for a file written before this field existed is "unknown", and
+    guessing "current" would be the one wrong answer: it would make
+    ``--redo-changed-prompt`` skip precisely the messages most likely to be
+    stale, since they were analysed under whatever prompt was in force at the
+    time. Unknown is treated as stale, which costs a re-run and never a lie.
+    """
+    upgraded = dict(data)
+    upgraded["schema_version"] = 5
+    upgraded.setdefault("prompt_hash", "")
+    return upgraded
+
+
 @register_migration(3)
 def _migrate_3_to_4(data: dict[str, Any]) -> dict[str, Any]:
     """Version 3 -> 4: a payment event can carry a numeric amount.

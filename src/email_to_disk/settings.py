@@ -259,6 +259,11 @@ class AnalysisSettings:
     """
 
     strategy: str = "structured"
+    # Directory of prompt files that override the ones packaged with the code.
+    # Empty means "use the packaged prompts". Exists so a prompt variant can be
+    # tried against a real archive without editing the repo - the loop that took
+    # twelve --explain iterations to get the structured prompt working.
+    prompt_dir: str = ""
     # EVENTS ONLY. ``ActionItem`` has no confidence field, so this setting
     # cannot filter action items and silently does not try.
     #
@@ -363,6 +368,7 @@ def _default_layer() -> dict[str, Any]:
         "translation.source_language": "English",
         "translation.target_language": "German",
         "analysis.strategy": "structured",
+        "analysis.prompt_dir": "",
         "analysis.min_confidence": 0.0,
         "analysis.drop_unverified": True,
         "analysis.fuzzy_threshold": 0.92,
@@ -485,6 +491,7 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
         layer["translation.target_language"] = translation_section["target_language"]
     for key in (
         "strategy",
+        "prompt_dir",
         "min_confidence",
         "drop_unverified",
         "fuzzy_threshold",
@@ -647,6 +654,7 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
         ),
         analysis=AnalysisSettings(
             strategy=str(layer["analysis.strategy"]),
+            prompt_dir=str(layer["analysis.prompt_dir"] or ""),
             min_confidence=float(layer["analysis.min_confidence"]),
             drop_unverified=bool(layer["analysis.drop_unverified"]),
             fuzzy_threshold=float(layer["analysis.fuzzy_threshold"]),
@@ -682,6 +690,7 @@ CLI_ARG_MAPPING: dict[str, str] = {
     "ocr_lang": "extraction.ocr_lang",
     "workers": "extraction.workers",
     "strategy": "analysis.strategy",
+    "prompt_dir": "analysis.prompt_dir",
     "min_confidence": "analysis.min_confidence",
     # Fed by --keep-unverified, which is a store_false onto this dest (default
     # None), so an unset flag stays None and never clobbers config.json.

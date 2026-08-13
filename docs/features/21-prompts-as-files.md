@@ -1,0 +1,65 @@
+# 21. Prompts as files — `analysis.prompt_dir`, `prompt_hash`, `--redo-changed-prompt`
+
+**Status:** Built · **Flags:** `--prompt-dir DIR`, `--redo-changed-prompt` ·
+**Schema:** 5 (adds `prompt_hash`)
+
+## The problem it solves
+
+The structured analyzer's prompt reached a working form over **twelve recorded
+`--explain` iterations** (`.testdata/improve-structured-system-prompt/EXPLAIN_1..12.md`),
+taking the stage from failing analysis to working. Every one of those iterations cost more than it
+should have:
+
+- The prompt was a triple-quoted **f-string whose body is JSON**, so every brace in the output
+  example had to be doubled. A stray single brace was a `KeyError` at import, not a bad prompt.
+- Changing it meant editing Python and committing, so trying a variant against a real archive
+  was not a thing you did lightly.
+- Nothing recorded which prompt produced which `analysis.json`, so "the prompt changed" meant
+  re-running all 434 messages or trusting memory.
+
+## What changed
+
+**The prompt is a file.** `src/email_to_disk/prompts/structured_system.md`, shipped inside the
+package (verified present in the built wheel, because a prompt that lives outside the package is
+a prompt that is missing from an install).
+
+**`string.Template`, not `str.format`.** `$name` is the placeholder and `{` means nothing, so the
+JSON example is written exactly as it will be read. That was the single biggest source of friction
+and it is now gone. A literal `$` must be written `$$`, and the loader says so by name when it
+meets one it cannot resolve.
+
+**The schema-derived parts are still substituted.** `${kind_vocabulary}`, `${max_events}` and
+`${max_action_items}` come from `EVENT_KIND_DEFINITIONS`, `MAX_EVENTS` and `MAX_ACTION_ITEMS`, so a
+kind added or reworded in the schema still reaches the prompt automatically. This was the property
+worth protecting through the move, and a test asserts both halves: that every definition reaches
+the rendered prompt, and that none of them appears in the file.
+
+The template was generated *from* the live prompt and asserted to render back byte-for-byte before
+it was written, so nothing about the measured prompt changed in the move.
+
+**`analysis.prompt_dir` overrides it.** A directory of prompt files that wins over the packaged
+ones, per prompt name, falling back for anything it does not contain. Reachable as `--prompt-dir`.
+
+**`prompt_hash` in `analysis.json`** (schema 5) records which prompt produced each analysis, and
+`--redo-changed-prompt` re-analyses only the messages whose hash is not the hash now in force. That
+is the flag that turns a prompt edit from "re-run everything" into "re-run what is stale" — the
+third staleness axis alongside `--redo-before` (made before an instant) and
+`--redo-changed-sources` (built from inputs that have moved).
+
+The 4→5 migration leaves `prompt_hash` **empty rather than stamping the current hash**. Empty reads
+as unknown and counts as stale. Guessing "current" would be the one wrong answer available: it
+would skip precisely the messages most likely to need redoing, since they were analysed under
+whatever prompt was in force at the time. Unknown costs a re-run; a guess costs a silent lie.
+
+**`--explain` names the prompt it explains** — file path and hash in the report header. A trace
+that does not say which prompt it came from is unfalsifiable a week later, and after twelve
+iterations a week later is exactly when it gets read.
+
+## Trying a variant
+
+```bash
+cp src/email_to_disk/prompts/structured_system.md /tmp/variant/
+# edit /tmp/variant/structured_system.md - braces are just braces
+uv run email-pipeline summarize --explain 1 --prompt-dir /tmp/variant --num-predict 2048 --timeout 900
+uv run email-pipeline summarize --prompt-dir /tmp/variant --redo-changed-prompt
+```

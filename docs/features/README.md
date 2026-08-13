@@ -30,6 +30,7 @@ proposed separately, so its page was written after it shipped.
 | [18. A conversation graph from threading headers](18-conversation-graph-from-threading-headers.md) | `422ad17` | A `threads` command: grouping that survives subject drift, reply latency, and who went quiet — all deterministic. Backfills from the stored `.eml`, so no re-export. |
 | [19. Absence queries](19-absence-queries.md) | `b197c17` | `threads --absence`: the graph joined to `analysis.json`, so an obligation with no reply is a row. Two refusals carry it — a finding may not rest on an unverified quote, and a gap in the archive is not silence. |
 | [20. Reading the model's reasoning](20-reading-the-models-reasoning.md) | (this change) | `summarize --explain N`: stop inferring why a prompt rule misfires and read the model's own deliberation. Explains the *prompt*, not a run — under the schema grammar there is no deliberation to read. Found two prompt gaps in its first message that no statistic could show. |
+| [21. Prompts as files](21-prompts-as-files.md) | (this change) | The prompt leaves Python for `prompts/structured_system.md`, with `string.Template` so its JSON body needs no brace-doubling. `analysis.prompt_dir` tries a variant without touching the repo; `prompt_hash` in schema 5 plus `--redo-changed-prompt` turn a prompt edit from re-running 434 messages into re-running the stale ones. |
 
 Two more moved without being built. [Feature 2](02-sidecar-provenance-tracking.md) is **partly
 delivered**: the translator now records provenance in front matter for files it writes, which is

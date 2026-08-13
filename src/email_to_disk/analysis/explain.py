@@ -31,10 +31,11 @@ from __future__ import annotations
 from datetime import datetime
 
 from email_to_disk.analysis.analyzers.structured import (
-    SYSTEM_PROMPT,
     chunk_budget_for,
     chunk_prompts,
+    system_prompt_for,
 )
+from email_to_disk.analysis.prompts import prompt_id, prompt_path
 from email_to_disk.analysis.pipeline import _translation_languages
 from email_to_disk.llm import create_provider
 from email_to_disk.settings import PipelineSettings
@@ -144,7 +145,9 @@ def _explain_one(ctx, llm, settings: PipelineSettings) -> str:
             # ten minutes is indistinguishable from a hung one.
             chunk_started = datetime.now()
             print(f"   [{chunk_started:%H:%M:%S}] asking about {label}...", flush=True)
-            completion = llm.generate_explained(prompt, system_prompt=SYSTEM_PROMPT)
+            completion = llm.generate_explained(
+                prompt, system_prompt=system_prompt_for(settings)
+            )
             print(
                 f"   [{datetime.now():%H:%M:%S}] {len(completion.thinking)} chars of reasoning"
                 f" in {(datetime.now() - chunk_started).total_seconds():.1f}s",
@@ -204,8 +207,18 @@ def _quote_block(heading: str, body: str) -> str:
 def _render_report(
     sections: list[str], settings: PipelineSettings, traced: int, failed: int
 ) -> str:
+    # Which prompt file, and which version of it. A trace that does not name the
+    # prompt it explains is unfalsifiable a week later - and after twelve
+    # iterations, a week later is exactly when it gets read.
+    prompt = system_prompt_for(settings)
+    try:
+        source = prompt_path("structured_system", settings.analysis.prompt_dir or None)
+    except OSError:
+        source = "<unavailable>"
+
     header = [
         "# Prompt reasoning traces\n",
+        f"\nPrompt `{source}` · id `{prompt_id(prompt)}`\n",
         f"Generated {datetime.now():%Y-%m-%d %H:%M} · model `{settings.llm.model}` · ",
         f"{traced} message(s) traced, {failed} failed · ",
         f"chunk budget {chunk_budget_for(settings)} tokens, "
@@ -217,7 +230,7 @@ def _render_report(
         "and weighed, and the wrong one for asking why a particular `analysis.json` came out as "
         "it did. The records a real run produces are not shown here and were not written.\n",
         "\nThe system prompt these traces respond to:\n",
-        f"\n```\n{SYSTEM_PROMPT}\n```\n",
+        f"\n```\n{prompt}\n```\n",
         "\n---\n",
     ]
     return "".join(header) + "\n".join(sections)
