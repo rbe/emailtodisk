@@ -130,6 +130,18 @@ either four threads or one wrong one.
 **What is still not built.** Request-and-response *pairing* — the page lists it,
 and the edges now make it mechanical, but nothing pairs a question with its
 answer yet; that is [feature 17](17-query-and-navigation-ui.md)'s relation tier
-sitting on top of this. The graph is also not yet joined to `analysis.json`, so
-"this deadline was never acknowledged" still needs the two halves brought
-together.
+sitting on top of this.
+
+**The join to `analysis.json` landed immediately afterwards** (`b197c17`), so
+"this deadline was never acknowledged" is now a query rather than two halves
+waiting to be brought together: `analysis/conversations.py` attaches each
+message's stored facts to its thread, and `threads --absence` reports the
+obligations with no children in the reply graph. It is written up as
+[feature 19](19-absence-queries.md). Two things this page's design turned out to
+determine there, worth noting because they were not obvious in advance: the
+per-edge `present=False` marking makes "the archive has a gap here" a reportable
+state rather than an invisible one, which is what lets an absence finding be
+marked uncertain instead of asserted; and the union-on-named-identifiers
+grouping means a dangling parent is *always* also a missing ancestor of its
+thread — which made one of the join's two uncertainty reasons unreachable until
+the checks were reordered.

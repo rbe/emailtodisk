@@ -48,6 +48,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     schema 3 grades a failing record by measured overlap and adds `reverify`; a real run stalls
     for hours and turns out to be broken twice over by this project's own changes; schema 4 adds
     PDF comments, typed payment amounts, and `--redo-before`.
+14. [`13-closing-the-tracker-and-the-absence-join.md`](13-closing-the-tracker-and-the-absence-join.md) —
+    ten commits take the tracker down to one open entry (atomic writes, derived date precision,
+    a generated `config.json`, 8-bit filenames), build the conversation graph and join it to the
+    facts (`threads --absence`), and make re-analysis selective enough that an extraction
+    improvement costs inference only on the documents it actually changed. Three of its findings
+    are about the project's own verification habits rather than its code.
 
 ## See also
 

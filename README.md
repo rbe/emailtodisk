@@ -22,13 +22,21 @@ export  →  convert  →  summarize  →  render        (translate is opt-in)
 | `render` | pure, deterministic rendering — **no LLM calls** | `email_summary.md`, `MASTER_TIMELINE.md` |
 | `translate` | translate Markdown to another language | `*_<Language>.md` |
 
+Four more commands read what those stages wrote and **make no model calls at all**: `report`,
+`reverify`, `threads` and `render`. They are effectively free and safe to run repeatedly — only
+`export`, `convert`, `summarize` and `translate` cost network, disk or local inference.
+
 ## Quick start
 
 ```bash
 make setup
 ```
 
-Create `config.json` (`make config` writes a template):
+Create `config.json`. `uv run email-pipeline config` (or `make config`, which
+calls it) writes one out with **every** setting at its default, rendered from the
+settings defaults themselves so it cannot drift from them — and with no `PASSWORD`
+field, because a slot for a secret is what invites one to be typed in plaintext.
+The minimum you need to edit:
 
 ```json
 {
@@ -65,17 +73,72 @@ uv run email-pipeline all
 
 ```
 all         export -> convert -> summarize (translate excluded: it doubles LLM cost)
-export      download mail via IMAP
-convert     extract attachments to Markdown
-summarize   analyze emails into analysis.json and build the timeline
-render      rebuild summaries and MASTER_TIMELINE.md from analysis.json, no LLM
-translate   translate Markdown exports
+export      download mail via IMAP                              [expensive]
+convert     extract attachments to Markdown                     [expensive]
+summarize   analyze emails into analysis.json and build the timeline  [expensive]
+translate   translate Markdown exports                          [expensive]
+
+render      rebuild summaries and MASTER_TIMELINE.md from analysis.json
+report      coverage, verification and event mix over stored analyses
+reverify    re-check stored records against their sources, and repair them
+threads     reconstruct conversations from the threading headers
 stats       attachment extraction statistics
+config      write a config.json with every setting at its default
 secrets     manage the Keychain-stored IMAP password
 ```
 
+The four marked `[expensive]` hit IMAP, the filesystem or a local model, and
+`all` chains three of them. The rest read what is already on disk: `render`,
+`report`, `reverify` and `threads` make **no LLM calls**, and of those only
+`render` writes anything.
+
 Adding a command means one entry in `cli.COMMANDS` — the argparse subparsers and
 the interactive menu are both generated from that single registry.
+
+```bash
+# Re-convert only the PDFs after an extractor improvement, instead of re-running
+# OCR over every scan in the archive. A re-extraction that produces byte-identical
+# text leaves the sidecar untouched, so only genuinely changed documents move.
+uv run email-pipeline convert --force --only pdf
+
+# ...then re-analyse only the messages whose extracted text actually changed,
+# reusing every other stored analysis. The cheap half of the pair above.
+uv run email-pipeline summarize --redo-changed-sources
+
+# Resume an interrupted --force run: re-analyse only what predates the cutoff.
+# Keyed on the analysis's own generated_at, not file mtime.
+uv run email-pipeline summarize --force --redo-before 2026-08-11T17:00
+
+# Re-check every stored record against its source and repair a date's precision.
+# No model call, so an existing archive is fixed in seconds.
+uv run email-pipeline reverify
+
+# Write a config.json holding all 29 settings at their defaults (refuses to
+# overwrite an existing one without --force).
+uv run email-pipeline config
+```
+
+**Conversations.** `threads` reads the `Message-ID` / `In-Reply-To` / `References`
+headers captured at export time and rebuilds the reply graph — deterministically,
+with no inference. It groups threads in a way that survives a subject being
+edited, prefixed or translated, reports reply latency, and lists messages nobody
+replied to. Real mail is not a clean tree, so a reply whose parent was never
+exported is marked *dangling* rather than promoted to a thread root, and every
+edge records which header it came from.
+
+```bash
+uv run email-pipeline threads              # add --json for the machine-readable form
+uv run email-pipeline threads --absence    # also join the graph to analysis.json
+```
+
+`--absence` answers the question the typed records exist for: **which obligations
+had nothing come after them.** A deadline, request, commitment or payment in a
+message with no children in the reply graph is a row, not a judgement call. Two
+rules keep it honest — a finding may not rest on a record whose quote could not be
+confirmed (`--grade` defaults to `verified`; lowering it trades precision for
+recall), and a thread the archive knows is incomplete produces findings marked
+*uncertain* and counted separately rather than dropped or asserted. `--as-of DATE`
+additionally counts the ones already past their own date.
 
 ## Design notes
 
@@ -125,8 +188,8 @@ allows.
 Set `--strategy prose` to fall back to the original free-text summarizer.
 
 **`analysis.json` is a versioned artifact, not a cache.** It carries a
-`schema_version` (currently 2) and a migration table, because re-extracting a large
-mailbox is hours of local inference. Schema 1 files migrate automatically; their
+`schema_version` (currently 4) and a migration table, because re-extracting a large
+mailbox is hours of local inference. Older files migrate automatically; a schema 1 file's
 verification counts are marked `legacy` because that version discarded failing
 records, so its counts describe only the survivors. Rendering is a pure function over those files, so the
 timeline can be regenerated, re-sorted, or filtered by event kind at any time

@@ -46,8 +46,8 @@ One entry remains Open: [bug 7](export.md), Medium — a `--full` re-export of a
 timestamp synthesised from `datetime.now()`. It does not lose content; it duplicates it, and the
 duplicate is analysed twice.
 
-[Bug 8](export.md) (raw 8-bit bytes in a `filename` parameter becoming U+FFFD) closed after this
-count was last written. Worth recording *how*, because the entry's own suggested fix was one of
+[Bug 8](export.md) (raw 8-bit bytes in a `filename` parameter becoming U+FFFD) was the last of the
+two entries above it to close, and the tables above already reflect it. Worth recording *how*, because the entry's own suggested fix was one of
 two options and the other one was impossible: U+FFFD is a lossy substitution, so the "re-encode
 via `latin-1`/`surrogateescape`" fallback the entry offered had nothing left to work from.
 Parsing with `email.policy.default` was the only route, and it was checked against the malformed
@@ -98,15 +98,31 @@ count rose rather than fell; verification rate fell rather than held flat), whic
 the entry rather than smoothed over. See [`analysis.md`](analysis.md) for the full before/after
 table.
 
-**Since then, six further passes closed everything except [bug 7](export.md).** In
+**Since then, seven further passes closed everything except [bug 7](export.md).** In
 order: the translator rewrite and the first `<pre>` fix (`75ef5fb`), which also brought the
 `report` command and the OOXML container check; graded verification and schema 3 (`8e8f351`);
 the bounded-generation and timeout revert that came out of a production stall (`a6ce709`,
 [entry 31](llm.md)); PDF comments, typed amounts and schema 4 (`b3015db`); the atomic-write and
 silent-loss batch (`4f6cf12`, bugs 9, 11, 12, 14, 15); the precision derivation (`7050224`,
-bugs 37 and 30); and the message-parsing policy switch (`adb57ec`, bug 8). The arc through the
+bugs 37 and 30); and the message-parsing policy switch (`adb57ec`, bug 8). (The list said "six"
+while naming seven; corrected here rather than in the list.) The arc through the
 middle of that list, including the stall and what it cost, is written up in
-[wave 12](../waves/12-graded-verification-and-the-schema-4-batch.md).
+[wave 12](../waves/12-graded-verification-and-the-schema-4-batch.md), and the tail of it —
+`4f6cf12` through `adb57ec` and what came after — in
+[wave 13](../waves/13-closing-the-tracker-and-the-absence-join.md).
+
+**Five later commits closed no entry here, which is worth stating so nobody looks for them.**
+`ff018cc` (`reverify` picks up the precision repair, so an existing archive is fixed with no model
+call) belongs to bug 37's arc but adds no closure of its own. `c25c0da` (generating `config.json`
+from the defaults) and `918a20b` (wiring `--only` to `convert`) closed items from
+[`docs/features/README.md`](../features/README.md)'s smaller-items list, not numbered entries —
+`918a20b` is the more interesting of the two anyway for the reason it names: the flag shipped
+unwired because the argparse construction was inline in `main()` and unreachable from a test.
+`422ad17` and `b197c17` are features ([18](../features/18-conversation-graph-from-threading-headers.md)
+and [19](../features/19-absence-queries.md)), not fixes. The tables above were recounted against the
+per-file entries while writing this and are correct: 38 entries, 1 Open, 1 Partially fixed, 33
+Fixed, 3 Closed, and the severity row totals (9 Critical / 11 High / 12 Medium / 6 Low) match the
+`**Severity:**` lines in the six area files exactly.
 
 ## Recurring patterns
 

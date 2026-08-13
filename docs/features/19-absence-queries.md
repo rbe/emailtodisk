@@ -1,0 +1,183 @@
+# 19. Absence queries: joining the conversation graph to the facts
+
+**Status: built** (commit `b197c17`) — `email-pipeline threads --absence`. Part of the set indexed
+in [`docs/features/README.md`](README.md).
+
+Unlike the other pages here, this one was written **after** the capability shipped rather than as a
+proposal. It was never a separate idea: it is the first deterministic slice of
+[feature 17](17-query-and-navigation-ui.md)'s absence section, which became buildable the moment
+[feature 18](18-conversation-graph-from-threading-headers.md) produced reply edges. It gets its own
+file because it is a capability with its own design decisions, and because 17 is a much larger
+document that will not ship for a long time.
+
+---
+
+## What the join buys
+
+`threads.py` answers *who replied to whom*, from headers, with no inference. `analysis.json`
+answers *what was said*, from the model, with every record checked against a verbatim quote.
+Neither half answers a question anyone actually asks. The join does, and the questions it unlocks
+are almost all about **absence**:
+
+- a deadline nobody ever acknowledged,
+- a request that got no reply,
+- a commitment made in the last message of a thread that then went silent.
+
+[Feature 17](17-query-and-navigation-ui.md) argues at length why no search engine can answer these:
+search finds what exists, and a missing thing has no text to match. The structural answer is to
+enumerate what *should* exist and subtract what does — and the subtraction is what needed the
+edges. `analysis/conversations.py:159`, `unanswered_obligations`, is that subtraction:
+
+> "Nothing answers it" is precisely: the message has no children in the reply graph.
+
+That sentence is the whole reason this belongs on the deterministic tier. "No children" is a fact
+about `In-Reply-To` and `References` (`conversations.py:173` builds the answered set from
+`graph.parents`), not a judgement about whether a human felt answered. No model is consulted, no
+confidence is scored, and the same archive produces the same rows every time — there is a test
+that asserts exactly that (`test_absence_is_deterministic`), and another that fails the run if any
+model call happens at all (`test_absence_makes_no_model_calls`).
+
+The shape on disk is: `Conversation` (`conversations.py:86`) is one thread with every message's
+stored analysis attached in time order; `Finding` (`conversations.py:65`) is one obligation with
+nothing after it, plus how much to trust that.
+
+## The two refusals, which are the actual design
+
+Everything above is mechanical. What makes the output worth reading is what it declines to say.
+
+### A finding may not rest on a record whose quote was never confirmed
+
+An event whose quote could not be found in the file it cites is not evidence that anything was
+promised — so it cannot be evidence that a promise went unanswered. Absence queries therefore take
+a **minimum grade** and default to `VERIFIED` (`unanswered_obligations`, `conversations.py:164`;
+`_meets` at `conversations.py:103` compares along the weakest-first `GRADE_ORDER` at
+`conversations.py:58`). Lowering it is an explicit trade of precision for recall, spelled out in
+the flag's own help text.
+
+This is not a theoretical distinction. Measured on the fixture mailbox (`--dir .testdata`,
+24 messages, 24 analyses):
+
+| `--grade` | unanswered obligations |
+|---|---|
+| `verified` (default) | **1** |
+| `near_miss` | 2 |
+| `unsupported` | **41** |
+
+Forty-one alarms, one of which is backed by a quote that exists. Defaulting to the widest setting
+would have produced a report that is 97.5% manufactured, and manufactured alarm is worse than
+silence because it is indistinguishable from the real thing at a glance.
+
+The empty case is written to say so rather than to reassure (`format_absence`,
+`conversations.py:270`):
+
+```
+ Unanswered obligations: none at this grade.
+ (Nothing here means nothing *verified* went unanswered - lower the
+  grade to include records whose quote could not be confirmed.)
+```
+
+**An unrecognised `--grade` coerces to the strictest value, not the weakest.**
+`VerificationGrade.coerce` (`schema.py:248`) falls back to `VERIFIED`, deliberately breaking the
+pattern the other `coerce` classmethods in that file follow, and the docstring says why: this one
+parses "how much am I willing to trust", so a typo must not quietly widen an alarm. The CLI also
+constrains `--grade` to the three enum values, so the fallback is a second line of defence rather
+than the only one.
+
+### A gap in the archive is not silence
+
+A thread whose later messages live in a folder this pipeline never exported looks **exactly** like
+a thread that went quiet. The pipeline cannot tell the difference, and the honest response is
+neither to drop the finding (which hides a real obligation) nor to assert it (which invents a
+silence). It is marked uncertain and counted separately (`_uncertainty`, `conversations.py:144`;
+`Finding.uncertain_because` / `Finding.certain`, `conversations.py:79-83`), rendered with
+`⚠️ uncertain` and the reason underneath it, and reported as its own `certain` / `uncertain` split
+in the summary (`conversations.py:258-259`).
+
+Two reasons exist, most specific first:
+
+- `this message replies to something outside the archive` — the message's own parent is dangling.
+- `this thread references messages the archive does not hold` — the thread has a missing ancestor
+  somewhere, not necessarily at this message.
+
+**The ordering is load-bearing, and it was wrong first.** A dangling parent is *always* also a
+missing ancestor of its own thread — that is exactly what feature 18's union-on-named-identifiers
+grouping guarantees — so checking the thread-level condition first made the message-level branch
+unreachable, and the vaguer of two true statements always won. Found while testing, reordered, and
+both branches now carry a test that fails without the ordering
+(`test_the_message_level_reason_wins_over_the_thread_level_one`,
+`test_a_gap_elsewhere_in_the_thread_still_makes_a_finding_uncertain`). The comment at
+`conversations.py:147-150` records the reason so it cannot be "simplified" back.
+
+## Four smaller rules, each of which is a refusal to guess
+
+- **Only kinds that create an expectation are considered.** `OBLIGATION_KINDS`
+  (`conversations.py:53`) is `deadline`, `request`, `commitment`, `payment` — nobody owes a reply
+  to a `statement`, and treating every extracted fact as an obligation would bury the four kinds
+  that are one. `test_every_obligation_kind_is_covered` pins the set literally, so widening it is a
+  decision someone has to make on purpose rather than a side effect of adding a kind.
+- **An unreadable date is never overdue.** `overdue_obligations` (`conversations.py:212`) compares
+  only dates `parse_date` can actually read; absent or unparseable means *cannot tell*, and
+  cannot-tell is not evidence. An unreadable `--as-of` yields nothing rather than everything
+  (`conversations.py:224-226`) — the failure direction matters, because the other one turns a typo
+  into a full-corpus alarm.
+- **Messages with no `analysis.json` still count as replies.** They stay in the conversation
+  (`build_conversations`, `conversations.py:114-123`). They cannot *produce* a finding — there are
+  no facts on them — but dropping them would shorten a thread and so invent an unanswered
+  obligation on the message before the gap. The summary reports
+  `messages_without_analysis` as its own number so the denominator is visible, which is the caveat
+  [feature 17](17-query-and-navigation-ui.md#absence-questions-about-what-is-not-there) insists on:
+  an absence answer is only as good as the coverage behind it.
+- **`--absence` is opt-in.** Plain `threads` stays a pure header scan that works on an archive with
+  no analyses at all; only `--absence` reads `analysis.json`. Two different prerequisites, two
+  different commands' worth of behaviour, one flag apart.
+
+## Measured on the fixture mailbox
+
+`uv run email-pipeline threads --dir .testdata --absence` over the synthetic 24-message mailbox:
+
+```
+ Unanswered obligations: 1
+ --------------------------------------------
+   2024-01-25  payment     [1250 EUR]
+     Zahlung
+     due/dated: 2024-01
+```
+
+and the machine-readable form at the same grade:
+
+```json
+"absence": {
+  "minimum_grade": "verified",
+  "unanswered": {"total": 1, "certain": 1, "uncertain": 0, "by_kind": {"payment": 1}},
+  "overdue": {"as_of": "", "total": 0},
+  "conversations_with_facts": 21,
+  "messages_without_analysis": 0
+}
+```
+
+**What the fixture does not exercise.** `uncertain` is 0 at every grade, because the fixture's
+21 conversations have no dangling parents and no missing ancestors (`gaps.missing_ancestors` is
+`[]`). The uncertainty path — the second refusal, the more interesting one — is therefore covered
+only by constructed tests in `tests/test_conversations.py`, never by the fixture. The same is true
+of `messages_without_analysis`, which is 0 there. Both are worth knowing before anyone reads a
+green fixture run as evidence the honesty machinery works; it is evidence the arithmetic works.
+
+The fixture is also monotonous in a second way: every finding at every grade is a `payment`. All
+86 events in the fixture analyses are `payment` or `appointment`, and `appointment` is not an
+obligation kind, so `by_kind` cannot vary there. It is a synthetic mailbox, not a corpus.
+
+## What is not built
+
+- **Request → response *pairing*.** This answers "did anything come after this message", which is
+  the coarse version. "Did the reply actually answer the question" is
+  [feature 17](17-query-and-navigation-ui.md)'s LLM-adjudicated tier and is untouched.
+- **The other absence questions from 17.** "Says attached, nothing attached", "the same thing asked
+  again in different words", contradiction and consistency — none of these is here. This is one
+  question class out of several.
+- **Nothing is persisted.** Like `threads` itself, the join is computed on demand from a local scan;
+  there is no `relations` table because there is no derived store
+  ([feature 14](14-scale-sqlite-state-and-sharding.md) is unbuilt). Fast at this corpus size, and it
+  cannot go stale.
+- **No person model.** Findings are per message, not per correspondent, so "who went quiet" in the
+  sense 17 means it — per *person*, across threads — still needs the entity resolution that page
+  calls the hard part.

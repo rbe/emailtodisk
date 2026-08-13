@@ -93,8 +93,10 @@ there was nothing to sum.
 **Schema 4 (`b3015db`) closed that half.** `Event` now carries `amount: float | None` and
 `currency: str`, null when the text names no figure. The wall is gone; what remains for this class
 is somewhere to run the query, which is [feature 14](14-scale-sqlite-state-and-sharding.md)'s
-database. Response latency still has the other shape — it needs reply edges, which is
-[feature 18](18-conversation-graph-from-threading-headers.md).
+database. Response latency had the other shape — it needs reply edges — and
+[feature 18](18-conversation-graph-from-threading-headers.md) built them: `threads` reports median,
+fastest and slowest latency over every edge it can time. Per *person* still waits on the entity
+model below.
 
 ### Evidence — walking fact → quote → document → message
 
@@ -155,6 +157,54 @@ must always report **against what** they are computed — this many messages in 
 with zero extracted records, this many actors unresolved — or they become confident
 incompleteness with a friendlier interface. The archive-health class above is not a separate
 feature from this one; it is the denominator this one needs.
+
+### The deterministic tier of this now exists
+
+**Built** (`422ad17`, `b197c17`): [feature 18](18-conversation-graph-from-threading-headers.md)
+reconstructs the reply graph from headers, and [feature 19](19-absence-queries.md) joins that graph
+to `analysis.json`. `email-pipeline threads --absence [--grade G] [--as-of DATE]` answers the first
+of the questions in the block above — *which obligations had nothing come after them* — with no
+model call, no ranking and no store to build first.
+
+It is a narrow slice, and worth being precise about which one. **"Nothing answers it" is
+implemented as "the message has no children in the reply graph"**: a header fact, not a judgement
+about intent. That is the cheapest of this document's three derivation tiers and it does exactly
+what the tiering argument predicted — it resolves the clean cases for free and leaves a much
+smaller field for anything expensive.
+
+What it delivers of the list above: *which commitments were never fulfilled* and *which deadlines
+passed with nothing recorded afterwards*, restricted to the four `EventKind`s that create an
+expectation (`deadline`, `request`, `commitment`, `payment` — nobody owes a reply to a
+`statement`), with the passed-deadline half comparing only dates the pipeline can actually read.
+*Who went quiet* is answered per **message**, not per person.
+
+The caveat above — that an absence answer is only as good as the coverage behind it — was taken
+literally rather than deferred, and it produced the two refusals that are the real design of
+[19](19-absence-queries.md). A finding may not rest on an unverified record (`--grade` defaults to
+`verified`; on the fixture mailbox that is 1 finding versus 41 at the lowest grade), and a gap in
+the archive is not silence (a thread with a dangling parent or a missing ancestor yields findings
+marked uncertain and counted separately). The denominator this section demanded is reported
+alongside the numerator: `conversations_with_facts` and `messages_without_analysis` are in the
+`--json` payload.
+
+**What still needs the other two tiers**, and therefore still needs this document:
+
+- **Structural heuristics (tier 2) and LLM adjudication (tier 3) are both unbuilt.** *"Which of my
+  questions got a reply that did not answer them"* needs tier 3 outright — a reply edge exists, so
+  the deterministic tier calls it answered. Same for a reply that arrives outside the thread.
+- **Request → response *pairing*** as such. Today the graph says something came after; nothing says
+  *which* obligation it responded to.
+- **"Says attached, nothing attached"** — a text signal checked against `export_metadata.json`'s
+  `attachments` list. Cheap, deterministic, and simply not written.
+- **"The same thing asked again in different words"** — the one genuinely embedding-shaped item on
+  the whole list, and untouched.
+- **Per-person absence.** *Who went quiet, and when* in the sense this section means it is a
+  per-person last-seen date, which needs the
+  [entity resolution](#the-hard-part-is-entity-resolution-not-search) below. Message-level is what
+  exists.
+- **Persistence.** No `relations` table, because there is no derived store: both `threads` and
+  `--absence` recompute from a local scan on every invocation. Fast at this corpus size, and it
+  cannot go stale, but it is not the "computed once offline and stored" model argued for below.
 
 ### Contradiction and consistency
 
@@ -269,11 +319,13 @@ absence query afterwards is a left join.
 
 **Candidate edges come from three sources, cheapest first:**
 
-1. **Headers.** `In-Reply-To` and `References` give the reply structure with **zero inference** —
-   deterministic, exact, and free. They are now captured into `export_metadata.json`
-   (`mail_exporter.write_export_metadata`); reconstructing the graph from them is
-   [feature 18](18-conversation-graph-from-threading-headers.md), and it is the substrate the rest
-   of this runs on.
+1. **Headers. Built.** `In-Reply-To` and `References` give the reply structure with **zero
+   inference** — deterministic, exact, and free. They are captured into `export_metadata.json`
+   (`mail_exporter.write_export_metadata`) and the graph is reconstructed from them by
+   [feature 18](18-conversation-graph-from-threading-headers.md) (`threads.py`), which is the
+   substrate the rest of this runs on. [Feature 19](19-absence-queries.md) is the first consumer:
+   it joins those edges to `analysis.json`, which is this tier's edges being used as edges rather
+   than merely existing.
 2. **Structural heuristics.** Same actors, adjacent dates, complementary kinds
    (`request`/`decision`, `commitment`/`payment`, `deadline`/anything after it). Cheap SQL over the
    event table; generates candidates, does not decide them.
@@ -374,11 +426,13 @@ recompute on every rebuild.
 
 Four, in the order they bite:
 
-1. **Threading headers were not captured — now they are, and nothing reads them.**
-   `write_export_metadata` (`mail_exporter.py`) writes `message_id`, `in_reply_to` and `references`
-   into `export_metadata.json` as of this pass, normalised into plain join keys. No stage consumes
-   them yet, and the reconstruction on top of them is unbuilt. See
-   [feature 18](18-conversation-graph-from-threading-headers.md).
+1. **Threading headers were not captured — closed.** `write_export_metadata`
+   (`mail_exporter.py`) writes `message_id`, `in_reply_to` and `references` into
+   `export_metadata.json`, normalised into plain join keys, and
+   [feature 18](18-conversation-graph-from-threading-headers.md) (`422ad17`) now consumes them:
+   `threads.py` reconstructs the graph, tolerating dangling parents, forests and cycles, and
+   recording per-edge provenance so "which edges came from a truncated `References` chain" stays
+   answerable. Backfill reads the stored `email.eml`, so no re-export was needed.
 2. **Amounts are not typed — closed.** A `payment` event carried a `description` and nothing else
    numeric, so every quantitative question died at the first `SUM`. Schema 4 (`b3015db`) added
    `amount: float | None` and `currency: str` to `Event`, exactly as proposed here: nullable, empty
@@ -398,14 +452,21 @@ Four, in the order they bite:
    *whether* the signal is worth carrying (it is, and it needed no schema change to prove) without
    settling *where* it should live. See
    [the provenance section above](#provenance-which-facts-came-from-ocr).
-4. **There is no relation concept at all.** This is the largest gap and the actual product for the
-   highest-value questions. Everything in [Absence](#absence-questions-about-what-is-not-there) and
-   [Contradiction](#contradiction-and-consistency) is unanswerable without it, and it cannot be
-   retrofitted as a query — it is a stored artifact, a pass, and a table.
+4. **There is no relation concept at all — the deterministic tier of it now exists.** The one edge
+   type that needs no inference, *this message replied to that one*, is built and is consumed:
+   [feature 19](19-absence-queries.md) (`b197c17`) joins it to the stored facts, and
+   `analysis/conversations.py` is the "compute once, query cheaply" pass this section asked for —
+   minus the *stored* part, since it recomputes on demand for want of a derived store. The three
+   **typed** relations remain unbuilt: `request → response`, `commitment → fulfilment`,
+   `statement → contradiction`. Everything in
+   [Contradiction](#contradiction-and-consistency) is still unanswerable, and so is the half of
+   [Absence](#absence-questions-about-what-is-not-there) that needs to know *what* a reply
+   responded to rather than that one arrived. This is still the largest gap.
 
-Gap 1 is cheap and deterministic and still outstanding. Gaps 2 and 3 closed on their own, ahead of
-this feature and for reasons of their own, which is the useful pattern: the schema work this page
-identified is worth doing whether or not the UI is ever built. Gap 4 is the feature.
+Gap 1 closed. Gaps 2 and 3 closed on their own, ahead of this feature and for reasons of their own,
+which is the useful pattern: the schema work this page identified is worth doing whether or not the
+UI is ever built. Gap 4 is the feature, and it is now open at its cheap end rather than shut at
+every end.
 
 ## Security: this is the project's first network-facing surface, and it must fail closed
 
@@ -438,12 +499,13 @@ resolution.** Both are prerequisites in the strict sense — without the databas
 to query, and without a person model three of the four example queries return answers that are
 wrong in the specific way this project cannot tolerate.
 
-**Two pieces can and should land earlier, because they are cheap and everything else waits on
-them.** [Feature 18](18-conversation-graph-from-threading-headers.md) — capturing the threading
-headers — is deterministic, needs no inference, and is the substrate the relation work runs on;
-capturing it now means the data is already accumulating by the time there is anything to query.
-Propagating `used_ocr` into the analysis record is a similarly small change with no dependency on
-any of this.
+**Two pieces were named as landing earlier, because they are cheap and everything else waits on
+them. One has.** [Feature 18](18-conversation-graph-from-threading-headers.md) — the threading
+headers and the graph over them — is built, and [feature 19](19-absence-queries.md) has already
+taken the first absence query off this page and made it a command, long before there is a database
+or a UI. That is the useful confirmation of the tiering argument: the cheapest tier was worth
+shipping on its own. Propagating `used_ocr` into the analysis record is the other similarly small
+change with no dependency on any of this, and it is still outstanding.
 
 **And the schema implications should inform 14 now**, while it is still being designed. Feature 14
 has not been built; its schema is currently a paragraph, not a migration. Designing the state

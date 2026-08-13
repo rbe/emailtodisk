@@ -14,11 +14,12 @@ and its file rather than being removed.
 
 ## Built
 
-Five ideas have shipped. Each page keeps its original proposal untouched and carries a **What
+Six ideas have shipped. Each page keeps its original proposal untouched and carries a **What
 shipped** section at the end recording what was actually built, where it diverges from the
 proposal, and how the page's open questions were answered — including the places the proposal was
 wrong. They stay in the lists below at their own numbers, marked, because everything that
-referenced them still does.
+referenced them still does. [19](19-absence-queries.md) is the exception to the shape: it was never
+proposed separately, so its page was written after it shipped.
 
 | idea | shipped in | in one line |
 |---|---|---|
@@ -27,6 +28,7 @@ referenced them still does.
 | [15. A `report` command](15-report-command.md) | `75ef5fb`, `0ba9373` | Terminal-only plus `--json`; distribution rather than one number, aggregate-only by test, and which facts rest on OCR text. |
 | [16. PDF review comments](16-pdf-comment-annotations-not-extracted.md) | `b3015db` | Recovered via `pdfplumber` (already present transitively) under a provenance heading; the separate-section shape won over inline placement. |
 | [18. A conversation graph from threading headers](18-conversation-graph-from-threading-headers.md) | `422ad17` | A `threads` command: grouping that survives subject drift, reply latency, and who went quiet — all deterministic. Backfills from the stored `.eml`, so no re-export. |
+| [19. Absence queries](19-absence-queries.md) | `b197c17` | `threads --absence`: the graph joined to `analysis.json`, so an obligation with no reply is a row. Two refusals carry it — a finding may not rest on an unverified quote, and a gap in the archive is not silence. |
 
 Two more moved without being built. [Feature 2](02-sidecar-provenance-tracking.md) is **partly
 delivered**: the translator now records provenance in front matter for files it writes, which is
@@ -80,6 +82,9 @@ they reference it. [15](15-report-command.md) was raised as a smaller item and e
 page. [18](18-conversation-graph-from-threading-headers.md) is the third document forced out by
 another: it is the capability the threading-header capture unlocks, written up separately because
 [17](17-query-and-navigation-ui.md) depends on it and it is worth building on its own.
+[19](19-absence-queries.md) is the fourth, and the only one written after the fact rather than
+before: it is 17's absence section, restricted to what 18's edges make deterministic, and it is a
+page because it made decisions of its own.
 
 7. [Externalise prompts and output templates](07-externalise-prompts-and-templates.md) — prompts
    and the Markdown artifacts as editable files under `config/`, resolved with `string.Template`
@@ -171,8 +176,10 @@ another: it is the capability the threading-header capture unlocks, written up s
     captured *and* consumed by the `threads` command, **closed**); untyped amounts — **closed**, schema 4 gave
     `Event` an `amount: float | None` and a `currency`, so a quantitative question no longer dies
     at the first `SUM`; OCR trust — **half-closed**, `report` derives it per record from the
-    sidecar's OCR markers but nothing on the record carries it; and no relation concept at all,
-    still open and still the largest of the four.
+    sidecar's OCR markers but nothing on the record carries it; and the relation concept, now
+    **open at its cheap end** — [19](19-absence-queries.md) built the one edge type that needs no
+    inference and joined it to the facts, leaving the three *typed*, inferred relations as still
+    the largest gap on the page.
 18. [A conversation graph from threading headers](18-conversation-graph-from-threading-headers.md) —
     **Built** (`422ad17`), see the Built table above and the page's *What shipped* section. Buys real
     conversation reconstruction, request/response pairing, reply latency, "who went quiet", and
@@ -181,20 +188,33 @@ another: it is the capability the threading-header capture unlocks, written up s
     missing `Message-ID` is never fabricated because
     [5](05-content-addressed-message-identity.md) owns that decision, and an existing export
     backfills from the stored `email.eml` without touching IMAP.
+19. **[BUILT]** [Absence queries: joining the conversation graph to the facts](19-absence-queries.md) —
+    **Built** (`b197c17`), and written up after the fact rather than proposed: it is
+    [17](17-query-and-navigation-ui.md)'s absence section restricted to what 18's edges make
+    deterministic. `threads --absence` reports obligations with no children in the reply graph —
+    a header fact, not a judgement about intent. The design is two refusals: a finding may not rest
+    on a record whose quote was never confirmed (`--grade` defaults to `verified`; **1 finding
+    versus 41** on the fixture mailbox at the lowest grade), and a gap in the archive is not
+    silence (a thread the archive knows is incomplete yields findings marked uncertain and counted
+    separately, never dropped and never asserted). Only kinds that create an expectation count, an
+    unreadable date is never overdue, and an unrecognised `--grade` coerces to the *strictest*
+    value so a typo cannot widen an alarm.
 
 ## Suggested sequencing
 
 A recommendation, with the reasoning, not a decided plan.
-**Changed this pass:** [18](18-conversation-graph-from-threading-headers.md) is now recommended
-first. It was not on this list before, and it moves to the front for three reasons — it is small
-and deterministic, it is the substrate every relation query in
-[17](17-query-and-navigation-ui.md) runs on, and its export-time half is already done, so what is
-left is a local scan over data the pipeline now has. It also gates nothing and is gated by
-nothing: no other item on this list has to move for it.
+**Changed this pass:** the item that was recommended first has been built.
+[18](18-conversation-graph-from-threading-headers.md) went to the front last pass because it was
+small, deterministic, the substrate every relation query in
+[17](17-query-and-navigation-ui.md) runs on, and half done already — and it landed (`422ad17`)
+along with [19](19-absence-queries.md) (`b197c17`), which took the first absence query off 17 and
+made it a command. The reasoning held: the cheap deterministic tier was worth shipping well ahead
+of the database and the UI it was drawn for. Nothing below had to move for either.
 
-1. **Threading headers** ([18](18-conversation-graph-from-threading-headers.md)). The capture has
-   landed; the graph on top of it has not. Cheap, deterministic, no dependency on anything else
-   here, and it makes reply latency and "who went quiet" answerable long before there is a UI.
+1. ~~**Threading headers** ([18](18-conversation-graph-from-threading-headers.md)).~~ **Built**, and
+   with it [19](19-absence-queries.md). Reply latency, "who went quiet", and unanswered obligations
+   are answerable now, with no UI and no store. What the pair does *not* deliver is the typed,
+   inferred relation tier — 17's gap 4 — which is unchanged in size.
 2. **Prompts, templates, and the language rule** ([7](07-externalise-prompts-and-templates.md),
    [8](08-output-language-evidence-vs-presentation.md)). Self-contained, immediately useful,
    low risk, and touches nothing the rest of this list depends on.
@@ -214,9 +234,9 @@ cheaply and can land whenever; 12 is gated on
 [feature 2](02-sidecar-provenance-tracking.md), whose remaining half is the extraction side.
 [17](17-query-and-navigation-ui.md) comes last — it needs 14's database and an entity model before
 it — but its schema requirements belong in the 14 conversation now, not after 14 ships. Of the two
-cheap prerequisites it named, [18](18-conversation-graph-from-threading-headers.md) is still
-outstanding, and **propagating the extractor's OCR provenance into the analysis is now half
-answered**: `report` derives it per record from the sidecar's own `<!-- Page N (OCR) -->` markers
+cheap prerequisites it named, [18](18-conversation-graph-from-threading-headers.md) is **done**
+(and consumed, by [19](19-absence-queries.md)), and **propagating the extractor's OCR provenance
+into the analysis is now half answered**: `report` derives it per record from the sidecar's own `<!-- Page N (OCR) -->` markers
 ([feature 15](15-report-command.md)), which is a read-time derivation rather than a field on the
 record, and it settles the question of whether the signal is worth carrying — it is — without
 settling where it should live.
