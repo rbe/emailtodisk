@@ -31,6 +31,7 @@ from email_to_disk.threads import (
 )
 from email_to_disk.timeline_summarizer import process_mailbox_timeline, render_mailbox
 from email_to_disk.analysis.explain import MAX_EXPLAIN, explain_mailbox
+from email_to_disk.duplicates import dedupe_mailbox
 from email_to_disk.analysis.pipeline import reverify_mailbox
 from email_to_disk.translator import translate_markdown_exports
 
@@ -177,6 +178,12 @@ def run_all(settings: PipelineSettings, args: argparse.Namespace | None = None) 
     process_mailbox_timeline(settings)
 
 
+def run_dedupe(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """Report message folders exported more than once; --apply moves the extras aside."""
+    apply = bool(getattr(args, "apply", False)) if args is not None else False
+    dedupe_mailbox(settings, apply=apply)
+
+
 def run_secrets(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
     """Manage the Keychain-stored IMAP password: set, clear, or (if neither flag is given) an interactive mini-menu."""
     set_password = bool(getattr(args, "set", False)) if args is not None else False
@@ -218,28 +225,6 @@ def run_secrets(settings: PipelineSettings, args: argparse.Namespace | None = No
             print("Failed to remove password from Keychain.")
 
 
-@dataclass(frozen=True)
-class Command:
-    name: str
-    help: str
-    run: Callable[[PipelineSettings, argparse.Namespace | None], None]
-
-
-COMMANDS: tuple[Command, ...] = (
-    Command("all", "Run export -> convert -> summarize in order (translate is opt-in, see 'translate')", run_all),
-    Command("export", "Step 1: download emails via IMAP", run_export),
-    Command("convert", "Step 2: extract attachments (PDF/Office/images/text) to Markdown", run_convert),
-    Command("summarize", "Step 3: analyze emails and build MASTER_TIMELINE.md", run_summarize),
-    Command("render", "Rebuild summaries and MASTER_TIMELINE.md from analysis.json (no LLM calls)", run_render),
-    Command("report", "Report on stored analysis.json files: coverage, verification, event mix (no LLM calls, writes nothing)", run_report),
-    Command("reverify", "Re-check stored records against their sources (no LLM calls)", run_reverify),
-    Command("threads", "Reconstruct conversations from threading headers (no LLM calls, writes nothing)", run_threads),
-    Command("translate", "Translate Markdown exports to another language (not part of 'all')", run_translate),
-    Command("config", "Write a config.json with every setting at its default value", run_config),
-    Command("stats", "Show attachment extraction statistics history", run_stats),
-    Command("secrets", "Manage the stored IMAP password in the macOS Keychain", run_secrets),
-)
-COMMANDS_BY_NAME: dict[str, Command] = {cmd.name: cmd for cmd in COMMANDS}
 
 
 # Option groups, and which commands actually use each one.
@@ -435,12 +420,19 @@ COMMANDS: tuple[Command, ...] = (
     Command("report", "Report on stored analysis.json files: coverage, verification, event mix (no LLM calls, writes nothing)", run_report),
     Command("reverify", "Re-check stored records against their sources (no LLM calls)", run_reverify),
     Command("threads", "Reconstruct conversations from threading headers (no LLM calls, writes nothing)", run_threads),
+    Command("dedupe", "Find messages exported more than once under different UIDs (dry run; --apply moves the extras aside)", run_dedupe),
     Command("translate", "Translate Markdown exports to another language (not part of 'all')", run_translate),
     Command("config", "Write a config.json with every setting at its default value", run_config),
     Command("stats", "Show attachment extraction statistics history", run_stats),
     Command("secrets", "Manage the stored IMAP password in the macOS Keychain", run_secrets),
 )
 COMMANDS_BY_NAME: dict[str, Command] = {cmd.name: cmd for cmd in COMMANDS}
+
+# The only commands that do not operate on a mailbox directory: 'config' writes
+# a settings file and 'secrets' talks to the Keychain. Everything else takes
+# --dir and -v, and build_parser derives that by excluding these rather than by
+# listing the ones that do - see the note there.
+_NO_MAILBOX_COMMANDS = frozenset({"config", "secrets"})
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -472,8 +464,12 @@ def build_parser() -> argparse.ArgumentParser:
         for cmd in COMMANDS
     }
 
-    for name in ("all", "export", "convert", "summarize", "render", "report",
-                 "reverify", "threads", "translate", "stats"):
+    # Derived by exclusion, not by listing. The allow-list this replaces was a
+    # hand-maintained tuple, so every new command silently shipped without
+    # --dir and -v until someone tried them - the same way --only shipped
+    # unwired (918a20b). These two commands genuinely have no mailbox to point
+    # at; everything else does, including whatever gets added next.
+    for name in (cmd.name for cmd in COMMANDS if cmd.name not in _NO_MAILBOX_COMMANDS):
         _add_output_dir(sub[name])
         _add_verbose(sub[name])
 
@@ -568,6 +564,17 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="ISO8601",
         help="Also count and mark unanswered obligations already past this date",
+    )
+
+    sub["dedupe"].add_argument(
+        "--apply",
+        action="store_true",
+        default=False,
+        help=(
+            "Actually move the redundant folders into a hidden .superseded- directory. "
+            "Without this the command only reports. Nothing is ever deleted, and a pair "
+            "sharing a Message-ID but not a body is always left alone"
+        ),
     )
 
     _add_translation_selection(sub["translate"])
