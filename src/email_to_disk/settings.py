@@ -672,6 +672,7 @@ CLI_ARG_MAPPING: dict[str, str] = {
     "dir": "output_dir",
     "model": "llm.model",
     "num_ctx": "llm.num_ctx",
+    "num_predict": "llm.num_predict",
     "temperature": "llm.temperature",
     "seed": "llm.seed",
     "from_lang": "translation.source_language",

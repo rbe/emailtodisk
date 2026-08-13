@@ -7,6 +7,7 @@ import re
 import time
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
@@ -99,6 +100,21 @@ class ResponseTruncated(RuntimeError):
     """
 
 
+@dataclass(frozen=True)
+class Completion:
+    """One /api/generate response, both channels kept apart.
+
+    ``thinking`` exists because Ollama splits a thinking model's output in two
+    and we spent a run reading only half of it. Production ignores it - the
+    provider asks for ``think: false`` - but the field is here so that reading
+    only ``text`` is a visible choice rather than an invisible assumption.
+    """
+
+    text: str
+    thinking: str
+    done_reason: str
+
+
 class OllamaProvider(BaseLLMProvider):
     """Talks to a local Ollama server's /api/generate and /api/tags endpoints."""
 
@@ -157,8 +173,7 @@ class OllamaProvider(BaseLLMProvider):
     def generate(self, prompt: str, system_prompt: str = "") -> str:
         # Prose tolerates truncation - a cut-off summary is degraded but usable,
         # unlike a cut-off JSON document, which is worthless.
-        text, _ = self._call(prompt, system_prompt, format_spec=None)
-        return text
+        return self._call(prompt, system_prompt, format_spec=None).text
 
     def generate_structured(self, prompt: str, system_prompt: str = "", schema: dict | None = None) -> dict:
         schema = schema or {}
@@ -176,9 +191,9 @@ class OllamaProvider(BaseLLMProvider):
 
         # 1) Best case: constrain sampling with the full JSON Schema.
         try:
-            raw, done_reason = self._call(prompt, system_prompt, format_spec=schema)
-            self._refuse_if_truncated(done_reason, len(raw))
-            return json.loads(raw)
+            done = self._call(prompt, system_prompt, format_spec=schema)
+            self._refuse_if_truncated(done)
+            return json.loads(done.text)
         except _SchemaFormatUnsupported:
             print("   schema format rejected by the server, retrying in loose JSON mode")
         except json.JSONDecodeError as e:
@@ -190,23 +205,40 @@ class OllamaProvider(BaseLLMProvider):
 
         # 2) Older servers / models that choke on a full schema: loose JSON mode.
         try:
-            raw, done_reason = self._call(prompt, system_prompt, format_spec="json")
-            self._refuse_if_truncated(done_reason, len(raw))
-            return json.loads(raw)
+            done = self._call(prompt, system_prompt, format_spec="json")
+            self._refuse_if_truncated(done)
+            return json.loads(done.text)
         except _SchemaFormatUnsupported:
             print("   loose JSON mode rejected too, retrying free-form")
         except json.JSONDecodeError as e:
             print(f"   loose JSON mode did not parse either ({e}), retrying free-form")
 
         # 3) Last resort: free-form generation, lenient parse (strip ```json fences).
-        raw, done_reason = self._call(prompt, system_prompt, format_spec=None)
-        self._refuse_if_truncated(done_reason, len(raw))
-        return _lenient_json_parse(raw)
+        done = self._call(prompt, system_prompt, format_spec=None)
+        self._refuse_if_truncated(done)
+        return _lenient_json_parse(done.text)
 
-    def _refuse_if_truncated(self, done_reason: str, length: int) -> None:
+    def generate_explained(self, prompt: str, system_prompt: str = "") -> Completion:
+        """Run a prompt with the thinking channel ON and no schema grammar.
+
+        Diagnostic only, and deliberately not on the production path. Two
+        measurements shaped it. With the grammar in force the model emits no
+        deliberation at all - the answer is the entire output, and Ollama's
+        parser merely mislabels which field it lands in - so a thinking capture
+        there returns nothing worth reading. Drop the grammar and the model does
+        reason at length, which is the trace worth having but is no longer the
+        production path.
+
+        So what this observes is the *prompt*, not the pipeline. That limit is
+        the reason this is a separate method rather than a flag on the others.
+        """
+        return self._call(prompt, system_prompt, format_spec=None, think=True)
+
+    def _refuse_if_truncated(self, completion: Completion) -> None:
         """Stop the fallback ladder when the response was cut off, not malformed."""
-        if done_reason != "length":
+        if completion.done_reason != "length":
             return
+        length = len(completion.text)
         if length == 0:
             # Not a runaway: a thinking model that never reached its answer.
             # Ollama keeps chain-of-thought in a separate "thinking" field, so
@@ -256,7 +288,7 @@ class OllamaProvider(BaseLLMProvider):
                 f"Run 'ollama pull {self.model}' to download it."
             )
 
-    def _call(self, prompt: str, system_prompt: str, format_spec) -> tuple[str, str]:
+    def _call(self, prompt: str, system_prompt: str, format_spec, *, think: bool = False) -> Completion:
         options = {
             "num_ctx": self.num_ctx,
             "temperature": self.temperature,
@@ -288,7 +320,9 @@ class OllamaProvider(BaseLLMProvider):
         }
         if format_spec is not None:
             payload["format"] = format_spec
-        if self._send_think:
+        if think:
+            payload["think"] = True
+        elif self._send_think:
             payload["think"] = False
 
         last_exc: Exception | None = None
@@ -367,8 +401,8 @@ class OllamaProvider(BaseLLMProvider):
         # Unreachable in practice (loop always returns or raises), but keeps mypy/readers happy.
         raise RuntimeError(f"Ollama request failed after {self.max_retries} retries") from last_exc
 
-    def _post(self, payload: dict) -> tuple[str, str]:
-        """``(text, done_reason)``. Ollama reports "length" when it hit num_predict."""
+    def _post(self, payload: dict) -> Completion:
+        """Ollama reports done_reason "length" when it hit num_predict."""
         url = f"{self.host}/api/generate"
         req = urllib.request.Request(
             url,
@@ -377,4 +411,8 @@ class OllamaProvider(BaseLLMProvider):
         )
         with urllib.request.urlopen(req, timeout=self.timeout) as response:
             res_data = json.loads(response.read().decode("utf-8"))
-            return res_data.get("response", "").strip(), str(res_data.get("done_reason", "") or "")
+            return Completion(
+                text=(res_data.get("response") or "").strip(),
+                thinking=(res_data.get("thinking") or "").strip(),
+                done_reason=str(res_data.get("done_reason", "") or ""),
+            )

@@ -47,6 +47,22 @@ class BaseLLMProvider(ABC):
         can't constrain sampling to the full schema.
         """
 
+    def generate_explained(self, prompt: str, system_prompt: str = ""):
+        """Run a prompt with the backend's thinking channel on, for diagnosis.
+
+        Not part of the pipeline: nothing in ``export -> convert -> summarize``
+        may call this. It exists so a prompt can be debugged by reading the
+        model's own reasoning instead of inferring it from output statistics.
+
+        Optional, because a thinking channel is a backend feature rather than a
+        contract. Providers that have none should leave this alone; the caller
+        is expected to catch NotImplementedError and say so.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not expose a thinking channel, so there is "
+            "no reasoning to capture. This is a diagnostic for local Ollama models."
+        )
+
     def check_health(self) -> None:
         """Preflight check: verify the backend is reachable and configured correctly.
 

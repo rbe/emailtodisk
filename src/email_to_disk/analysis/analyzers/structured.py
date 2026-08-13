@@ -141,6 +141,57 @@ Return a JSON object with these keys: language, gist, participants, events, acti
 there is nothing to report."""
 
 
+def chunk_prompts(
+    ctx: "EmailContext", settings: "PipelineSettings"
+) -> list[tuple[str, list[str]]]:
+    """``(filename, prompts)`` per source document, exactly as ``analyze`` sends them.
+
+    Shared with the ``--explain`` diagnostic rather than reimplemented there. A
+    diagnostic that reads a *reconstruction* of the prompt tells you about the
+    reconstruction; this way there is one budget calculation and one prompt
+    builder, so what the trace explains is what the pipeline runs.
+    """
+    analysis_settings = settings.analysis
+    budget_tokens = compute_chunk_budget(
+        settings.llm.num_ctx,
+        system_prompt=SYSTEM_PROMPT,
+        prompt_overhead_tokens=analysis_settings.prompt_overhead_tokens,
+        response_reserve_tokens=analysis_settings.response_reserve_tokens,
+    )
+    overlap = min(analysis_settings.chunk_overlap_tokens, max(0, budget_tokens // 4))
+
+    built: list[tuple[str, list[str]]] = []
+    for filename, text in ctx.source_documents().items():
+        chunks = split_text(text, budget_tokens, overlap_tokens=overlap)
+        if not chunks:
+            continue
+        built.append(
+            (
+                filename,
+                [
+                    build_extraction_prompt(
+                        ctx,
+                        filename,
+                        chunk,
+                        part=f" (part {i} of {len(chunks)})" if len(chunks) > 1 else "",
+                    )
+                    for i, chunk in enumerate(chunks, 1)
+                ],
+            )
+        )
+    return built
+
+
+def chunk_budget_for(settings: "PipelineSettings") -> int:
+    """The per-chunk token budget ``analyze`` uses. Exposed for the same reason."""
+    return compute_chunk_budget(
+        settings.llm.num_ctx,
+        system_prompt=SYSTEM_PROMPT,
+        prompt_overhead_tokens=settings.analysis.prompt_overhead_tokens,
+        response_reserve_tokens=settings.analysis.response_reserve_tokens,
+    )
+
+
 def parse_extraction(payload: dict, filename: str) -> ExtractionResult:
     """Turn one raw model response into typed records.
 
@@ -357,32 +408,13 @@ class StructuredAnalyzer:
         llm: "BaseLLMProvider",
         settings: "PipelineSettings",
     ) -> EmailAnalysis:
-        analysis_settings = settings.analysis
-        budget_tokens = compute_chunk_budget(
-            settings.llm.num_ctx,
-            system_prompt=SYSTEM_PROMPT,
-            prompt_overhead_tokens=analysis_settings.prompt_overhead_tokens,
-            response_reserve_tokens=analysis_settings.response_reserve_tokens,
-        )
-        overlap = min(analysis_settings.chunk_overlap_tokens, max(0, budget_tokens // 4))
+        budget_tokens = chunk_budget_for(settings)
 
         per_source: list[ExtractionResult] = []
-        for filename, text in ctx.source_documents().items():
-            chunks = split_text(text, budget_tokens, overlap_tokens=overlap)
-            if not chunks:
-                continue
-            # Prompts are built up front and map_reduce maps over *them*, so the
-            # mapped function stays a pure function of its one argument and the
-            # part numbering doesn't need a counter smuggled through a closure.
-            prompts = [
-                build_extraction_prompt(
-                    ctx,
-                    filename,
-                    chunk,
-                    part=f" (part {i} of {len(chunks)})" if len(chunks) > 1 else "",
-                )
-                for i, chunk in enumerate(chunks, 1)
-            ]
+        # Prompts are built up front and map_reduce maps over *them*, so the
+        # mapped function stays a pure function of its one argument and the
+        # part numbering doesn't need a counter smuggled through a closure.
+        for filename, prompts in chunk_prompts(ctx, settings):
 
             def extract(prompt: str, _file: str = filename) -> ExtractionResult:
                 payload = llm.generate_structured(

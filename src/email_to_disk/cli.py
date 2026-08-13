@@ -30,6 +30,7 @@ from email_to_disk.threads import (
     summarise,
 )
 from email_to_disk.timeline_summarizer import process_mailbox_timeline, render_mailbox
+from email_to_disk.analysis.explain import MAX_EXPLAIN, explain_mailbox
 from email_to_disk.analysis.pipeline import reverify_mailbox
 from email_to_disk.translator import translate_markdown_exports
 
@@ -47,6 +48,14 @@ def run_convert(settings: PipelineSettings, args: argparse.Namespace | None = No
 
 
 def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    # --explain diverts the command entirely rather than adding to it: it writes
+    # no analysis.json, no summary and no timeline, so there is nothing to
+    # combine it with. Checked first for that reason.
+    explain = getattr(args, "explain", None) if args is not None else None
+    if explain is not None:
+        explain_mailbox(settings, explain)
+        return
+
     # --redo-before resumes an interrupted --force run: reuse what that run
     # already produced, redo what predates it. Keyed on the analysis's own
     # generated_at, not file mtime, which a schema migration silently refreshes.
@@ -290,6 +299,16 @@ def _add_llm_options(parser: argparse.ArgumentParser) -> None:
         ),
     )
     parser.add_argument(
+        "--num-predict",
+        type=str,
+        default=None,
+        help=(
+            "Cap on generated tokens per call; accepts 4096 or the shorthand '4k'. "
+            "Both the truncation error and --explain's incomplete-trace warning point "
+            "here, so it needs to be reachable without editing config.json"
+        ),
+    )
+    parser.add_argument(
         "--seed", type=int, default=None, help="Sampling seed for reproducible runs (default: 0)"
     )
 
@@ -480,6 +499,20 @@ def build_parser() -> argparse.ArgumentParser:
             "Re-analyse messages whose extracted text has changed since their "
             "analysis was made, and reuse the rest. Use after a `convert` that "
             "improved extraction, so only the affected messages cost inference"
+        ),
+    )
+    sub["summarize"].add_argument(
+        "--explain",
+        type=int,
+        default=None,
+        metavar="N",
+        help=(
+            f"DIAGNOSTIC: trace the model's own reasoning over the first N messages "
+            f"(max {MAX_EXPLAIN}) and write it to EXPLAIN.md, to see whether a system-prompt "
+            f"rule is being read and weighed. Runs with the schema grammar OFF, because "
+            f"the model does not deliberate under it, so this explains the PROMPT and not "
+            f"a run. Writes no analysis.json, summary or timeline. SLOW: measured at ~7 "
+            f"minutes for one short message, so start with 1"
         ),
     )
 

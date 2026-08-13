@@ -140,6 +140,10 @@ LEGACY_HISTORY_FILENAME = "pdf_conversion_history.json"
 ANALYSIS_FILENAME = "analysis.json"
 EMAIL_SUMMARY_FILENAME = "email_summary.md"
 MASTER_TIMELINE_FILENAME = "MASTER_TIMELINE.md"
+# Written by `summarize --explain`, at the mailbox root and never inside an
+# email folder: a .md file next to the sources becomes a source on the next run,
+# which is the "summarized its own summary" failure recorded below.
+EXPLAIN_FILENAME = "EXPLAIN.md"
 
 # Everything the analysis stage itself writes. This is the single list the
 # input-exclusion rules are derived from, so there is no second place to update
@@ -153,6 +157,7 @@ ANALYSIS_OUTPUT_NAMES = frozenset(
         ANALYSIS_FILENAME,
         EMAIL_SUMMARY_FILENAME,
         MASTER_TIMELINE_FILENAME,
+        EXPLAIN_FILENAME,
         # Names earlier versions of this pipeline used.
         "summary.md",
     }
