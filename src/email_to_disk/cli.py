@@ -124,7 +124,7 @@ def run_threads(settings: PipelineSettings, args: argparse.Namespace | None = No
             near_miss_threshold=settings.analysis.near_miss_threshold,
             minimum_grade=grade,
         )
-        print(format_absence(findings))
+        print(format_absence(findings, as_of=as_of))
 
 
 def run_config(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:

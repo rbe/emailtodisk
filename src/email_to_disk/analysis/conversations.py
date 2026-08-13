@@ -267,8 +267,13 @@ def summarise_absence(
     }
 
 
-def format_absence(findings: list[Finding], *, limit: int = 15) -> str:
-    """The absence report: obligations with nothing after them."""
+def format_absence(findings: list[Finding], *, limit: int = 15, as_of: str = "") -> str:
+    """The absence report: obligations with nothing after them.
+
+    ``as_of`` marks the ones already past their own date. It has to be threaded
+    through here rather than only into the JSON summary: a flag that changes
+    nothing a reader can see is indistinguishable from a flag that is broken.
+    """
     if not findings:
         return (
             "\n Unanswered obligations: none at this grade.\n"
@@ -276,12 +281,19 @@ def format_absence(findings: list[Finding], *, limit: int = 15) -> str:
             "  grade to include records whose quote could not be confirmed.)\n"
         )
 
-    lines = ["", f" Unanswered obligations: {len(findings)}", " " + "-" * 44]
+    overdue = {id(f) for f in overdue_obligations(findings, as_of=as_of)} if as_of else set()
+
+    lines = ["", f" Unanswered obligations: {len(findings)}"]
+    if as_of:
+        lines.append(f" Of those, already past their own date as of {as_of}: {len(overdue)}")
+    lines.append(" " + "-" * 44)
     for finding in findings[:limit]:
         money = ""
         if finding.amount is not None:
             money = f" [{finding.amount:g} {finding.currency}]".rstrip()
         mark = "" if finding.certain else "  ⚠️ uncertain"
+        if id(finding) in overdue:
+            mark += "  ⏰ overdue"
         lines.append(f"   {finding.sent_at[:10]}  {finding.kind:<11}{money}{mark}")
         lines.append(f"     {finding.description[:70]}")
         if finding.date:

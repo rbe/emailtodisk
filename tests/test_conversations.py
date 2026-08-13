@@ -348,3 +348,30 @@ def test_absence_makes_no_model_calls(tmp_path, monkeypatch):
     monkeypatch.setattr("email_to_disk.analysis.pipeline.create_provider", forbidden)
     write_message(tmp_path, "msg_a", "id-a", events=(event(),))
     assert len(findings_for(tmp_path)) == 1
+
+
+def test_as_of_changes_the_text_report_not_only_the_json(tmp_path):
+    """A flag that changes nothing a reader can see is indistinguishable from
+    a flag that is broken. --as-of was computed for the JSON summary and never
+    reached format_absence, so `threads --absence --as-of X` printed output
+    byte-identical to `threads --absence`."""
+    write_message(tmp_path, "msg_a", "id-a", events=(event(date="2024-02-01"),))
+    findings = findings_for(tmp_path)
+
+    plain = format_absence(findings)
+    dated = format_absence(findings, as_of="2024-06-01")
+
+    assert plain != dated
+    assert "overdue" in dated
+    assert "2024-06-01" in dated
+
+
+def test_as_of_marks_only_the_findings_actually_past_their_date(tmp_path):
+    write_message(tmp_path, "msg_a", "id-a", events=(event(date="2024-02-01"),))
+    write_message(tmp_path, "msg_b", "id-b", events=(event(date="2099-01-01"),))
+    findings = findings_for(tmp_path)
+    assert len(findings) == 2
+
+    text = format_absence(findings, as_of="2024-06-01")
+    assert text.count("⏰ overdue") == 1
+    assert "already past their own date as of 2024-06-01: 1" in text
