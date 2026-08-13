@@ -25,7 +25,7 @@ severity govern order, not the number.
 |---|---|---|---|---|---|---|
 | Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 1 | 0 | 9 | 0 | **10** |
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 4 | 0 | **4** |
-| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 0 | 10 | 2 | **12** |
+| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 1 | 0 | 10 | 2 | **13** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 1 | 3 | 1 | **5** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 4 | 0 | **4** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 3 | 0 | **3** |
@@ -34,17 +34,25 @@ severity govern order, not the number.
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 0 | 1 | 0 | **1** |
+| **Open** | 0 | 0 | 2 | 0 | **2** |
 | **Partially fixed** | 0 | 1 | 0 | 0 | **1** |
 | **Fixed** | 9 | 10 | 8 | 6 | **33** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
-| **Total** | 9 | 11 | 12 | 6 | **38** |
+| **Total** | 9 | 11 | 13 | 6 | **39** |
 
-One entry remains Open: [bug 7](export.md), Medium — a `--full` re-export of a message with no
-`Date` header creates a second folder for the same UID, because the folder name embeds a
+Two entries are Open, both Medium. [Bug 7](export.md) — a `--full` re-export of a message with
+no `Date` header creates a second folder for the same UID, because the folder name embeds a
 timestamp synthesised from `datetime.now()`. It does not lose content; it duplicates it, and the
 duplicate is analysed twice.
+
+[Bug 39](analysis.md) is new, and is [entry 38](analysis.md)'s sequel rather than its return: the
+vocabulary's catch-all *moved* instead of closing. `other` measures 10.3% over 222 messages
+against the 2.6% a 40-message experiment predicted, and `statement` has inherited the role at 47%
+of all events. The `subtype` values show the mechanism — the model reaches for `other` plus a
+descriptive label where a listed `kind` already fits. Worth reading for what it says about the
+entry-38 experiment: its sample size was never justified, and it appears to have been too small
+to see a 10% effect.
 
 [Bug 8](export.md) (raw 8-bit bytes in a `filename` parameter becoming U+FFFD) was the last of the
 two entries above it to close, and the tables above already reflect it. Worth recording *how*, because the entry's own suggested fix was one of

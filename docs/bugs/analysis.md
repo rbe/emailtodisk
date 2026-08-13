@@ -6,9 +6,35 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 10 · Closed, not observed: 1 · Closed by decision: 1 · **Total: 12**
+**In this file:** Open: 1 · Fixed: 10 · Closed, not observed: 1 · Closed by decision: 1 · **Total: 13**
 
 ---
+
+## Open
+
+### Medium
+
+#### 39. The vocabulary's catch-all moved rather than closed: `other` is 4x the experiment's figure, and `subtype` is being used where a real `kind` fits
+
+**Severity:** Medium · **Location:** `src/email_to_disk/analysis/analyzers/structured.py` (`SYSTEM_PROMPT` rule 4 and the generated `_KIND_VOCABULARY` block), `analysis/schema.py` (`EVENT_KIND_DEFINITIONS`)
+
+[Entry 38](analysis.md) fixed the case where `other` was 90% of events and `statement` was never emitted once, and a controlled single-month experiment measured `other` falling to **2.6%**. A partial run over the full corpus (222 of 434 messages, 1305 events) now measures it at **10.3%** — four times the experiment's figure — and `statement` at **609 events, 47% of the total**.
+
+```
+appointment 141   deadline 30   payment 59   decision 198
+request     102   commitment 31 statement 609 other 135
+other_share 0.103   other_subtypes: 72 distinct
+```
+
+**The `subtype` values are the evidence, and they point at a specific confusion.** The most common are labels for things the fixed vocabulary already covers — the top subtype (25 occurrences) names a scheduled consultation, which is precisely what `appointment` is defined as, and several others are institution-and-person labels attached to what are also scheduled meetings. The model is reaching for `other` plus a descriptive `subtype` where a vocabulary value fits, rather than for the value.
+
+**Two things this is not.** It is not the entry-38 failure returning: the definitions do reach the model, and `statement` is now emitted freely rather than never. And it is not a schema problem — `kind` is a constrained enum and the model is choosing a legal value.
+
+**Why the experiment missed it.** The single-month sample that measured 2.6% was 40 messages; this is 222. Either that month's correspondence was unrepresentative of the subtype-heavy material, or 40 messages was too small to see a 10% effect. Both are worth stating, because the experiment was the basis for calling entry 38 fixed and its sample size is the thing that was never justified.
+
+**This is also a throughput problem, which is what makes it worth doing before the next full run.** The corpus now yields 6.6 records per message against 2.4 on the previous complete run. Every extra record is generated tokens, and generation is ~86% of each call's wall clock (measured: 63s of a 74s call, 73s of an 84s call). A vocabulary that emits fewer, better-classified records is directly faster, so the quality fix and the speed fix are the same change.
+
+**Fix:** tighten rule 4 so `other` requires that no listed kind applies, rather than being available alongside them, and consider whether `statement` needs a narrower definition — at 47% it has inherited the catch-all role `other` used to hold. Measure the same way entry 38 was measured, but on a sample large enough to see a 10% effect, and record the sample size this time.
 
 ## Fixed
 
