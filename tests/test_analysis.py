@@ -238,12 +238,18 @@ def test_the_prompt_and_the_schema_stay_domain_neutral():
 
 
 def test_the_prompt_presents_the_vocabulary_before_the_escape_hatch():
+    """Re-pointed at the rewritten prompt (41581bf), which was derived over 12
+    measured --explain iterations rather than by argument. The wording these
+    assertions used to pin is gone; the guarantees behind them are what matter
+    and are asserted here instead, so a future edit that drops one still fails."""
     assert "last resort" in SYSTEM_PROMPT
-    # kind is what happened, not the channel and not the people.
-    assert "WHAT HAPPENED" in SYSTEM_PROMPT
-    assert "not the medium" in SYSTEM_PROMPT
-    # ...and the message's own transmission is not one of the facts in it.
-    assert "Do not report the transmission of the text you were given" in SYSTEM_PROMPT
+    # Every kind must be offered before the escape hatch is, and the vocabulary
+    # is rendered from EVENT_KIND_DEFINITIONS rather than retyped.
+    for kind in EventKind:
+        assert kind.value in SYSTEM_PROMPT
+    assert SYSTEM_PROMPT.index("appointment") < SYSTEM_PROMPT.index("last resort")
+    # The message's own transmission is not one of the facts in it.
+    assert "filler, NOT business events" in SYSTEM_PROMPT
 
 
 # ---------------------------------------------------------------------------
@@ -1027,12 +1033,17 @@ def test_the_prompt_unbinds_subtype_from_the_choice_of_other():
     """Bug 39's mechanism: the top `other` subtypes named scheduled meetings,
     i.e. the model reached for `other` to unlock the one field that looked like
     it was for specificity. `description` is free text and is where that goes."""
-    assert "'subtype' belongs to 'other' and nothing else" in SYSTEM_PROMPT
-    assert "NEVER choose 'other' so that you can attach a label" in SYSTEM_PROMPT
+    assert "Reserve 'other' (with 'subtype') strictly as a last resort" in SYSTEM_PROMPT
+    assert "Put specific context into 'description'" in SYSTEM_PROMPT
 
 
 def test_the_prompt_names_the_specific_misclassification_measured():
-    assert "'appointment' whatever the text calls it" in SYSTEM_PROMPT
+    """Bug 39 measured scheduled meetings landing in `other`. The prompt no
+    longer names that case in prose, so what has to hold is that `appointment`
+    is defined by the scheduling itself and not by what the text calls it."""
+    definition = EVENT_KIND_DEFINITIONS[EventKind.APPOINTMENT]
+    assert "scheduled for a specific time or day" in definition
+    assert definition in SYSTEM_PROMPT
 
 
 def test_statement_is_defined_by_what_it_excludes():
@@ -1045,5 +1056,7 @@ def test_statement_is_defined_by_what_it_excludes():
 
 
 def test_an_event_must_earn_a_place_on_the_timeline():
-    assert "only if it belongs on a timeline" in SYSTEM_PROMPT
-    assert "Background, explanation and narration are not events" in SYSTEM_PROMPT
+    assert "Record distinct facts once" in SYSTEM_PROMPT
+    # Filler must be named as filler, or every pleasantry becomes an event.
+    assert "Greetings, signatures, pleasantries" in SYSTEM_PROMPT
+    assert "NOT business events" in SYSTEM_PROMPT
