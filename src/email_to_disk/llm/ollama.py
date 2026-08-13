@@ -113,6 +113,7 @@ class Completion:
     text: str
     thinking: str
     done_reason: str
+    eval_count: int = 0
 
 
 class OllamaProvider(BaseLLMProvider):
@@ -236,7 +237,14 @@ class OllamaProvider(BaseLLMProvider):
 
     def _refuse_if_truncated(self, completion: Completion) -> None:
         """Stop the fallback ladder when the response was cut off, not malformed."""
-        if completion.done_reason != "length":
+        # Two independent signals, because relying on the first alone let a
+        # capped generation through on a real run: one message spent 385
+        # seconds producing exactly num_predict tokens without done_reason
+        # being set to "length", and the pipeline carried on to the next chunk
+        # and spent another 370 seconds. eval_count is a count we can check
+        # ourselves rather than a classification we have to trust.
+        hit_the_cap = bool(self.num_predict) and completion.eval_count >= self.num_predict
+        if completion.done_reason != "length" and not hit_the_cap:
             return
         length = len(completion.text)
         if length == 0:
@@ -415,4 +423,5 @@ class OllamaProvider(BaseLLMProvider):
                 text=(res_data.get("response") or "").strip(),
                 thinking=(res_data.get("thinking") or "").strip(),
                 done_reason=str(res_data.get("done_reason", "") or ""),
+                eval_count=int(res_data.get("eval_count") or 0),
             )

@@ -151,6 +151,28 @@ class TestGenerate:
             "type": "object"
         }
 
+    def test_hitting_num_predict_is_caught_even_without_done_reason(self):
+        """Measured on a real run: a call produced exactly num_predict tokens with
+        done_reason unset, so the guard passed it and the pipeline paid for the
+        next chunk too - 385s plus 370s on one message before it failed."""
+        provider = _provider(num_predict=4096)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response(
+                {"response": '{"events": [', "done_reason": "stop", "eval_count": 4096}
+            )
+            with pytest.raises(ResponseTruncated):
+                provider.generate_structured("prompt", schema={"type": "object"})
+
+        assert mock_urlopen.call_count == 1, "the ladder must not be climbed after a cap"
+
+    def test_a_response_below_the_cap_is_not_treated_as_truncated(self):
+        provider = _provider(num_predict=4096)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response(
+                {"response": '{"events": []}', "done_reason": "stop", "eval_count": 4095}
+            )
+            assert provider.generate_structured("p", schema={"type": "object"}) == {"events": []}
+
     def test_empty_response_at_the_limit_names_thinking_as_the_cause(self):
         provider = _provider(num_predict=4096)
         with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:

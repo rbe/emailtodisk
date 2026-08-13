@@ -771,7 +771,12 @@ EXTRACTION_JSON_SCHEMA: dict[str, Any] = {
     "properties": {
         "language": {
             "type": "string",
-            "description": "Detected language of the source text, e.g. 'German', 'English'.",
+            # Was "e.g. 'German', 'English'", which contradicted the system
+            # prompt's rule 1 ("work ENTIRELY in the source language") and left
+            # the model to reconcile them. A --explain trace caught it doing
+            # exactly that, at length: it reasoned its way from 'de' to 'German'
+            # to 'Deutsch' and picked the last one to be safe. One authority now.
+            "description": "Lowercase ISO 639-1 code for the source text, e.g. 'de', 'en'.",
         },
         "gist": {"type": "string", "description": "One or two sentences, in the source language."},
         "participants": {
