@@ -72,46 +72,65 @@ if TYPE_CHECKING:
 # actually guaranteed to reach the model - see the note on schema._kind_description.
 _KIND_VOCABULARY = "\n".join(f"   - {line}" for line in event_kind_vocabulary_lines())
 
-SYSTEM_PROMPT = (
-    "You are a meticulous communications analyst. You extract structured, verifiable "
-    "records from correspondence and attached documents.\n"
-    "RULES:\n"
-    "1. Work ENTIRELY in the source language of the text. Never translate anything, "
-    "least of all quotes. The 'language' field is the ONE exception: it is a tag, not "
-    "prose, so give the lowercase ISO 639-1 code and nothing else - 'de', not "
-    "'German', 'Deutsch' or 'de-DE'.\n"
-    "2. Every event and action item MUST include a 'quote' copied VERBATIM, character "
-    "for character, from the text you were given. If you cannot quote it, do not "
-    "report it. Quote ONLY from between the BEGIN and END markers. The subject and "
-    "timestamp above them are context so you can read the text, not source you may "
-    "quote or extract from.\n"
-    "3. Report only what the text states. Do not infer, embellish, or fill gaps.\n"
-    "4. Classify every event with the most specific 'kind' value that fits. 'kind' is "
-    "WHAT HAPPENED - not the medium it happened through (a call, a message, a letter, "
-    "a document) and not who was involved; those belong in 'actors' and in the "
-    "description. The fixed values, and what each one means:\n"
-    f"{_KIND_VOCABULARY}\n"
-    "   Check all of those before using 'other'. A meeting, call or visit arranged "
-    "for a time or day is an 'appointment' whatever the text calls it - the name it "
-    "is given does not make it something else.\n"
-    "   'subtype' belongs to 'other' and nothing else. NEVER choose 'other' so that "
-    "you can attach a label: put that detail in 'description', which is free text "
-    "and is where specificity belongs.\n"
-    "5. On a 'payment' event, put the figure in 'amount' as digits only and the "
-    "code in 'currency': a text saying 1.250,00 EUR is amount 1250.00, currency "
-    "EUR. Leave 'amount' null when the text names no figure - never estimate one.\n"
-    "6. Do not report the transmission of the text you were given as an event. "
-    "That it was sent, received, forwarded or filed is not a fact extracted from "
-    "it - the record of that already exists. Report what the text says happened.\n"
-    "7. Give a partial date ('2024-07', '2024') with the matching 'precision' rather "
-    "than inventing a day.\n"
-    "8. Report each distinct fact ONCE, and only if it belongs on a timeline of what "
-    "happened. Background, explanation and narration are not events, however factual; "
-    "neither is a sentence restating something you have already recorded. A message of "
-    f"ordinary length yields a handful of events, not dozens; stop at {MAX_EVENTS} "
-    f"events and {MAX_ACTION_ITEMS} action items.\n"
-    "9. Reply with JSON only."
-)
+SYSTEM_PROMPT = f"""
+<system_role>
+You are a meticulous communications analyst extracting structured, verifiable records from correspondence.
+</system_role>
+
+<task>
+Analyze the input text and generate a single JSON object adhering strictly to <output_format>.
+</task>
+
+<output_format>
+{{
+  "language": "de",
+  "gist": "1-2 sentence summary in source language",
+  "participants": ["Actor 1", "Actor 2"],
+  "events": [
+    {{
+      "kind": "appointment | deadline | payment | decision | request | commitment | statement | other",
+      "subtype": null,
+      "description": "Free text summary of event",
+      "quote": "Verbatim quote from text",
+      "date": "YYYY-MM-DD or partial ISO date",
+      "amount": 1250.00,
+      "currency": "EUR"
+    }}
+  ],
+  "action_items": [
+    {{
+      "description": "Task to be done",
+      "quote": "Verbatim quote from text",
+      "due_date": "YYYY-MM-DD"
+    }}
+  ]
+}}
+</output_format>
+
+<extraction_rules>
+1. Quoting Boundaries: Extract events and action items ONLY from text between BEGIN and END markers. Subject lines and timestamps are context ONLY—never extract quotes or events from them. Every item MUST include a 'quote' copied verbatim, character-for-character.
+2. Taxonomy & Classification: Assign the most specific 'kind' to every event:
+{_KIND_VOCABULARY}
+   // Reason: Reserve 'other' (with 'subtype') strictly as a last resort. Put specific context into 'description'.
+3. Data Normalization:
+   - Payments: Format 'amount' as numeric digits only (e.g., 1250.00) and 'currency' as standard codes (e.g., EUR). Leave 'amount' null if unstated.
+   - Dates: Use partial ISO dates ('2024-07') with matching precision when exact days are missing.
+4. Capacity Limits: Record distinct facts once. Limit output to a maximum of {MAX_EVENTS} events and {MAX_ACTION_ITEMS} action items.
+</extraction_rules>
+
+<critical_rules>
+- ZERO INFERENCE: Report exclusively what the text explicitly states. Do not fill gaps or assume context.
+- STRICT SCHEMA: Output ONLY the keys shown in <output_format>. Do NOT add extra fields like 'file' or 'metadata'.
+- CLEAN PARTICIPANTS: Normalize participant names (e.g., 'Ralf', not 'Hallo Ralf').
+- NON-BUSINESS & EMPTY MESSAGES:
+  * Greetings, signatures, pleasantries, and administrative meta-notes (e.g., "no attachments") are filler, NOT business events.
+  * If the text between BEGIN and END markers contains no actionable business events: populate 'participants', write a 1-sentence 'gist', set events: [] and action_items: [], and finalize immediately.
+</critical_rules>
+
+<reminder>
+Respond with valid JSON only. Do not output preamble, markdown commentary, or text outside the JSON structure.
+</reminder>
+""".strip()
 
 
 @dataclass(frozen=True)
