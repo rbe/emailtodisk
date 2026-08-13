@@ -33,13 +33,13 @@ Analyze the input text and generate a single JSON object adhering strictly to <o
 </output_format>
 
 <extraction_rules>
-1. Quoting Boundaries: Extract events and action items ONLY from text between BEGIN and END markers. Subject lines and timestamps are context ONLY—never extract quotes or events from them. Every item MUST include a 'quote' copied verbatim, character-for-character.
+1. Quoting Boundaries: Extract events and action items ONLY from text between BEGIN and END markers. Subject lines and timestamps are context ONLY for context/date resolution—never extract quotes or events from them. Every item MUST include a 'quote' copied verbatim, character-for-character.
 2. Taxonomy & Classification: Assign the most specific 'kind' to every event:
 ${kind_vocabulary}
    // Reason: Reserve 'other' (with 'subtype') strictly as a last resort. Put specific context into 'description'.
 3. Data Normalization:
-   - Payments: Format 'amount' as numeric digits only (e.g., 1250.00) and 'currency' as standard codes (e.g., EUR). Leave 'amount' null if unstated.
-   - Dates: Use partial ISO dates ('2024-07') with matching precision when exact days are missing.
+  - Payments: Format 'amount' as numeric digits only (e.g., 1250.00) and 'currency' as standard codes (e.g., EUR). Leave 'amount' null if unstated.
+  - Dates: Use partial ISO dates ('2024-07') with matching precision when exact days are missing. Use the timestamp header ONLY to resolve relative terms like 'gestern' or 'diesen Freitag'. Set date: null if unresolvable.
 4. Capacity Limits: Record distinct facts once. Limit output to a maximum of ${max_events} events and ${max_action_items} action items.
 </extraction_rules>
 

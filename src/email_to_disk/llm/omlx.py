@@ -103,6 +103,14 @@ class OMLXProvider(BaseLLMProvider):
         self.num_predict = num_predict
         self.api_key = api_key or resolve_api_key()
         self._send_schema = True
+        # oMLX has no `think` parameter and no separate reasoning field: a
+        # thinking model's deliberation lands in `content`, and - measured - it
+        # also DEFEATS xgrammar, so response_format is accepted and silently not
+        # applied. Same prompt, same schema, 400 max_tokens: thinking on gave
+        # "Okay, let us tackle this task..." and finish_reason=length; thinking
+        # off gave valid JSON carrying every schema-required key in 420 tokens.
+        # Qwen's chat template takes the switch as a template kwarg.
+        self._send_template_kwargs = True
 
     @classmethod
     def is_local_for(cls, settings: "LLMSettings") -> bool:
@@ -166,8 +174,20 @@ class OMLXProvider(BaseLLMProvider):
         return _lenient_json_parse(done.text)
 
     def generate_explained(self, prompt: str, system_prompt: str = "") -> Completion:
-        """Unconstrained, for the --explain diagnostic. See analysis/explain.py."""
-        return self._call(prompt, system_prompt, response_format=None)
+        """Unconstrained AND thinking on, for the --explain diagnostic.
+
+        oMLX returns no separate reasoning field, so the deliberation arrives in
+        ``content``. It is reported as the reasoning here because that is what it
+        is - a trace that files the model's thinking under "Answer" tells the
+        reader the opposite of the truth.
+        """
+        done = self._call(prompt, system_prompt, response_format=None, think=True)
+        if done.thinking or not done.text:
+            return done
+        return Completion(
+            text="", thinking=done.text,
+            done_reason=done.done_reason, eval_count=done.eval_count,
+        )
 
     def check_health(self) -> None:
         url = f"{self.host}/models"
@@ -209,7 +229,9 @@ class OMLXProvider(BaseLLMProvider):
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
         return urllib.request.Request(url, data=data, headers=headers)
 
-    def _call(self, prompt: str, system_prompt: str, response_format) -> Completion:
+    def _call(
+        self, prompt: str, system_prompt: str, response_format, *, think: bool = False
+    ) -> Completion:
         messages = []
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
@@ -228,6 +250,8 @@ class OMLXProvider(BaseLLMProvider):
             payload["seed"] = self.seed
         if response_format is not None:
             payload["response_format"] = response_format
+        if not think and self._send_template_kwargs:
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
 
         url = f"{self.host}/chat/completions"
         last_exc: Exception | None = None
@@ -236,6 +260,18 @@ class OMLXProvider(BaseLLMProvider):
                 return self._post(url, payload)
             except urllib.error.HTTPError as e:
                 body = _error_body(e)
+                if (
+                    e.code == 400
+                    and "chat_template_kwargs" in payload
+                    and "chat_template" in body.lower()
+                ):
+                    # Checked BEFORE the schema branch, or a server that dislikes
+                    # the template kwarg sends the whole fallback ladder after a
+                    # schema it was perfectly happy with - the same ordering trap
+                    # the Ollama provider hit with `think`.
+                    self._send_template_kwargs = False
+                    payload.pop("chat_template_kwargs")
+                    continue
                 if e.code == 400 and response_format is not None:
                     raise _SchemaFormatUnsupported() from e
                 if e.code in (401, 403):

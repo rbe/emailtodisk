@@ -178,3 +178,50 @@ def test_the_key_is_read_from_the_environment_not_from_settings(monkeypatch):
     settings = LLMSettings(provider="omlx", model="m", host="http://localhost:8000/v1")
     provider = OMLXProvider.from_settings(settings)
     assert provider.api_key == "from-env"
+
+
+def test_thinking_is_switched_off_on_the_production_path():
+    """Measured against a live oMLX: thinking on does not merely add a preamble,
+    it DEFEATS xgrammar - response_format is accepted and silently not applied,
+    so the model runs to max_tokens in prose. Same prompt with thinking off
+    returned valid JSON carrying every schema-required key."""
+    provider = _provider()
+    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+        urlopen.return_value = _ok(_completion('{"a": 1}'))
+        provider.generate_structured("p", schema={"type": "object"})
+
+    sent = json.loads(urlopen.call_args[0][0].data.decode("utf-8"))
+    assert sent["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+def test_explain_leaves_thinking_on_and_files_it_as_reasoning():
+    """oMLX has no reasoning field, so deliberation arrives in content. Filing
+    it under 'Answer' would tell the reader the opposite of the truth."""
+    provider = _provider()
+    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+        urlopen.return_value = _ok(_completion("Thinking Process:\n1. Consider..."))
+        done = provider.generate_explained("p")
+
+    sent = json.loads(urlopen.call_args[0][0].data.decode("utf-8"))
+    assert "chat_template_kwargs" not in sent, "explain must not suppress thinking"
+    assert done.thinking.startswith("Thinking Process:")
+    assert done.text == ""
+
+
+def test_a_rejected_template_kwarg_does_not_read_as_a_rejected_schema():
+    """Same ordering trap the Ollama provider hit with `think`: the kwarg 400
+    must be recognised before the schema 400, or the ladder chases a problem
+    that does not exist."""
+    provider = _provider()
+    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+        urlopen.side_effect = [
+            _http_error(400, "unknown field chat_template_kwargs"),
+            _ok(_completion('{"a": 1}')),
+        ]
+        assert provider.generate_structured("p", schema={"type": "object"}) == {"a": 1}
+
+    assert urlopen.call_count == 2, "it must retry in place, not climb the ladder"
+    retried = json.loads(urlopen.call_args_list[1][0][0].data.decode("utf-8"))
+    assert "chat_template_kwargs" not in retried
+    assert retried["response_format"]["type"] == "json_schema", "the schema was kept"
+    assert provider._send_template_kwargs is False, "the session must stop asking"
