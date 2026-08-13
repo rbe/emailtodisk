@@ -39,15 +39,46 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 COMMENTS_HEADING = "<!-- PDF comments (annotations, not page text) -->"
 
 
+def _decode_pdf_text(value: object) -> str:
+    """Decode one PDF text string, never raising.
+
+    PDF text strings are either UTF-16 with a byte-order mark or
+    PDFDocEncoding, and real files get this wrong: a truncated UTF-16 payload
+    (an odd trailing byte) is common enough to have cost a whole document's
+    comments in practice. ``errors="replace"`` keeps the readable part rather
+    than discarding a comment because its last character is damaged - the same
+    trade the body-text decoding already makes.
+    """
+    if isinstance(value, str):
+        return value
+    if not isinstance(value, (bytes, bytearray)):
+        return "" if value is None else str(value)
+    raw = bytes(value)
+    if raw.startswith(b"\xfe\xff"):
+        return raw[2:].decode("utf-16-be", errors="replace")
+    if raw.startswith(b"\xff\xfe"):
+        return raw[2:].decode("utf-16-le", errors="replace")
+    # PDFDocEncoding agrees with latin-1 over the range that matters here.
+    return raw.decode("latin-1", errors="replace")
+
+
 def _annotation_texts(pdf_path: Path) -> list[str]:
     """Text of every annotation carrying content, in page order.
 
-    Uses pdfplumber, already present transitively via markitdown[pdf]. Failure
-    is never fatal: a document whose annotations cannot be read is still worth
-    extracting for its page text.
+    Uses pdfplumber, already present transitively via markitdown[pdf], but
+    reads the *raw* annotation dictionaries rather than ``page.annots``.
+    pdfplumber's property decodes every value as UTF-8 and then UTF-16 and
+    raises when both fail, so one malformed string loses every annotation on
+    that page - and the enclosing try lost the whole document's. Decoding here
+    keeps a damaged comment readable and confines any remaining failure to the
+    single annotation that caused it.
+
+    Failure is never fatal at any level: a document whose annotations cannot be
+    read is still worth extracting for its page text.
     """
     try:
         import pdfplumber
+        from pdfminer.pdftypes import resolve1
     except ImportError:  # pragma: no cover - dependency is transitive but not declared
         return []
 
@@ -55,17 +86,36 @@ def _annotation_texts(pdf_path: Path) -> list[str]:
     try:
         with pdfplumber.open(str(pdf_path)) as pdf:
             for index, page in enumerate(pdf.pages, 1):
-                for annot in page.annots or []:
-                    body = (annot.get("contents") or "").strip()
-                    if not body:
-                        continue
-                    author = (annot.get("title") or "").strip()
-                    who = f"{author}, " if author else ""
-                    texts.append(f"[{who}page {index}] {body}")
+                texts.extend(_page_annotations(page, index, resolve1, pdf_path))
     except Exception as e:
         print(f"⚠️ Could not read annotations from {pdf_path.name}: {e}")
         return []
     return texts
+
+
+def _page_annotations(page, index: int, resolve1, pdf_path: Path) -> list[str]:
+    """Annotations on one page. A bad page costs its own annotations, no more."""
+    found: list[str] = []
+    try:
+        raw = resolve1(page.page_obj.annots) or []
+    except Exception as e:
+        print(f"⚠️ Could not read annotations on page {index} of {pdf_path.name}: {e}")
+        return found
+
+    for entry in raw:
+        try:
+            annot = resolve1(entry)
+            if not hasattr(annot, "get"):
+                continue
+            body = _decode_pdf_text(resolve1(annot.get("Contents"))).strip()
+            if not body:
+                continue
+            author = _decode_pdf_text(resolve1(annot.get("T"))).strip()
+            who = f"{author}, " if author else ""
+            found.append(f"[{who}page {index}] {body}")
+        except Exception as e:
+            print(f"⚠️ Skipping one annotation on page {index} of {pdf_path.name}: {e}")
+    return found
 
 
 def _with_comments(text: str, pdf_path: Path) -> str:

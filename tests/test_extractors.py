@@ -767,6 +767,67 @@ def test_pdf_comments_are_recovered_and_labelled(tmp_path):
     assert COMMENTS_HEADING.startswith("<!--")
 
 
+def _pdf_with_two_annotations(first: bytes, second: bytes) -> bytes:
+    """A one-page PDF with two annotations, given as raw /Contents byte strings."""
+    from tests.fixtures.documents import make_pdf
+
+    def esc(b: bytes) -> bytes:
+        return b.replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)")
+
+    base = make_pdf(["Seitentext."])
+    marker = b"/Type /Page "
+    assert marker in base
+    n = base.count(b" obj\n") + 1
+    with_ref = base.replace(marker, f"/Type /Page /Annots [{n} 0 R {n + 1} 0 R] ".encode(), 1)
+    tail = b""
+    for offset, contents in ((0, first), (1, second)):
+        tail += (
+            f"\n{n + offset} 0 obj\n".encode()
+            + b"<< /Type /Annot /Subtype /Text /Rect [10 10 30 30] /T (Pruefer) /Contents ("
+            + esc(contents)
+            + b") >>\nendobj\n"
+        )
+    return with_ref.replace(b"xref\n", tail + b"xref\n", 1)
+
+
+def test_a_truncated_utf16_annotation_does_not_cost_the_others(tmp_path):
+    """Observed on real correspondence: 'utf-16-le codec can't decode byte 0xa0
+    ... truncated data'. pdfplumber's page.annots decodes every value as UTF-8
+    then UTF-16 and raises when both fail, so one malformed string lost every
+    annotation on the page - and the enclosing try lost the whole document's."""
+    from email_to_disk.extractors.pdf import _annotation_texts
+
+    truncated = b"\xfe\xff" + "Ein Hinweis".encode("utf-16-be") + b"\xa0"
+    intact = b"\xfe\xff" + "Zweiter Hinweis".encode("utf-16-be")
+
+    pdf = tmp_path / "reviewed.pdf"
+    pdf.write_bytes(_pdf_with_two_annotations(truncated, intact))
+
+    found = _annotation_texts(pdf)
+
+    assert any("Zweiter Hinweis" in t for t in found), found
+    # The damaged one keeps its readable part rather than being discarded.
+    assert any("Ein Hinweis" in t for t in found), found
+
+
+def test_pdf_text_strings_decode_by_their_byte_order_mark():
+    from email_to_disk.extractors.pdf import _decode_pdf_text
+
+    assert _decode_pdf_text(b"\xfe\xff" + "Ein".encode("utf-16-be")) == "Ein"
+    assert _decode_pdf_text(b"\xff\xfe" + "Ein".encode("utf-16-le")) == "Ein"
+    assert _decode_pdf_text(b"plain ascii") == "plain ascii"
+    assert _decode_pdf_text(b"caf\xe9") == "café"          # PDFDocEncoding ~ latin-1
+    assert _decode_pdf_text("already a str") == "already a str"
+    assert _decode_pdf_text(None) == ""
+
+
+def test_decoding_a_damaged_string_never_raises():
+    from email_to_disk.extractors.pdf import _decode_pdf_text
+
+    assert _decode_pdf_text(b"\xfe\xff\x00E\xa0")  # odd trailing byte
+    assert _decode_pdf_text(b"\xff\xfe\x00")
+
+
 def test_a_pdf_without_annotations_is_unchanged(tmp_path):
     from tests.fixtures.documents import make_text_pdf
     from email_to_disk.extractors.pdf import _with_comments
