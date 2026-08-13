@@ -86,7 +86,82 @@ class TestGenerate:
             # A cap on generation length, so an unbounded array in the schema
             # cannot let a repeating model run until the timeout.
             "num_predict": 8192,
+            # Neutral and always sent: anything omitted here is filled in from
+            # the model's own Modelfile, and chat-tuned repetition penalties
+            # wreck grammar-constrained JSON.
+            "repeat_penalty": 1.0,
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
         }
+
+    def test_repetition_penalties_are_pinned_not_inherited(self):
+        """Never leave these to the model. qwen3.5 ships presence_penalty 1.5,
+        which penalises the repeated keys and closing braces that valid JSON is
+        made of - and penalises finishing."""
+        provider = _provider()
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response({"response": "ok"})
+            provider.generate("prompt")
+
+        options = json.loads(mock_urlopen.call_args[0][0].data.decode("utf-8"))["options"]
+        assert options["repeat_penalty"] == 1.0
+        assert options["presence_penalty"] == 0.0
+        assert options["frequency_penalty"] == 0.0
+
+    def test_thinking_is_switched_off(self):
+        """A thinking model puts its chain-of-thought in a separate field and
+        can burn the whole num_predict budget with "response" still empty."""
+        provider = _provider()
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response({"response": "ok"})
+            provider.generate("prompt")
+
+        sent = json.loads(mock_urlopen.call_args[0][0].data.decode("utf-8"))
+        assert sent["think"] is False
+
+    def test_model_without_thinking_mode_drops_the_field_and_retries(self):
+        provider = _provider()
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.side_effect = [
+                _http_error(400, {"error": "model does not support thinking"}),
+                _ok_response({"response": "ok"}),
+            ]
+            assert provider.generate("prompt") == "ok"
+
+        retried = json.loads(mock_urlopen.call_args_list[1][0][0].data.decode("utf-8"))
+        assert "think" not in retried
+        # And the whole session stops asking, rather than paying a wasted 400 per call.
+        assert provider._send_think is False
+
+    def test_rejected_think_does_not_read_as_a_rejected_schema(self):
+        """The thinking 400 must be checked before the schema 400. Otherwise the
+        ladder abandons a schema the server was perfectly happy with."""
+        provider = _provider()
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.side_effect = [
+                _http_error(400, {"error": "model does not support thinking"}),
+                _ok_response({"response": '{"events": []}'}),
+            ]
+            result = provider.generate_structured("prompt", schema={"type": "object"})
+
+        assert result == {"events": []}
+        # Two calls, not four: it retried in place instead of climbing the ladder.
+        assert mock_urlopen.call_count == 2
+        assert json.loads(mock_urlopen.call_args_list[1][0][0].data.decode("utf-8"))["format"] == {
+            "type": "object"
+        }
+
+    def test_empty_response_at_the_limit_names_thinking_as_the_cause(self):
+        provider = _provider(num_predict=4096)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response({"response": "", "done_reason": "length"})
+            with pytest.raises(ResponseTruncated) as excinfo:
+                provider.generate_structured("prompt", schema={"type": "object"})
+
+        assert "EMPTY" in str(excinfo.value)
+        assert "thinking model" in str(excinfo.value)
+        # The literal backslash-n that used to land in the user's terminal.
+        assert "\\n" not in str(excinfo.value)
 
     def test_generate_defaults_are_deterministic_and_unfiltered(self):
         """Constructor defaults: temperature 0, no nucleus/top-k filtering, fixed seed."""

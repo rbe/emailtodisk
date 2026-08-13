@@ -26,7 +26,7 @@ severity govern order, not the number.
 | Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 1 | 0 | 9 | 0 | **10** |
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 4 | 0 | **4** |
 | Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 1 | 0 | 10 | 2 | **13** |
-| LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 1 | 3 | 1 | **5** |
+| LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 1 | 5 | 1 | **7** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 4 | 0 | **4** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 3 | 0 | **3** |
 
@@ -36,10 +36,10 @@ severity govern order, not the number.
 |---|---|---|---|---|---|
 | **Open** | 0 | 0 | 2 | 0 | **2** |
 | **Partially fixed** | 0 | 1 | 0 | 0 | **1** |
-| **Fixed** | 9 | 10 | 8 | 6 | **33** |
+| **Fixed** | 10 | 11 | 8 | 6 | **35** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
-| **Total** | 9 | 11 | 13 | 6 | **39** |
+| **Total** | 10 | 12 | 13 | 6 | **41** |
 
 Two entries are Open, both Medium. [Bug 7](export.md) — a `--full` re-export of a message with
 no `Date` header creates a second folder for the same UID, because the folder name embeds a
@@ -53,6 +53,17 @@ of all events. The `subtype` values show the mechanism — the model reaches for
 descriptive label where a listed `kind` already fits. Worth reading for what it says about the
 entry-38 experiment: its sample size was never justified, and it appears to have been too small
 to see a 10% effect.
+
+[Bugs 40 and 41](llm.md) are the newest, both from one server log on qwen3.5:9b, and both are the
+same class of mistake: **we let the model's defaults decide things we thought we controlled.**
+Bug 40 is the severe one — Ollama routes a thinking model's chain-of-thought into a separate
+`thinking` field, `_post` reads only `response`, and qwen3.5 thinks by default, so a call could
+spend all 4096 tokens reasoning and return an empty string. The failure then climbed the fallback
+ladder, spending roughly seven minutes on one short email. Bug 41 is the quieter one: `options`
+never set the repetition penalties, so qwen3.5's `presence_penalty = 1.5` applied to
+grammar-constrained JSON, where repeated keys and closing braces are the format rather than a
+flaw. Bug 41's effect on output quality is **unmeasured** and must not be credited against
+[bug 39](analysis.md) without a run.
 
 [Bug 8](export.md) (raw 8-bit bytes in a `filename` parameter becoming U+FFFD) was the last of the
 two entries above it to close, and the tables above already reflect it. Worth recording *how*, because the entry's own suggested fix was one of
@@ -127,10 +138,16 @@ from the defaults) and `918a20b` (wiring `--only` to `convert`) closed items fro
 `918a20b` is the more interesting of the two anyway for the reason it names: the flag shipped
 unwired because the argparse construction was inline in `main()` and unreachable from a test.
 `422ad17` and `b197c17` are features ([18](../features/18-conversation-graph-from-threading-headers.md)
-and [19](../features/19-absence-queries.md)), not fixes. The tables above were recounted against the
-per-file entries while writing this and are correct: 38 entries, 1 Open, 1 Partially fixed, 33
-Fixed, 3 Closed, and the severity row totals (9 Critical / 11 High / 12 Medium / 6 Low) match the
-`**Severity:**` lines in the six area files exactly.
+and [19](../features/19-absence-queries.md)), not fixes.
+
+The tables above are recounted mechanically from the `**Severity:**` lines in the six area files
+rather than by hand — the previous version of this paragraph claimed 38 entries against a table
+showing 39, which is what hand-counting buys. Current tally: 41 entries, 2 Open, 1 Partially
+fixed, 35 Fixed, 3 Closed, severity totals 10 Critical / 12 High / 13 Medium / 6 Low.
+
+```bash
+grep -h '^\*\*Severity:\*\*' docs/bugs/*.md | sed 's/.*Severity:\*\* \([A-Za-z]*\).*/\1/' | sort | uniq -c
+```
 
 ## Recurring patterns
 

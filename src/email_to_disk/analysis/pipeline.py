@@ -190,11 +190,19 @@ def process_mailbox_timeline(
             reused += 1
             continue
 
-        print(f"[{idx}/{len(email_dirs)}] Analyzing: {ctx.folder_name[:60]}...")
+        started = datetime.now()
+        print(f"[{started:%H:%M:%S}] [{idx}/{len(email_dirs)}] Analyzing: {ctx.folder_name[:60]}...")
         analysis = _analyze_one(ctx, llm, settings, analyzer)
+        elapsed = (datetime.now() - started).total_seconds()
         if analysis is None:
+            print(f"   {elapsed:.1f}s")
             failed += 1
             continue
+
+        report = analysis.verification
+        marker = "⚠️ " if report.total and report.drop_rate > 0.5 else "   "
+        detail = f" · verification: {summary_line(report)}" if report.total else ""
+        print(f"{marker}{elapsed:.1f}s{detail}")
 
         analyses.append(analysis)
         analyzed += 1
@@ -230,11 +238,6 @@ def _analyze_one(
         min_confidence=settings.analysis.min_confidence,
         fuzzy_threshold=settings.analysis.fuzzy_threshold,
     )
-    report = analysis.verification
-    if report.total:
-        marker = "⚠️ " if report.drop_rate > 0.5 else "   "
-        print(f"{marker}verification: {summary_line(report)}")
-
     # Persist before rendering: analysis.json is the artifact that makes a
     # re-run cheap, and it must exist even if rendering somehow fails.
     store.save(ctx.folder_path, analysis)

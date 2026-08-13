@@ -127,6 +127,13 @@ class OllamaProvider(BaseLLMProvider):
         self.top_k = top_k
         self.seed = seed
         self.num_predict = num_predict
+        # Ollama routes a thinking model's chain-of-thought into a separate
+        # "thinking" field and leaves "response" empty until the thinking ends.
+        # qwen3.5 thinks by default, so an extraction call would spend its whole
+        # num_predict budget reasoning and hand back zero characters of JSON.
+        # We ask for the answer, not the deliberation. Cleared on the first
+        # server that rejects the field, for models that have no thinking mode.
+        self._send_think = True
 
     @classmethod
     def is_local_for(cls, settings: "LLMSettings") -> bool:
@@ -173,17 +180,23 @@ class OllamaProvider(BaseLLMProvider):
             self._refuse_if_truncated(done_reason, len(raw))
             return json.loads(raw)
         except _SchemaFormatUnsupported:
-            pass
-        except json.JSONDecodeError:
-            pass
+            print("   schema format rejected by the server, retrying in loose JSON mode")
+        except json.JSONDecodeError as e:
+            # Worth saying out loud: sampling was grammar-constrained here, so
+            # unparseable output means the grammar was not applied at all. The
+            # ladder used to climb this silently, and one email paid for three
+            # full generations with nothing on screen to say why.
+            print(f"   schema-constrained output did not parse ({e}), retrying in loose JSON mode")
 
         # 2) Older servers / models that choke on a full schema: loose JSON mode.
         try:
             raw, done_reason = self._call(prompt, system_prompt, format_spec="json")
             self._refuse_if_truncated(done_reason, len(raw))
             return json.loads(raw)
-        except (_SchemaFormatUnsupported, json.JSONDecodeError):
-            pass
+        except _SchemaFormatUnsupported:
+            print("   loose JSON mode rejected too, retrying free-form")
+        except json.JSONDecodeError as e:
+            print(f"   loose JSON mode did not parse either ({e}), retrying free-form")
 
         # 3) Last resort: free-form generation, lenient parse (strip ```json fences).
         raw, done_reason = self._call(prompt, system_prompt, format_spec=None)
@@ -194,13 +207,27 @@ class OllamaProvider(BaseLLMProvider):
         """Stop the fallback ladder when the response was cut off, not malformed."""
         if done_reason != "length":
             return
+        if length == 0:
+            # Not a runaway: a thinking model that never reached its answer.
+            # Ollama keeps chain-of-thought in a separate "thinking" field, so
+            # the whole budget can burn with "response" still empty.
+            cause = (
+                "The response was EMPTY, which usually means a thinking model spent the "
+                "whole budget reasoning and never started its answer. This provider sends "
+                "'think': false to prevent that - if you are seeing this, the server "
+                "ignored it. Check that your Ollama is recent enough to honour the field."
+            )
+        else:
+            cause = (
+                "This usually means the model is repeating itself. Lower llm.num_predict "
+                "to cap the cost, or reduce the schema's maxItems if genuine output needs it."
+            )
         raise ResponseTruncated(
             f"Ollama stopped at the num_predict limit ({self.num_predict} tokens) with "
             f"{length} characters of partial JSON, so the response is incomplete rather "
             f"than merely unparseable. Not retrying: the prompt and model are unchanged, "
-            f"so another attempt runs away the same way under a looser format.\\n"
-            f"This usually means the model is repeating itself. Lower llm.num_predict to "
-            f"cap the cost, or reduce the schema's maxItems if genuine output needs it."
+            f"so another attempt runs away the same way under a looser format.\n"
+            f"{cause}"
         )
 
     def check_health(self) -> None:
@@ -235,6 +262,18 @@ class OllamaProvider(BaseLLMProvider):
             "temperature": self.temperature,
             "top_p": self.top_p,
             "top_k": self.top_k,
+            # Pinned, not inherited. Ollama fills any option we omit from the
+            # model's Modelfile, and qwen3.5 ships presence_penalty 1.5 with
+            # repeat_penalty 1.1. Those are tuned for chat prose, where saying
+            # the same thing twice is a flaw. We ask for grammar-constrained
+            # JSON, where repetition is the format: every record repeats the
+            # same keys, and the closing braces are the most-repeated tokens in
+            # the document. Penalising them pushes probability away from the
+            # structure the grammar demands and away from finishing at all.
+            # Sampling belongs to this provider, so state all of it.
+            "repeat_penalty": 1.0,
+            "presence_penalty": 0.0,
+            "frequency_penalty": 0.0,
         }
         if self.num_predict:
             options["num_predict"] = self.num_predict
@@ -249,6 +288,8 @@ class OllamaProvider(BaseLLMProvider):
         }
         if format_spec is not None:
             payload["format"] = format_spec
+        if self._send_think:
+            payload["think"] = False
 
         last_exc: Exception | None = None
         for attempt in range(self.max_retries + 1):
@@ -262,9 +303,21 @@ class OllamaProvider(BaseLLMProvider):
                         f"Run 'ollama pull {self.model}' to download it.\n"
                         f"Server response: {_error_body(e)}"
                     ) from e
-                if isinstance(format_spec, dict) and e.code == 400:
-                    # Likely an older Ollama that doesn't understand a full JSON-Schema 'format'.
-                    raise _SchemaFormatUnsupported() from e
+                if e.code == 400:
+                    body = _error_body(e)
+                    if "think" in payload and "think" in body.lower():
+                        # This model has no thinking mode to turn off. Drop the
+                        # field for the rest of the session and retry at once -
+                        # checked before the schema branch, because otherwise a
+                        # rejected `think` reads as a rejected schema and sends
+                        # the whole fallback ladder after a non-existent problem.
+                        self._send_think = False
+                        payload.pop("think")
+                        continue
+                    if isinstance(format_spec, dict):
+                        # Likely an older Ollama that doesn't understand a full JSON-Schema 'format'.
+                        raise _SchemaFormatUnsupported() from e
+                    raise RuntimeError(f"Ollama HTTP 400 Error: {body}") from e
                 if e.code not in _RETRYABLE_HTTP_STATUSES or attempt == self.max_retries:
                     raise RuntimeError(f"Ollama HTTP {e.code} Error: {_error_body(e)}") from e
                 last_exc = e

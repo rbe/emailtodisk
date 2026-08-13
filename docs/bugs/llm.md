@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Partially fixed: 1 · Fixed: 3 · Closed by decision: 1 · **Total: 5**
+**In this file:** Partially fixed: 1 · Fixed: 5 · Closed by decision: 1 · **Total: 7**
 
 ---
 
@@ -59,6 +59,100 @@ large table:          input=20,215 chars, budget=2,000 -> 12 chunks, max chunk =
 ```
 
 No chunk exceeds budget in either case (previously the fence case produced a single 31,741-char chunk — 15.9x budget). Note `split_text`'s signature changed since the original audit: `split_text(text, budget_tokens, overlap_tokens=0, *, chars_per_token=...)`. Probe: `probe-analysis/p5_chunking.py`, `p6_e2e.py`, `p6b_table.py` (adapted).
+
+#### 40. A thinking model spends the whole `num_predict` budget reasoning and returns zero characters
+
+**Severity:** Critical (was) · **Status:** Fixed · **Location:** `src/email_to_disk/llm/ollama.py` (`_call`, `_refuse_if_truncated`)
+
+Found on qwen3.5:9b, and it stops the summarize stage dead rather than degrading it. Ollama's
+per-model parser splits a thinking model's output into two fields: chain-of-thought goes to
+`thinking`, the answer to `response`. `_post` reads `response` and nothing else. qwen3.5 thinks by
+default, so a call could burn all 4096 tokens deliberating and hand back an empty string:
+
+```
+❌ Error processing 2021-06-23_1658_Umgang_31: Ollama stopped at the num_predict limit
+   (4096 tokens) with 0 characters of partial JSON
+```
+
+The "0 characters" is the tell, and it distinguishes this from the runaway that
+[the truncation guard](../waves/README.md) was built for. A runaway produces thousands of
+characters of repeating JSON; this produces none, because the answer never started.
+
+Probed directly against the running server (`probe.py`, `probe2.py`, synthetic prompts), which
+found **two** mechanisms behind the same empty `response`, not one:
+
+```
+with format (grammar), think unset : eval_count=40   response=0 chars   thinking=78 chars (the JSON)
+with format (grammar), think=false : eval_count=40   response=78 chars  thinking=0 chars
+no format,             think unset : eval_count=300  response=0 chars   thinking=1196 chars, done='length'
+```
+
+The first pair is a *labelling* fault: identical 40 tokens, identical content, but with the
+grammar in force the model never emits the token that closes a thinking block, so Ollama's
+qwen3.5 parser files the whole answer under `thinking` and `response` comes back empty. Nothing
+was wasted — it was posted to a field we do not read.
+
+The third line is the expensive one, and it is the free-form tier of the fallback ladder: with no
+grammar the model genuinely deliberates, 1196 characters of "Thinking Process" for a question
+that asked for one word, hitting the token cap before reaching an answer. That is the 4096-token,
+zero-character failure above.
+
+So tier 1 failed silently on a mislabelled field, and the ladder then climbed into the one tier
+where the model was free to think until the budget ran out.
+
+The cost was worse than one wasted call. In the server log, one message showed three generations
+against a byte-identical 951-token prompt (`f_sim = 1.000`, `lcp = 951` — the whole prompt matched
+the cache, so it was the same message, not the next one): 1706 tokens, then 227, then a third still
+climbing past 3625. That is the fallback ladder, climbed for a cause no tier can fix — the same
+mistake the truncation guard closed, arriving through a different door. Roughly seven minutes for
+one short email, ending in a failure.
+
+Fixed by sending `"think": false` on every request. A model with no thinking mode answers 400; the
+handler recognises that body, drops the field for the rest of the session, and retries in place.
+That check runs **before** the schema-400 branch, because otherwise a rejected `think` reads as a
+rejected schema and sends the whole ladder after a problem that does not exist —
+`test_rejected_think_does_not_read_as_a_rejected_schema` guards the ordering, as
+`test_read_phase_timeout_is_not_retried` guards the `TimeoutError`/`OSError` ordering above it.
+
+`_refuse_if_truncated` now branches on length: an empty response names thinking as the cause
+instead of advising a lower `num_predict`, which would have been exactly the wrong move. Its
+message also carried a literal `\n` — an escaped backslash in a non-raw f-string — visible in the
+error above.
+
+Two lessons, both about the same blind spot: we read one field of the response and assumed it held
+everything, and the ladder was silent, so three generations per message left no trace in our own
+output. `generate_structured` now prints why it climbs.
+
+### High
+
+#### 41. Sampling penalties were inherited from the model's Modelfile, not set by us
+
+**Severity:** High (was) · **Status:** Fixed · **Location:** `src/email_to_disk/llm/ollama.py` (`_call`)
+
+`options` carried `num_ctx`, `temperature`, `top_p`, `top_k`, `num_predict` and `seed`. Anything
+omitted is filled in by Ollama from the model's own Modelfile, so the sampler that actually ran was
+partly ours and partly the model author's. On qwen3.5:9b the server log shows what we inherited:
+
+```
+repeat_last_n = 64, repeat_penalty = 1.100, frequency_penalty = 0.000, presence_penalty = 1.500
+top_k = 0, top_p = 1.000, min_p = 0.000, ... temp = 0.000
+```
+
+`temp` and `top_p` are ours. `presence_penalty = 1.5` is not, and it is a large flat penalty on
+every token already used anywhere in the generation. Those settings are tuned for chat prose, where
+repeating yourself is a flaw. We ask for grammar-constrained JSON, where repetition *is* the
+format: every record repeats the same keys, and the closing braces are the most-repeated tokens in
+the document. Penalising them pushes probability away from the structure the grammar demands, and
+away from terminating.
+
+Now pinned at neutral (`repeat_penalty` 1.0, `presence_penalty` 0.0, `frequency_penalty` 0.0) and
+always sent, so a future model's defaults cannot leak in either.
+`test_repetition_penalties_are_pinned_not_inherited` guards it.
+
+**The effect on output is unmeasured.** The mechanism is clear and the fix is right on principle —
+sampling belongs to the provider — but no before/after run has been done, so this must not be
+credited with any share of [bug 39](analysis.md)'s over-extraction until one has. It is a plausible
+contributor and nothing more.
 
 ### Low
 
