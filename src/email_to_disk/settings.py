@@ -123,6 +123,30 @@ def parse_top_k(value: Any, *, name: str = "value") -> int:
     return result
 
 
+def parse_worker_count(value: Any, *, name: str = "value") -> int:
+    """Parse a worker count. ``"auto"`` picks one from the CPU count; minimum 1.
+
+    ``auto`` is capped well below the core count on purpose. Each worker can
+    hold a rasterised PDF page and run a Tesseract process, so the limit that
+    bites first is memory and external-process pressure, not cores - and this
+    pipeline is expected to run on a laptop while its owner uses it.
+    """
+    if isinstance(value, bool):
+        raise ValueError(f"{name}: expected an integer or 'auto', got a boolean")
+    if isinstance(value, str) and value.strip().lower() == "auto":
+        return max(1, min(4, (os.cpu_count() or 1) // 2))
+    try:
+        result = int(value)
+    except (TypeError, ValueError):
+        raise ValueError(
+            f"{name}: cannot read {value!r} as a worker count. Use a positive "
+            f"integer or 'auto'."
+        ) from None
+    if result < 1:
+        raise ValueError(f"{name}: worker count must be >= 1, got {value!r}")
+    return result
+
+
 def parse_seed(value: Any, *, name: str = "value") -> int | None:
     """Parse a sampling seed. ``None`` means "let Ollama choose"; any other value must be an int."""
     if value is None:
@@ -190,6 +214,23 @@ class LLMSettings:
 @dataclass(frozen=True)
 class ExtractionSettings:
     ocr_lang: str = "deu+eng"
+    # Attachments converted concurrently. This helps on OCR and *hurts*
+    # otherwise, which is why the default is 1 rather than something clever.
+    # Measured on this machine, same corpus each time:
+    #
+    #   8 scanned PDFs (OCR path):   1 worker 27.1s   2 -> 17.7s   4 -> 14.7s
+    #   19 mixed attachments (text): 1 worker  8.3s   2 -> 11.0s   4 -> 10.3s
+    #
+    # The split is the GIL. OCR spends its time inside Tesseract and Poppler,
+    # which are subprocesses, so worker threads wait on them rather than
+    # competing; a text-layer extraction is MarkItDown running Python, where
+    # extra threads only add contention. So this is worth raising for a
+    # scan-heavy archive and worth leaving alone for a text-heavy one.
+    #
+    # Deliberately NOT applied to analysis: a local model serialises generation
+    # anyway, and a second concurrent slot needs its own KV cache, which on a
+    # 16 GB machine at a large num_ctx buys swapping rather than throughput.
+    workers: int = 1
 
 
 @dataclass(frozen=True)
@@ -312,6 +353,7 @@ def _default_layer() -> dict[str, Any]:
         "llm.seed": 0,
         "llm.num_predict": 8192,
         "extraction.ocr_lang": "deu+eng",
+        "extraction.workers": 1,
         "translation.source_language": "English",
         "translation.target_language": "German",
         "analysis.strategy": "structured",
@@ -427,6 +469,8 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
         layer["llm.seed"] = llm_section["seed"]
     if "ocr_lang" in extraction_section:
         layer["extraction.ocr_lang"] = extraction_section["ocr_lang"]
+    if "workers" in extraction_section:
+        layer["extraction.workers"] = extraction_section["workers"]
     if "source_language" in translation_section:
         layer["translation.source_language"] = translation_section["source_language"]
     if "target_language" in translation_section:
@@ -585,7 +629,10 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
             seed=parse_seed(layer["llm.seed"], name="llm.seed"),
             num_predict=parse_token_count(layer["llm.num_predict"], name="llm.num_predict"),
         ),
-        extraction=ExtractionSettings(ocr_lang=layer["extraction.ocr_lang"]),
+        extraction=ExtractionSettings(
+            ocr_lang=layer["extraction.ocr_lang"],
+            workers=parse_worker_count(layer["extraction.workers"], name="extraction.workers"),
+        ),
         translation=TranslationSettings(
             source_language=layer["translation.source_language"],
             target_language=layer["translation.target_language"],
@@ -623,6 +670,7 @@ CLI_ARG_MAPPING: dict[str, str] = {
     "to_lang": "translation.target_language",
     "lang": "translation.target_language",
     "ocr_lang": "extraction.ocr_lang",
+    "workers": "extraction.workers",
     "strategy": "analysis.strategy",
     "min_confidence": "analysis.min_confidence",
     # Fed by --keep-unverified, which is a store_false onto this dest (default

@@ -21,9 +21,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from email_to_disk.extractors.base import Extractor, ExtractionResult
+from email_to_disk.extractors.base import Extractor, ExtractionResult, emit
 from email_to_disk.extractors.engine import markitdown_engine
-from pdf2image import convert_from_path
+from pdf2image import convert_from_path, pdfinfo_from_path
 import pytesseract
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -88,7 +88,7 @@ def _annotation_texts(pdf_path: Path) -> list[str]:
             for index, page in enumerate(pdf.pages, 1):
                 texts.extend(_page_annotations(page, index, resolve1, pdf_path))
     except Exception as e:
-        print(f"⚠️ Could not read annotations from {pdf_path.name}: {e}")
+        emit(f"⚠️ Could not read annotations from {pdf_path.name}: {e}")
         return []
     return texts
 
@@ -99,7 +99,7 @@ def _page_annotations(page, index: int, resolve1, pdf_path: Path) -> list[str]:
     try:
         raw = resolve1(page.page_obj.annots) or []
     except Exception as e:
-        print(f"⚠️ Could not read annotations on page {index} of {pdf_path.name}: {e}")
+        emit(f"⚠️ Could not read annotations on page {index} of {pdf_path.name}: {e}")
         return found
 
     for entry in raw:
@@ -114,7 +114,7 @@ def _page_annotations(page, index: int, resolve1, pdf_path: Path) -> list[str]:
             who = f"{author}, " if author else ""
             found.append(f"[{who}page {index}] {body}")
         except Exception as e:
-            print(f"⚠️ Skipping one annotation on page {index} of {pdf_path.name}: {e}")
+            emit(f"⚠️ Skipping one annotation on page {index} of {pdf_path.name}: {e}")
     return found
 
 
@@ -123,21 +123,49 @@ def _with_comments(text: str, pdf_path: Path) -> str:
     comments = _annotation_texts(pdf_path)
     if not comments:
         return text
-    print(f"    + {len(comments)} PDF comment(s) recovered from {pdf_path.name}")
+    emit(f"    + {len(comments)} PDF comment(s) recovered from {pdf_path.name}")
     return f"{text.rstrip()}\n\n{COMMENTS_HEADING}\n" + "\n".join(comments)
 
 
-def _ocr_pdf_pages(pdf_path: Path, lang: str = "deu+eng") -> tuple[list[str], int]:
-    """OCR every page, returning the non-empty page texts and the total page count."""
-    images = convert_from_path(str(pdf_path))
-    extracted_pages: list[str] = []
+def _page_count(pdf_path: Path) -> int:
+    """Pages in the document, without rasterising any of them."""
+    return int(pdfinfo_from_path(str(pdf_path))["Pages"])
 
-    for idx, img in enumerate(images, 1):
-        text = pytesseract.image_to_string(img, lang=lang)
+
+def _ocr_pdf_pages(pdf_path: Path, lang: str = "deu+eng") -> tuple[list[str], int]:
+    """OCR every page, returning the non-empty page texts and the total page count.
+
+    One page is rasterised at a time. The previous form asked
+    ``convert_from_path`` for the whole document, which holds every page as a
+    decoded bitmap simultaneously - tens of MB per page at the default DPI, so
+    a long scan could exhaust memory on its own, and running several documents
+    concurrently multiplied that by the worker count. Peak usage is now one
+    page regardless of document length or how many workers are running.
+    """
+    try:
+        total = _page_count(pdf_path)
+    except Exception:
+        # No page count means no bounded loop; fall back to the whole-document
+        # form rather than losing the OCR entirely.
+        images = convert_from_path(str(pdf_path))
+        pages = [
+            f"<!-- Page {idx} (OCR) -->\n{text.strip()}"
+            for idx, img in enumerate(images, 1)
+            if (text := pytesseract.image_to_string(img, lang=lang)).strip()
+        ]
+        return pages, len(images)
+
+    extracted_pages: list[str] = []
+    for idx in range(1, total + 1):
+        images = convert_from_path(str(pdf_path), first_page=idx, last_page=idx)
+        if not images:
+            continue
+        text = pytesseract.image_to_string(images[0], lang=lang)
+        images[0].close()
         if text.strip():
             extracted_pages.append(f"<!-- Page {idx} (OCR) -->\n{text.strip()}")
 
-    return extracted_pages, len(images)
+    return extracted_pages, total
 
 
 def ocr_pdf_to_text(pdf_path: Path, lang: str = "deu+eng") -> str:
@@ -161,14 +189,14 @@ class PdfExtractor(Extractor):
                     _with_comments(result.text_content, path), self.name
                 )
         except Exception as e:
-            print(
+            emit(
                 f"⚠️ Direct extraction failed for {path.name} ({e}). Triggering"
                 " OCR fallback..."
             )
 
         # Attempt 2: OCR Fallback for scanned/image PDFs
         try:
-            print(f" 🔍 Running OCR on scanned PDF: {path.name}...")
+            emit(f" 🔍 Running OCR on scanned PDF: {path.name}...")
             pages, page_count = _ocr_pdf_pages(path, lang=ocr_lang)
             ocr_text = "\n\n".join(pages)
 

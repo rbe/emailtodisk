@@ -53,6 +53,18 @@ def make_settings(tmp_path: Path, **overrides) -> PipelineSettings:
     return PipelineSettings.resolve(config_file=None, env={}, overrides=layer)
 
 
+class _FakePage:
+    """Stand-in for a rasterised page. Real PIL images are closeable, and the
+    extractor closes each one to keep peak memory at a single page."""
+
+    def __init__(self, index: int):
+        self.index = index
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
+
+
 class FakeTesseract:
     """Stand-in for the ``pytesseract`` module. Never shells out to anything."""
 
@@ -63,7 +75,7 @@ class FakeTesseract:
 
     def image_to_string(self, image, lang=None):
         self.languages.append(lang)
-        index = image if isinstance(image, int) else self.call_count
+        index = image.index if isinstance(image, _FakePage) else self.call_count
         self.call_count += 1
         if index >= len(self.page_texts):
             return ""
@@ -76,13 +88,31 @@ def mock_pdf_ocr(monkeypatch):
 
     def install(page_texts: list[str] | str, *, raises: Exception | None = None) -> FakeTesseract:
         fake = FakeTesseract(page_texts)
+        n = len(fake.page_texts)
+
         if raises is not None:
-            def boom(_path):
+            def boom(_path, **kwargs):
                 raise raises
+            # A document too damaged to rasterise is also too damaged to
+            # report a page count - "Unable to get page count" is pdfinfo's own
+            # error. Both must fail, or the extractor sees zero pages and
+            # reports "no readable text" instead of the real failure.
             monkeypatch.setattr(pdf_mod, "convert_from_path", boom)
+            monkeypatch.setattr(pdf_mod, "pdfinfo_from_path", boom)
         else:
-            n = len(fake.page_texts)
-            monkeypatch.setattr(pdf_mod, "convert_from_path", lambda _path: list(range(n)))
+            # Mirrors the real pdf2image signature: the extractor asks for one
+            # page at a time so peak memory is one rasterised page rather than
+            # the whole document (which several concurrent workers would
+            # multiply). A mock that ignored the range would hide a regression
+            # back to whole-document rasterising.
+            def rasterise(_path, first_page=None, last_page=None):
+                if first_page is None:
+                    return [_FakePage(i) for i in range(n)]
+                return [_FakePage(i - 1) for i in range(first_page, (last_page or first_page) + 1)]
+
+            monkeypatch.setattr(pdf_mod, "convert_from_path", rasterise)
+            monkeypatch.setattr(pdf_mod, "pdfinfo_from_path", lambda _path: {"Pages": n})
+
         monkeypatch.setattr(pdf_mod, "pytesseract", fake)
         return fake
 
@@ -959,3 +989,161 @@ def test_changed_extraction_does_rewrite_the_sidecar(tmp_path):
 
     assert sidecar.stat().st_mtime_ns != before
     assert "second content" in sidecar.read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# Parallel conversion
+# ---------------------------------------------------------------------------
+#
+# Every attachment is independent and the expensive part (Tesseract, Poppler)
+# runs in a subprocess, so worker threads wait on those rather than contending
+# for the GIL. The property that must survive is determinism: two runs over the
+# same mailbox produce byte-identical history, whatever order workers finish in.
+
+
+def _mailbox_with_attachments(root: Path, count: int) -> Path:
+    for index in range(count):
+        email_dir = root / "2024-01" / f"msg_{index:03d}"
+        email_dir.mkdir(parents=True)
+        (email_dir / f"note_{index:03d}.txt").write_text(
+            f"content number {index}", encoding="utf-8"
+        )
+    return root
+
+
+def _history_fingerprint(history) -> list[tuple]:
+    return [
+        (Path(r.source_path).name, r.status, r.extractor, r.error_message)
+        for r in history.records
+    ]
+
+
+def _mailbox_with_mixed_outcomes(root: Path, count: int) -> Path:
+    """Half convertible, half broken - so a record attached to the wrong file
+    is visible. With uniform outcomes a misalignment is undetectable, because
+    every record says the same thing."""
+    for index in range(count):
+        email_dir = root / "2024-01" / f"msg_{index:03d}"
+        email_dir.mkdir(parents=True)
+        if index % 2:
+            (email_dir / f"note_{index:03d}.txt").symlink_to(email_dir / "never_existed.txt")
+        else:
+            (email_dir / f"note_{index:03d}.txt").write_text(
+                f"content number {index}", encoding="utf-8"
+            )
+    return root
+
+
+def test_each_record_describes_its_own_file_under_concurrency(tmp_path):
+    """The real hazard of a worker pool: results collected in completion order
+    and zipped back against the input list, so every record after the first
+    reordering describes a different attachment than it names. Uniform test
+    data hides it; alternating outcomes do not."""
+    root = _mailbox_with_mixed_outcomes(tmp_path, 12)
+
+    history = run_extraction(
+        PipelineSettings.resolve(
+            config_file=None, env={}, overrides={"output_dir": str(root), "extraction.workers": 4}
+        )
+    )
+
+    assert len(history.records) == 12
+    for record in history.records:
+        index = int(Path(record.source_path).stem.split("_")[1])
+        expected = "failed" if index % 2 else "converted"
+        assert record.status == expected, (
+            f"{Path(record.source_path).name} recorded as {record.status}, expected {expected}"
+        )
+
+
+def test_parallel_conversion_produces_the_same_records_as_sequential(tmp_path):
+    """Records are collected into a dict and read back in discovery order, never
+    in completion order - otherwise conversion_history.json differs between
+    runs and a diff of it stops meaning anything."""
+    sequential_root = _mailbox_with_attachments(tmp_path / "seq", 12)
+    parallel_root = _mailbox_with_attachments(tmp_path / "par", 12)
+
+    sequential = run_extraction(
+        PipelineSettings.resolve(
+            config_file=None, env={}, overrides={"output_dir": str(sequential_root)}
+        )
+    )
+    parallel = run_extraction(
+        PipelineSettings.resolve(
+            config_file=None,
+            env={},
+            overrides={"output_dir": str(parallel_root), "extraction.workers": 4},
+        )
+    )
+
+    assert _history_fingerprint(parallel) == _history_fingerprint(sequential)
+    assert (parallel.converted, parallel.failed, parallel.skipped) == (
+        sequential.converted,
+        sequential.failed,
+        sequential.skipped,
+    )
+
+
+def test_parallel_conversion_is_deterministic_across_runs(tmp_path):
+    first_root = _mailbox_with_attachments(tmp_path / "one", 12)
+    second_root = _mailbox_with_attachments(tmp_path / "two", 12)
+
+    def convert(root: Path):
+        return run_extraction(
+            PipelineSettings.resolve(
+                config_file=None,
+                env={},
+                overrides={"output_dir": str(root), "extraction.workers": 4},
+            )
+        )
+
+    assert _history_fingerprint(convert(first_root)) == _history_fingerprint(convert(second_root))
+
+
+def test_parallel_conversion_writes_every_sidecar(tmp_path):
+    root = _mailbox_with_attachments(tmp_path, 12)
+
+    run_extraction(
+        PipelineSettings.resolve(
+            config_file=None, env={}, overrides={"output_dir": str(root), "extraction.workers": 4}
+        )
+    )
+
+    sidecars = sorted(p.name for p in root.rglob("*.txt.md"))
+    assert len(sidecars) == 12
+    for index in range(12):
+        sidecar = root / "2024-01" / f"msg_{index:03d}" / f"note_{index:03d}.txt.md"
+        assert f"content number {index}" in sidecar.read_text(encoding="utf-8")
+
+
+def test_one_failing_attachment_does_not_take_down_the_pool(tmp_path):
+    root = _mailbox_with_attachments(tmp_path, 6)
+    broken = root / "2024-01" / "msg_broken"
+    broken.mkdir(parents=True)
+    (broken / "gone.txt").symlink_to(broken / "never_existed.txt")
+
+    history = run_extraction(
+        PipelineSettings.resolve(
+            config_file=None, env={}, overrides={"output_dir": str(root), "extraction.workers": 4}
+        )
+    )
+
+    assert history.converted == 6
+    assert history.failed == 1
+    assert any("Broken symlink" in (r.error_message or "") for r in history.records)
+
+
+def test_workers_below_one_is_refused_rather_than_silently_serialised():
+    from email_to_disk.settings import parse_worker_count
+
+    with pytest.raises(ValueError, match="must be >= 1"):
+        parse_worker_count(0, name="extraction.workers")
+    with pytest.raises(ValueError, match="must be >= 1"):
+        parse_worker_count(-4, name="extraction.workers")
+
+
+def test_workers_auto_resolves_to_a_capped_positive_count():
+    from email_to_disk.settings import parse_worker_count
+
+    resolved = parse_worker_count("auto")
+    assert 1 <= resolved <= 4, "auto must stay modest: memory and external processes bind first"

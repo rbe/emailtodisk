@@ -17,6 +17,8 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
+import sys
+import threading
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -28,6 +30,22 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 STATUS_EXTRACTED = "extracted"
 STATUS_SKIPPED = "skipped"
 STATUS_FAILED = "failed"
+
+_OUTPUT_LOCK = threading.Lock()
+
+
+def emit(message: str) -> None:
+    """Print one whole line, atomically.
+
+    ``print`` writes the text and the newline as two separate calls, so with
+    several conversion workers running two messages interleave *within* a line
+    and the progress output becomes unreadable - observed as
+    ``Converted: a.txt -> a.txt.md Converted: b.txt -> b.txt.md`` on one line
+    with the newlines following. One write under a lock keeps each line whole
+    and costs nothing at one worker.
+    """
+    with _OUTPUT_LOCK:
+        sys.stdout.write(message + "\n")
 
 
 @dataclass(frozen=True)

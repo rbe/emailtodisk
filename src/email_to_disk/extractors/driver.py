@@ -15,11 +15,12 @@ notice so the user is not surprised later.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import os
 from pathlib import Path
 
-from email_to_disk.extractors.base import ExtractionResult
+from email_to_disk.extractors.base import ExtractionResult, emit
 from email_to_disk.extractors.registry import ExtractorRegistry, default_registry
 from email_to_disk.settings import PipelineSettings, build_overrides
 from email_to_disk.storage import (
@@ -81,7 +82,7 @@ def convert_file(
     existing = MailboxStorage.existing_sidecar_for(path)
     if existing is not None and not overwrite:
         if existing != sidecar_path:
-            print(f" Keeping legacy sidecar: {path.name} -> {existing.name}")
+            emit(f" Keeping legacy sidecar: {path.name} -> {existing.name}")
         return (
             "skipped",
             existing,
@@ -97,7 +98,7 @@ def convert_file(
 
     if not result.ok:
         msg = result.error_message or "Extraction produced no text"
-        print(f"❌ Error converting [{path.resolve()}]: {msg}")
+        emit(f"❌ Error converting [{path}]: {msg}")
         return "failed", sidecar_path, result
 
     # An extractor improvement usually changes a handful of documents, not all
@@ -107,17 +108,17 @@ def convert_file(
     # --redo-changed-sources` uses to re-analyse the affected messages and
     # nothing else. So an unchanged result is left alone on disk.
     if _unchanged_on_disk(sidecar_path, result.text):
-        print(f" Unchanged: {path.name} (re-extracted, same text)")
+        emit(f" Unchanged: {path.name} (re-extracted, same text)")
         return "converted", sidecar_path, result
 
     try:
         atomic_write_text(sidecar_path, result.text)
     except OSError as e:
-        print(f"❌ Error writing sidecar for [{path.resolve()}]: {e}")
+        emit(f"❌ Error writing sidecar for [{path}]: {e}")
         return "failed", sidecar_path, ExtractionResult.failure(extractor.name, f"Write failed: {e}")
 
     how = "OCR" if result.used_ocr else "Direct"
-    print(f" Converted ({how}): {path.name} -> {sidecar_path.name}")
+    emit(f" Converted ({how}): {path.name} -> {sidecar_path.name}")
     _note_if_large(path, result.text)
     return "converted", sidecar_path, result
 
@@ -135,7 +136,7 @@ def _unchanged_on_disk(sidecar_path: Path, text: str) -> bool:
 def _note_if_large(path: Path, text: str) -> None:
     if len(text) < LARGE_DOCUMENT_NOTICE_CHARS:
         return
-    print(
+    emit(
         f" ℹ️ Large document: {path.name} produced {len(text):,} characters"
         f" ({len(text) / 1024:.0f} KiB) of Markdown. It is written in full;"
         f" the analysis stage will split it into chunks."
@@ -205,32 +206,50 @@ def run_extraction(
 
     target_set = set(targets)
     converted, skipped, failed = 0, 0, 0
+    workers = max(1, settings.extraction.workers)
 
-    for path in all_files:
+    def process(path: Path) -> tuple[str, Path, ExtractionResult]:
         if path in target_set or overwrite:
-            status, sidecar, result = convert_file(
+            return convert_file(
                 path,
                 settings,
                 registry=registry,
                 overwrite=(overwrite or retry_failed_only),
             )
-        else:
-            existing = storage.existing_sidecar_for(path)
-            extractor = registry.for_path(path)
-            name = extractor.name if extractor is not None else "none"
-            if existing is not None:
-                sidecar = existing
-                status = "skipped"
-                result = ExtractionResult.skipped(name, "Sidecar already exists")
-            else:
-                sidecar = MailboxStorage.sidecar_path_for(path)
-                status = "failed"
-                result = ExtractionResult.failure(name, "No valid Markdown sidecar found")
+        existing = storage.existing_sidecar_for(path)
+        extractor = registry.for_path(path)
+        name = extractor.name if extractor is not None else "none"
+        if existing is not None:
+            return "skipped", existing, ExtractionResult.skipped(name, "Sidecar already exists")
+        return (
+            "failed",
+            MailboxStorage.sidecar_path_for(path),
+            ExtractionResult.failure(name, "No valid Markdown sidecar found"),
+        )
 
+    if workers > 1:
+        print(f"Converting with {workers} workers.")
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            # Results are collected into a dict and read back below in
+            # `all_files` order, never in completion order. Two runs over the
+            # same mailbox must produce byte-identical conversion_history.json,
+            # or `stats` starts varying between runs for no reason and a diff
+            # of the history stops meaning anything.
+            outcomes = dict(zip(all_files, pool.map(process, all_files)))
+    else:
+        outcomes = {path: process(path) for path in all_files}
+
+    for path in all_files:
+        status, sidecar, result = outcomes[path]
         history.records.append(
             ConversionRecord(
-                source_path=str(path.resolve()),
-                sidecar_path=str(sidecar.resolve()),
+                # Not path.resolve(): discovery already resolved what could be
+                # resolved, and re-resolving a broken symlink here reports the
+                # missing *target* instead of the attachment sitting in the
+                # mailbox - the exact misnaming that admitting broken symlinks
+                # to discovery was meant to fix.
+                source_path=str(path),
+                sidecar_path=str(sidecar),
                 status=status,
                 timestamp=datetime.now().isoformat(),
                 error_message=result.error_message,

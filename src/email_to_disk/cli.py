@@ -397,6 +397,17 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     subparser_by_name["convert"].add_argument(
+        "--workers",
+        type=str,
+        default=None,
+        metavar="N",
+        help=(
+            "Convert this many attachments concurrently, or 'auto' (default: 1). "
+            "Helps most on OCR-heavy archives, where the work is in Tesseract "
+            "and Poppler rather than in Python"
+        ),
+    )
+    subparser_by_name["convert"].add_argument(
         "--only",
         nargs="+",
         default=None,
