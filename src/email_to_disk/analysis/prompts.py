@@ -49,7 +49,11 @@ class PromptPlaceholderError(ValueError):
 
 
 def substitutions() -> dict[str, str]:
-    """The values every prompt may reference, all derived from the schema."""
+    """Values every prompt may reference, all derived from the schema.
+
+    Call-specific values are merged over these by ``render``; a caller may
+    therefore add placeholders but never has to repeat these.
+    """
     return {
         "kind_vocabulary": "\n".join(
             f"   - {line}" for line in event_kind_vocabulary_lines()
@@ -75,14 +79,20 @@ def prompt_path(name: str, prompt_dir: str | Path | None = None) -> Path:
     )
 
 
-def render(text: str, *, source: str = "<string>") -> str:
-    """Substitute the schema-derived values into a prompt body."""
+def render(text: str, *, source: str = "<string>", **values: object) -> str:
+    """Substitute the schema-derived values, plus any given here, into a body.
+
+    Substitution is one pass over the *template*: a value containing ``$`` is
+    inserted verbatim and never rescanned, which is what makes it safe to pass
+    message text through here.
+    """
+    merged = {**substitutions(), **values}
     try:
-        return Template(text).substitute(substitutions())
+        return Template(text).substitute(merged)
     except KeyError as e:
         raise PromptPlaceholderError(
-            f"{source} refers to ${{{e.args[0]}}}, which this version of the pipeline "
-            f"does not provide. Known: {', '.join(sorted(substitutions()))}."
+            f"{source} refers to ${{{e.args[0]}}}, which the caller did not provide. "
+            f"Known here: {', '.join(sorted(merged))}."
         ) from e
     except ValueError as e:
         # Template raises this for a bare '$' that starts nothing resolvable.
@@ -93,10 +103,25 @@ def render(text: str, *, source: str = "<string>") -> str:
 
 
 @lru_cache(maxsize=32)
-def load_prompt(name: str, prompt_dir: str | None = None) -> str:
-    """The rendered text of a named prompt. Cached; call ``reload`` after editing."""
+def load_template(name: str, prompt_dir: str | None = None) -> tuple[str, str]:
+    """``(raw_text, source_path)`` for a named prompt. Cached; ``reload`` clears it.
+
+    Raw rather than rendered, because prompts that take per-call values (a
+    message body, a language pair) cannot be rendered once and reused.
+    """
     path = prompt_path(name, prompt_dir)
-    return render(path.read_text(encoding="utf-8"), source=str(path))
+    return path.read_text(encoding="utf-8"), str(path)
+
+
+def render_prompt(name: str, prompt_dir: str | None = None, **values: object) -> str:
+    """Load a named prompt and substitute the schema values plus ``values``."""
+    text, source = load_template(name, prompt_dir)
+    return render(text, source=source, **values)
+
+
+def load_prompt(name: str, prompt_dir: str | None = None) -> str:
+    """A named prompt that needs no per-call values (e.g. a system prompt)."""
+    return render_prompt(name, prompt_dir)
 
 
 def prompt_id(text: str) -> str:
@@ -111,4 +136,4 @@ def prompt_id(text: str) -> str:
 
 def reload() -> None:
     """Drop the cache, so an edited prompt file is picked up in-process."""
-    load_prompt.cache_clear()
+    load_template.cache_clear()

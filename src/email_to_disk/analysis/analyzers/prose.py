@@ -23,6 +23,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from email_to_disk.analysis.analyzers.base import utc_timestamp
+from email_to_disk.analysis.prompts import load_prompt, render_prompt
 from email_to_disk.analysis.schema import SCHEMA_VERSION, EmailAnalysis
 from email_to_disk.llm import compute_chunk_budget, split_text
 
@@ -32,58 +33,46 @@ if TYPE_CHECKING:
     from email_to_disk.storage import EmailContext
 
 
-def get_system_prompt(target_language: str = "") -> str:
+def get_system_prompt(target_language: str = "", *, prompt_dir: str | None = None) -> str:
     """System prompt for the prose strategy.
 
     ``target_language`` is accepted and ignored - it exists only so the old
     call signature keeps working. Analysis is always produced in the source
     language; see the module docstring.
+
+    ``prompt_dir`` is keyword-only precisely because ``target_language`` holds
+    the first position: passing an override directory positionally would land
+    it in the ignored argument and silently use the packaged prompt.
     """
-    return (
-        "You are a meticulous communications analyst.\n"
-        "Your task is to analyze email communications and attached document contents to "
-        "extract precise facts, sender/recipient interactions, and timeline events.\n"
-        "CRITICAL MANDATE: Write your ENTIRE response in the same language as the input. "
-        "Do not translate anything.\n"
-        "Be objective, concise, and highlight verifiable facts, decisions, payments, dates, "
-        "and action items."
-    )
+    return load_prompt("prose_system", prompt_dir)
 
 
-def build_analysis_prompt(ctx: "EmailContext", budget_chars: int | None = None) -> str:
-    """The original prompt structure, minus the language-switching mandate."""
-    prompt = f"""ANALYZE THE FOLLOWING EMAIL COMMUNICATION IN ITS ORIGINAL LANGUAGE:
+def build_analysis_prompt(
+    ctx: "EmailContext",
+    budget_chars: int | None = None,
+    prompt_dir: str | None = None,
+) -> str:
+    """The original prompt structure, minus the language-switching mandate.
 
-Folder / ID: {ctx.folder_name}
-Timestamp: {ctx.date_str}
-Subject: {ctx.subject}
-
---- EMAIL MESSAGE BODY ---
-{ctx.body_text if ctx.body_text else "[No Text Body]"}
-"""
-
+    The attachment section is assembled here and passed in as one value: the
+    prompt file describes a document, and "repeat this block per attachment" is
+    control flow, not prose.
+    """
+    attachments = ""
     if ctx.attachment_texts:
-        prompt += "\n--- ATTACHED DOCUMENTS (MARKDOWN EXTRACTS) ---\n"
+        attachments = "\n--- ATTACHED DOCUMENTS (MARKDOWN EXTRACTS) ---\n"
         for filename, content in ctx.attachment_texts.items():
-            prompt += f"\n[Attachment: {filename}]\n{_fit(content, budget_chars)}\n"
+            attachments += f"\n[Attachment: {filename}]\n{_fit(content, budget_chars)}\n"
 
-    prompt += """
---- INSTRUCTIONS ---
-Provide a structured analysis in Markdown using the exact headers below:
-
-### 1. Who Wrote What to Whom
-- **Sender:** [Name / Email if identified]
-- **Recipient(s):** [Name / Email if identified]
-- **Core Message:** [1-2 sentences summarizing key intent]
-
-### 2. Key Facts & Decisions
-- [Fact/Decision 1]
-- [Fact/Decision 2]
-
-### 3. Chronological Events / Mentioned Dates
-- **[YYYY-MM-DD / Date mentioned]**: [Event description]
-"""
-    return prompt
+    return render_prompt(
+        "prose_analysis",
+        prompt_dir,
+        folder=ctx.folder_name,
+        timestamp=ctx.date_str,
+        subject=ctx.subject,
+        body=ctx.body_text if ctx.body_text else "[No Text Body]",
+        attachments=attachments,
+    )
 
 
 def _fit(content: str, budget_chars: int | None) -> str:
@@ -105,9 +94,10 @@ class ProseAnalyzer:
         llm: "BaseLLMProvider",
         settings: "PipelineSettings",
     ) -> EmailAnalysis:
-        system_prompt = get_system_prompt()
+        prompt_dir = settings.analysis.prompt_dir or None
+        system_prompt = get_system_prompt(prompt_dir=prompt_dir)
         budget_chars = _attachment_budget_chars(ctx, settings, system_prompt)
-        prompt = build_analysis_prompt(ctx, budget_chars=budget_chars)
+        prompt = build_analysis_prompt(ctx, budget_chars=budget_chars, prompt_dir=prompt_dir)
         text = llm.generate(prompt, system_prompt=system_prompt)
 
         return EmailAnalysis(

@@ -19,9 +19,33 @@ should have:
 
 ## What changed
 
-**The prompt is a file.** `src/email_to_disk/prompts/structured_system.md`, shipped inside the
+**All seven prompts are files**, shipped inside the
 package (verified present in the built wheel, because a prompt that lives outside the package is
-a prompt that is missing from an install).
+a prompt that is missing from an install):
+
+| file | used by |
+|---|---|
+| `structured_system.md` | structured analyzer, system message |
+| `structured_extraction.md` | structured analyzer, per-chunk user message |
+| `prose_system.md` | prose analyzer, system message |
+| `prose_analysis.md` | prose analyzer, per-message user message |
+| `translation_system.md` | translator, system message |
+| `translation_chunk.md` | translator, whole document |
+| `translation_chunk_part.md` | translator, one excerpt of several |
+
+The translator's two chunk prompts are two files rather than one file with a conditional: a prompt
+file is prose, and a branch is not. The prose analyzer's attachment section is assembled in Python
+and passed in as one `${attachments}` value for the same reason — "repeat this block per
+attachment" is control flow.
+
+Every template was generated **from** the live output of the function it replaced and asserted to
+render back byte-for-byte across varied inputs before being written. That check earned its keep:
+a first pass built the templates by replacing short sample values in rendered text, and `"TS"`
+matched inside `"ITS"`, producing `ANALYZE ... IN Id ORIGINAL LANGUAGE`. Worse, verifying with the
+same value that was substituted hides it perfectly — the corruption round-trips. The templates were
+regenerated with sentinels that cannot occur in prose, re-verified against inputs that deliberately
+collide (a language pair named `part`/`of`, a subject reading `ITS TS SUBJ`), and every prompt now
+has a test asserting one placeholder-free phrase survived intact.
 
 **`string.Template`, not `str.format`.** `$name` is the placeholder and `{` means nothing, so the
 JSON example is written exactly as it will be read. That was the single biggest source of friction

@@ -27,6 +27,8 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 from datetime import datetime
+
+from email_to_disk.analysis.prompts import render_prompt
 from pathlib import Path
 
 from email_to_disk.llm import BaseLLMProvider, compute_chunk_budget, create_provider, split_text
@@ -241,12 +243,9 @@ def translation_languages(settings: PipelineSettings) -> tuple[str, ...]:
 # ---------------------------------------------------------------------------
 
 
-def build_system_prompt(from_lang: str, to_lang: str) -> str:
-    return (
-        f"You are a professional translator specializing in technical and corporate documents. "
-        f"Translate text from {from_lang} to {to_lang}. "
-        f"CRITICAL REQUIREMENT: Preserve all Markdown formatting, structure, headers, lists, and code blocks exactly as in the original. "
-        f"Do not add conversational preamble, introductions, or notes. Output ONLY the translated Markdown."
+def build_system_prompt(from_lang: str, to_lang: str, prompt_dir: str | None = None) -> str:
+    return render_prompt(
+        "translation_system", prompt_dir, from_lang=from_lang, to_lang=to_lang
     )
 
 
@@ -256,26 +255,26 @@ def build_chunk_prompt(
         to_lang: str,
         part: int = 1,
         total: int = 1,
+        prompt_dir: str | None = None,
 ) -> str:
     """The per-chunk instruction wrapper.
 
     A chunk is announced as an excerpt when there is more than one, so the model
     neither writes a closing paragraph for a document that continues nor tries
-    to reconstruct the part it was not shown.
+    to reconstruct the part it was not shown. The two cases are two prompt
+    files rather than one file with a conditional, because a prompt file is
+    prose and a branch is not.
     """
-    if total > 1:
-        heading = (
-            f"TRANSLATE PART {part} OF {total} OF A MARKDOWN DOCUMENT FROM"
-            f" {from_lang.upper()} TO {to_lang.upper()}."
-            f" Translate exactly this excerpt: do not summarise it, do not continue"
-            f" past it, and do not add an introduction or a conclusion."
-        )
-    else:
-        heading = (
-            f"TRANSLATE THE FOLLOWING MARKDOWN CONTENT FROM {from_lang.upper()} TO"
-            f" {to_lang.upper()}:"
-        )
-    return f"{heading}\n\n{chunk}"
+    name = "translation_chunk_part" if total > 1 else "translation_chunk"
+    extra = {"part": part, "total": total} if total > 1 else {}
+    return render_prompt(
+        name,
+        prompt_dir,
+        chunk=chunk,
+        from_upper=from_lang.upper(),
+        to_upper=to_lang.upper(),
+        **extra,
+    )
 
 
 def compute_translation_budget(system_prompt: str, num_ctx: int) -> int:
@@ -336,6 +335,7 @@ def translate_markdown_content(
         to_lang: str = "German",
         *,
         num_ctx: int,
+        prompt_dir: str | None = None,
 ) -> str:
     """Translate a whole document, chunking it if it exceeds the context window.
 
@@ -346,7 +346,7 @@ def translate_markdown_content(
     paragraph. ``split_text`` breaks on paragraph boundaries, which is where a
     translation can be cut without losing the thread anyway.
     """
-    system_prompt = build_system_prompt(from_lang, to_lang)
+    system_prompt = build_system_prompt(from_lang, to_lang, prompt_dir)
     budget_tokens = compute_translation_budget(system_prompt, num_ctx)
     chunks = split_text(text_content, budget_tokens, overlap_tokens=0)
     if not chunks:
@@ -354,7 +354,10 @@ def translate_markdown_content(
 
     parts: list[str] = []
     for index, chunk in enumerate(chunks, 1):
-        prompt = build_chunk_prompt(chunk, from_lang, to_lang, part=index, total=len(chunks))
+        prompt = build_chunk_prompt(
+            chunk, from_lang, to_lang, part=index, total=len(chunks),
+            prompt_dir=prompt_dir,
+        )
         parts.append(llm.generate(prompt, system_prompt=system_prompt) or "")
     return reassemble(parts, len(chunks))
 
@@ -513,6 +516,7 @@ def _translate_one(
             from_lang=settings.translation.source_language,
             to_lang=to_lang,
             num_ctx=settings.llm.num_ctx,
+            prompt_dir=settings.analysis.prompt_dir or None,
         )
         if not translated.strip():
             raise TranslationError("the model returned nothing")

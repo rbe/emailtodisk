@@ -39,7 +39,7 @@ import json
 from typing import TYPE_CHECKING
 
 from email_to_disk.analysis.analyzers.base import utc_timestamp
-from email_to_disk.analysis.prompts import load_prompt, prompt_id
+from email_to_disk.analysis.prompts import load_prompt, prompt_id, render_prompt
 from email_to_disk.analysis.schema import (
     EXTRACTION_JSON_SCHEMA,
     MAX_ACTION_ITEMS,
@@ -96,24 +96,23 @@ class ExtractionResult:
     action_items: tuple[ActionItem, ...] = ()
 
 
-def build_extraction_prompt(ctx: "EmailContext", filename: str, chunk: str, part: str = "") -> str:
-    """Prompt for one chunk of one source file."""
-    return f"""EXTRACT STRUCTURED RECORDS FROM THE FOLLOWING TEXT.
-
-Message subject: {ctx.subject}
-Message timestamp: {ctx.sent_at or ctx.date_str}
-Source file: {filename}{part}
-
-Quotes must be copied verbatim from the text below, and 'file' must be exactly
-"{filename}".
-
---- BEGIN {filename} ---
-{chunk}
---- END {filename} ---
-
-Return a JSON object with these keys: language, gist, participants, events, action_items.
-'gist' is one or two sentences in the source language. Return empty arrays where
-there is nothing to report."""
+def build_extraction_prompt(
+    ctx: "EmailContext",
+    filename: str,
+    chunk: str,
+    part: str = "",
+    prompt_dir: str | None = None,
+) -> str:
+    """Prompt for one chunk of one source file. Body lives in prompts/."""
+    return render_prompt(
+        "structured_extraction",
+        prompt_dir,
+        subject=ctx.subject,
+        timestamp=ctx.sent_at or ctx.date_str,
+        filename=filename,
+        part=part,
+        chunk=chunk,
+    )
 
 
 def chunk_prompts(
@@ -149,6 +148,7 @@ def chunk_prompts(
                         filename,
                         chunk,
                         part=f" (part {i} of {len(chunks)})" if len(chunks) > 1 else "",
+                        prompt_dir=settings.analysis.prompt_dir or None,
                     )
                     for i, chunk in enumerate(chunks, 1)
                 ],
