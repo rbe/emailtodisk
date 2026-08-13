@@ -754,8 +754,21 @@ class MailboxStorage:
             patterns: list[str] | None = None,
             exclude_patterns: list[str] | None = None,
     ) -> list[Path]:
-        """Find Markdown files matching glob patterns and excluding specified patterns."""
-        all_md = sorted([p.resolve() for p in self.base_path.rglob("*.md")])
+        """Find Markdown files matching glob patterns and excluding specified patterns.
+
+        Hidden paths are skipped, so a superseded export parked in
+        ``.superseded-<label>/`` stays out of the pipeline (see
+        ``supersede_exported_dirs``) instead of being translated a second time.
+        This matched ``find_convertible_attachments``, which has always excluded
+        them; the asymmetry meant a UIDVALIDITY change quietly doubled the
+        translate stage's work and wrote new output into a folder meant to be
+        inert.
+        """
+        all_md = sorted(
+            p.resolve()
+            for p in self.base_path.rglob("*.md")
+            if not self._is_hidden(p)
+        )
         if not patterns and not exclude_patterns:
             return all_md
 

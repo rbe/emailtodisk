@@ -545,6 +545,24 @@ def test_superseded_folders_are_moved_out_of_sight_but_not_deleted(tmp_path):
     assert storage.find_convertible_attachments(suffixes={".pdf"}) == []
 
 
+def test_superseded_markdown_is_not_offered_for_translation(tmp_path):
+    # The translate stage discovers its work through find_markdown_files, so a
+    # superseded folder that still answered there would be translated again -
+    # model time spent on duplicates, and new output written into a folder that
+    # is meant to be inert. find_convertible_attachments has always excluded
+    # hidden paths; this closes the same gap on the Markdown side.
+    storage, email_dir = email_dir_with(
+        tmp_path, {"message_body.txt": "Text", "Vertrag.pdf.md": "VERTRAGSTEXT"}
+    )
+    relative = storage.relative_dir(email_dir)
+
+    holding = storage.supersede_exported_dirs([relative], "uidvalidity-9000")
+
+    assert (holding / relative / "Vertrag.pdf.md").exists()
+    assert storage.find_markdown_files() == []
+    assert storage.find_markdown_files(patterns=["*.md"]) == []
+
+
 def test_superseding_nothing_is_a_no_op(tmp_path):
     storage, _ = email_dir_with(tmp_path, {"message_body.txt": "Text"})
 
