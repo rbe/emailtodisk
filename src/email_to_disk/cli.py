@@ -233,16 +233,93 @@ COMMANDS: tuple[Command, ...] = (
 COMMANDS_BY_NAME: dict[str, Command] = {cmd.name: cmd for cmd in COMMANDS}
 
 
-def _add_common_arguments(parser: argparse.ArgumentParser) -> None:
-    """All flags default to None so an unset flag never overrides config.json (see settings.build_overrides)."""
+# Option groups, and which commands actually use each one.
+#
+# Every command used to advertise every flag, because one shared parent parser
+# was attached to all of them. That made `threads -h` list --model, --num-ctx,
+# --temperature, --seed, --ocr-lang, --strategy, --min-confidence, --inplace
+# and --retry-failed - nine options with no effect on it - and buried the three
+# that do. Help output that lies about what a command accepts is worse than
+# terse help: it is the CLI's own documentation, and a reader has no way to
+# tell the working flags from the decorative ones.
+#
+# All flags still default to None so an unset one never clobbers config.json
+# (see settings.build_overrides), and build_overrides skips attributes that are
+# absent entirely - which is what makes per-command option sets safe.
+
+
+def _add_output_dir(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--dir", type=str, default=None, help="Override output mailbox directory"
+    )
+
+
+def _add_verbose(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        default=None,
+        help="Show detailed output including full absolute paths for failed attachments",
+    )
+
+
+def _add_force(parser: argparse.ArgumentParser, what: str) -> None:
+    parser.add_argument(
+        "--force", action="store_true", default=None, help=f"Force overwrite existing {what}"
+    )
+
+
+def _add_llm_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--model", type=str, default=None, help="LLM model (default: gemma4:12b)"
+    )
+    parser.add_argument(
+        "--num-ctx",
+        type=str,
+        default=None,
+        help="Model context window; accepts 32768 or the shorthand '32k'",
+    )
+    parser.add_argument(
+        "--temperature",
+        type=float,
+        default=None,
+        help=(
+            "Sampling temperature; 0.0 is deterministic and is the default so "
+            "re-runs reproduce the same analysis.json"
+        ),
+    )
+    parser.add_argument(
+        "--seed", type=int, default=None, help="Sampling seed for reproducible runs (default: 0)"
+    )
+
+
+def _add_analysis_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--strategy",
+        type=str,
+        choices=["structured", "prose"],
+        default=None,
+        help="Analysis strategy: typed records (default) or the original free prose",
+    )
+    parser.add_argument(
+        "--min-confidence",
+        type=float,
+        default=None,
+        help=(
+            "Flag EVENTS the model scored below this confidence (default: 0.0, off). "
+            "Events only - action items carry no confidence. Nothing is dropped: "
+            "flagged records are stored and filtered at render time"
+        ),
+    )
+
+
+def _add_translation_selection(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--files",
         nargs="+",
         default=None,
         help="Explicit list of concrete Markdown file paths to translate",
-    )
-    parser.add_argument(
-        "--dir", type=str, default=None, help="Override output mailbox directory"
     )
     parser.add_argument(
         "--patterns",
@@ -257,80 +334,10 @@ def _add_common_arguments(parser: argparse.ArgumentParser) -> None:
         help="Exclusion glob patterns (e.g. 'MASTER_TIMELINE.md' '*_German.md')",
     )
     parser.add_argument(
-        "--model", type=str, default=None, help="LLM model for summarization/translation (default: gemma4:12b)"
+        "--from-lang", type=str, default=None, help="Source language (default: English)"
     )
     parser.add_argument(
-        "--num-ctx",
-        type=str,
-        default=None,
-        help="Model context window; accepts 32768 or the shorthand '32k' (default: 16k)",
-    )
-    parser.add_argument(
-        "--temperature",
-        type=float,
-        default=None,
-        help="Sampling temperature; 0.0 is deterministic and is the default so re-runs reproduce the same analysis.json",
-    )
-    parser.add_argument(
-        "--seed",
-        type=int,
-        default=None,
-        help="Sampling seed for reproducible runs (default: 0)",
-    )
-    parser.add_argument(
-        "--from-lang", type=str, default=None, help="Source language for translation (default: English)"
-    )
-    parser.add_argument(
-        "--to-lang",
-        type=str,
-        default=None,
-        help="Target language for summarization/translation (default: German)",
-    )
-    parser.add_argument(
-        "--ocr-lang", type=str, default=None, help="Tesseract OCR language codes (default: deu+eng)"
-    )
-    parser.add_argument(
-        "--strategy",
-        type=str,
-        default=None,
-        choices=["structured", "prose"],
-        help="Analysis strategy: typed records (default) or the original free prose",
-    )
-    parser.add_argument(
-        "--min-confidence",
-        type=float,
-        default=None,
-        help=(
-            "Flag EVENTS the model scored below this confidence (default: 0.0, off). "
-            "Events only - action items carry no confidence. Nothing is dropped: "
-            "flagged records are stored and filtered at render time"
-        ),
-    )
-    parser.add_argument(
-        "--keep-unverified",
-        action="store_false",
-        dest="drop_unverified",
-        default=None,
-        help="Show records whose quote is absent from the cited source (they are always stored)",
-    )
-    parser.add_argument(
-        "--force",
-        action="store_true",
-        default=None,
-        help="Force overwrite existing conversions, summaries, or translations",
-    )
-    parser.add_argument(
-        "-v",
-        "--verbose",
-        action="store_true",
-        default=None,
-        help="Show detailed output including full absolute paths for failed attachments",
-    )
-    parser.add_argument(
-        "--retry-failed",
-        action="store_true",
-        default=None,
-        help="Retry only failed or unconverted attachments during extraction step",
+        "--to-lang", type=str, default=None, help="Target language (default: German)"
     )
     parser.add_argument(
         "--inplace",
@@ -340,74 +347,28 @@ def _add_common_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def interactive_menu(settings: PipelineSettings) -> None:
-    print("\nEmailToDisk Pipeline Menu")
-    for idx, cmd in enumerate(COMMANDS, start=1):
-        print(f"{idx}) {cmd.help}")
-    print("q) Quit")
-
-    choice = input(f"\nSelect an option [1-{len(COMMANDS)}, q]: ").strip().lower()
-
-    if choice in ("q", "quit", "exit"):
-        return
-
-    try:
-        index = int(choice) - 1
-        if index < 0 or index >= len(COMMANDS):
-            raise ValueError
-    except ValueError:
-        if choice:
-            print(f"Invalid selection: {choice!r}")
-        return
-
-    COMMANDS[index].run(settings, None)
-
-
-def build_parser() -> argparse.ArgumentParser:
-    """The full CLI parser, including every per-command flag.
-
-    Split out of ``main`` so the wiring is testable. It was not, and
-    ``convert --only`` shipped existing on ``run_extraction`` and on the
-    standalone entry point while failing on ``email-pipeline convert`` with
-    "unrecognized arguments" - a gap no test could reach.
-    """
-    common_parser = argparse.ArgumentParser(add_help=False)
-    _add_common_arguments(common_parser)
-
-    parser = argparse.ArgumentParser(
-        description="EmailToDisk Pipeline CLI",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        parents=[common_parser],
+def _add_extraction_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--ocr-lang", type=str, default=None, help="Tesseract OCR language codes (default: deu+eng)"
     )
-
-    subparsers = parser.add_subparsers(dest="command", help="Available steps")
-    subparser_by_name = {
-        cmd.name: subparsers.add_parser(cmd.name, parents=[common_parser], help=cmd.help)
-        for cmd in COMMANDS
-    }
-    subparser_by_name["summarize"].add_argument(
-        "--redo-before",
-        type=str,
+    parser.add_argument(
+        "--retry-failed",
+        action="store_true",
         default=None,
-        metavar="ISO8601",
-        help=(
-            "Re-analyse messages whose stored analysis was generated before this "
-            "instant (e.g. 2026-08-11T17:00), reusing the rest. Resumes an "
-            "interrupted --force run without redoing what it already did."
-        ),
+        help="Retry only failed or unconverted attachments",
     )
-    subparser_by_name["convert"].add_argument(
+    parser.add_argument(
         "--workers",
         type=str,
         default=None,
         metavar="N",
         help=(
             "Convert this many attachments concurrently, or 'auto' (default: 1). "
-            "Helps most on OCR-heavy archives, where the work is in Tesseract "
-            "and Poppler rather than in Python"
+            "Worth raising for a scan-heavy archive - measured 1.8x faster over "
+            "OCR work at 4 workers, but ~25%% SLOWER over text-layer attachments"
         ),
     )
-    subparser_by_name["convert"].add_argument(
+    parser.add_argument(
         "--only",
         nargs="+",
         default=None,
@@ -417,34 +378,101 @@ def build_parser() -> argparse.ArgumentParser:
             "(default: every registered format). Accepts 'pdf' or '.pdf'"
         ),
     )
-    subparser_by_name["config"].add_argument(
-        "--out",
+
+
+def _add_json(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        default=False,
+        help="Emit as machine-readable JSON instead of plain text",
+    )
+
+
+@dataclass(frozen=True)
+class Command:
+    name: str
+    help: str
+    run: Callable[[PipelineSettings, argparse.Namespace | None], None]
+
+
+COMMANDS: tuple[Command, ...] = (
+    Command("all", "Run export -> convert -> summarize in order (translate is opt-in, see 'translate')", run_all),
+    Command("export", "Step 1: download emails via IMAP", run_export),
+    Command("convert", "Step 2: extract attachments (PDF/Office/images/text) to Markdown", run_convert),
+    Command("summarize", "Step 3: analyze emails and build MASTER_TIMELINE.md", run_summarize),
+    Command("render", "Rebuild summaries and MASTER_TIMELINE.md from analysis.json (no LLM calls)", run_render),
+    Command("report", "Report on stored analysis.json files: coverage, verification, event mix (no LLM calls, writes nothing)", run_report),
+    Command("reverify", "Re-check stored records against their sources (no LLM calls)", run_reverify),
+    Command("threads", "Reconstruct conversations from threading headers (no LLM calls, writes nothing)", run_threads),
+    Command("translate", "Translate Markdown exports to another language (not part of 'all')", run_translate),
+    Command("config", "Write a config.json with every setting at its default value", run_config),
+    Command("stats", "Show attachment extraction statistics history", run_stats),
+    Command("secrets", "Manage the stored IMAP password in the macOS Keychain", run_secrets),
+)
+COMMANDS_BY_NAME: dict[str, Command] = {cmd.name: cmd for cmd in COMMANDS}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """The full CLI parser: every command carries only the flags it uses.
+
+    Split out of ``main`` so the wiring is testable. It was not, and
+    ``convert --only`` shipped existing on ``run_extraction`` and on the
+    standalone entry point while failing on ``email-pipeline convert`` with
+    "unrecognized arguments" - a gap no test could reach.
+    """
+    parser = argparse.ArgumentParser(
+        description="EmailToDisk Pipeline CLI",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Run 'email-pipeline <command> --help' for a command's own options.\n"
+            "\n"
+            "export, convert, summarize and translate cost network, disk or local\n"
+            "inference. render, report, reverify, threads, stats and config read what\n"
+            "is already there and make no model calls."
+        ),
+    )
+    subparsers = parser.add_subparsers(dest="command", metavar="<command>")
+    sub = {
+        cmd.name: subparsers.add_parser(
+            cmd.name,
+            help=cmd.help,
+            formatter_class=argparse.RawDescriptionHelpFormatter,
+        )
+        for cmd in COMMANDS
+    }
+
+    for name in ("all", "export", "convert", "summarize", "render", "report",
+                 "reverify", "threads", "translate", "stats"):
+        _add_output_dir(sub[name])
+        _add_verbose(sub[name])
+
+    # all: runs export -> convert -> summarize, so it takes their options.
+    _add_llm_options(sub["all"])
+    _add_analysis_options(sub["all"])
+    _add_extraction_options(sub["all"])
+    _add_force(sub["all"], "conversions and analyses")
+
+    _add_force(sub["export"], "exports (re-download messages already on disk)")
+
+    _add_extraction_options(sub["convert"])
+    _add_force(sub["convert"], "sidecars (re-extract attachments already converted)")
+
+    _add_llm_options(sub["summarize"])
+    _add_analysis_options(sub["summarize"])
+    _add_force(sub["summarize"], "analyses (re-run the model over every message)")
+    sub["summarize"].add_argument(
+        "--redo-before",
         type=str,
         default=None,
-        metavar="PATH",
-        help=f"Where to write the config (default: {DEFAULT_CONFIG_FILE})",
+        metavar="ISO8601",
+        help=(
+            "Re-analyse messages whose stored analysis was generated before this "
+            "instant (e.g. 2026-08-11T17:00), reusing the rest. Resumes an "
+            "interrupted --force run without redoing what it already did"
+        ),
     )
-    subparser_by_name["render"].add_argument(
-        "--kinds",
-        nargs="+",
-        default=None,
-        help="Only include these event kinds in the timeline (e.g. payment deadline)",
-    )
-    subparser_by_name["render"].add_argument(
-        "--include-unverified",
-        action="store_false",
-        dest="drop_unverified",
-        default=None,
-        help="Show records whose quote could not be found in the cited source",
-    )
-    for name in ("report", "threads"):
-        subparser_by_name[name].add_argument(
-            "--json",
-            action="store_true",
-            default=False,
-            help="Emit as machine-readable JSON instead of plain text",
-        )
-    subparser_by_name["summarize"].add_argument(
+    sub["summarize"].add_argument(
         "--redo-changed-sources",
         action="store_true",
         default=False,
@@ -454,7 +482,25 @@ def build_parser() -> argparse.ArgumentParser:
             "improved extraction, so only the affected messages cost inference"
         ),
     )
-    subparser_by_name["threads"].add_argument(
+
+    sub["render"].add_argument(
+        "--kinds",
+        nargs="+",
+        default=None,
+        help="Only include these event kinds in the timeline (e.g. payment deadline)",
+    )
+    sub["render"].add_argument(
+        "--include-unverified",
+        action="store_false",
+        dest="drop_unverified",
+        default=None,
+        help="Show records whose quote could not be found in the cited source",
+    )
+
+    _add_json(sub["report"])
+
+    _add_json(sub["threads"])
+    sub["threads"].add_argument(
         "--absence",
         action="store_true",
         default=False,
@@ -463,7 +509,7 @@ def build_parser() -> argparse.ArgumentParser:
             "analysis.json files; plain 'threads' is a header-only scan"
         ),
     )
-    subparser_by_name["threads"].add_argument(
+    sub["threads"].add_argument(
         "--grade",
         choices=[g.value for g in VerificationGrade],
         default=None,
@@ -472,19 +518,33 @@ def build_parser() -> argparse.ArgumentParser:
             "(default: verified). Lowering it trades precision for recall"
         ),
     )
-    subparser_by_name["threads"].add_argument(
+    sub["threads"].add_argument(
         "--as-of",
         type=str,
         default=None,
         metavar="ISO8601",
-        help="Also count unanswered obligations already past this date",
+        help="Also count and mark unanswered obligations already past this date",
     )
-    subparser_by_name["secrets"].add_argument(
+
+    _add_translation_selection(sub["translate"])
+    _add_llm_options(sub["translate"])
+    _add_force(sub["translate"], "translations")
+
+    sub["config"].add_argument(
+        "--out",
+        type=str,
+        default=None,
+        metavar="PATH",
+        help=f"Where to write the config (default: {DEFAULT_CONFIG_FILE})",
+    )
+    _add_force(sub["config"], "config file (your current settings would be lost)")
+
+    sub["secrets"].add_argument(
         "--set",
         action="store_true",
         help="Set/replace the stored IMAP password (you'll only be prompted for the password value)",
     )
-    subparser_by_name["secrets"].add_argument(
+    sub["secrets"].add_argument(
         "--clear", action="store_true", help="Remove the stored IMAP password from the Keychain"
     )
 

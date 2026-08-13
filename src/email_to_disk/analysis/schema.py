@@ -656,6 +656,22 @@ def _kind_description() -> str:
     )
 
 
+# Upper bounds on the model-facing arrays. These are grammar constraints, not
+# preferences: without them the compiled sampling grammar allows an array to
+# grow without limit, so a model that starts repeating itself only stops when
+# ``num_predict`` truncates the JSON - which discards the whole chunk, having
+# spent the entire budget producing it.
+#
+# Measured on a real 434-message run: 6269 tokens decoded in one call at
+# 6.4 tokens/s, i.e. **16 minutes for a single extraction**, against a corpus
+# average of 2.4 events per message over the previous complete run (419
+# messages, 1025 events). The bounds below are more than an order of magnitude
+# above that average, so they cannot bite on real output; they exist to make a
+# runaway terminate in bounded time instead of burning the token budget.
+MAX_EVENTS = 40
+MAX_ACTION_ITEMS = 25
+MAX_PARTICIPANTS = 30
+
 _EVENT_PROPERTIES: dict[str, Any] = {
     "date": {
         "type": ["string", "null"],
@@ -753,7 +769,11 @@ EXTRACTION_JSON_SCHEMA: dict[str, Any] = {
             "description": "Detected language of the source text, e.g. 'German', 'English'.",
         },
         "gist": {"type": "string", "description": "One or two sentences, in the source language."},
-        "participants": {"type": "array", "items": _PARTICIPANT_SCHEMA},
+        "participants": {
+            "type": "array",
+            "items": _PARTICIPANT_SCHEMA,
+            "maxItems": MAX_PARTICIPANTS,
+        },
         "events": {
             "type": "array",
             "items": {
@@ -761,6 +781,7 @@ EXTRACTION_JSON_SCHEMA: dict[str, Any] = {
                 "properties": _EVENT_PROPERTIES,
                 "required": sorted(_EVENT_PROPERTIES),
             },
+            "maxItems": MAX_EVENTS,
         },
         "action_items": {
             "type": "array",
@@ -769,6 +790,7 @@ EXTRACTION_JSON_SCHEMA: dict[str, Any] = {
                 "properties": _ACTION_ITEM_PROPERTIES,
                 "required": sorted(_ACTION_ITEM_PROPERTIES),
             },
+            "maxItems": MAX_ACTION_ITEMS,
         },
     },
     "required": ["language", "gist", "participants", "events", "action_items"],

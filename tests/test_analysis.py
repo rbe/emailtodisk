@@ -973,3 +973,51 @@ def test_precision_correction_does_not_disturb_verification():
     assert checked.events[0].verified is True
     assert checked.events[0].overlap == 1.0
     assert (checked.verification.total, checked.verification.verified) == (1, 1)
+
+
+# ---------------------------------------------------------------------------
+# The model-facing arrays are bounded (runaway generation)
+# ---------------------------------------------------------------------------
+
+
+def test_extraction_schema_bounds_every_array():
+    """Unbounded arrays let a repeating model generate until num_predict
+    truncates the JSON, which discards the whole chunk after spending the
+    entire budget producing it. Measured on a real run: 6269 tokens in one
+    call at 6.4 tok/s - 16 minutes - against a corpus average of 2.4 events
+    per message."""
+    from email_to_disk.analysis.schema import (
+        EXTRACTION_JSON_SCHEMA,
+        MAX_ACTION_ITEMS,
+        MAX_EVENTS,
+        MAX_PARTICIPANTS,
+    )
+
+    properties = EXTRACTION_JSON_SCHEMA["properties"]
+    assert properties["events"]["maxItems"] == MAX_EVENTS
+    assert properties["action_items"]["maxItems"] == MAX_ACTION_ITEMS
+    assert properties["participants"]["maxItems"] == MAX_PARTICIPANTS
+
+    for name, spec in properties.items():
+        if spec.get("type") == "array":
+            assert "maxItems" in spec, f"{name} is unbounded"
+
+
+def test_the_bounds_sit_far_above_real_output():
+    """They must not bite on genuine documents - they exist to terminate a
+    runaway, not to cap extraction. The reference is 1025 events over 419
+    messages from a completed run."""
+    from email_to_disk.analysis.schema import MAX_EVENTS
+
+    corpus_average = 1025 / 419
+    assert MAX_EVENTS > corpus_average * 10
+
+
+def test_the_prompt_states_the_same_bounds_as_the_schema():
+    """The grammar enforces the cap, but a model that knows it plans within it
+    instead of being cut off mid-array."""
+    from email_to_disk.analysis.analyzers.structured import SYSTEM_PROMPT
+    from email_to_disk.analysis.schema import MAX_ACTION_ITEMS, MAX_EVENTS
+
+    assert str(MAX_EVENTS) in SYSTEM_PROMPT
+    assert str(MAX_ACTION_ITEMS) in SYSTEM_PROMPT

@@ -41,6 +41,8 @@ from typing import TYPE_CHECKING
 from email_to_disk.analysis.analyzers.base import utc_timestamp
 from email_to_disk.analysis.schema import (
     EXTRACTION_JSON_SCHEMA,
+    MAX_ACTION_ITEMS,
+    MAX_EVENTS,
     SCHEMA_VERSION,
     UNSPECIFIED_SUBTYPE,
     ActionItem,
@@ -94,7 +96,10 @@ SYSTEM_PROMPT = (
     "it - the record of that already exists. Report what the text says happened.\n"
     "7. Give a partial date ('2024-07', '2024') with the matching 'precision' rather "
     "than inventing a day.\n"
-    "8. Reply with JSON only."
+    "8. Report each distinct fact ONCE. Do not restate the same event in different "
+    f"words. A message of ordinary length yields a handful of events, not dozens; "
+    f"stop at {MAX_EVENTS} events and {MAX_ACTION_ITEMS} action items.\n"
+    "9. Reply with JSON only."
 )
 
 
