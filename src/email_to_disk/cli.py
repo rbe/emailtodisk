@@ -51,7 +51,13 @@ def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = 
     # already produced, redo what predates it. Keyed on the analysis's own
     # generated_at, not file mtime, which a schema migration silently refreshes.
     redo_before = getattr(args, "redo_before", None) if args is not None else None
-    process_mailbox_timeline(settings, redo_before=redo_before)
+    # --redo-changed-sources is the complement: not "made before an instant"
+    # but "built from inputs that have since moved", which is what an extractor
+    # improvement leaves behind.
+    redo_changed = bool(getattr(args, "redo_changed_sources", False)) if args is not None else False
+    process_mailbox_timeline(
+        settings, redo_before=redo_before, redo_changed_sources=redo_changed
+    )
 
 
 def run_render(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -427,6 +433,16 @@ def build_parser() -> argparse.ArgumentParser:
             default=False,
             help="Emit as machine-readable JSON instead of plain text",
         )
+    subparser_by_name["summarize"].add_argument(
+        "--redo-changed-sources",
+        action="store_true",
+        default=False,
+        help=(
+            "Re-analyse messages whose extracted text has changed since their "
+            "analysis was made, and reuse the rest. Use after a `convert` that "
+            "improved extraction, so only the affected messages cost inference"
+        ),
+    )
     subparser_by_name["threads"].add_argument(
         "--absence",
         action="store_true",

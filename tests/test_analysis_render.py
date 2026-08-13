@@ -8,7 +8,9 @@ the "zero provider calls" part of the claim.
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import datetime, timedelta
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -741,3 +743,113 @@ def test_reverify_repairs_a_contradictory_precision_without_a_model_call(
     assert reloaded.events[0].precision == "month"
     assert reloaded.events[0].date == "2024-07"
     assert reloaded.events[0].description == item.events[0].description
+
+
+# ---------------------------------------------------------------------------
+# --redo-changed-sources: re-analyse only what an extractor improvement touched
+# ---------------------------------------------------------------------------
+
+
+def test_sources_changed_is_false_when_nothing_moved(tmp_path, corpus):
+    from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
+
+    email_dir = tmp_path / "msg"
+    email_dir.mkdir()
+    (email_dir / "message_body.txt").write_text("body", encoding="utf-8")
+    (email_dir / "report.pdf.md").write_text("extracted", encoding="utf-8")
+    analysis = replace(corpus[0], generated_at=datetime.now().isoformat())
+
+    assert _sources_changed_since_analysis(email_dir, analysis) is False
+
+
+def test_sources_changed_is_true_when_a_sidecar_is_rewritten(tmp_path, corpus):
+    """The case this exists for: `convert` improved extraction on some
+    documents, and only those messages should cost inference again."""
+    from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
+
+    email_dir = tmp_path / "msg"
+    email_dir.mkdir()
+    (email_dir / "message_body.txt").write_text("body", encoding="utf-8")
+    analysis = replace(corpus[0], generated_at="2020-01-01T00:00:00")
+    (email_dir / "report.pdf.md").write_text("now with PDF comments", encoding="utf-8")
+
+    assert _sources_changed_since_analysis(email_dir, analysis) is True
+
+
+def test_the_pipelines_own_output_never_counts_as_a_changed_source(tmp_path, corpus):
+    """email_summary.md is written *by* the analysis stage, so counting it
+    would make every message permanently stale and turn the flag into --force."""
+    from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
+
+    email_dir = tmp_path / "msg"
+    email_dir.mkdir()
+    (email_dir / "message_body.txt").write_text("body", encoding="utf-8")
+    (email_dir / "report.pdf.md").write_text("extracted", encoding="utf-8")
+
+    # The analysis is made *after* the real sources and *before* its own
+    # rendered output, which is exactly the real order of events.
+    analysis = replace(corpus[0], generated_at=datetime.now().isoformat())
+    time.sleep(0.01)
+    (email_dir / "email_summary.md").write_text("rendered later", encoding="utf-8")
+
+    assert _sources_changed_since_analysis(email_dir, analysis) is False
+
+
+def test_an_analysis_with_no_timestamp_counts_as_changed(tmp_path, corpus):
+    from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
+
+    email_dir = tmp_path / "msg"
+    email_dir.mkdir()
+    (email_dir / "message_body.txt").write_text("body", encoding="utf-8")
+
+    assert _sources_changed_since_analysis(email_dir, replace(corpus[0], generated_at="")) is True
+    assert _sources_changed_since_analysis(email_dir, replace(corpus[0], generated_at="???")) is True
+
+
+def test_an_aware_generated_at_is_compared_correctly(tmp_path, corpus):
+    """generated_at may carry an offset; file mtimes are naive local time.
+    Comparing them without normalising would misjudge by the whole offset."""
+    from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
+
+    email_dir = tmp_path / "msg"
+    email_dir.mkdir()
+    (email_dir / "message_body.txt").write_text("body", encoding="utf-8")
+    future = datetime.now().astimezone().replace(year=datetime.now().year + 1)
+    analysis = replace(corpus[0], generated_at=future.isoformat())
+
+    assert _sources_changed_since_analysis(email_dir, analysis) is False
+
+
+def test_a_source_written_in_the_same_second_does_not_count_as_changed(tmp_path, corpus):
+    """utc_timestamp records whole seconds, so an analysis made at 10.9s stores
+    10.0s and a sidecar written at 10.1s - genuinely earlier - reads as newer.
+    Without the truncation allowance this fired on every message whose
+    extraction and analysis landed in the same second, making the flag
+    equivalent to --force."""
+    from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
+
+    email_dir = tmp_path / "msg"
+    email_dir.mkdir()
+    sidecar = email_dir / "report.pdf.md"
+    sidecar.write_text("extracted", encoding="utf-8")
+    (email_dir / "message_body.txt").write_text("body", encoding="utf-8")
+
+    truncated = datetime.fromtimestamp(sidecar.stat().st_mtime).replace(microsecond=0)
+    analysis = replace(corpus[0], generated_at=truncated.isoformat())
+
+    assert _sources_changed_since_analysis(email_dir, analysis) is False
+
+
+def test_a_source_written_a_second_later_does_count_as_changed(tmp_path, corpus):
+    from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
+
+    email_dir = tmp_path / "msg"
+    email_dir.mkdir()
+    (email_dir / "message_body.txt").write_text("body", encoding="utf-8")
+    sidecar = email_dir / "report.pdf.md"
+    sidecar.write_text("now with comments", encoding="utf-8")
+
+    made = datetime.fromtimestamp(sidecar.stat().st_mtime) - timedelta(seconds=2)
+    analysis = replace(corpus[0], generated_at=made.replace(microsecond=0).isoformat())
+
+    assert _sources_changed_since_analysis(email_dir, analysis) is True

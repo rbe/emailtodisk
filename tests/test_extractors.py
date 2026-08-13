@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
+import time
 
 from email_to_disk.extractors import (
     ExtractionResult,
@@ -851,3 +852,49 @@ def test_threads_command_is_registered_with_its_json_flag():
     assert parser.parse_args(["threads", "--json"]).json is True
     assert parser.parse_args(["report", "--json"]).json is True
     assert parser.parse_args(["threads"]).json is False
+
+
+def test_reextracting_identical_text_leaves_the_sidecar_untouched(tmp_path):
+    """A rewrite would refresh the sidecar's mtime and destroy the only cheap
+    signal for "this message's inputs actually changed", which is what
+    summarize --redo-changed-sources keys on."""
+    email_dir = tmp_path / "2024-01" / "msg"
+    email_dir.mkdir(parents=True)
+    (email_dir / "note.txt").write_text("unchanging content", encoding="utf-8")
+
+    settings = PipelineSettings.resolve(
+        config_file=None, env={}, overrides={"output_dir": str(tmp_path)}
+    )
+    run_extraction(settings)
+    sidecar = email_dir / "note.txt.md"
+    assert sidecar.exists()
+    before = sidecar.stat().st_mtime_ns
+
+    time.sleep(0.02)
+    settings = PipelineSettings.resolve(
+        config_file=None, env={}, overrides={"output_dir": str(tmp_path), "force": True}
+    )
+    run_extraction(settings)
+
+    assert sidecar.stat().st_mtime_ns == before, "identical text must not be rewritten"
+
+
+def test_changed_extraction_does_rewrite_the_sidecar(tmp_path):
+    email_dir = tmp_path / "2024-01" / "msg"
+    email_dir.mkdir(parents=True)
+    source = email_dir / "note.txt"
+    source.write_text("first content", encoding="utf-8")
+
+    settings = PipelineSettings.resolve(
+        config_file=None, env={}, overrides={"output_dir": str(tmp_path), "force": True}
+    )
+    run_extraction(settings)
+    sidecar = email_dir / "note.txt.md"
+    before = sidecar.stat().st_mtime_ns
+
+    time.sleep(0.02)
+    source.write_text("second content, genuinely different", encoding="utf-8")
+    run_extraction(settings)
+
+    assert sidecar.stat().st_mtime_ns != before
+    assert "second content" in sidecar.read_text(encoding="utf-8")

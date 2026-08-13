@@ -20,6 +20,7 @@ Two entry points:
 from __future__ import annotations
 
 from collections import Counter
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from email_to_disk.analysis import store
@@ -34,7 +35,12 @@ from email_to_disk.analysis.schema import (
 from email_to_disk.analysis.verify import summary_line, verify_analysis
 from email_to_disk.llm import create_provider
 from email_to_disk.settings import PipelineSettings
-from email_to_disk.storage import EmailContext, MailboxStorage
+from email_to_disk.storage import (
+    ANALYSIS_OUTPUT_NAMES,
+    BODY_FILENAME,
+    EmailContext,
+    MailboxStorage,
+)
 
 
 def _translation_languages(settings: PipelineSettings) -> tuple[str, ...]:
@@ -70,7 +76,64 @@ def _is_stale(analysis: EmailAnalysis, redo_before: str | None) -> bool:
     return (analysis.generated_at or "") < redo_before
 
 
-def process_mailbox_timeline(settings: PipelineSettings, redo_before: str | None = None) -> None:
+def _sources_changed_since_analysis(email_dir: Path, analysis: EmailAnalysis) -> bool:
+    """True when a source file is newer than the analysis built from it.
+
+    The complement of ``_is_stale``. That one asks "was this made before a wall
+    clock instant" and is right for resuming an interrupted run; this one asks
+    "have the inputs moved since", which is the question after an extractor
+    improvement rewrites some sidecars and not others.
+
+    mtime is a sound signal *here*, unlike in ``_is_stale``, because the thing
+    being timestamped is an input the analysis stage only ever reads - nothing
+    in this pipeline rewrites a sidecar as a side effect of reading it, and
+    ``convert`` deliberately leaves a byte-identical result untouched so its
+    mtime keeps meaning "the text changed" rather than "the file was visited".
+
+    An analysis with no ``generated_at`` counts as changed: a record that cannot
+    say when it was made cannot claim to be newer than anything.
+    """
+    stamp = analysis.generated_at or ""
+    if not stamp:
+        return True
+    try:
+        made_at = datetime.fromisoformat(stamp)
+    except ValueError:
+        return True
+    if made_at.tzinfo is not None:
+        made_at = made_at.astimezone().replace(tzinfo=None)
+
+    # ``utc_timestamp`` records whole seconds on purpose, so an analysis made at
+    # 10.9s is stored as 10.0s and a sidecar written at 10.1s - genuinely
+    # *earlier* - reads as newer. Without this the predicate fires on every
+    # message whose extraction and analysis fell in the same second, which is
+    # not an edge case: it made the flag equivalent to --force in testing.
+    #
+    # So a source must be newer than the *end* of the recorded second. The cost
+    # is that a change made within one second of the analysis is missed; in the
+    # workflow this exists for - `convert` improves extraction, `summarize`
+    # re-runs afterwards - the two are minutes or hours apart, and treating
+    # simultaneous as unchanged is the direction that matches what actually
+    # happened: the sidecar was written just *before* the analysis read it.
+    deadline = made_at + timedelta(seconds=1)
+
+    for source in (*email_dir.glob("*.md"), email_dir / BODY_FILENAME):
+        if source.name in ANALYSIS_OUTPUT_NAMES or not source.exists():
+            continue
+        try:
+            modified = datetime.fromtimestamp(source.stat().st_mtime)
+        except OSError:
+            continue
+        if modified >= deadline:
+            return True
+    return False
+
+
+def process_mailbox_timeline(
+    settings: PipelineSettings,
+    redo_before: str | None = None,
+    redo_changed_sources: bool = False,
+) -> None:
     """Analyze every exported email, then write the master timeline once."""
     storage = MailboxStorage(settings.output_dir)
     email_dirs = storage.list_email_dirs()
@@ -96,7 +159,7 @@ def process_mailbox_timeline(settings: PipelineSettings, redo_before: str | None
         return
 
     analyses: list[EmailAnalysis] = []
-    analyzed = reused = failed = skipped = 0
+    analyzed = reused = failed = skipped = resummarised = 0
 
     for idx, email_dir in enumerate(email_dirs, 1):
         ctx = storage.load_email_context(email_dir, translation_languages=languages)
@@ -114,6 +177,13 @@ def process_mailbox_timeline(settings: PipelineSettings, redo_before: str | None
 
         if existing is not None and _is_stale(existing, redo_before):
             # Produced before the cutoff: treat it as if it were not there.
+            existing = None
+        if (
+            existing is not None
+            and redo_changed_sources
+            and _sources_changed_since_analysis(email_dir, existing)
+        ):
+            resummarised += 1
             existing = None
         if existing is not None and not settings.force:
             analyses.append(existing)
@@ -133,9 +203,10 @@ def process_mailbox_timeline(settings: PipelineSettings, redo_before: str | None
         render_master_timeline(analyses, include_unverified=_include_unverified(settings))
     )
     skipped_note = f", {skipped} skipped (unreadable analysis.json)" if skipped else ""
+    changed_note = f", {resummarised} redone because their sources changed" if resummarised else ""
     print(
         f"\nFinished. {analyzed} analyzed, {reused} reused from analysis.json,"
-        f" {failed} failed{skipped_note}."
+        f" {failed} failed{skipped_note}{changed_note}."
         f" MASTER_TIMELINE.md written with {len(analyses)} message(s)."
     )
 

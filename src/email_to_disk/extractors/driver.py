@@ -100,6 +100,16 @@ def convert_file(
         print(f"❌ Error converting [{path.resolve()}]: {msg}")
         return "failed", sidecar_path, result
 
+    # An extractor improvement usually changes a handful of documents, not all
+    # of them. Rewriting a sidecar whose text is byte-identical would refresh
+    # its mtime anyway, which destroys the only cheap signal for "this
+    # message's inputs actually changed" - the signal `summarize
+    # --redo-changed-sources` uses to re-analyse the affected messages and
+    # nothing else. So an unchanged result is left alone on disk.
+    if _unchanged_on_disk(sidecar_path, result.text):
+        print(f" Unchanged: {path.name} (re-extracted, same text)")
+        return "converted", sidecar_path, result
+
     try:
         atomic_write_text(sidecar_path, result.text)
     except OSError as e:
@@ -110,6 +120,16 @@ def convert_file(
     print(f" Converted ({how}): {path.name} -> {sidecar_path.name}")
     _note_if_large(path, result.text)
     return "converted", sidecar_path, result
+
+
+def _unchanged_on_disk(sidecar_path: Path, text: str) -> bool:
+    """True when the sidecar already holds exactly this text."""
+    if not sidecar_path.exists():
+        return False
+    try:
+        return sidecar_path.read_text(encoding="utf-8") == text
+    except OSError:
+        return False
 
 
 def _note_if_large(path: Path, text: str) -> None:
