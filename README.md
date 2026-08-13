@@ -101,6 +101,12 @@ the interactive menu are both generated from that single registry.
 # text leaves the sidecar untouched, so only genuinely changed documents move.
 uv run email-pipeline convert --force --only pdf
 
+# Concurrency, for a scan-heavy archive only. Measured here: 1.8x faster over
+# 8 scanned PDFs at 4 workers, but ~25% SLOWER over text-layer attachments,
+# because OCR waits on Tesseract while a text layer is Python competing for the
+# GIL. Check the "via OCR" count in `stats` before raising it. Default is 1.
+uv run email-pipeline convert --force --only pdf --workers 4
+
 # ...then re-analyse only the messages whose extracted text actually changed,
 # reusing every other stored analysis. The cheap half of the pair above.
 uv run email-pipeline summarize --redo-changed-sources
@@ -113,7 +119,7 @@ uv run email-pipeline summarize --force --redo-before 2026-08-11T17:00
 # No model call, so an existing archive is fixed in seconds.
 uv run email-pipeline reverify
 
-# Write a config.json holding all 29 settings at their defaults (refuses to
+# Write a config.json holding all 30 settings at their defaults (refuses to
 # overwrite an existing one without --force).
 uv run email-pipeline config
 ```
@@ -152,6 +158,16 @@ scanned documents), Word, Excel, PowerPoint, HTML, CSV, plain text, and images.
 Adding a format is one `register(...)` call. Sidecars *append* `.md`
 (`report.pdf` → `report.pdf.md`) so two attachments sharing a stem cannot collide,
 and pipeline outputs are excluded from discovery by construction.
+
+**Concurrency is per-stage, and only where it pays.** `convert --workers N`
+converts attachments in parallel; nothing else does. Measured on 8 scanned PDFs:
+27.1s → 14.7s at 4 workers. Measured on 19 text-layer attachments: 8.3s → 10.3s,
+i.e. *slower*. OCR waits inside Tesseract and Poppler as subprocesses, so threads
+overlap; a text-layer extraction is MarkItDown running Python, where extra
+threads only contend for the GIL. Hence the default of 1 and the advice to check
+the "via OCR" count in `stats` first. Analysis is excluded on purpose: a local
+model serialises generation anyway, and a second slot's KV cache buys swapping
+rather than throughput on a 16 GB machine.
 
 **Analysis emits typed records, not prose.** The model returns `Event`,
 `ActionItem`, and `Participant` records under a JSON Schema that constrains Ollama's

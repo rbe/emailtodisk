@@ -1,6 +1,6 @@
 # Closing the tracker, and joining the graph to the facts
 
-Eight commits that take the bug tracker down to a single open entry, then build the thing all of it was for: the conversation graph, and the join between that graph and the extracted facts that makes questions about *absence* answerable. Three of the findings along the way are about this project's own verification habits rather than about its code — including the discovery that the "confirm the test fails without the fix" discipline the whole log rests on was itself unsound for one class of check. Part of the development log split described in
+Twelve code commits (plus four documentation ones) that take the bug tracker down to a single open entry, build the thing all of it was for — the conversation graph, and the join between that graph and the extracted facts that makes questions about *absence* answerable — and end by making re-extraction selective and concurrent. Four of the findings along the way are about this project's own verification habits rather than about its code — including the discovery that the "confirm the test fails without the fix" discipline the whole log rests on was itself unsound for one class of check. Part of the development log split described in
 [`docs/waves/README.md`](README.md); see that index for the full timeline.
 
 ---
@@ -100,7 +100,7 @@ that raises if called at all, and asserts both the repair and that the substance
 ## `config.json` is generated, because a hand-written template drifts
 
 `c25c0da`. The project rule is that every configurable value appears in `config.json` with its
-default. The hand-maintained `make config` template named **5 of the 29 settings that exist**,
+default. The hand-maintained `make config` template named **5 of the 29 settings that existed then**,
 emitted the legacy flat shape (`IMAP_SERVER`, `USERNAME`, …) rather than the nested one the
 resolver documents, and still offered a `PASSWORD` field long after passwords moved to the
 Keychain — a slot for a secret is what invites one to be typed in plaintext. Two settings added
@@ -272,6 +272,85 @@ unit tests passed throughout — they exercised the predicate against hand-set t
 exactly the case where the truncation does not bite. Only running the real two-message scenario
 exposed it, which is the third time in this project's history that a green suite has coexisted
 with a broken feature, after the `<meta>` regression and the production stall.
+
+
+## One malformed annotation cost a whole document's comments
+
+`cfad753`. Reported from the owner's own run, mid-arc:
+
+```
+⚠️ Could not read annotations from <file>.pdf: 'utf-16-le' codec can't decode
+byte 0xa0 in position 36: truncated data
+```
+
+The message understates the damage by two orders of magnitude. pdfplumber's `page.annots` property
+decodes every annotation value as UTF-8, then as UTF-16, and **raises when both fail** — so one
+malformed string lost every annotation on that page, and the `try` wrapping the whole document lost
+every annotation in the file. Reproduced with a crafted PDF carrying one damaged `/Contents` (a
+UTF-16 payload with an odd trailing byte) and one intact one: **0 of 2 comments recovered**,
+including the perfectly good one.
+
+Annotations are now read from the raw dictionaries via `page.page_obj.annots` and decoded here —
+UTF-16 by byte-order mark, PDFDocEncoding otherwise, always `errors="replace"`. A damaged comment
+keeps its readable part (`Ein Hinweis�`) rather than being discarded, which is the same trade the
+body-text decoding already makes and matters more here: a comment is usually one sentence, so
+losing it loses the whole observation. Failure is confined at three levels now — a bad annotation
+costs itself, a bad page costs its own annotations, and only an unopenable document costs all of
+them.
+
+Worth noting *why* this was worth fixing rather than tolerating. The owner had already decided to
+skip PDF comments as not worth the re-OCR, then reversed that decision on the grounds that the
+annotations in their corpus carry **statements** rather than marginalia. A failure mode that
+silently drops every comment in a document is exactly wrong for that use. 791 tests.
+
+## Conversion runs concurrently, and the measurement is the finding
+
+`394c472`. `convert` gains `--workers N` (or `auto`), settings-backed as `extraction.workers`.
+Threads rather than processes: the expensive part runs in Tesseract and Poppler as subprocesses, so
+workers wait on those rather than needing settings and registries pickled across a process
+boundary.
+
+The numbers are the point, because this is not a blanket win. Same corpus each time:
+
+| workload | 1 worker | 2 | 4 |
+|---|---|---|---|
+| 8 scanned PDFs (OCR path) | 27.1s | 17.7s | **14.7s** |
+| 19 mixed attachments (text layer) | **8.3s** | 11.0s | 10.3s |
+
+Concurrency is worth **1.8x on OCR** and **costs about 25% on text-layer work**. The split is the
+GIL: OCR waits on subprocesses, while a text-layer extraction is MarkItDown running Python, where
+extra threads only contend. So the default stays 1, `auto` is capped at 4, and the guidance is to
+raise it for a scan-heavy archive and leave it alone otherwise. Reporting a speedup without the
+second row would have been true and misleading.
+
+Analysis is deliberately excluded, for a reason worth recording since the question will come back:
+a local model serialises generation anyway, and a second concurrent slot needs its own KV cache,
+which at `num_ctx: 32768` on a 16 GB machine buys swapping rather than throughput.
+
+Two preconditions had to hold first. **OCR now rasterises one page at a time** — it previously asked
+`convert_from_path` for the whole document, holding every page as a decoded bitmap at once, which
+was already a memory risk on a long scan and which N workers would have multiplied. And **output is
+one atomic write under a lock**: `print` emits text and newline separately, so two workers
+interleaved *within* a line — `Converted: a.txt -> a.txt.md Converted: b.txt -> b.txt.md` with the
+newlines trailing. Observed, not anticipated.
+
+### The tests were wrong before the code was
+
+The concurrency tests are the fourth habit finding in this arc, and the sharpest. The first
+determinism tests **passed with result ordering deliberately broken**. Every attachment in the test
+mailbox converted successfully, so a record attached to the wrong file was indistinguishable from a
+record attached to the right one: the fingerprint took the filename from the read-back loop, and
+every result carried the same status, extractor and error. Aggregate counts stayed correct
+throughout the misalignment — which is the whole lesson, because counting is not checking.
+
+The mailbox now alternates convertible attachments with broken symlinks, so an off-by-one in the
+collection order shows up as a `converted` record on a file that cannot be read. That test fails
+against completion-order collection, as it should.
+
+It also found a bug that has nothing to do with concurrency: the driver rebuilt each history record
+with `path.resolve()`, and resolving a broken symlink yields the missing *target*, so the failed
+record named a file that exists nowhere — undoing [bug 11](../bugs/extraction.md)'s fix at the
+record level while discovery's half of it still worked. 798 tests.
 
 
 ## What this arc did not do
