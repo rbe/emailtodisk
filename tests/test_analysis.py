@@ -1021,3 +1021,29 @@ def test_the_prompt_states_the_same_bounds_as_the_schema():
 
     assert str(MAX_EVENTS) in SYSTEM_PROMPT
     assert str(MAX_ACTION_ITEMS) in SYSTEM_PROMPT
+
+
+def test_the_prompt_unbinds_subtype_from_the_choice_of_other():
+    """Bug 39's mechanism: the top `other` subtypes named scheduled meetings,
+    i.e. the model reached for `other` to unlock the one field that looked like
+    it was for specificity. `description` is free text and is where that goes."""
+    assert "'subtype' belongs to 'other' and nothing else" in SYSTEM_PROMPT
+    assert "NEVER choose 'other' so that you can attach a label" in SYSTEM_PROMPT
+
+
+def test_the_prompt_names_the_specific_misclassification_measured():
+    assert "'appointment' whatever the text calls it" in SYSTEM_PROMPT
+
+
+def test_statement_is_defined_by_what_it_excludes():
+    """At 47% of all events, `statement` had inherited the catch-all role. Its
+    definition has to say what is NOT one, or 'a reported fact' covers every
+    sentence in every document."""
+    definition = EVENT_KIND_DEFINITIONS[EventKind.STATEMENT]
+    assert "NOT description, background or narration" in definition
+    assert definition in SYSTEM_PROMPT
+
+
+def test_an_event_must_earn_a_place_on_the_timeline():
+    assert "only if it belongs on a timeline" in SYSTEM_PROMPT
+    assert "Background, explanation and narration are not events" in SYSTEM_PROMPT

@@ -192,8 +192,9 @@ EVENT_KIND_DEFINITIONS: dict[EventKind, str] = {
         "made, an obligation accepted"
     ),
     EventKind.STATEMENT: (
-        "an assertion put on the record with no action attached - a "
-        "confirmation, a denial, a correction, a reported fact or position"
+        "a position or fact put on the record that someone could later rely on "
+        "or be held to - a confirmation, a denial, a correction, a refusal. NOT "
+        "description, background or narration, however factual"
     ),
     EventKind.OTHER: (
         "last resort, for an event that genuinely fits none of the above; "
