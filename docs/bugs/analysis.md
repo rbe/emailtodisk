@@ -14,6 +14,55 @@ renumbered here; within a status/severity group they appear in numeric order.
 
 ### Medium
 
+#### 42. The catch-all moved again: `deadline` now absorbs `request` and `payment`
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/prompts/structured_system.md` (rule 2), `analysis/schema.py` (`EVENT_KIND_DEFINITIONS`)
+
+[Bug 39](#)'s sequel, and the third time this vocabulary has grown a catch-all. First `other` at
+90%, then `statement` at 47%, now `deadline`. Measured on the new extraction fixtures
+([feature 23](../features/23-fixtures-covering-every-fact.md)), qwen3.5 4-bit via oMLX with the
+current prompt:
+
+| fixture text | expected | got |
+|---|---|---|
+| "bitte senden Sie mir bis zum 12.02.2024 … zurueck" | `request` | `deadline` |
+| "Rechnung 8842 ueber 12.480,75 EUR ist am 01.03.2024 faellig" | `payment` | `deadline` |
+| "fiel gegen 15:00 Uhr im gesamten Gebaeude der Strom aus" | `other` | `statement` |
+
+The pattern is that **an event carrying a date is classified by its date**. It corroborates a
+measurement taken before these fixtures existed: across the 25 analysed fixtures, `deadline` was
+14 of 25 events, more than every other kind combined.
+
+Not all three are equally clear, and the entry is weaker if that is not said:
+
+- **The payment is a genuine misclassification.** `payment` is defined as "money transferred,
+  demanded, owed or **falling due** - an amount, an **invoice**". The text is an invoice falling
+  due. Nothing about `deadline` fits it better.
+- **The power cut is a genuine misclassification.** `statement` is defined as a position "someone
+  could later rely on or be held to … **NOT description, background or narration**". An incident
+  report is narration. This is the definition being ignored rather than a boundary being unclear.
+- **The request is genuinely ambiguous.** "Send me X by the 12th" is both a request and a
+  deadline, and the prompt says to pick the most specific kind that fits without saying which wins
+  when two fit. That is a gap in the vocabulary, not a model error, and the fixture expectation
+  may be the thing that is wrong.
+
+**A separate, worse symptom in the same fixture.** The message stating three facts - an invoice in
+EUR, a charge of `950,00 CHF`, and an unpriced item - produced **one** event. The CHF charge was
+dropped entirely. That is recall, not classification, and it is the more serious of the two.
+
+**What is working**, recorded so a fix does not regress it: the amount normalisation is exact.
+`12.480,75 EUR` came back as `amount=12480.75, currency=EUR`, which the prompt states and nothing
+had ever checked end to end.
+
+Reproduce with `uv run pytest -m extraction_facts --run-model -q`. Do not read this as an argument
+for reverting the prompt: the same run shows `tempting_other` passing, i.e. four meetings named
+things the vocabulary does not use were all classified `appointment` with no `other` in sight -
+which is bug 39's original mechanism, fixed.
+
+
+
+### Medium
+
 #### 39. The vocabulary's catch-all moved rather than closed: `other` is 4x the experiment's figure, and `subtype` is being used where a real `kind` fits
 
 **Severity:** Medium · **Location:** `src/email_to_disk/analysis/analyzers/structured.py` (`SYSTEM_PROMPT` rule 4 and the generated `_KIND_VOCABULARY` block), `analysis/schema.py` (`EVENT_KIND_DEFINITIONS`)

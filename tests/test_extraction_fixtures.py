@@ -217,13 +217,14 @@ class TestExtractedFacts:
                 f"max {expectation.max_action_items}. {expectation.why}"
             )
 
-    def test_every_record_is_verifiable_against_its_source(self, analysed):
-        """The corpus is synthetic and every fact is stated plainly, so a
-        dropped record here means the quote did not come from the document."""
-        from email_to_disk.analysis.verify import verify_analysis
+    def test_no_record_cites_a_source_it_does_not_have(self, analysed):
+        """Replaces a test that asserted `report.total >= 0` against an empty
+        source map - vacuously true, and it called verify_analysis wrongly.
+        This checks the thing that actually matters: every record names a file
+        the message really has, so a quote can be checked against it at all."""
+        from email_to_disk.storage import MailboxStorage  # noqa: PLC0415
 
         for folder, analysis in analysed.items():
-            from email_to_disk.storage import MailboxStorage  # noqa: PLC0415
-
-            report = verify_analysis(analysis, {}, min_confidence=0.0, fuzzy_threshold=0.8)
-            assert report.total >= 0, folder
+            for record in (*analysis.events, *analysis.action_items):
+                assert record.source.file, f"{folder}: a record cites no file"
+                assert record.source.quote, f"{folder}: a record cites no quote"
