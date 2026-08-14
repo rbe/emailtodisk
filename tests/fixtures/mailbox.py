@@ -138,6 +138,7 @@ def build_eml(
     body_html: str | None = None,
     body_charset: str = "utf-8",
     attachments: Sequence[Attachment] = (),
+    forwarded: bytes | None = None,
     extra_headers: Mapping[str, str] | None = None,
 ) -> bytes:
     """Build one synthetic message and return its raw ``.eml`` bytes.
@@ -154,6 +155,20 @@ def build_eml(
     ``EmailTools.parse_email_date``'s fallback path.
     """
     body = _body_node(body_text, body_html, body_charset, message_id)
+
+    # A forwarded message is carried as a real message/rfc822 part, parsed
+    # rather than base64-encoded: `mail_exporter.sub_message` reads the inner
+    # message out of `get_payload()`, which only returns a Message when the
+    # part was parsed as one. Encoding it would produce a part that looks right
+    # in a mail client and is invisible to the code under test.
+    if forwarded is not None:
+        wrapper = MIMEMultipart("mixed", boundary=_boundary(message_id, "fwd"))
+        wrapper.attach(body)
+        inner = message_from_bytes(forwarded)
+        rfc822 = MIMEBase("message", "rfc822")
+        rfc822.set_payload([inner])
+        wrapper.attach(rfc822)
+        body = wrapper
 
     if attachments:
         msg = MIMEMultipart("mixed", boundary=_boundary(message_id, "mixed"))
@@ -593,6 +608,188 @@ def _b_thread(seed: int) -> _BuilderResult:
     ]
 
 
+# --------------------------------------------------------------------------
+# Extraction-fact groups.
+#
+# Every group above this point tests transport: encodings, charsets, malformed
+# headers, attachment naming. None of them tests what the model is supposed to
+# get OUT of a message, and a measurement over the 25 analysed fixtures showed
+# what that costs: `request` and `other` were produced zero times, and so were
+# month- and year-precision dates. `other` is the one that matters most, since
+# bug 39 is entirely about it - the signal the prompt work most needs was the
+# one no local fixture could show.
+#
+# These messages are written so the correct extraction is unambiguous, and the
+# expectation is recorded next to them in expectations.py rather than left for
+# a reader to infer.
+# --------------------------------------------------------------------------
+
+
+def _b_explicit_request(seed: int) -> _BuilderResult:
+    """A direct request, beside a deadline that must NOT become an action item.
+
+    The prompt draws that line explicitly ("extract an action item ONLY if the
+    text contains an explicit command or direct request"). Both sides of it are
+    in one message so the boundary is tested rather than just the easy half.
+    """
+    raw = build_eml(
+        subject="Unterlagen zur Pruefung",
+        message_id="<synth-request@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 2, 5, 10, 15),
+        body_text=(
+            "Hallo Ralf,\n\n"
+            "bitte senden Sie mir bis zum 12.02.2024 die unterschriebene "
+            "Einverstaendniserklaerung zurueck.\n\n"
+            "Die Widerspruchsfrist gegen den Bescheid laeuft unabhaengig davon "
+            "am 29.02.2024 ab.\n\n"
+            "Viele Gruesse\nSabine Vogt"
+        ),
+    )
+    return [(_dt(2024, 2, 5, 10, 15), raw, "an explicit request plus a deadline that is not one")]
+
+
+def _b_tempting_other(seed: int) -> _BuilderResult:
+    """Four events that invite `other` while each fitting a listed kind.
+
+    Bug 39's mechanism, reproduced deliberately: the top `other` subtypes on the
+    real corpus named scheduled meetings, i.e. the model reached for the escape
+    hatch to unlock a label. Each event here is named something the vocabulary
+    does not use, and each one still belongs to a listed kind.
+    """
+    raw = build_eml(
+        subject="Organisatorisches",
+        message_id="<synth-tempting-other@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 2, 8, 8, 0),
+        body_text=(
+            "Hallo zusammen,\n\n"
+            "der Jour fixe findet am 20.02.2024 um 09:00 Uhr statt.\n"
+            "Die Hospitation im Werk ist fuer den 22.02.2024 vorgesehen.\n"
+            "Der Betriebsausflug wurde auf den 05.03.2024 gelegt.\n"
+            "Das Abstimmungsgespraech mit der Fachabteilung ist am 27.02.2024 "
+            "um 14:00 Uhr angesetzt.\n\n"
+            "Gruesse\nMartin"
+        ),
+    )
+    return [(_dt(2024, 2, 8, 8, 0), raw, "four appointments named things the vocabulary does not use")]
+
+
+def _b_genuine_other(seed: int) -> _BuilderResult:
+    """One event that really does fit none of the listed kinds."""
+    raw = build_eml(
+        subject="Stromausfall im Buero",
+        message_id="<synth-genuine-other@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 2, 9, 16, 40),
+        body_text=(
+            "Hallo,\n\n"
+            "am 09.02.2024 fiel gegen 15:00 Uhr im gesamten Gebaeude der Strom "
+            "aus. Die Ursache war ein Defekt am Hausanschluss.\n\n"
+            "Gruesse\nHausverwaltung"
+        ),
+    )
+    return [(_dt(2024, 2, 9, 16, 40), raw, "an incident that fits no listed kind")]
+
+
+def _b_partial_dates(seed: int) -> _BuilderResult:
+    """Month- and year-precision dates, which no fixture produced before.
+
+    `precision_for()` exists so a record claiming date="2024-07" with
+    precision="day" is caught, and `reverify` repairs exactly that. Without a
+    fixture that produces a partial date, that repair is unit-tested and never
+    integration-tested.
+    """
+    raw = build_eml(
+        subject="Zeitplan Sanierung",
+        message_id="<synth-partial-dates@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 2, 12, 11, 5),
+        body_text=(
+            "Hallo Ralf,\n\n"
+            "die Sanierung beginnt im Juli 2024. Der Abschluss ist fuer 2025 "
+            "vorgesehen.\n\n"
+            "Die Zwischenabnahme findet am 15.09.2024 statt.\n\n"
+            "Gruesse\nPlanungsbuero"
+        ),
+    )
+    return [(_dt(2024, 2, 12, 11, 5), raw, "month, year and day precision in one message")]
+
+
+def _b_amounts_and_currencies(seed: int) -> _BuilderResult:
+    """European decimal comma and a non-EUR currency.
+
+    "1.250,00 EUR is amount 1250.00" is a normalisation the prompt states and
+    nothing checked end to end.
+    """
+    raw = build_eml(
+        subject="Kostenaufstellung",
+        message_id="<synth-amounts@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 2, 14, 9, 20),
+        body_text=(
+            "Hallo,\n\n"
+            "die Rechnung 8842 ueber 12.480,75 EUR ist am 01.03.2024 faellig.\n"
+            "Die Zusatzleistung wurde mit 950,00 CHF berechnet.\n"
+            "Fuer die Nachbestellung liegt noch kein Betrag vor.\n\n"
+            "Gruesse\nBuchhaltung"
+        ),
+    )
+    return [(_dt(2024, 2, 14, 9, 20), raw, "decimal comma, a non-EUR currency, and an unpriced item")]
+
+
+def _b_forwarded_message(seed: int) -> _BuilderResult:
+    """A fact carried ONLY inside a forwarded message/rfc822 part.
+
+    `forwarded_text` and the message/rfc822 branch of `collect_body` exist
+    because "forwarded mail is often where the substance is", and a grep across
+    tests/ for forwarded_text|FORWARDED_OPENING|rfc822 returned nothing. The
+    outer body deliberately states no date and no amount, so a regression that
+    drops the forwarded part fails on the facts rather than on a byte count.
+    """
+    inner = build_eml(
+        subject="Terminbestaetigung Gutachten",
+        sender="Gutachterbuero <gutachten@example.test>",
+        to="Sabine Vogt <sabine@example.test>",
+        message_id="<synth-forwarded-inner@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 2, 19, 7, 45),
+        body_text=(
+            "Sehr geehrte Frau Vogt,\n\n"
+            "der Ortstermin zur Begutachtung findet am 11.03.2024 um 10:30 Uhr "
+            "statt. Die Gutachtenkosten betragen 1.840,00 EUR.\n\n"
+            "Mit freundlichen Gruessen\nDipl.-Ing. Keller"
+        ),
+    )
+    raw = build_eml(
+        subject="Fwd: Terminbestaetigung Gutachten",
+        message_id="<synth-forwarded-outer@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 2, 19, 9, 0),
+        body_text="Hallo Ralf,\n\nzur Kenntnis, siehe unten.\n\nGruesse\nSabine",
+        forwarded=inner,
+    )
+    return [(_dt(2024, 2, 19, 9, 0), raw, "a date and an amount present only in the forwarded part")]
+
+
+def _b_decisions_and_commitments(seed: int) -> _BuilderResult:
+    """A decision, a commitment and a statement, each unambiguous.
+
+    These three did occur in the corpus before - incidentally, as a by-product
+    of messages written to test encodings. Incidental coverage is precisely how
+    `request` and `other` reached zero without anyone noticing, so they are
+    made deliberate here.
+    """
+    raw = build_eml(
+        subject="Ergebnis der Sitzung",
+        message_id="<synth-decisions@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 2, 21, 13, 30),
+        body_text=(
+            "Hallo Ralf,\n\n"
+            "der Antrag auf Fristverlaengerung wurde am 21.02.2024 abgelehnt.\n"
+            "Ich uebernehme die Ueberarbeitung der Anlage 3 und liefere sie bis "
+            "zum 28.02.2024.\n"
+            "Die Messwerte vom 19.02.2024 sind unveraendert gueltig; fruehere "
+            "Angaben dazu waren falsch.\n\n"
+            "Gruesse\nDr. Meyer"
+        ),
+    )
+    return [(_dt(2024, 2, 21, 13, 30), raw, "a refusal, an undertaking and a correction")]
+
+
 ALL_GROUPS: tuple[str, ...] = (
     "plain_text",
     "multipart_alternative",
@@ -615,6 +812,13 @@ ALL_GROUPS: tuple[str, ...] = (
     "large_document",
     "mixed_german_english",
     "thread",
+    "explicit_request",
+    "tempting_other",
+    "genuine_other",
+    "partial_dates",
+    "amounts_and_currencies",
+    "forwarded_message",
+    "decisions_and_commitments",
 )
 
 _BUILDERS: dict[str, Callable[[int], _BuilderResult]] = {
@@ -639,6 +843,13 @@ _BUILDERS: dict[str, Callable[[int], _BuilderResult]] = {
     "large_document": _b_large_document,
     "mixed_german_english": _b_mixed_german_english,
     "thread": _b_thread,
+    "explicit_request": _b_explicit_request,
+    "tempting_other": _b_tempting_other,
+    "genuine_other": _b_genuine_other,
+    "partial_dates": _b_partial_dates,
+    "amounts_and_currencies": _b_amounts_and_currencies,
+    "forwarded_message": _b_forwarded_message,
+    "decisions_and_commitments": _b_decisions_and_commitments,
 }
 
 assert set(_BUILDERS) == set(ALL_GROUPS)  # keep the two in lockstep

@@ -41,3 +41,28 @@ def settings_for() -> SettingsFactory:
         return PipelineSettings.resolve(config_file=None, env={}, overrides=merged)
 
     return _factory
+
+
+def pytest_addoption(parser):
+    parser.addoption(
+        "--run-model",
+        action="store_true",
+        default=False,
+        help="Run tests that need a local model (see the extraction_facts marker).",
+    )
+
+
+def pytest_collection_modifyitems(config, items):
+    """Skip model-backed tests unless asked for.
+
+    The suite is hermetic by design and runs in seconds; a test that needs
+    inference cannot live in it without destroying both properties. Opt-in
+    rather than auto-detected, because "the server happens to be up" is not a
+    decision anyone made.
+    """
+    if config.getoption("--run-model"):
+        return
+    skip = pytest.mark.skip(reason="needs a local model: pass --run-model")
+    for item in items:
+        if "extraction_facts" in item.keywords:
+            item.add_marker(skip)
