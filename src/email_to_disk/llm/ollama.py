@@ -275,8 +275,12 @@ class OllamaProvider(BaseLLMProvider):
             )
         else:
             cause = (
-                "This usually means the model is repeating itself. Lower llm.num_predict "
-                "to cap the cost, or reduce the schema's maxItems if genuine output needs it."
+                "Two causes, with opposite remedies. Either the model is repeating "
+                "itself, in which case lowering llm.num_predict caps the waste - or the "
+                "response was genuinely long, in which case the budget is simply smaller "
+                "than a full response needs and RAISING llm.num_predict (with llm.timeout "
+                "to match) is the fix. `summarize` warns at startup when the schema's own "
+                "limits cannot fit the budget; if you saw that warning, it is the second."
             )
         raise ResponseTruncated(
             f"Ollama stopped at the num_predict limit ({self.num_predict} tokens) with "

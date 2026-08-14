@@ -29,11 +29,14 @@ from email_to_disk.analysis.analyzers.structured import system_prompt_for
 from email_to_disk.analysis.prompts import prompt_id
 from email_to_disk.analysis.render import render_email_summary, render_master_timeline
 from email_to_disk.analysis.schema import (
+    MAX_ACTION_ITEMS,
+    MAX_EVENTS,
     EmailAnalysis,
     EventKind,
     VerificationGrade,
     grade_for,
 )
+from email_to_disk.analysis.schema import worst_case_response_tokens
 from email_to_disk.analysis.verify import summary_line, verify_analysis
 from email_to_disk.llm import create_provider
 from email_to_disk.settings import PipelineSettings
@@ -143,6 +146,31 @@ def _prompt_changed_since_analysis(settings: PipelineSettings, analysis: EmailAn
     return analysis.prompt_hash != prompt_id(system_prompt_for(settings))
 
 
+def _warn_if_schema_exceeds_token_budget(settings: PipelineSettings) -> None:
+    """Say up front when a full response cannot fit in ``llm.num_predict``.
+
+    These two numbers are configured independently and nothing related them, so
+    a message rich enough to approach the schema's caps truncated by design -
+    after paying for the whole generation, hours into a run. Worse, the
+    truncation error advises *lowering* num_predict, which is right for a
+    repeating model and exactly wrong here.
+    """
+    if settings.analysis.strategy != "structured":
+        return
+    needed = worst_case_response_tokens()
+    budget = settings.llm.num_predict
+    if not budget or budget >= needed:
+        return
+    print(
+        f"⚠️  llm.num_predict is {budget}, but a response filling the schema's own "
+        f"limits ({MAX_EVENTS} events, {MAX_ACTION_ITEMS} action items) needs about "
+        f"{needed} tokens.\n"
+        f"    A message rich enough to approach those limits will truncate and fail. "
+        f"Raise --num-predict to {((needed // 1024) + 1) * 1024} or more (and --timeout "
+        f"with it), or lower MAX_EVENTS so the schema fits the budget.\n"
+    )
+
+
 def _model_changed_since_analysis(settings: PipelineSettings, analysis: EmailAnalysis) -> bool:
     """True when this analysis was not produced by the model now configured.
 
@@ -182,6 +210,8 @@ def process_mailbox_timeline(
         f" {settings.llm.provider} ({settings.llm.model}),"
         f" strategy '{analyzer.name}'...\n"
     )
+
+    _warn_if_schema_exceeds_token_budget(settings)
 
     llm = create_provider(settings.llm)
     try:

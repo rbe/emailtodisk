@@ -365,3 +365,35 @@ def test_the_model_and_prompt_axes_are_independent(tmp_path: Path, settings_for)
     new_model_same_prompt = _analysis(model="other", prompt_hash=current_prompt)
     assert _model_changed_since_analysis(settings, new_model_same_prompt)
     assert not _prompt_changed_since_analysis(settings, new_model_same_prompt)
+
+
+def test_the_schema_limits_are_reported_against_the_token_budget(tmp_path, settings_for, capsys):
+    """Measured: 25 events at ~113 tokens plus 15 action items at ~87 needs
+    ~4330, against a 4096 default. Nothing related those two numbers, so a rich
+    message truncated by design - hours into a run, and the error then advised
+    lowering the budget, which is the wrong direction."""
+    from email_to_disk.analysis.pipeline import _warn_if_schema_exceeds_token_budget
+    from email_to_disk.analysis.schema import worst_case_response_tokens
+
+    needed = worst_case_response_tokens()
+
+    _warn_if_schema_exceeds_token_budget(
+        settings_for(tmp_path, **{"llm.num_predict": needed - 1})
+    )
+    warned = capsys.readouterr().out
+    assert "⚠️" in warned and str(needed) in warned
+    assert "Raise --num-predict" in warned
+
+    _warn_if_schema_exceeds_token_budget(
+        settings_for(tmp_path, **{"llm.num_predict": needed})
+    )
+    assert capsys.readouterr().out == "", "a sufficient budget must not warn"
+
+
+def test_the_prose_strategy_is_not_warned_about_the_extraction_schema(tmp_path, settings_for, capsys):
+    from email_to_disk.analysis.pipeline import _warn_if_schema_exceeds_token_budget
+
+    _warn_if_schema_exceeds_token_budget(
+        settings_for(tmp_path, **{"analysis.strategy": "prose", "llm.num_predict": 128})
+    )
+    assert capsys.readouterr().out == ""

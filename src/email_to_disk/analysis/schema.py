@@ -681,6 +681,33 @@ def _kind_description() -> str:
 # is about 2.5 minutes. 25 events at roughly 120 tokens each is ~3000 tokens,
 # so a worst case costs about 8 minutes instead of 22. They still sit ten times
 # above the corpus average, so they cannot bite on real output.
+# Typical serialised size of one record, measured over 38 events and 11 action
+# items from real analyses: events came out at a median of 113 tokens and a
+# maximum of 133, action items at 87 and 95. The medians are used here because
+# this estimate exists to answer "can a full response fit in num_predict", and
+# answering that with worst-case sizes would warn about budgets that are fine.
+TOKENS_PER_EVENT = 113
+TOKENS_PER_ACTION_ITEM = 87
+#: language, gist, participants and the enclosing object.
+TOKENS_PER_ENVELOPE = 200
+
+
+def worst_case_response_tokens() -> int:
+    """Tokens a response filling the schema's own limits would need.
+
+    The point of comparing this to ``llm.num_predict`` is that the two are set
+    independently and nothing has ever related them. A schema that permits more
+    than the budget allows makes truncation a *design* outcome for any message
+    rich enough to reach the caps - and the truncation error then advises
+    lowering num_predict, which is exactly the wrong direction.
+    """
+    return (
+        MAX_EVENTS * TOKENS_PER_EVENT
+        + MAX_ACTION_ITEMS * TOKENS_PER_ACTION_ITEM
+        + TOKENS_PER_ENVELOPE
+    )
+
+
 MAX_EVENTS = 25
 MAX_ACTION_ITEMS = 15
 MAX_PARTICIPANTS = 20

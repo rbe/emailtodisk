@@ -594,9 +594,12 @@ class TestTruncatedResponses:
                 provider.generate_structured("prompt", schema={"type": "object"})
 
         message = str(excinfo.value)
+        # Both causes must be named, because the remedies are opposite and the
+        # message used to give only the one that is wrong when the schema's own
+        # limits exceed the budget - measured at 4330 tokens against 4096.
         assert "repeating itself" in message
-        assert "num_predict" in message
-        assert "maxItems" in message
+        assert "lowering llm.num_predict" in message
+        assert "RAISING llm.num_predict" in message
 
     def test_a_complete_but_malformed_response_still_climbs_the_ladder(self):
         """The distinction that matters: malformed-but-complete may genuinely be

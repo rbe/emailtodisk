@@ -361,6 +361,9 @@ class OMLXProvider(BaseLLMProvider):
             f"{len(completion.text)} characters of partial JSON. Not retrying: the "
             f"prompt and model are unchanged, so another attempt runs away the same "
             f"way under a looser format.\n"
-            f"Lower llm.num_predict to cap the cost, or reduce the schema's maxItems "
-            f"if genuine output needs it."
+            f"Two causes, with opposite remedies. Either the model is repeating itself, "
+            f"in which case lowering llm.num_predict caps the waste - or the response was "
+            f"genuinely long, in which case RAISING llm.num_predict (with llm.timeout to "
+            f"match) is the fix. `summarize` warns at startup when the schema's own limits "
+            f"cannot fit the budget; if you saw that warning, it is the second."
         )
