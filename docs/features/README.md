@@ -75,8 +75,8 @@ repairs was measured and refuted.
 
 ## Proposed capabilities
 
-Nine proposals from the project owner — 7, 8, 10–14, 16 and 17 — plus two documents they forced
-out. Four of them ([10](10-multiple-accounts-and-folders.md),
+Twelve proposals from the project owner — 7, 8, 10–14, 16, 17 and 22–24 — plus two documents they
+forced out. Four of them ([10](10-multiple-accounts-and-folders.md),
 [11](11-directory-as-input-source.md), [12](12-text-and-markdown-as-input.md),
 [13](13-chat-exports-as-a-source.md)) turned out to be one feature wearing four hats, so the
 shared abstraction they all need is written up separately as [9](09-source-abstraction.md) and
@@ -201,6 +201,25 @@ page because it made decisions of its own.
     separately, never dropped and never asserted). Only kinds that create an expectation count, an
     unreadable date is never overdue, and an unrecognised `--grade` coerces to the *strictest*
     value so a typo cannot widen an alarm.
+
+22. [Recording what happened away from the archive](22-off-channel-resolution.md) — questions
+    raised in an email and settled in a phone call, noted against the records they answer. Not an
+    annotation box: it admits a **second class of evidence**, with no verbatim quote behind it,
+    and the design problem is keeping it from laundering itself into the verified set. It is also
+    the missing half of [19](19-absence-queries.md) — an obligation resolved off-channel is
+    reported as unanswered today, and nothing can tell the tool otherwise.
+23. [Test data covering every fact we claim to extract](23-fixtures-covering-every-fact.md) —
+    measured: two of eight `EventKind` values and two of four `DatePrecision` values are never
+    produced by any fixture, `other` among them. [Bug 39](../bugs/analysis.md) is entirely about
+    `other`, so the signal the prompt work most needs is the one no local test can see. Forwarded
+    messages have no fixture at all. Buildable now, and a prerequisite for measuring a prompt
+    change anywhere but the owner's real archive.
+24. [Explain traces beside the message, and machine-readable](24-explain-artifacts-per-message.md)
+    — `EXPLAIN.json` as the record with the Markdown rendered from it, per message folder, prompt
+    text embedded rather than referenced. Turns twelve hand-kept `EXPLAIN_N.md` files into a
+    dataset that can answer "is this rule being read" per prompt version. The objection that
+    forced the root placement no longer applies: `EXPLAIN_FILENAME` is already registered in
+    `ANALYSIS_OUTPUT_NAMES`.
 
 ## Suggested sequencing
 
