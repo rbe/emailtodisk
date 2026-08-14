@@ -143,11 +143,28 @@ def _prompt_changed_since_analysis(settings: PipelineSettings, analysis: EmailAn
     return analysis.prompt_hash != prompt_id(system_prompt_for(settings))
 
 
+def _model_changed_since_analysis(settings: PipelineSettings, analysis: EmailAnalysis) -> bool:
+    """True when this analysis was not produced by the model now configured.
+
+    Unlike the prompt, the model needs no hash: ``analysis.model`` has recorded
+    the name since schema 1. A stored name that is empty is unknown, and
+    unknown counts as stale for the same reason it does for the prompt -
+    skipping a message because we cannot tell is the one wrong answer.
+
+    Compares the name only. A model re-quantised or re-pulled under the same
+    tag will not be noticed, which is a real limit and the reason this is a
+    flag rather than an automatic check: switching qwen3.5:9b for
+    Qwen3.5-9B-MLX-4bit is visible here, re-pulling either of them is not.
+    """
+    return (analysis.model or "") != settings.llm.model
+
+
 def process_mailbox_timeline(
     settings: PipelineSettings,
     redo_before: str | None = None,
     redo_changed_sources: bool = False,
     redo_changed_prompt: bool = False,
+    redo_changed_model: bool = False,
 ) -> None:
     """Analyze every exported email, then write the master timeline once."""
     storage = MailboxStorage(settings.output_dir)
@@ -175,6 +192,7 @@ def process_mailbox_timeline(
 
     analyses: list[EmailAnalysis] = []
     analyzed = reused = failed = skipped = resummarised = reprompted = 0
+    remodelled = 0
 
     for idx, email_dir in enumerate(email_dirs, 1):
         ctx = storage.load_email_context(email_dir, translation_languages=languages)
@@ -208,6 +226,14 @@ def process_mailbox_timeline(
         ):
             reprompted += 1
             existing = None
+
+        if (
+            existing is not None
+            and redo_changed_model
+            and _model_changed_since_analysis(settings, existing)
+        ):
+            remodelled += 1
+            existing = None
         if existing is not None and not settings.force:
             analyses.append(existing)
             reused += 1
@@ -236,9 +262,10 @@ def process_mailbox_timeline(
     skipped_note = f", {skipped} skipped (unreadable analysis.json)" if skipped else ""
     changed_note = f", {resummarised} redone because their sources changed" if resummarised else ""
     prompt_note = f", {reprompted} redone under a changed prompt" if reprompted else ""
+    model_note = f", {remodelled} redone under a changed model" if remodelled else ""
     print(
         f"\nFinished. {analyzed} analyzed, {reused} reused from analysis.json,"
-        f" {failed} failed{skipped_note}{changed_note}{prompt_note}."
+        f" {failed} failed{skipped_note}{changed_note}{prompt_note}{model_note}."
         f" MASTER_TIMELINE.md written with {len(analyses)} message(s)."
     )
 

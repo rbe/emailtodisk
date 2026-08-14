@@ -70,11 +70,16 @@ def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = 
     # is no longer the prompt". Twelve prompt iterations over 434 messages is
     # what makes the difference between this and --force worth having.
     redo_prompt = bool(getattr(args, "redo_changed_prompt", False)) if args is not None else False
+    # --redo-changed-model is the fourth axis. Nothing flags a model swap
+    # otherwise, so choosing a different quantisation after a long run would
+    # otherwise mean --force over the whole archive again.
+    redo_model = bool(getattr(args, "redo_changed_model", False)) if args is not None else False
     process_mailbox_timeline(
         settings,
         redo_before=redo_before,
         redo_changed_sources=redo_changed,
         redo_changed_prompt=redo_prompt,
+        redo_changed_model=redo_model,
     )
 
 
@@ -546,6 +551,16 @@ def build_parser() -> argparse.ArgumentParser:
             "Re-analyse messages whose stored prompt_hash is not the hash of the "
             "prompt now in force, and reuse the rest. An analysis written before "
             "schema 5 records no prompt at all and counts as stale"
+        ),
+    )
+    sub["summarize"].add_argument(
+        "--redo-changed-model",
+        action="store_true",
+        default=False,
+        help=(
+            "Re-analyse messages whose stored model name is not the model now "
+            "configured, and reuse the rest. Compares the name, so a re-pull under "
+            "the same tag is not noticed"
         ),
     )
     sub["summarize"].add_argument(

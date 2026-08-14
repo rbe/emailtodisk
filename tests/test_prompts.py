@@ -309,3 +309,59 @@ def test_prompt_dir_is_keyword_only_on_the_prose_system_prompt():
 
     with pytest.raises(TypeError):
         get_system_prompt("de", "/tmp/some-dir")  # type: ignore[misc]
+
+
+# ---------------------------------------------------------------------------
+# --redo-changed-model
+# ---------------------------------------------------------------------------
+
+
+def _analysis(**kwargs):
+    from email_to_disk.analysis.schema import EmailAnalysis
+
+    base = dict(
+        schema_version=5, message_uid="1", sent_at="", subject="", language="",
+        participants=(), gist="", events=(), action_items=(), model="m",
+        generated_at="",
+    )
+    base.update(kwargs)
+    return EmailAnalysis(**base)
+
+
+def test_a_model_swap_is_detected(tmp_path: Path, settings_for):
+    from email_to_disk.analysis.pipeline import _model_changed_since_analysis
+
+    settings = settings_for(tmp_path, **{"llm.model": "Qwen3.5-9B-MLX-4bit"})
+    assert not _model_changed_since_analysis(
+        settings, _analysis(model="Qwen3.5-9B-MLX-4bit")
+    )
+    assert _model_changed_since_analysis(settings, _analysis(model="Qwen3.5-9B-8bit"))
+    assert _model_changed_since_analysis(settings, _analysis(model="qwen3.5:9b"))
+
+
+def test_an_analysis_with_no_recorded_model_counts_as_stale(tmp_path: Path, settings_for):
+    from email_to_disk.analysis.pipeline import _model_changed_since_analysis
+
+    settings = settings_for(tmp_path, **{"llm.model": "m"})
+    assert _model_changed_since_analysis(settings, _analysis(model=""))
+
+
+def test_the_model_and_prompt_axes_are_independent(tmp_path: Path, settings_for):
+    """A prompt edit must not be reported as a model change, or the two flags
+    stop telling you anything about why a message is being redone."""
+    from email_to_disk.analysis.pipeline import (
+        _model_changed_since_analysis,
+        _prompt_changed_since_analysis,
+    )
+    from email_to_disk.analysis.analyzers.structured import system_prompt_for
+
+    settings = settings_for(tmp_path, **{"llm.model": "m"})
+    current_prompt = prompts.prompt_id(system_prompt_for(settings))
+
+    same_model_old_prompt = _analysis(model="m", prompt_hash="0000dead")
+    assert not _model_changed_since_analysis(settings, same_model_old_prompt)
+    assert _prompt_changed_since_analysis(settings, same_model_old_prompt)
+
+    new_model_same_prompt = _analysis(model="other", prompt_hash=current_prompt)
+    assert _model_changed_since_analysis(settings, new_model_same_prompt)
+    assert not _prompt_changed_since_analysis(settings, new_model_same_prompt)
