@@ -31,6 +31,7 @@ from email_to_disk.threads import (
 )
 from email_to_disk.timeline_summarizer import process_mailbox_timeline, render_mailbox
 from email_to_disk.analysis.explain import MAX_EXPLAIN, explain_mailbox
+from email_to_disk.budget import report_budget
 from email_to_disk.duplicates import dedupe_mailbox
 from email_to_disk.analysis.pipeline import reverify_mailbox
 from email_to_disk.translator import translate_markdown_exports
@@ -189,6 +190,12 @@ def run_all(settings: PipelineSettings, args: argparse.Namespace | None = None) 
     export_emails(settings)
     run_extraction(settings)
     process_mailbox_timeline(settings)
+
+
+def run_budget(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """Check that schema, context, token cap, timeout and machine agree."""
+    measure = not bool(getattr(args, "no_measure", False)) if args is not None else True
+    report_budget(settings, measure=measure)
 
 
 def run_dedupe(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -455,6 +462,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("report", "Report on stored analysis.json files: coverage, verification, event mix (no LLM calls, writes nothing)", run_report),
     Command("reverify", "Re-check stored records against their sources (no LLM calls)", run_reverify),
     Command("threads", "Reconstruct conversations from threading headers (no LLM calls, writes nothing)", run_threads),
+    Command("budget", "Check that the schema, context window, token cap, timeout and machine agree (one short model call)", run_budget),
     Command("dedupe", "Find messages exported more than once under different UIDs (dry run; --apply moves the extras aside)", run_dedupe),
     Command("translate", "Translate Markdown exports to another language (not part of 'all')", run_translate),
     Command("config", "Write a config.json with every setting at its default value", run_config),
@@ -619,6 +627,21 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="ISO8601",
         help="Also count and mark unanswered obligations already past this date",
+    )
+
+    # The LLM options are the whole point here: a planner exists to be asked
+    # "what if num_predict were 8k", and answering that must not require
+    # editing config.json first.
+    _add_llm_options(sub["budget"])
+    _add_analysis_options(sub["budget"])
+    sub["budget"].add_argument(
+        "--no-measure",
+        action="store_true",
+        default=False,
+        help=(
+            "Skip the throughput probe. Without a measured tokens/second the "
+            "timeout check and the wall-clock estimate cannot be made"
+        ),
     )
 
     sub["dedupe"].add_argument(
