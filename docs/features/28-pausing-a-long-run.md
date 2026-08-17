@@ -1,0 +1,96 @@
+# 28. `control` — pausing a long run without killing it
+
+Built without a prior proposal, so this page was written after the fact — like [19](19-absence-queries.md), because it made decisions of its own. Part of the set indexed in [`docs/features/README.md`](README.md).
+
+---
+
+## What was asked for
+
+> We need some "start / pause / continue" mechanism as runs take a long time, but sometimes I need
+> computing power for other things. Implement a background daemon/thread, controlled through CLI?
+
+## The problem is not durability
+
+Worth separating, because it changes the design. The pipeline is **already resumable**: every
+message writes its own `analysis.json`, so a killed run loses at most the message in flight, and
+the four staleness axes decide what a restart redoes.
+
+What was missing is being able to hand the GPU to something else for twenty minutes and take it
+back — without re-reading the mailbox, re-running preflight, and re-deciding what is stale, none of
+which is free on a 422-message archive.
+
+## Why a file and not a daemon
+
+The proposal asked for a daemon. This needs **one bit of state** shared between a running process
+and a terminal, which is a file.
+
+A daemon adds a lifecycle to supervise, a pidfile to go stale, an orphan to notice, and a log to
+rotate — for that same one bit. It would also become the thing that owns the run, which means every
+existing invocation grows a second way to be started and the two can disagree.
+
+The file is dotted, so every existing scan already skips it, and it lives in the mailbox, so two
+archives are controlled independently without any registry of who is running what. **If a daemon is
+wanted later it can read this file too**; nothing here forecloses it. What would justify one:
+scheduling (run overnight, stop at 08:00), or supervising a run whose terminal has gone away —
+neither of which was asked for.
+
+```bash
+email-pipeline control --pause --note "need the GPU for a build"
+email-pipeline control --resume
+email-pipeline control --stop
+email-pipeline control                  # status
+```
+
+## The caveat that had to be in the output
+
+**Pausing frees the GPU, not its memory.** It stops new inference, so the device goes idle, but the
+loaded weights stay resident in the server — 5–10 GB for a local 9B. Stopping the run does not
+unload them either; only the server does that, on its own keep-alive.
+
+That sentence is printed by the pause itself, not left in this page, because *"I need the machine
+back"* and *"the run is paused"* are not the same sentence, and discovering the difference during
+the twenty minutes is worse than reading it beforehand.
+
+## Decisions worth keeping
+
+**Granularity is one message**, and cannot be finer: a model call is a blocking HTTP request that
+cannot be suspended part-way. So a pause takes effect within one message — a couple of minutes at
+the archive's current speeds.
+
+**Reading fails open.** A corrupt file, an unknown state, no file at all: all read as `running`. A
+bad control file must not be able to halt a run that is otherwise fine, and "no file" is the
+overwhelmingly common truth.
+
+**A stopped run still writes its timeline**, so `MASTER_TIMELINE.md` describes what is on disk
+rather than the run before this one.
+
+**`Ctrl-C` became graceful in the same change**, and that fixed a real silent fault rather than
+adding a nicety. Interrupting a run previously skipped the timeline write, so the timeline
+described the run *before* the one just interrupted. The analyses were never at risk — each is
+written as it is produced — but the summary artifact silently was, and on an archive interrupted as
+often as this one had been, that had probably already happened. First `Ctrl-C` stops after the
+current message; a second is immediate.
+
+**It prints on entering and leaving a pause, never per poll.** A run left paused overnight must not
+fill a terminal, and a run that was never paused must print nothing at all.
+
+## What it does not do
+
+- **Only `summarize` obeys it.** `convert` (OCR, which is genuinely CPU-hungry), `export` and
+  `translate` are long too and ignore it entirely. The same three lines would work in each; they
+  were not added because nothing asked for them yet.
+- **It does not unload the model.** See above. An `--unload` that told the server to release the
+  weights would make "I need the machine back" actually true, and is provider-specific: Ollama
+  takes `keep_alive: 0`, oMLX has no documented equivalent.
+- **Status does not show progress.** It reports the control state, not which message the run is on.
+  The run prints that itself; a second reader cannot see it.
+
+## Open questions
+
+- **Should a pause expire?** A run paused and forgotten looks identical to a run that has hung.
+- **Should the note be required for `--pause`?** It is optional, and the case for requiring it is
+  the same case as for commit messages.
+
+## Shipped in
+
+`128a3a8`.

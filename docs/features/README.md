@@ -14,12 +14,12 @@ and its file rather than being removed.
 
 ## Built
 
-Nine ideas have shipped. Each page keeps its original proposal untouched and carries a **What
+Twelve ideas have shipped. Each page keeps its original proposal untouched and carries a **What
 shipped** section at the end recording what was actually built, where it diverges from the
 proposal, and how the page's open questions were answered — including the places the proposal was
 wrong. They stay in the lists below at their own numbers, marked, because everything that
-referenced them still does. [19](19-absence-queries.md) is the exception to the shape: it was never
-proposed separately, so its page was written after it shipped.
+referenced them still does. [19](19-absence-queries.md) and [26–28](26-dedupe-exported-duplicates.md) are the exceptions to
+the shape: they were never proposed separately, so their pages were written after they shipped.
 
 | idea | shipped in | in one line |
 |---|---|---|
@@ -32,6 +32,9 @@ proposed separately, so its page was written after it shipped.
 | [20. Reading the model's reasoning](20-reading-the-models-reasoning.md) | `052b376`, `48976d8` | `summarize --explain N`: stop inferring why a prompt rule misfires and read the model's own deliberation. Explains the *prompt*, not a run — under the schema grammar there is no deliberation to read. Found two prompt gaps in its first message that no statistic could show. |
 | [21. Prompts as files](21-prompts-as-files.md) | `b978040`, `bf9609f` | All seven prompts leave Python for `prompts/*.md`, with `string.Template` so their JSON bodies need no brace-doubling. `analysis.prompt_dir` tries a variant without touching the repo; `prompt_hash` in schema 5 plus `--redo-changed-prompt` turn a prompt edit from re-running 434 messages into re-running the stale ones. |
 | [23. Fixtures covering every fact](23-fixtures-covering-every-fact.md) | `70ad2c7` | Seven groups closing measured gaps — `request` and `other` were produced by no fixture, nor were partial dates, nor forwarded messages. Expectations assert facts rather than golden files, so a prompt change does not rewrite them. Found [bug 42](../bugs/analysis.md) on their first run. |
+| [26. `dedupe`](26-dedupe-exported-duplicates.md) | `c1d6674` | Export never compared `message_id` to anything, so 13 of 434 messages were exported, analysed and timelined twice. Two refusals carry it — a Message-ID alone is not enough to act on, and nothing is deleted. Does not stop new duplicates; [feature 5](05-content-addressed-message-identity.md) is the root fix. |
+| [27. `budget`](27-budget-do-the-numbers-agree.md) | `c84ebfc`, `228182f` | Five numbers govern whether a run completes and all five were chosen in isolation: the schema permitted ~4330-token responses against a 4096 cap, so truncation was a *design outcome*. Measures rather than assumes, and flags a reading taken while another run held the server. |
+| [28. `control`](28-pausing-a-long-run.md) | `128a3a8` | Pause and resume from another terminal. A file, not the daemon that was asked for — this needs one bit of state, and a daemon carries a lifecycle for the same bit. Says the thing most likely to disappoint: pausing frees the GPU, not its memory. |
 
 Two more moved without being built. [Feature 2](02-sidecar-provenance-tracking.md) is **partly
 delivered**: the translator now records provenance in front matter for files it writes, which is
