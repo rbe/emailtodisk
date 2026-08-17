@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Partially fixed: 1 · Fixed: 7 · Closed by decision: 1 · **Total: 9**
+**In this file:** Partially fixed: 1 · Fixed: 6 · Closed by decision: 1 · **Total: 8**
 
 ---
 
