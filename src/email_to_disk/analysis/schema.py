@@ -171,9 +171,18 @@ EVENT_KIND_DEFINITIONS: dict[EventKind, str] = {
     EventKind.APPOINTMENT: (
         "a meeting, call or visit scheduled for a specific time or day, past or future"
     ),
+    # Reordered, not appended - the distinction PAYMENT's fix already proved.
+    # This definition used to open "a point in time by which something must be
+    # done", which is *literally* what "please send it to me by the 12th" is,
+    # so every request carrying a date came back as a deadline. Appending the
+    # exclusion changed nothing, measured: the model reads the opening clause
+    # and stops, exactly as the --explain trace caught it doing with PAYMENT.
+    # The date-as-the-fact case now leads and the trap clause is gone (bug 42).
     EventKind.DEADLINE: (
-        "a point in time by which something must be done, or after which an "
-        "option, offer or entitlement lapses"
+        "a date that is itself the fact being recorded - a limitation period "
+        "running out, an offer or entitlement lapsing, a cutoff after which "
+        "something is no longer possible. Not every dated sentence: something "
+        "asked for by a date is a request, and money falling due is a payment"
     ),
     # Reordered, not reworded, after a --explain trace caught the model
     # paraphrasing this definition as "money transferred/demanded" and dropping
@@ -192,22 +201,44 @@ EVENT_KIND_DEFINITIONS: dict[EventKind, str] = {
         "an outcome that was settled and communicated - an approval, a refusal, "
         "a cancellation, a choice made between options"
     ),
+    # The rule that decides request-versus-deadline lives here, in the kind
+    # that should win, because that is where PAYMENT's fix worked. Saying it
+    # only in DEADLINE ("something asked for by a date is a request") was
+    # measured across two prompt iterations and moved nothing: the model was
+    # never reading DEADLINE's definition for this event - it had already
+    # decided, and it was REQUEST it needed convincing to reach for.
     EventKind.REQUEST: (
         "someone asking another person or organisation to do, provide, answer "
-        "or confirm something"
+        "or confirm something - and it stays a request when it names a date by "
+        "which to do it: 'please return it by the 12th' is a request, not a "
+        "deadline"
     ),
     EventKind.COMMITMENT: (
         "someone undertaking to do something themselves - a promise, an offer "
         "made, an obligation accepted"
     ),
+    # 47% of all events on the real corpus (bug 39): this had inherited the
+    # catch-all role `other` used to hold. The old wording opened "a position
+    # or FACT put on the record", and an incident report is a fact put on the
+    # record, so the exclusion two clauses later never got read. Now the
+    # position/occurrence distinction leads and "fact" is gone from the
+    # opening, since that single word was doing the damage.
     EventKind.STATEMENT: (
-        "a position or fact put on the record that someone could later rely on "
-        "or be held to - a confirmation, a denial, a correction, a refusal. NOT "
-        "description, background or narration, however factual"
+        "someone's position, asserted so that they can be held to it or "
+        "another can rely on it - a confirmation, a denial, a correction, a "
+        "refusal. An occurrence is not a statement: something that merely "
+        "happened was described, not asserted, however factual the report"
     ),
+    # Bug 39's mechanism, from the subtype evidence: the commonest `other`
+    # subtypes on the real corpus named scheduled meetings - the model reached
+    # for the escape hatch to attach a label the vocabulary does not use, not
+    # because no kind fitted. So the escape hatch now says what it is not for.
     EventKind.OTHER: (
         "last resort, for an event that genuinely fits none of the above; "
-        "requires a short 'subtype' naming what sort of event it is"
+        "requires a short 'subtype' naming what sort of event it is. An "
+        "unfamiliar name is not a reason to choose it - classify by what the "
+        "event is, not by what the text calls it. An occurrence reported for "
+        "the record does belong here - an outage, a disruption, an incident"
     ),
 }
 
@@ -463,6 +494,19 @@ def event_to_dict(event: Event) -> dict[str, Any]:
     }
 
 
+#: What a model writes into a string field when it means "nothing". Told to
+#: leave `subtype` null for kinds other than `other`, this model wrote the word
+#: - and a literal "null" would have been counted as a subtype by `report` and
+#: printed as one by `render`. Normalised here rather than trusted to phrasing.
+_EMPTY_SUBTYPE_WORDS = {"null", "none", "nil", "n/a", "na", "-", "undefined"}
+
+
+def _clean_subtype(value: Any) -> str:
+    """A subtype, with the model's ways of writing "nothing" mapped to empty."""
+    text = str(value or "").strip()
+    return "" if text.lower() in _EMPTY_SUBTYPE_WORDS else text
+
+
 def event_from_dict(data: Any) -> Event:
     data = data if isinstance(data, dict) else {}
     raw_date = data.get("date")
@@ -471,7 +515,7 @@ def event_from_dict(data: Any) -> Event:
         date=str(raw_date) if raw_date not in (None, "") else None,
         precision=DatePrecision.coerce(data.get("precision")),
         kind=EventKind.coerce(data.get("kind")),
-        subtype=str(data.get("subtype", "") or ""),
+        subtype=_clean_subtype(data.get("subtype")),
         description=str(data.get("description", "") or ""),
         actors=tuple(str(a) for a in actors) if isinstance(actors, list) else (),
         source=source_ref_from_dict(data.get("source")),

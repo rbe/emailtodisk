@@ -1049,9 +1049,23 @@ def test_the_prompt_names_the_specific_misclassification_measured():
 def test_statement_is_defined_by_what_it_excludes():
     """At 47% of all events, `statement` had inherited the catch-all role. Its
     definition has to say what is NOT one, or 'a reported fact' covers every
-    sentence in every document."""
+    sentence in every document.
+
+    Pointed at the guarantee rather than the phrasing. This used to pin the
+    exact string "NOT description, background or narration", and that wording
+    was measured to fail: it sat two clauses after an opening that called a
+    statement "a position or fact put on the record", and an incident report is
+    a fact put on the record, so the exclusion never got read. What must hold
+    is that an exclusion is present *and* that the opening does not invite the
+    thing being excluded - not which words carry it.
+    """
     definition = EVENT_KIND_DEFINITIONS[EventKind.STATEMENT]
-    assert "NOT description, background or narration" in definition
+    assert "not a statement" in definition.lower(), "no exclusion at all"
+    opening = definition.split(" - ")[0].lower()
+    assert "fact" not in opening, (
+        "the opening clause invites any reported fact, which is the failure "
+        "this definition was rewritten to stop"
+    )
     assert definition in SYSTEM_PROMPT
 
 

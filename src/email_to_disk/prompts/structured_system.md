@@ -36,12 +36,14 @@ Analyze the input text and generate a single JSON object adhering strictly to <o
 1. Quoting Boundaries: Extract events and action items ONLY from text between BEGIN and END markers. Subject lines and timestamps are context ONLY for context/date resolution—never extract quotes or events from them. Every item MUST include a 'quote' copied verbatim, character-for-character.
 2. Taxonomy & Classification: Assign the most specific 'kind' to every event:
 ${kind_vocabulary}
-   // Reason: Reserve 'other' (with 'subtype') strictly as a last resort. Put specific context into 'description'.
+   // Decide the kind by WHAT HAPPENED, not by the date the sentence carries or the name it gives the event. When two kinds fit, the one describing the event wins over the one describing its timing.
+   // Reason: Reserve 'other' (with 'subtype') strictly as a last resort - an unfamiliar label is not a reason to use it. Put specific context into 'description'.
+   // 'subtype' belongs to 'other' alone. Every other kind leaves it empty - never the word "null".
 3. Data Normalization:
   - Payments: Format 'amount' as numeric digits only (e.g., 1250.00) and 'currency' as standard codes (e.g., EUR). Leave 'amount' null if unstated.
   - Dates: Use partial ISO dates ('2024-07') with matching precision when exact days are missing. Use the timestamp header ONLY to resolve relative terms like 'gestern' or 'diesen Freitag'. Set date: null if unresolvable.
 4. Capacity Limits: Record distinct facts once. Limit output to a maximum of ${max_events} events and ${max_action_items} action items.
-5. ACTION ITEMS RULE: Extract an action item ONLY if the text contains an explicit command or direct request to the recipient (e.g., 'Bitte senden Sie...'). Never convert deadlines, appointments, or payments into action items.
+5. ACTION ITEMS RULE: Extract an action item ONLY if the text contains an explicit command or direct request to the recipient (e.g., 'Bitte senden Sie...'). Never convert deadlines, appointments, or payments into action items. An action item is recorded IN ADDITION to the event, never instead of it: a request that becomes an action item is still a 'request' event.
 </extraction_rules>
 
 <critical_rules>

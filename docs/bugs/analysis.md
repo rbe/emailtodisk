@@ -6,112 +6,17 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 2 · Fixed: 11 · Closed, not observed: 1 · Closed by decision: 1 · **Total: 15**
+**In this file:** Partially fixed: 1 · Fixed: 12 · Closed, not observed: 1 · Closed by decision: 1 · **Total: 15**
 
 ---
 
-## Open
-
-### Medium
-
-#### 42. The catch-all moved again: `deadline` now absorbs `request` and `payment`
-
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/prompts/structured_system.md` (rule 2), `analysis/schema.py` (`EVENT_KIND_DEFINITIONS`)
-
-[Bug 39](#)'s sequel, and the third time this vocabulary has grown a catch-all. First `other` at
-90%, then `statement` at 47%, now `deadline`. Measured on the new extraction fixtures
-([feature 23](../features/23-fixtures-covering-every-fact.md)), qwen3.5 4-bit via oMLX with the
-current prompt:
-
-| fixture text | expected | got |
-|---|---|---|
-| "bitte senden Sie mir bis zum 12.02.2024 … zurueck" | `request` | `deadline` |
-| "Rechnung 8842 ueber 12.480,75 EUR ist am 01.03.2024 faellig" | `payment` | `deadline` |
-| "fiel gegen 15:00 Uhr im gesamten Gebaeude der Strom aus" | `other` | `statement` |
-
-The pattern is that **an event carrying a date is classified by its date**. It corroborates a
-measurement taken before these fixtures existed: across the 25 analysed fixtures, `deadline` was
-14 of 25 events, more than every other kind combined.
-
-Not all three are equally clear, and the entry is weaker if that is not said:
-
-- **The payment is a genuine misclassification.** `payment` is defined as "money transferred,
-  demanded, owed or **falling due** - an amount, an **invoice**". The text is an invoice falling
-  due. Nothing about `deadline` fits it better.
-- **The power cut is a genuine misclassification.** `statement` is defined as a position "someone
-  could later rely on or be held to … **NOT description, background or narration**". An incident
-  report is narration. This is the definition being ignored rather than a boundary being unclear.
-- **The request is genuinely ambiguous.** "Send me X by the 12th" is both a request and a
-  deadline, and the prompt says to pick the most specific kind that fits without saying which wins
-  when two fit. That is a gap in the vocabulary, not a model error, and the fixture expectation
-  may be the thing that is wrong.
-
-**A separate, worse symptom in the same fixture.** The message stating three facts - an invoice in
-EUR, a charge of `950,00 CHF`, and an unpriced item - produced **one** event. The CHF charge was
-dropped entirely. That is recall, not classification, and it is the more serious of the two.
-
-**What is working**, recorded so a fix does not regress it: the amount normalisation is exact.
-`12.480,75 EUR` came back as `amount=12480.75, currency=EUR`, which the prompt states and nothing
-had ever checked end to end.
-
-**Update, after the fix and a reproducible re-measurement.** The `payment` half is closed. A
-`--explain` trace caught the model paraphrasing that definition out loud as "payment is money
-transferred/demanded" - reading the first clause and dropping the rest, which is where "an
-invoice" and "falling due" lived. Reordering it so the concrete nouns come first (`1d2f6b7`) moved
-the failure from "missing `payment`" to "missing the second amount", i.e. the invoice is now
-classified correctly and only the dropped record remains.
-
-That re-measurement also cost a false alarm worth recording. An intermediate run showed
-`forwarded_message` regressing, which would have been an argument for reverting the fix. It was
-sampling noise: `config.json` carried `temperature: 0.1` against the project default of `0.0`,
-whose own comment says "any non-zero temperature loses that property" - the property being that a
-diff between two runs means the data or the code changed. At `temperature: 0` the fixture passes
-again and the three real failures reproduce exactly. **No measurement in this entry is meaningful
-without temperature 0**, and none taken before it was.
-
-Current state, at temperature 0, with the reordered definition:
-
-| fixture | status |
-|---|---|
-| invoice classified `payment` | **fixed** |
-| `950,00 CHF` extracted at all | **fixed** - it was thinking, not the grammar; see below |
-| "bitte senden Sie mir … bis zum 12.02." → `request` | open, and the expectation may be the thing that is wrong |
-| power cut → `other` rather than `statement` | open, and `statement`'s definition already excludes narration |
-
-**The dropped record was diagnosed wrongly here for a day, and the correction is the useful part.**
-This entry previously said the loss sat "between the reasoning and the constrained emission",
-reasoning that the `--explain` trace runs unconstrained and the production run does not. But the
-trace differs from production in **two** ways - grammar *and* thinking - and only one was ever
-varied. Holding the grammar constant on the same message:
-
-```
-grammar ON, think OFF (production)   302 tokens   1 event
-grammar ON, think ON                 444 tokens   3 events
-```
-
-Nothing was lost between reasoning and emission; the reasoning simply did not happen. Without
-deliberation the model reads the first sentence, emits one event and stops. `llm.enable_thinking`
-(`aaa4175`) makes it switchable, and the setting that caused it - `enable_thinking: false` - had
-been added in the same week, correctly, back when oMLX accepted a schema without applying it. It
-became expensive the moment xgrammar was repaired, was noted at the time as "belt-and-braces", and
-was not re-tested.
-
-Two lessons, and the second is the one that generalises: a comparison with two variables changed
-answers nothing, and a fix that is correct under one condition needs re-testing when that
-condition changes.
-
-Reproduce with `uv run pytest -m extraction_facts --run-model -q`. Do not read this as an argument
-for reverting the prompt: the same run shows `tempting_other` passing, i.e. four meetings named
-things the vocabulary does not use were all classified `appointment` with no `other` in sight -
-which is bug 39's original mechanism, fixed.
-
-
+## Partially fixed
 
 ### Medium
 
 #### 39. The vocabulary's catch-all moved rather than closed: `other` is 4x the experiment's figure, and `subtype` is being used where a real `kind` fits
 
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/analysis/analyzers/structured.py` (`SYSTEM_PROMPT` rule 4 and the generated `_KIND_VOCABULARY` block), `analysis/schema.py` (`EVENT_KIND_DEFINITIONS`)
+**Severity:** Medium · **Status:** Partially fixed — mechanism closed and measured, corpus rate not yet re-measured
 
 [Entry 38](analysis.md) fixed the case where `other` was 90% of events and `statement` was never emitted once, and a controlled single-month experiment measured `other` falling to **2.6%**. A partial run over the full corpus (222 of 434 messages, 1305 events) now measures it at **10.3%** — four times the experiment's figure — and `statement` at **609 events, 47% of the total**.
 
@@ -130,6 +35,40 @@ other_share 0.103   other_subtypes: 72 distinct
 **This is also a throughput problem, which is what makes it worth doing before the next full run.** The corpus now yields 6.6 records per message against 2.4 on the previous complete run. Every extra record is generated tokens, and generation is ~86% of each call's wall clock (measured: 63s of a 74s call, 73s of an 84s call). A vocabulary that emits fewer, better-classified records is directly faster, so the quality fix and the speed fix are the same change.
 
 **Fix:** tighten rule 4 so `other` requires that no listed kind applies, rather than being available alongside them, and consider whether `statement` needs a narrower definition — at 47% it has inherited the catch-all role `other` used to hold. Measure the same way entry 38 was measured, but on a sample large enough to see a 10% effect, and record the sample size this time.
+
+---
+
+**What was done (2026-08-17), and what is deliberately not being claimed.**
+
+The entry's prescribed fix was to tighten `other` and consider narrowing `statement`. Both were
+done, and the mechanism it identified is demonstrably gone on the fact corpus:
+
+| | before | after |
+|---|---|---|
+| `statement` share of corpus events | 5 of 18 (28%) | 3 of 17 (18%) |
+| `other` emitted where it belongs (`genuine_other`) | never | yes |
+| `other` emitted where a kind fits (`tempting_other`) | never | never |
+
+The two changes that mattered, both following `payment`'s precedent of naming the confusion
+inside the *winning* kind's definition:
+
+- **`statement` no longer opens with the word "fact".** It read "a position or **fact** put on the
+  record", and an incident report is a fact put on the record — so the exclusion two clauses later
+  was never reached. The position/occurrence distinction now leads.
+- **`other` gained a positive case.** It was defined entirely by discouragement ("last resort",
+  "not a reason to choose it"), so nothing ever reached it. It now names what does belong there —
+  an outage, a disruption, an incident — while keeping the label clause that stops it absorbing
+  `appointment`. `tempting_other` is the guard that this did not go too far, and it holds.
+
+**Why this is not marked Fixed.** The numbers in this entry — `other` at 10.3%, `statement` at 47%
+— were measured over **222 real messages**. The fact corpus is **seven synthetic ones**. Declaring
+the rate fixed on seven would repeat precisely the error this entry was written to record: the
+40-message experiment that called [entry 38](analysis.md) fixed and whose sample size was never
+justified. The mechanism is closed; the rate is a claim only the next full run can settle.
+
+**How to settle it:** after the next run, `uv run email-pipeline report` prints `other_share` and
+the kind distribution. The figures to beat are `other` 10.3% and `statement` 47%, over a sample of
+comparable size — and record the sample size this time.
 
 ## Fixed
 
@@ -276,6 +215,140 @@ increased the unverified count in absolute terms (45 of 191 events), concentrate
 graded-outcome proposal.
 
 ### Medium
+
+#### 42. The catch-all moved again: `deadline` absorbed `request` and `payment`
+
+**Severity:** Medium (was) · **Status:** Fixed, verified by measurement on the fact corpus
+
+[Bug 39](#)'s sequel, and the third time this vocabulary has grown a catch-all. First `other` at
+90%, then `statement` at 47%, now `deadline`. Measured on the new extraction fixtures
+([feature 23](../features/23-fixtures-covering-every-fact.md)), qwen3.5 4-bit via oMLX with the
+current prompt:
+
+| fixture text | expected | got |
+|---|---|---|
+| "bitte senden Sie mir bis zum 12.02.2024 … zurueck" | `request` | `deadline` |
+| "Rechnung 8842 ueber 12.480,75 EUR ist am 01.03.2024 faellig" | `payment` | `deadline` |
+| "fiel gegen 15:00 Uhr im gesamten Gebaeude der Strom aus" | `other` | `statement` |
+
+The pattern is that **an event carrying a date is classified by its date**. It corroborates a
+measurement taken before these fixtures existed: across the 25 analysed fixtures, `deadline` was
+14 of 25 events, more than every other kind combined.
+
+Not all three are equally clear, and the entry is weaker if that is not said:
+
+- **The payment is a genuine misclassification.** `payment` is defined as "money transferred,
+  demanded, owed or **falling due** - an amount, an **invoice**". The text is an invoice falling
+  due. Nothing about `deadline` fits it better.
+- **The power cut is a genuine misclassification.** `statement` is defined as a position "someone
+  could later rely on or be held to … **NOT description, background or narration**". An incident
+  report is narration. This is the definition being ignored rather than a boundary being unclear.
+- **The request is genuinely ambiguous.** "Send me X by the 12th" is both a request and a
+  deadline, and the prompt says to pick the most specific kind that fits without saying which wins
+  when two fit. That is a gap in the vocabulary, not a model error, and the fixture expectation
+  may be the thing that is wrong.
+
+**A separate, worse symptom in the same fixture.** The message stating three facts - an invoice in
+EUR, a charge of `950,00 CHF`, and an unpriced item - produced **one** event. The CHF charge was
+dropped entirely. That is recall, not classification, and it is the more serious of the two.
+
+**What is working**, recorded so a fix does not regress it: the amount normalisation is exact.
+`12.480,75 EUR` came back as `amount=12480.75, currency=EUR`, which the prompt states and nothing
+had ever checked end to end.
+
+**Update, after the fix and a reproducible re-measurement.** The `payment` half is closed. A
+`--explain` trace caught the model paraphrasing that definition out loud as "payment is money
+transferred/demanded" - reading the first clause and dropping the rest, which is where "an
+invoice" and "falling due" lived. Reordering it so the concrete nouns come first (`1d2f6b7`) moved
+the failure from "missing `payment`" to "missing the second amount", i.e. the invoice is now
+classified correctly and only the dropped record remains.
+
+That re-measurement also cost a false alarm worth recording. An intermediate run showed
+`forwarded_message` regressing, which would have been an argument for reverting the fix. It was
+sampling noise: `config.json` carried `temperature: 0.1` against the project default of `0.0`,
+whose own comment says "any non-zero temperature loses that property" - the property being that a
+diff between two runs means the data or the code changed. At `temperature: 0` the fixture passes
+again and the three real failures reproduce exactly. **No measurement in this entry is meaningful
+without temperature 0**, and none taken before it was.
+
+Current state, at temperature 0, with the reordered definition:
+
+| fixture | status |
+|---|---|
+| invoice classified `payment` | **fixed** |
+| `950,00 CHF` extracted at all | **fixed** - it was thinking, not the grammar; see below |
+| "bitte senden Sie mir … bis zum 12.02." → `request` | open, and the expectation may be the thing that is wrong |
+| power cut → `other` rather than `statement` | open, and `statement`'s definition already excludes narration |
+
+**The dropped record was diagnosed wrongly here for a day, and the correction is the useful part.**
+This entry previously said the loss sat "between the reasoning and the constrained emission",
+reasoning that the `--explain` trace runs unconstrained and the production run does not. But the
+trace differs from production in **two** ways - grammar *and* thinking - and only one was ever
+varied. Holding the grammar constant on the same message:
+
+```
+grammar ON, think OFF (production)   302 tokens   1 event
+grammar ON, think ON                 444 tokens   3 events
+```
+
+Nothing was lost between reasoning and emission; the reasoning simply did not happen. Without
+deliberation the model reads the first sentence, emits one event and stops. `llm.enable_thinking`
+(`aaa4175`) makes it switchable, and the setting that caused it - `enable_thinking: false` - had
+been added in the same week, correctly, back when oMLX accepted a schema without applying it. It
+became expensive the moment xgrammar was repaired, was noted at the time as "belt-and-braces", and
+was not re-tested.
+
+Two lessons, and the second is the one that generalises: a comparison with two variables changed
+answers nothing, and a fix that is correct under one condition needs re-testing when that
+condition changes.
+
+Reproduce with `uv run pytest -m extraction_facts --run-model -q`. Do not read this as an argument
+for reverting the prompt: the same run shows `tempting_other` passing, i.e. four meetings named
+things the vocabulary does not use were all classified `appointment` with no `other` in sight -
+which is bug 39's original mechanism, fixed.
+
+---
+
+**Closed (2026-08-17).** Both remaining items pass. Measured on the fact corpus at temperature 0,
+confirmed twice — once through a standalone harness and once through
+`pytest -m extraction_facts --run-model`, which checks precisions, quoted substrings and action
+item counts as well as kinds:
+
+| fixture | before | after |
+|---|---|---|
+| `explicit_request` | `{deadline: 2}` — the request filed by its date | `{deadline: 1, request: 1}` |
+| `genuine_other` | `{statement: 1}` — the power cut as narration | `{other: 1}` subtype `Stromausfall` |
+
+**Three attempts failed before one worked, and the reason is the entry's own lesson.** This entry
+records that `payment` was fixed by *reordering* its definition so the concrete nouns came first,
+because a `--explain` trace caught the model reading the opening clause and dropping the rest.
+
+- **Appending an exclusion to `deadline` changed nothing.** "Carrying a date does not make an
+  event a deadline" sat after an opening that read "a point in time by which something must be
+  done" — which is *literally* what "please return it by the 12th" is.
+- **Reordering `deadline` so the date-as-the-fact case led changed nothing either.** The model was
+  not reading `deadline`'s definition for this event at all. It had already chosen.
+- **Putting the rule in `request` — the kind that should win — worked.** "It stays a request when
+  it names a date by which to do it." That is where `payment`'s fix put it, and the two earlier
+  attempts had both put it in the kind that should lose.
+
+**The last piece was not the vocabulary at all.** With the rule in `request`, the request stopped
+being misclassified but stopped being emitted: the model had captured it as an *action item*
+(every run produced exactly one) and, reading "Record distinct facts once", declined to record it
+twice. Rule 5 now says an action item is recorded **in addition to** the event, never instead of
+it. That ambiguity was real and had nothing to do with `kind`.
+
+**One change was made, measured, and reverted.** A rule 4 clarification ("two facts in one
+sentence are two events") was added to fix the forwarded-message failure below, did not move it,
+and was removed rather than kept on plausibility — it would have cost ~40 tokens on every one of
+397 messages for no measured effect.
+
+**A defect introduced and caught in the same session, worth recording because it would have been
+invisible:** an instruction to leave `subtype` null for kinds other than `other` made the model
+write the literal string `"null"`, which `report` would have counted as a subtype and `render`
+printed as one. `_clean_subtype` now maps the model's ways of writing "nothing" to empty,
+independent of prompt wording.
+
 
 #### 16. Schema migration turns non-dict junk records into empty, *verified* events
 

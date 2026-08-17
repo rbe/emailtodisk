@@ -25,8 +25,8 @@ severity govern order, not the number.
 |---|---|---|---|---|---|---|
 | Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 0 | 0 | 11 | 0 | **11** |
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 4 | 0 | **4** |
-| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 2 | 0 | 11 | 2 | **15** |
-| LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 1 | 6 | 1 | **8** |
+| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 1 | 12 | 2 | **15** |
+| LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 1 | 1 | 6 | 1 | **9** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 7 | 0 | **7** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 3 | 0 | **3** |
 
@@ -34,15 +34,29 @@ severity govern order, not the number.
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 0 | 2 | 0 | **2** |
-| **Partially fixed** | 0 | 1 | 0 | 0 | **1** |
-| **Fixed** | 10 | 12 | 14 | 6 | **42** |
+| **Open** | 0 | 0 | 1 | 0 | **1** |
+| **Partially fixed** | 0 | 1 | 1 | 0 | **2** |
+| **Fixed** | 10 | 12 | 15 | 6 | **43** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
-| **Total** | 10 | 13 | 19 | 6 | **48** |
+| **Total** | 10 | 13 | 20 | 6 | **49** |
 
-Two entries are Open, both Medium, and both are about the same thing: the `kind` vocabulary has a
-catch-all that keeps moving rather than closing.
+One entry is Open and one is Partially fixed, and the pair is worth reading together: the `kind`
+vocabulary's catch-all is closed as a *mechanism* ([39](analysis.md), [42](analysis.md)) while the
+setting that was supposed to help recall turns out to cut both ways ([49](llm.md)).
+
+[Bug 42](analysis.md) closed on measurement, and the useful part is how. Three attempts failed
+first, all of them putting the rule in the kind that should *lose* — appending an exclusion to
+`deadline`, then reordering `deadline`. What worked was stating it in the kind that should win
+("a request stays a request when it names a date"), which is exactly where `payment`'s earlier fix
+had put it. The last piece was not the vocabulary at all: the request had become an *action item*,
+and "record distinct facts once" was reading as permission to skip the event.
+
+[Bug 39](analysis.md) is **Partially fixed** rather than Fixed, deliberately. Its mechanism is
+closed and measured, but its numbers — `other` at 10.3%, `statement` at 47% — came from 222 real
+messages, and the fact corpus is seven synthetic ones. Calling that fixed would repeat the exact
+error the entry exists to record: the 40-message experiment whose sample size was never justified.
+`report` settles it after the next run.
 
 [Bug 39](analysis.md) is new, and is [entry 38](analysis.md)'s sequel rather than its return: the
 vocabulary's catch-all *moved* instead of closing. `other` measures 10.3% over 222 messages

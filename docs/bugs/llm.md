@@ -6,9 +6,51 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Partially fixed: 1 · Fixed: 6 · Closed by decision: 1 · **Total: 8**
+**In this file:** Open: 1 · Partially fixed: 1 · Fixed: 6 · Closed by decision: 1 · **Total: 9**
 
 ---
+
+## Open
+
+### Medium
+
+#### 49. `enable_thinking` merges two facts into one event, and the amount lands on the wrong record
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/settings.py` (`LLMSettings.enable_thinking`), measured on the `forwarded_message` fact fixture
+
+Deliberation was enabled because it was measured to *raise* recall: [bug 42](analysis.md) records
+1 event against 3 on one message with the grammar held constant. On another message it does the
+opposite. Same model (Qwen3.5-9B-4bit via oMLX), same schema, temperature 0, one variable changed:
+
+```
+enable_thinking=True   28.8s  events=1  kinds=['appointment']            amounts=[1840.0]
+enable_thinking=False  39.7s  events=2  kinds=['appointment', 'payment'] amounts=[1840.0, 1840.0]
+```
+
+The fixture text is two facts in one paragraph — "der Ortstermin ... findet am 11.03.2024 ... statt.
+Die Gutachtenkosten betragen 1.840,00 EUR." With deliberation on, the model returns **one** event:
+the appointment, carrying the payment's amount.
+
+**Nothing is lost from the JSON, which is what makes this easy to miss.** `1840.0` is present
+either way, so a check on amounts passes. What is wrong is which record carries it: the timeline
+gets an appointment with a price instead of an appointment and a payment, and `report`'s payment
+statistics never see it. Only a check on `kind` catches this, which is why the fact corpus asserts
+kinds rather than field values alone.
+
+**Why it matters beyond the fixture.** The setting is on for the next full run, and the assumption
+behind that decision — "deliberation raises recall" — is now known to be message-dependent rather
+than general. Two messages, two directions. Neither measurement is wrong; the generalisation was.
+
+**Not caused by the vocabulary work.** It reproduces identically before and after
+[bugs 39 and 42](analysis.md)'s fix, and a rule 4 clarification aimed at it ("two facts in one
+sentence are two events") was measured, moved nothing, and was reverted rather than kept on
+plausibility.
+
+**Fix (unattempted):** unknown. The honest options are to measure the setting across a real sample
+rather than two messages before trusting either direction, or to treat the merge as a rendering
+problem and split an event that carries an amount but is not a `payment`. The first is the one
+this tracker's own history argues for — [bug 39](analysis.md) is an entry about a 40-message
+sample that was never justified.
 
 ## Partially fixed
 
