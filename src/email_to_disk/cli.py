@@ -32,6 +32,7 @@ from email_to_disk.threads import (
 from email_to_disk.timeline_summarizer import process_mailbox_timeline, render_mailbox
 from email_to_disk.analysis.explain import MAX_EXPLAIN, explain_mailbox
 from email_to_disk.budget import report_budget
+from email_to_disk import control
 from email_to_disk.duplicates import dedupe_mailbox
 from email_to_disk.analysis.pipeline import reverify_mailbox
 from email_to_disk.translator import translate_markdown_exports
@@ -190,6 +191,34 @@ def run_all(settings: PipelineSettings, args: argparse.Namespace | None = None) 
     export_emails(settings)
     run_extraction(settings)
     process_mailbox_timeline(settings)
+
+
+def run_control(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """Pause, resume or stop a run that is already going, from another terminal."""
+    note = getattr(args, "note", None) or "" if args is not None else ""
+    if args is not None and getattr(args, "pause", False):
+        control.write_state(settings.output_dir, control.PAUSED, note)
+        print(
+            f"Paused. The current message finishes first, then the run waits.\n"
+            f"Note that this frees the GPU but not its memory: the model stays loaded\n"
+            f"in the server until its own keep-alive expires."
+        )
+        return
+    if args is not None and getattr(args, "resume", False):
+        control.write_state(settings.output_dir, control.RUNNING, note)
+        print("Resumed.")
+        return
+    if args is not None and getattr(args, "stop", False):
+        control.write_state(settings.output_dir, control.STOPPING, note)
+        print(
+            "Stopping after the current message. Everything analysed stays on disk;\n"
+            "re-run the same summarize command to continue where it left off."
+        )
+        return
+    if args is not None and getattr(args, "clear", False):
+        print("Control file removed." if control.clear(settings.output_dir) else "No control file.")
+        return
+    print(f"Run state: {control.format_status(settings.output_dir)}")
 
 
 def run_budget(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -462,6 +491,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("report", "Report on stored analysis.json files: coverage, verification, event mix (no LLM calls, writes nothing)", run_report),
     Command("reverify", "Re-check stored records against their sources (no LLM calls)", run_reverify),
     Command("threads", "Reconstruct conversations from threading headers (no LLM calls, writes nothing)", run_threads),
+    Command("control", "Pause, resume or stop a running summarize from another terminal", run_control),
     Command("budget", "Check that the schema, context window, token cap, timeout and machine agree (one short model call)", run_budget),
     Command("dedupe", "Find messages exported more than once under different UIDs (dry run; --apply moves the extras aside)", run_dedupe),
     Command("translate", "Translate Markdown exports to another language (not part of 'all')", run_translate),
@@ -632,6 +662,22 @@ def build_parser() -> argparse.ArgumentParser:
     # The LLM options are the whole point here: a planner exists to be asked
     # "what if num_predict were 8k", and answering that must not require
     # editing config.json first.
+    group = sub["control"].add_mutually_exclusive_group()
+    group.add_argument("--pause", action="store_true", help="Pause after the current message")
+    group.add_argument("--resume", action="store_true", help="Resume a paused run")
+    group.add_argument(
+        "--stop", action="store_true",
+        help="Stop cleanly after the current message, writing the timeline",
+    )
+    group.add_argument(
+        "--clear", action="store_true",
+        help="Delete the control file (a run with no control file simply runs)",
+    )
+    sub["control"].add_argument(
+        "--note", type=str, default=None,
+        help="Why, shown to whoever finds the run paused",
+    )
+
     _add_llm_options(sub["budget"])
     _add_analysis_options(sub["budget"])
     sub["budget"].add_argument(

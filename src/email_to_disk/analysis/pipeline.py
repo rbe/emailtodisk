@@ -38,6 +38,7 @@ from email_to_disk.analysis.schema import (
 )
 from email_to_disk.analysis.schema import worst_case_response_tokens
 from email_to_disk.analysis.verify import summary_line, verify_analysis
+from email_to_disk import control
 from email_to_disk.llm import create_provider
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.storage import (
@@ -146,6 +147,41 @@ def _prompt_changed_since_analysis(settings: PipelineSettings, analysis: EmailAn
     return analysis.prompt_hash != prompt_id(system_prompt_for(settings))
 
 
+_INTERRUPTED = False
+
+
+def _install_interrupt_handler() -> None:
+    """First Ctrl-C stops after the current message; a second one is immediate.
+
+    Without this, interrupting a run aborted mid-message and skipped the
+    timeline write, so MASTER_TIMELINE.md described the run before the one that
+    was just interrupted. The work itself was never at risk - each analysis.json
+    is written as it is produced - but the summary artifact silently was.
+    """
+    import signal
+
+    def handle(signum, frame):
+        global _INTERRUPTED
+        if _INTERRUPTED:
+            raise KeyboardInterrupt
+        _INTERRUPTED = True
+        print(
+            "\n⏹  Stopping after the current message. Press Ctrl-C again to stop now "
+            "(the timeline will not be rewritten).",
+            flush=True,
+        )
+
+    try:
+        signal.signal(signal.SIGINT, handle)
+    except ValueError:
+        # Not on the main thread - a caller embedding this; leave their handler.
+        pass
+
+
+def _interrupted() -> bool:
+    return _INTERRUPTED
+
+
 def _warn_if_schema_exceeds_token_budget(settings: PipelineSettings) -> None:
     """Say up front when a full response cannot fit in ``llm.num_predict``.
 
@@ -211,6 +247,7 @@ def process_mailbox_timeline(
         f" strategy '{analyzer.name}'...\n"
     )
 
+    _install_interrupt_handler()
     _warn_if_schema_exceeds_token_budget(settings)
 
     llm = create_provider(settings.llm)
@@ -230,7 +267,15 @@ def process_mailbox_timeline(
     analyzed = reused = failed = skipped = resummarised = reprompted = 0
     remodelled = 0
 
+    stopped_early = False
     for idx, email_dir in enumerate(email_dirs, 1):
+        # Checked between messages, which is the only place it can be: a model
+        # call is a blocking HTTP request that cannot be suspended part-way.
+        state = control.wait_while_paused(settings.output_dir)
+        if state.is_stopping or _interrupted():
+            stopped_early = True
+            break
+
         ctx = storage.load_email_context(email_dir, translation_languages=languages)
         if ctx is None:
             continue
@@ -292,6 +337,8 @@ def process_mailbox_timeline(
         analyses.append(analysis)
         analyzed += 1
 
+    # Written even when stopped early, so the artifact matches what is on disk
+    # rather than describing a run that was interrupted before it could say so.
     storage.write_master_timeline(
         render_master_timeline(analyses, include_unverified=_include_unverified(settings))
     )
@@ -299,6 +346,13 @@ def process_mailbox_timeline(
     changed_note = f", {resummarised} redone because their sources changed" if resummarised else ""
     prompt_note = f", {reprompted} redone under a changed prompt" if reprompted else ""
     model_note = f", {remodelled} redone under a changed model" if remodelled else ""
+    stopped_note = (
+        f"\nStopped early at message {idx} of {len(email_dirs)}. Everything analysed is on "
+        f"disk; re-run the same command to continue."
+        if stopped_early
+        else ""
+    )
+    print(stopped_note) if stopped_note else None
     print(
         f"\nFinished. {analyzed} analyzed, {reused} reused from analysis.json,"
         f" {failed} failed{skipped_note}{changed_note}{prompt_note}{model_note}."
