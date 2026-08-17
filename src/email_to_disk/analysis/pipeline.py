@@ -271,7 +271,7 @@ def process_mailbox_timeline(
     for idx, email_dir in enumerate(email_dirs, 1):
         # Checked between messages, which is the only place it can be: a model
         # call is a blocking HTTP request that cannot be suspended part-way.
-        state = control.wait_while_paused(settings.output_dir)
+        state = control.wait_while_paused(settings.output_dir, model_backed=True)
         if state.is_stopping or _interrupted():
             stopped_early = True
             break

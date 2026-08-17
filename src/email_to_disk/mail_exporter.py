@@ -22,6 +22,8 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass, field
 from datetime import datetime
+
+from email_to_disk import control
 import email
 from email.message import Message
 import email.policy
@@ -840,6 +842,14 @@ def export_emails(settings: PipelineSettings) -> None:
 
     try:
         for uid in uids:
+            # Checked before the fetch, so a pause holds the IMAP connection
+            # open rather than mid-download. Export is the one stage where
+            # stopping also costs a reconnect on resume.
+            if control.wait_while_paused(settings.output_dir).is_stopping:
+                print("\n⏹  Stopped early. Export state is saved; re-run to continue.")
+                interrupted = True
+                break
+
             existing = None if settings.force else state.path_for(uid)
             if existing and storage.exported_dir_is_populated(existing):
                 skipped += 1

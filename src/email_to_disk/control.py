@@ -26,6 +26,7 @@ message - which on a slow archive is a couple of minutes.
 from __future__ import annotations
 
 import json
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -103,22 +104,53 @@ def clear(output_dir) -> bool:
         return False
 
 
-def wait_while_paused(output_dir, *, poll_seconds: float = POLL_SECONDS) -> ControlState:
+#: Serialises the wait so a thread pool announces one pause, not one per worker.
+#: The first thread in prints and blocks; the rest queue on the lock and, by the
+#: time they hold it, the state is running again - so they return silently. That
+#: is also why the fast path below is outside the lock: an unpaused run must not
+#: make eight workers contend on a mutex to learn there is nothing to wait for.
+_wait_lock = threading.Lock()
+
+
+def wait_while_paused(
+    output_dir,
+    *,
+    poll_seconds: float = POLL_SECONDS,
+    model_backed: bool = False,
+) -> ControlState:
     """Block while the run is paused. Returns the state that ended the wait.
 
     Prints once on entering and once on leaving, never per poll: a run left
     paused overnight must not fill a terminal, and a run that was never paused
-    must print nothing at all.
+    must print nothing at all. Safe to call from several threads.
+
+    ``model_backed`` decides whether the "this does not free the model's memory"
+    caveat is printed, because it is only true where a model is loaded.
+    ``convert`` runs OCR and subprocesses, and pausing it genuinely does return
+    the whole machine - telling its user otherwise would be a lie that costs
+    them the twenty minutes they were trying to reclaim.
     """
+    if not read_state(output_dir).is_paused:
+        return read_state(output_dir)
+
+    with _wait_lock:
+        return _wait_locked(output_dir, poll_seconds, model_backed)
+
+
+def _wait_locked(output_dir, poll_seconds: float, model_backed: bool = False) -> ControlState:
     state = read_state(output_dir)
     if not state.is_paused:
         return state
 
     since = time.time()
     suffix = f" ({state.note})" if state.note else ""
+    caveat = (
+        " The model stays loaded in the server; this frees the GPU, not its memory."
+        if model_backed
+        else ""
+    )
     print(
-        f"\n⏸  Paused{suffix}. The model stays loaded in the server; pausing frees "
-        f"the GPU, not its memory.\n"
+        f"\n⏸  Paused{suffix}.{caveat}\n"
         f"   Resume with:  email-pipeline control --resume\n",
         flush=True,
     )

@@ -20,6 +20,7 @@ from datetime import datetime
 import os
 from pathlib import Path
 
+from email_to_disk import control
 from email_to_disk.extractors.base import ExtractionResult, emit
 from email_to_disk.extractors.registry import ExtractorRegistry, default_registry
 from email_to_disk.settings import PipelineSettings, build_overrides
@@ -227,6 +228,24 @@ def run_extraction(
             ExtractionResult.failure(name, "No valid Markdown sidecar found"),
         )
 
+    stopped_early = False
+
+    def process_with_control(path):
+        """One file, unless the run has been paused or stopped meanwhile.
+
+        Checked inside the worker rather than before the pool, because
+        `pool.map` submits everything at once - a check outside would only ever
+        see the state at submission time. A stopped run returns each remaining
+        file untouched, which reads downstream as "not converted" rather than
+        as a failure.
+        """
+        nonlocal stopped_early
+        state = control.wait_while_paused(settings.output_dir)
+        if state.is_stopping:
+            stopped_early = True
+            return ("skipped", MailboxStorage.sidecar_path_for(path), None)
+        return process(path)
+
     if workers > 1:
         print(f"Converting with {workers} workers.")
         with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -235,12 +254,22 @@ def run_extraction(
             # same mailbox must produce byte-identical conversion_history.json,
             # or `stats` starts varying between runs for no reason and a diff
             # of the history stops meaning anything.
-            outcomes = dict(zip(all_files, pool.map(process, all_files)))
+            outcomes = dict(zip(all_files, pool.map(process_with_control, all_files)))
     else:
-        outcomes = {path: process(path) for path in all_files}
+        outcomes = {path: process_with_control(path) for path in all_files}
+
+    if stopped_early:
+        print(
+            "\n⏹  Stopped early. Files not yet converted are untouched; re-run the "
+            "same command to continue."
+        )
 
     for path in all_files:
         status, sidecar, result = outcomes[path]
+        if result is None:
+            # Left untouched by a stop; nothing to record, and the next run
+            # picks it up exactly as it would have without this one.
+            continue
         history.records.append(
             ConversionRecord(
                 # Not path.resolve(): discovery already resolved what could be

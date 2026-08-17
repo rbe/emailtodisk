@@ -28,6 +28,7 @@ import argparse
 from dataclasses import dataclass
 from datetime import datetime
 
+from email_to_disk import control
 from email_to_disk.analysis.prompts import render_prompt
 from pathlib import Path
 
@@ -458,6 +459,14 @@ def translate_files(settings: PipelineSettings) -> list[TranslationResult]:
 
     results: list[TranslationResult] = []
     for index, source in enumerate(sources, 1):
+        # Between files, which is the only place it can be: one translation is
+        # a blocking model call per chunk.
+        if control.wait_while_paused(settings.output_dir, model_backed=True).is_stopping:
+            print(
+                f"\n⏹  Stopped early at file {index} of {len(sources)}. Everything "
+                f"written stays; re-run the same command to continue."
+            )
+            break
         prefix = f"[{index}/{len(sources)}]"
         results.append(_translate_one(llm, source, settings, languages, prefix))
 

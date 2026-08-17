@@ -74,11 +74,30 @@ current message; a second is immediate.
 **It prints on entering and leaving a pause, never per poll.** A run left paused overnight must not
 fill a terminal, and a run that was never paused must print nothing at all.
 
+## Every long stage obeys it
+
+`summarize` was the only one when this shipped; `convert`, `export` and `translate` followed in
+`4d1c9e8`. Each checks at the only point it can:
+
+| stage | checked | why there |
+|---|---|---|
+| `summarize` | between messages | a model call is a blocking request |
+| `translate` | between files | one blocking call per chunk |
+| `export` | before each fetch | so a pause holds the IMAP connection open rather than stopping mid-download |
+| `convert` | inside the worker | `pool.map` submits everything at once, so a check outside the pool would only ever see the state at submission time |
+
+Two things fell out of doing `convert`. The wait needed a lock, so four workers announce **one**
+pause rather than four — the first thread in prints and blocks, the rest queue and find `running`
+by the time they hold it, so they return silently. And the caveat had to become
+stage-specific: `convert` runs OCR and subprocesses, so pausing it genuinely does return the whole
+machine. Telling its user that "the model stays loaded" would be a lie costing them exactly the
+twenty minutes they were trying to reclaim.
+
+A stopped `convert` returns each remaining file untouched rather than recording a failure, so the
+next run sees them exactly as it would have without this one.
+
 ## What it does not do
 
-- **Only `summarize` obeys it.** `convert` (OCR, which is genuinely CPU-hungry), `export` and
-  `translate` are long too and ignore it entirely. The same three lines would work in each; they
-  were not added because nothing asked for them yet.
 - **It does not unload the model.** See above. An `--unload` that told the server to release the
   weights would make "I need the machine back" actually true, and is provider-specific: Ollama
   takes `keep_alive: 0`, oMLX has no documented equivalent.
