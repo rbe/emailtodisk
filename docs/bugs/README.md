@@ -25,7 +25,7 @@ severity govern order, not the number.
 |---|---|---|---|---|---|---|
 | Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 1 | 0 | 9 | 0 | **10** |
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 4 | 0 | **4** |
-| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 1 | 0 | 10 | 2 | **13** |
+| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 2 | 0 | 10 | 2 | **14** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 1 | 5 | 1 | **7** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 4 | 0 | **4** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 3 | 0 | **3** |
@@ -34,14 +34,14 @@ severity govern order, not the number.
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 0 | 2 | 0 | **2** |
+| **Open** | 0 | 0 | 3 | 0 | **3** |
 | **Partially fixed** | 0 | 1 | 0 | 0 | **1** |
 | **Fixed** | 10 | 11 | 8 | 6 | **35** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
-| **Total** | 10 | 12 | 13 | 6 | **41** |
+| **Total** | 10 | 12 | 14 | 6 | **42** |
 
-Two entries are Open, both Medium. [Bug 7](export.md) — a `--full` re-export of a message with
+Three entries are Open, all Medium. [Bug 7](export.md) — a `--full` re-export of a message with
 no `Date` header creates a second folder for the same UID, because the folder name embeds a
 timestamp synthesised from `datetime.now()`. It does not lose content; it duplicates it, and the
 duplicate is analysed twice.
@@ -64,6 +64,23 @@ never set the repetition penalties, so qwen3.5's `presence_penalty = 1.5` applie
 grammar-constrained JSON, where repeated keys and closing braces are the format rather than a
 flaw. Bug 41's effect on output quality is **unmeasured** and must not be credited against
 [bug 39](analysis.md) without a run.
+
+[Bug 42](analysis.md) is the newest, and the first found by a *fixture* rather than by a
+production run — the extraction-fact corpus of [feature 23](../features/23-fixtures-covering-every-fact.md)
+failed three expectations the first time it was run. Its `payment` half is already closed: a
+`--explain` trace caught the model paraphrasing that definition aloud as "money
+transferred/demanded", dropping the clauses naming an invoice and a due date, so the definition was
+reordered to put the concrete nouns first (`1d2f6b7`). What remains is a dropped record and two
+classification disputes — see the entry, which separates them by how clear each one is.
+
+**Two process notes attach to it, and both cost more than the bug.** The first re-measurement was
+taken with `temperature: 0.1` in `config.json` against a documented default of `0.0`, whose own
+comment says any non-zero temperature loses the property that a diff between two runs means the
+data or the code changed. A fixture appeared to regress, which would have been a reasonable
+argument for reverting a fix that works; at temperature 0 it passes. The second is that the
+dropped record was blamed on the grammar for a day, because the `--explain` trace differs from a
+production run in *two* ways — grammar and thinking — and only one was varied. Holding the grammar
+constant and varying thinking gave 1 event against 3.
 
 [Bug 8](export.md) (raw 8-bit bytes in a `filename` parameter becoming U+FFFD) was the last of the
 two entries above it to close, and the tables above already reflect it. Worth recording *how*, because the entry's own suggested fix was one of
@@ -142,8 +159,8 @@ and [19](../features/19-absence-queries.md)), not fixes.
 
 The tables above are recounted mechanically from the `**Severity:**` lines in the six area files
 rather than by hand — the previous version of this paragraph claimed 38 entries against a table
-showing 39, which is what hand-counting buys. Current tally: 41 entries, 2 Open, 1 Partially
-fixed, 35 Fixed, 3 Closed, severity totals 10 Critical / 12 High / 13 Medium / 6 Low.
+showing 39, which is what hand-counting buys. Current tally: 42 entries, 3 Open, 1 Partially
+fixed, 35 Fixed, 3 Closed, severity totals 10 Critical / 12 High / 14 Medium / 6 Low.
 
 ```bash
 grep -h '^\*\*Severity:\*\*' docs/bugs/*.md | sed 's/.*Severity:\*\* \([A-Za-z]*\).*/\1/' | sort | uniq -c

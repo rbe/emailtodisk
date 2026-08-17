@@ -14,7 +14,7 @@ and its file rather than being removed.
 
 ## Built
 
-Six ideas have shipped. Each page keeps its original proposal untouched and carries a **What
+Nine ideas have shipped. Each page keeps its original proposal untouched and carries a **What
 shipped** section at the end recording what was actually built, where it diverges from the
 proposal, and how the page's open questions were answered — including the places the proposal was
 wrong. They stay in the lists below at their own numbers, marked, because everything that
@@ -29,8 +29,9 @@ proposed separately, so its page was written after it shipped.
 | [16. PDF review comments](16-pdf-comment-annotations-not-extracted.md) | `b3015db` | Recovered via `pdfplumber` (already present transitively) under a provenance heading; the separate-section shape won over inline placement. |
 | [18. A conversation graph from threading headers](18-conversation-graph-from-threading-headers.md) | `422ad17` | A `threads` command: grouping that survives subject drift, reply latency, and who went quiet — all deterministic. Backfills from the stored `.eml`, so no re-export. |
 | [19. Absence queries](19-absence-queries.md) | `b197c17` | `threads --absence`: the graph joined to `analysis.json`, so an obligation with no reply is a row. Two refusals carry it — a finding may not rest on an unverified quote, and a gap in the archive is not silence. |
-| [20. Reading the model's reasoning](20-reading-the-models-reasoning.md) | (this change) | `summarize --explain N`: stop inferring why a prompt rule misfires and read the model's own deliberation. Explains the *prompt*, not a run — under the schema grammar there is no deliberation to read. Found two prompt gaps in its first message that no statistic could show. |
-| [21. Prompts as files](21-prompts-as-files.md) | (this change) | The prompt leaves Python for `prompts/structured_system.md`, with `string.Template` so its JSON body needs no brace-doubling. `analysis.prompt_dir` tries a variant without touching the repo; `prompt_hash` in schema 5 plus `--redo-changed-prompt` turn a prompt edit from re-running 434 messages into re-running the stale ones. |
+| [20. Reading the model's reasoning](20-reading-the-models-reasoning.md) | `052b376`, `48976d8` | `summarize --explain N`: stop inferring why a prompt rule misfires and read the model's own deliberation. Explains the *prompt*, not a run — under the schema grammar there is no deliberation to read. Found two prompt gaps in its first message that no statistic could show. |
+| [21. Prompts as files](21-prompts-as-files.md) | `b978040`, `bf9609f` | All seven prompts leave Python for `prompts/*.md`, with `string.Template` so their JSON bodies need no brace-doubling. `analysis.prompt_dir` tries a variant without touching the repo; `prompt_hash` in schema 5 plus `--redo-changed-prompt` turn a prompt edit from re-running 434 messages into re-running the stale ones. |
+| [23. Fixtures covering every fact](23-fixtures-covering-every-fact.md) | `70ad2c7` | Seven groups closing measured gaps — `request` and `other` were produced by no fixture, nor were partial dates, nor forwarded messages. Expectations assert facts rather than golden files, so a prompt change does not rewrite them. Found [bug 42](../bugs/analysis.md) on their first run. |
 
 Two more moved without being built. [Feature 2](02-sidecar-provenance-tracking.md) is **partly
 delivered**: the translator now records provenance in front matter for files it writes, which is

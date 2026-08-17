@@ -56,6 +56,14 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     by finding, in a production Ollama log, an unbounded output schema and a retry ladder that
     tripled the cost of every runaway. Five of its findings are about the project's own
     verification habits rather than its code.
+15. [`14-the-instrument-was-wrong.md`](14-the-instrument-was-wrong.md) — a second local backend
+    (oMLX), prompts out of Python, and three new instruments (`dedupe`, `budget`, `control`) —
+    which spend most of their time finding that the thing being measured was fine and the
+    measuring was broken. Six findings in a row where the model was blamed and the instrument was
+    at fault: deliberation in a field never read, a schema accepted and not applied, a complete
+    answer discarded by our own guard, a setting never wired into one provider, a fixture
+    "regression" that was `temperature: 0.1`, and a dropped record blamed on the grammar when only
+    one of two variables had been changed. Ends with providers declaring what they can actually do.
 
 ## See also
 

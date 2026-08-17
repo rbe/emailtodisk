@@ -95,3 +95,33 @@ integration test that a developer runs deliberately, the way `--explain` is run 
 
 Nothing. This is buildable now, and it is a prerequisite for measuring any future prompt change
 locally instead of against the owner's real archive.
+
+
+---
+
+## What shipped
+
+`70ad2c7`. Seven fixture groups, an expectations module beside them, and an opt-in model-backed
+test (`pytest -m extraction_facts --run-model`).
+
+**The proposal understated one gap.** It listed `request`, `other`, `month` and `year` as missing.
+It did not notice that `decision`, `commitment` and `statement` were present only *incidentally* —
+by-products of messages written to test encodings. That is precisely how `request` and `other`
+reached zero unnoticed, so a seventh group makes those three deliberate.
+
+**Option 2 was taken**, as the page argued: expectations assert facts, never prose. Each also
+records *why* it exists, which the page did not ask for — a rule without a reason becomes one
+nobody dares change.
+
+**The forwarded-message fixture needed a change to `build_eml`.** An attachment with
+`content_type="message/rfc822"` is base64-encoded, and `sub_message` reads the inner message out of
+`get_payload()`, which only returns a `Message` when the part was *parsed* as one. Encoding it
+would have produced a fixture that looks right in a mail client and is invisible to the code under
+test. It now attaches a parsed part, and a test asserts the outer body carries neither the date nor
+the amount — so dropping the forwarded part fails on the facts rather than on a byte count.
+
+**They found [bug 42](../bugs/analysis.md) on their first run**, which is the outcome the page
+predicted in the abstract and did not expect so immediately.
+
+**Still open from this page:** nothing structural. The corpus does not yet cover attachments with
+extractable facts, only bodies.

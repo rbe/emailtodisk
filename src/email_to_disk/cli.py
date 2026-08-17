@@ -523,8 +523,9 @@ def build_parser() -> argparse.ArgumentParser:
             "Run 'email-pipeline <command> --help' for a command's own options.\n"
             "\n"
             "export, convert, summarize and translate cost network, disk or local\n"
-            "inference. render, report, reverify, threads, stats and config read what\n"
-            "is already there and make no model calls."
+            "inference. render, report, reverify, threads, dedupe, control, stats and\n"
+            "config read what is already there and make no model calls. budget makes\n"
+            "exactly one short call, to measure how fast this machine actually is."
         ),
     )
     subparsers = parser.add_subparsers(dest="command", metavar="<command>")

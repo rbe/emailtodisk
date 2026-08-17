@@ -39,10 +39,33 @@ Pipeline: `export → convert → summarize → render` (translate is opt-in). S
 a single frozen `PipelineSettings`; commands come from one `cli.COMMANDS` registry.
 
 ```bash
-uv run pytest -q                    # full suite, hermetic
+uv run pytest -q                    # full suite, hermetic, ~15s
 make testdata                       # synthetic mailbox in .testdata/
 uv run email-pipeline --help
 ```
+
+Model-backed tests are marked and skipped by default; they need a local server and take
+minutes, so they are opt-in rather than auto-detected:
+
+```bash
+uv run pytest -m extraction_facts --run-model -q   # what the model extracts from the fixtures
+```
+
+Three commands exist for operating a long run rather than for producing artifacts:
+
+```bash
+uv run email-pipeline budget        # do the schema, context, token cap, timeout and machine agree?
+uv run email-pipeline control --pause / --resume / --stop     # from another terminal, mid-run
+uv run email-pipeline dedupe        # messages exported twice under different UIDs (dry run)
+```
+
+`summarize` has four staleness axes besides `--force`, so a change re-runs only what it
+invalidated: `--redo-before`, `--redo-changed-sources`, `--redo-changed-prompt`,
+`--redo-changed-model`. `summarize --explain N` reads the model's own reasoning about the
+prompt (grammar off, so it explains the *prompt*, not a run).
+
+Prompts are files under `src/email_to_disk/prompts/`, not Python strings; `--prompt-dir`
+overrides them without touching the repo.
 
 ## Style
 
