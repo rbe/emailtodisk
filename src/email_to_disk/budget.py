@@ -212,6 +212,7 @@ def measure_throughput(settings: PipelineSettings) -> Throughput | None:
         "and stop when you reach sixty."
     )
     provider.last_completion_tokens = 0
+    provider.last_generation_seconds = 0.0
     with _capped(provider, PROBE_TOKENS):
         # perf_counter, not time(): this is a duration, and time() is both
         # non-monotonic and coarse enough that a fast call can measure as zero
@@ -223,6 +224,11 @@ def measure_throughput(settings: PipelineSettings) -> Throughput | None:
             return None
         elapsed = time.perf_counter() - started
 
+    # The backend's own figure when it reports one: a cold model spends seconds
+    # loading weights before it decodes anything, and charging that to decoding
+    # made this read 3.5 tokens/second on a machine measuring 8.3 warm - which
+    # then failed the timeout check and advised raising a timeout that was fine.
+    elapsed = provider.last_generation_seconds or elapsed
     if elapsed <= 0:
         return None
     visible = estimate_tokens(text)

@@ -196,6 +196,7 @@ class _Recorder:
 
     num_predict = 8192
     last_completion_tokens = 0
+    last_generation_seconds = 0.0
     constrained_decoding = "grammar"
 
     def __init__(self):
@@ -289,3 +290,33 @@ def test_the_archive_scan_is_bounded_and_shallow(tmp_path, settings_for):
 
     events, actions, sample = measure_record_sizes(root)
     assert sample == 3, "three events, no action items"
+
+
+def test_the_probe_does_not_charge_weight_loading_to_decoding(tmp_path, settings_for):
+    """A cold model costs ~5s to load. Timed by the wall clock, a 120-token
+    probe then reads 3.5 tokens/second on a machine doing 8.3 - and the timeout
+    check fails, advising a timeout increase that was never the problem."""
+    provider = _Recorder()
+
+    def cold(prompt, system_prompt=""):
+        provider.last_completion_tokens = 120
+        # What the backend reports: it decoded for 7s and spent the rest loading.
+        provider.last_generation_seconds = 7.0
+        return "one two three"
+
+    provider.generate = cold
+    with patch("email_to_disk.budget.create_provider", return_value=provider):
+        measured = measure_throughput(settings_for(tmp_path))
+
+    assert measured.seconds == 7.0, "the backend's own timing must win"
+    assert measured.tokens_per_second == pytest.approx(120 / 7.0)
+
+
+def test_the_wall_clock_is_used_when_the_backend_reports_nothing(tmp_path, settings_for):
+    """Not every backend reports a generation time; the probe must still work."""
+    provider = _Recorder()
+    with patch("email_to_disk.budget.create_provider", return_value=provider):
+        measured = measure_throughput(settings_for(tmp_path))
+
+    assert measured.seconds > 0
+    assert measured.tokens_per_second > 0

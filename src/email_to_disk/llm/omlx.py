@@ -383,6 +383,9 @@ class OMLXProvider(BaseLLMProvider):
             eval_count=int(usage.get("completion_tokens") or 0),
         )
         self.last_completion_tokens = completion.eval_count
+        # `total_time` is generation only; the server reports the weight load
+        # separately as `model_load_duration`, and a cold call is dominated by it.
+        self.last_generation_seconds = float(usage.get("total_time") or 0.0)
         return completion
 
     def _parsed_or_refuse(self, completion: Completion) -> dict:

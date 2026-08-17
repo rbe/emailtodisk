@@ -500,4 +500,7 @@ class OllamaProvider(BaseLLMProvider):
                 eval_count=int(res_data.get("eval_count") or 0),
             )
             self.last_completion_tokens = completion.eval_count
+            # eval_duration is the generation alone, in nanoseconds; Ollama
+            # reports the weight load separately as load_duration.
+            self.last_generation_seconds = float(res_data.get("eval_duration") or 0) / 1e9
             return completion

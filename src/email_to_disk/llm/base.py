@@ -38,6 +38,13 @@ class BaseLLMProvider(ABC):
     #: the visible answer alone is how a fast machine looks contended.
     last_completion_tokens: int = 0
 
+    #: Seconds the backend says the most recent generation took, excluding the
+    #: time it spent loading weights - 0.0 when it reports nothing. A cold model
+    #: costs ~5s to load here, which a wall-clock probe charges to decoding: a
+    #: 120-token probe then measures 3.5 tokens/second on a machine doing 8, and
+    #: `budget` advises raising a timeout that was never the problem.
+    last_generation_seconds: float = 0.0
+
     #: Where a thinking model's deliberation goes, and therefore whether
     #: ``llm.enable_thinking`` means anything here.
     #: "in_content"       - deliberation lands in the answer; can be enabled
