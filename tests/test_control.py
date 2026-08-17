@@ -354,3 +354,93 @@ class TestEveryLongStageObeysIt:
         assert "Stopped early" in out
         assert "(interrupted)" in out, "the summary must not claim a clean finish"
         assert not list(settings.output_dir.glob("*/*/email.eml")), "nothing fetched"
+
+
+class TestUnload:
+    """Pausing frees the GPU but not the 5-10 GB the weights hold, and "I need
+    the machine back" usually means the memory. This is the other half."""
+
+    def test_ollama_unloads_with_keep_alive_zero(self):
+        import json as _json
+        from unittest.mock import MagicMock, patch
+
+        from email_to_disk.llm.ollama import OllamaProvider
+
+        provider = OllamaProvider(model="qwen3.5:9b", host="http://localhost:11434")
+        response = MagicMock()
+        response.read.return_value = b"{}"
+        response.__enter__.return_value = response
+        response.__exit__.return_value = False
+
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as urlopen:
+            urlopen.return_value = response
+            message = provider.unload()
+
+        sent = _json.loads(urlopen.call_args[0][0].data.decode("utf-8"))
+        assert sent["keep_alive"] == 0
+        assert sent["prompt"] == "", "unloading must not cost a generation"
+        assert sent["model"] == "qwen3.5:9b"
+        assert "qwen3.5:9b" in message
+
+    def test_omlx_uses_its_own_unload_endpoint(self):
+        from unittest.mock import MagicMock, patch
+
+        from email_to_disk.llm.omlx import OMLXProvider
+
+        provider = OMLXProvider(model="Qwen3.5-9B-MLX-4bit", host="http://h/v1", api_key="k")
+        response = MagicMock()
+        response.read.return_value = b"{}"
+        response.__enter__.return_value = response
+        response.__exit__.return_value = False
+
+        with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+            urlopen.return_value = response
+            provider.unload()
+
+        assert urlopen.call_args[0][0].full_url == (
+            "http://h/v1/models/Qwen3.5-9B-MLX-4bit/unload"
+        )
+
+    def test_a_provider_that_cannot_unload_says_so(self):
+        from email_to_disk.llm.openai_provider import OpenAIProvider
+
+        with pytest.raises(NotImplementedError, match="Stop the server"):
+            OpenAIProvider().unload()
+
+    def test_unloading_a_running_run_warns_first(
+        self, tmp_path: Path, settings_for, monkeypatch, capsys
+    ):
+        """A pause takes effect only after the current message, so unloading
+        immediately hits a generation in flight."""
+        from email_to_disk.cli import _unload_model
+
+        monkeypatch.setattr(
+            "email_to_disk.llm.create_provider", lambda *a, **k: _Releasing()
+        )
+        _unload_model(settings_for(tmp_path))
+
+        out = capsys.readouterr().out
+        assert "not paused" in out
+        assert "released" in out
+
+    def test_unloading_a_paused_run_does_not_warn(
+        self, tmp_path: Path, settings_for, monkeypatch, capsys
+    ):
+        from email_to_disk.cli import _unload_model
+
+        control.write_state(tmp_path, control.PAUSED)
+        monkeypatch.setattr(
+            "email_to_disk.llm.create_provider", lambda *a, **k: _Releasing()
+        )
+        _unload_model(settings_for(tmp_path))
+
+        out = capsys.readouterr().out
+        assert "not paused" not in out
+        assert "released" in out
+
+
+class _Releasing:
+    """A provider that reports a successful release."""
+
+    def unload(self) -> str:
+        return "released"

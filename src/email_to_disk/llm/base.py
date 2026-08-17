@@ -93,6 +93,19 @@ class BaseLLMProvider(ABC):
             "no reasoning to capture. This is a diagnostic for local Ollama models."
         )
 
+    def unload(self) -> str:
+        """Ask the backend to release the model's memory. Returns a status line.
+
+        Optional, like ``generate_explained``: releasing weights is a backend
+        feature rather than a contract. Pausing a run frees the GPU but not the
+        5-10 GB the weights hold, and "I need the machine back" usually means
+        the memory - so this is the other half of ``control --pause``.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} cannot release a model. Stop the server itself "
+            f"if you need its memory back."
+        )
+
     def check_health(self) -> None:
         """Preflight check: verify the backend is reachable and configured correctly.
 

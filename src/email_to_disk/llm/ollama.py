@@ -312,6 +312,27 @@ class OllamaProvider(BaseLLMProvider):
             f"{cause}"
         )
 
+    def unload(self) -> str:
+        """Unload via ``keep_alive: 0``, which is Ollama's own idiom for it.
+
+        An empty prompt with keep_alive 0 asks the server to drop the model
+        rather than generate anything, so this costs no inference.
+        """
+        payload = {"model": self.model, "prompt": "", "keep_alive": 0, "stream": False}
+        request = urllib.request.Request(
+            f"{self.host}/api/generate",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=min(self.timeout, 30)) as response:
+                response.read()
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"Ollama refused to unload {self.model}: {_error_body(e)}") from e
+        except (urllib.error.URLError, OSError) as e:
+            raise RuntimeError(f"Could not reach Ollama at {self.host}: {e}") from e
+        return f"Asked Ollama to release {self.model} (keep_alive 0)."
+
     def check_health(self) -> None:
         """Verify Ollama is reachable and the configured model is present.
 

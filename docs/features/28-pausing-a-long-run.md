@@ -96,11 +96,27 @@ twenty minutes they were trying to reclaim.
 A stopped `convert` returns each remaining file untouched rather than recording a failure, so the
 next run sees them exactly as it would have without this one.
 
+## `--unload`, the other half
+
+Pausing frees the GPU and not its memory, so `--unload` asks the server to release the weights.
+Measured on oMLX: `loaded=2 mem=6.25GB` before, `loaded=1 mem=0.00GB` after.
+
+```bash
+email-pipeline control --pause --unload --note "need the RAM"
+```
+
+Provider-specific, and declared as an optional capability like `generate_explained`: Ollama uses
+its own idiom (`keep_alive: 0` with an empty prompt, so it costs no inference), oMLX has
+`POST /v1/models/{id}/unload`, and a provider with neither says so rather than pretending.
+
+**It warns when the run is not paused**, because the two do not sequence themselves: a pause takes
+effect only after the current message, so unloading immediately hits a generation in flight. With
+`--pause --unload` the pause is written first and the warning becomes an explanation of what that
+one message will cost — it is redone by the next run. The alternative, blocking until the pause
+lands, would need the run to report where it is, which it has no way to do.
+
 ## What it does not do
 
-- **It does not unload the model.** See above. An `--unload` that told the server to release the
-  weights would make "I need the machine back" actually true, and is provider-specific: Ollama
-  takes `keep_alive: 0`, oMLX has no documented equivalent.
 - **Status does not show progress.** It reports the control state, not which message the run is on.
   The run prints that itself; a second reader cannot see it.
 

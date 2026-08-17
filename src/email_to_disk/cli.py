@@ -198,11 +198,18 @@ def run_control(settings: PipelineSettings, args: argparse.Namespace | None = No
     note = getattr(args, "note", None) or "" if args is not None else ""
     if args is not None and getattr(args, "pause", False):
         control.write_state(settings.output_dir, control.PAUSED, note)
-        print(
-            f"Paused. The current message finishes first, then the run waits.\n"
-            f"Note that this frees the GPU but not its memory: the model stays loaded\n"
-            f"in the server until its own keep-alive expires."
-        )
+        print("Paused. The current message finishes first, then the run waits.")
+        if getattr(args, "unload", False):
+            print(
+                "\nThe unload below runs now, so it may interrupt the message still in\n"
+                "flight. That costs that one message, which the next run redoes.\n"
+            )
+            _unload_model(settings)
+        else:
+            print(
+                "This frees the GPU but not its memory: the model stays loaded in the\n"
+                "server until its keep-alive expires. Add --unload to release it."
+            )
         return
     if args is not None and getattr(args, "resume", False):
         control.write_state(settings.output_dir, control.RUNNING, note)
@@ -215,10 +222,37 @@ def run_control(settings: PipelineSettings, args: argparse.Namespace | None = No
             "re-run the same summarize command to continue where it left off."
         )
         return
+    if args is not None and getattr(args, "unload", False):
+        _unload_model(settings)
+        return
     if args is not None and getattr(args, "clear", False):
         print("Control file removed." if control.clear(settings.output_dir) else "No control file.")
         return
     print(f"Run state: {control.format_status(settings.output_dir)}")
+
+
+def _unload_model(settings: PipelineSettings) -> None:
+    """Release the model's memory. The other half of --pause.
+
+    Warns when the run is not paused, because unloading under a live run hits a
+    request in flight: the pause takes effect only after the current message, so
+    "pause then unload" needs the pause to have landed first.
+    """
+    from email_to_disk.llm import create_provider
+
+    state = control.read_state(settings.output_dir)
+    if state.state == control.RUNNING:
+        print(
+            "⚠️  The run is not paused. Unloading now interrupts whatever generation is\n"
+            "    in flight - pause first, wait for the ⏸ line, then unload.\n"
+        )
+
+    try:
+        print(create_provider(settings.llm).unload())
+    except NotImplementedError as e:
+        print(f"❌ {e}")
+    except RuntimeError as e:
+        print(f"❌ {e}")
 
 
 def run_budget(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -673,6 +707,15 @@ def build_parser() -> argparse.ArgumentParser:
     group.add_argument(
         "--clear", action="store_true",
         help="Delete the control file (a run with no control file simply runs)",
+    )
+    sub["control"].add_argument(
+        "--unload",
+        action="store_true",
+        help=(
+            "Ask the server to release the model's memory. Pausing frees the GPU but "
+            "not the 5-10 GB the weights hold; this is the other half. Combines with "
+            "--pause, which should land first"
+        ),
     )
     sub["control"].add_argument(
         "--note", type=str, default=None,

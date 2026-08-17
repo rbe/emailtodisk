@@ -215,6 +215,22 @@ class OMLXProvider(BaseLLMProvider):
             done_reason=done.done_reason, eval_count=done.eval_count,
         )
 
+    def unload(self) -> str:
+        """``POST /v1/models/{id}/unload``, which oMLX exposes for exactly this."""
+        url = f"{self.host}/models/{self.model}/unload"
+        try:
+            with urllib.request.urlopen(
+                self._request(url, payload={}), timeout=min(self.timeout, 60)
+            ) as response:
+                response.read()
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(
+                f"{self.host} refused to unload {self.model}: {_error_body(e)}"
+            ) from e
+        except (urllib.error.URLError, OSError) as e:
+            raise RuntimeError(f"Could not reach {self.host}: {e}") from e
+        return f"Asked oMLX to release {self.model}."
+
     def check_health(self) -> None:
         url = f"{self.host}/models"
         try:
