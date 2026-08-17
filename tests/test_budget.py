@@ -320,3 +320,44 @@ def test_the_wall_clock_is_used_when_the_backend_reports_nothing(tmp_path, setti
 
     assert measured.seconds > 0
     assert measured.tokens_per_second > 0
+
+
+def test_a_low_reading_on_battery_blames_the_battery_not_the_server(
+    tmp_path, settings_for, capsys
+):
+    """The warning used to say "another run is probably holding the server",
+    which was the only cause it knew how to name - and it was wrong here: the
+    machine was on battery in Low Power Mode, measuring 5.6 tokens/second
+    against 17.2 on the same machine earlier."""
+    with (
+        patch("email_to_disk.budget.power_state", return_value="on battery at 70%, Low Power Mode ON"),
+        patch("email_to_disk.budget.measure_throughput", return_value=_measured(3.6)),
+    ):
+        report_budget(settings_for(tmp_path), measure=True)
+
+    out = capsys.readouterr().out
+    assert "on battery at 70%" in out
+    assert "holding the server" not in out
+    assert "Low Power Mode" in out
+
+
+def test_a_low_reading_on_ac_still_blames_contention(tmp_path, settings_for, capsys):
+    with (
+        patch("email_to_disk.budget.power_state", return_value="on AC power"),
+        patch("email_to_disk.budget.measure_throughput", return_value=_measured(3.6)),
+    ):
+        report_budget(settings_for(tmp_path), measure=True)
+
+    assert "holding the server" in capsys.readouterr().out
+
+
+def test_the_power_line_is_silent_where_it_cannot_be_read(tmp_path, settings_for, capsys):
+    """A preflight that fails because it could not read a power setting would
+    be worse than one that omits the line."""
+    with (
+        patch("email_to_disk.budget.power_state", return_value=""),
+        patch("email_to_disk.budget.measure_throughput", return_value=_measured(17.0)),
+    ):
+        report_budget(settings_for(tmp_path), measure=True)
+
+    assert "Machine" not in capsys.readouterr().out

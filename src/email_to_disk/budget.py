@@ -27,6 +27,8 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -135,6 +137,49 @@ def measure_record_sizes(output_dir) -> tuple[int, int, int]:
         median(actions, TOKENS_PER_ACTION_ITEM),
         len(events) + len(actions),
     )
+
+
+def power_state() -> str:
+    """How this machine is powered right now, or "" when it cannot be read.
+
+    Not a curiosity. Every figure in this report is scaled from a throughput
+    measured on the machine *as it currently is*, and the machine can be in a
+    state that halves it. Measured here: 17.2 tokens/second earlier against 5.6
+    on battery in Low Power Mode - and the report blamed server contention,
+    because that was the only cause it knew how to name.
+
+    macOS only, and silent everywhere else: a preflight that fails because it
+    could not read a power setting would be worse than one that omits the line.
+    """
+    if sys.platform != "darwin":
+        return ""
+
+    def _pmset(*args: str) -> str:
+        try:
+            done = subprocess.run(
+                ["pmset", *args], capture_output=True, text=True, timeout=5, check=False
+            )
+            return done.stdout
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
+    notes: list[str] = []
+    battery = _pmset("-g", "batt")
+    if "Battery Power" in battery:
+        percent = ""
+        for token in battery.split():
+            if token.endswith("%;"):
+                percent = f" at {token.rstrip(';')}"
+                break
+        notes.append(f"on battery{percent}")
+    elif "AC Power" in battery:
+        notes.append("on AC power")
+
+    for line in _pmset("-g").splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0] == "lowpowermode" and parts[1] == "1":
+            notes.append("Low Power Mode ON")
+    return ", ".join(notes)
 
 
 @dataclass(frozen=True)
@@ -342,7 +387,12 @@ def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
         f"thinking channel: {provider_cls.thinking_channel}"
     )
     print(f"Context     num_ctx {settings.llm.num_ctx}, system prompt {prompt_tokens} tokens")
-    print(f"Generation  num_predict {settings.llm.num_predict}, timeout {settings.llm.timeout}s", flush=True)
+    print(f"Generation  num_predict {settings.llm.num_predict}, timeout {settings.llm.timeout}s")
+    power = power_state()
+    if power:
+        print(f"Machine     {power}", flush=True)
+    else:
+        print("", end="", flush=True)
 
     # Everything above is configuration and costs nothing. The archive scan is
     # the first thing that touches the disk, and on a synced volume that can
@@ -381,10 +431,16 @@ def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
                     f"this probe is unconstrained, so the model deliberates in it"
                 )
             if tokens_per_second < CONTENDED_TOKENS_PER_SECOND:
+                cause = (
+                    f"the machine is {power}"
+                    if power and ("battery" in power or "Low Power" in power)
+                    else "another run is probably holding the server"
+                )
                 print(
-                    "            ⚠️  unusually low - another run is probably holding the\n"
-                    "                server. Every figure below is scaled from this, so\n"
-                    "                re-measure when the machine is idle before acting on it."
+                    f"            ⚠️  unusually low - {cause}.\n"
+                    "                Every figure below is scaled from this, so re-measure\n"
+                    "                on AC, out of Low Power Mode and otherwise idle before\n"
+                    "                acting on it."
                 )
         else:
             print("Throughput  could not be measured (is the server reachable?)")
