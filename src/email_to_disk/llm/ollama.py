@@ -121,6 +121,13 @@ class OllamaProvider(BaseLLMProvider):
     """Talks to a local Ollama server's /api/generate and /api/tags endpoints."""
 
     is_local = True
+    # GBNF compiled from the `format` field.
+    constrained_decoding = "grammar"
+    # Ollama splits a thinking model's output into a separate "thinking" field
+    # and leaves "response" empty until deliberation ends - bug 40, measured as
+    # 4096 tokens producing zero characters. enable_thinking cannot be honoured
+    # here without reading that field, so it is refused rather than ignored.
+    thinking_channel = "separate_channel"
 
     def __init__(
             self,

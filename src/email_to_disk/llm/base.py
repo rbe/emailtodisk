@@ -19,6 +19,36 @@ class BaseLLMProvider(ABC):
 
     is_local: bool = False
 
+    #: How this backend constrains output to a schema.
+    #: "grammar"      - sampling is constrained; malformed output is impossible
+    #: "best_effort"  - the schema is passed along and may be ignored
+    #: "none"         - no constrained decoding at all
+    constrained_decoding: str = "none"
+
+    #: Where a thinking model's deliberation goes, and therefore whether
+    #: ``llm.enable_thinking`` means anything here.
+    #: "in_content"       - deliberation lands in the answer; can be enabled
+    #: "separate_channel" - it lands in a field we do not read, so enabling it
+    #:                      empties the answer (see bug 40); must stay off
+    #: "none"             - the backend has no thinking mode
+    thinking_channel: str = "none"
+
+    @classmethod
+    def unsupported_settings(cls, settings: "LLMSettings") -> list[str]:
+        """Configured values this provider will ignore, for the caller to report.
+
+        A setting that silently does nothing is worse than one that is refused:
+        ``llm.enable_thinking`` was measured to triple recall on one backend and
+        is actively harmful on another, and nothing said which you had.
+        """
+        ignored: list[str] = []
+        if getattr(settings, "enable_thinking", False) and cls.thinking_channel != "in_content":
+            ignored.append(
+                f"llm.enable_thinking is set, but {cls.__name__} keeps deliberation "
+                f"in a {cls.thinking_channel!r} channel, so it is ignored"
+            )
+        return ignored
+
     @classmethod
     def is_local_for(cls, settings: "LLMSettings") -> bool:
         """Per-configuration locality check, used by the factory's privacy gate.

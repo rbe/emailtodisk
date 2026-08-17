@@ -214,6 +214,12 @@ def process_mailbox_timeline(
     _warn_if_schema_exceeds_token_budget(settings)
 
     llm = create_provider(settings.llm)
+    # Duck-typed providers (the test fakes, a future adapter) need not declare
+    # capabilities; one that declares none has none to report. Tolerated the
+    # same way generate_explained is optional on the interface.
+    report_ignored = getattr(type(llm), "unsupported_settings", None)
+    for note in report_ignored(settings.llm) if report_ignored else []:
+        print(f"⚠️  {note}\n")
     try:
         llm.check_health()
     except RuntimeError as e:

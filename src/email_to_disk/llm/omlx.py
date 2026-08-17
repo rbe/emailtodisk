@@ -81,6 +81,14 @@ class OMLXProvider(BaseLLMProvider):
 
     # False at class level so the default is untrusted; is_local_for decides.
     is_local = False
+    # xgrammar, when the install is intact. It was "best_effort" in practice
+    # until the native library was repaired - the server accepted a schema and
+    # silently did not apply it - which is why enable_thinking must not be
+    # turned on without checking that the grammar is real.
+    constrained_decoding = "grammar"
+    # No reasoning field in the OpenAI protocol: deliberation arrives in
+    # `content`, which is why it can be enabled here and pays for itself.
+    thinking_channel = "in_content"
 
     def __init__(
         self,

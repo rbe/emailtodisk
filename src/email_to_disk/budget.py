@@ -40,6 +40,8 @@ from email_to_disk.analysis.schema import (
     TOKENS_PER_EVENT,
 )
 from email_to_disk.llm import compute_chunk_budget, create_provider, estimate_tokens
+from email_to_disk.llm.base import BaseLLMProvider
+from email_to_disk.llm.factory import PROVIDER_REGISTRY
 from email_to_disk.settings import PipelineSettings
 
 #: Tokens asked for when measuring throughput. Long enough to get past the
@@ -221,11 +223,19 @@ def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
     event_tokens, action_tokens, sample = measure_record_sizes(settings.output_dir)
     prompt_tokens = estimate_tokens(system_prompt_for(settings))
 
+    provider_cls = PROVIDER_REGISTRY.get(settings.llm.provider, BaseLLMProvider)
     print(f"Provider    {settings.llm.provider} ({settings.llm.model})")
+    print(
+        f"Backend     constrained decoding: {provider_cls.constrained_decoding}, "
+        f"thinking channel: {provider_cls.thinking_channel}"
+    )
     print(f"Context     num_ctx {settings.llm.num_ctx}, system prompt {prompt_tokens} tokens")
     print(f"Generation  num_predict {settings.llm.num_predict}, timeout {settings.llm.timeout}s")
     source = f"measured from {sample} stored records" if sample else "schema defaults, no archive to measure"
     print(f"Records     event ~{event_tokens} tokens, action item ~{action_tokens} ({source})")
+
+    for note in provider_cls.unsupported_settings(settings.llm):
+        print(f"\n⚠️  {note}")
 
     tokens_per_second = None
     if measure:

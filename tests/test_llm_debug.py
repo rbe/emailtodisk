@@ -113,3 +113,45 @@ def test_the_absent_fields_that_started_this_are_visible_by_their_absence(capsys
     assert "generate_explained" in line
     assert "response_format" not in line
     assert "chat_template_kwargs" not in line
+
+
+# ---------------------------------------------------------------------------
+# Provider capabilities
+# ---------------------------------------------------------------------------
+
+
+def test_a_setting_a_provider_ignores_is_reported_not_swallowed():
+    """llm.enable_thinking tripled recall on one backend and is actively
+    harmful on another, and nothing said which you had."""
+    from email_to_disk.llm.ollama import OllamaProvider
+    from email_to_disk.llm.omlx import OMLXProvider
+    from email_to_disk.settings import LLMSettings
+
+    wants_thinking = LLMSettings(enable_thinking=True)
+
+    ignored = OllamaProvider.unsupported_settings(wants_thinking)
+    assert len(ignored) == 1
+    assert "enable_thinking" in ignored[0]
+    assert "separate_channel" in ignored[0]
+
+    assert OMLXProvider.unsupported_settings(wants_thinking) == []
+
+
+def test_nothing_is_reported_when_the_setting_is_off():
+    from email_to_disk.llm.ollama import OllamaProvider
+    from email_to_disk.settings import LLMSettings
+
+    assert OllamaProvider.unsupported_settings(LLMSettings()) == []
+
+
+def test_each_provider_declares_where_deliberation_goes():
+    """The distinction that cost a run: Ollama returns an empty answer with
+    thinking on (bug 40), oMLX returns a better one."""
+    from email_to_disk.llm.factory import PROVIDER_REGISTRY
+
+    channels = {n: c.thinking_channel for n, c in PROVIDER_REGISTRY.items()}
+    assert channels["ollama"] == "separate_channel"
+    assert channels["omlx"] == "in_content"
+    for name, cls in PROVIDER_REGISTRY.items():
+        assert cls.thinking_channel in {"in_content", "separate_channel", "none"}, name
+        assert cls.constrained_decoding in {"grammar", "best_effort", "none"}, name
