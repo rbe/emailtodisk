@@ -153,8 +153,7 @@ class OMLXProvider(BaseLLMProvider):
                     prompt, system_prompt, response_format=spec,
                     caller="generate_structured[1/3 json_schema]",
                 )
-                self._refuse_if_truncated(done)
-                return json.loads(done.text)
+                return self._parsed_or_refuse(done)
             except _SchemaFormatUnsupported:
                 # Remembered for the session: the server will keep rejecting it,
                 # and re-learning that on every chunk costs a request each time.
@@ -168,8 +167,7 @@ class OMLXProvider(BaseLLMProvider):
                 prompt, system_prompt, response_format={"type": "json_object"},
                 caller="generate_structured[2/3 json_object]",
             )
-            self._refuse_if_truncated(done)
-            return json.loads(done.text)
+            return self._parsed_or_refuse(done)
         except _SchemaFormatUnsupported:
             print("   JSON mode rejected too, retrying free-form")
         except json.JSONDecodeError as e:
@@ -181,8 +179,11 @@ class OMLXProvider(BaseLLMProvider):
             prompt, system_prompt, response_format=None,
             caller="generate_structured[3/3 free-form]",
         )
-        self._refuse_if_truncated(done)
-        return _lenient_json_parse(done.text)
+        try:
+            return _lenient_json_parse(done.text)
+        except json.JSONDecodeError:
+            self._refuse_if_truncated(done)
+            raise
 
     def generate_explained(self, prompt: str, system_prompt: str = "") -> Completion:
         """Unconstrained AND thinking on, for the --explain diagnostic.
@@ -350,6 +351,25 @@ class OMLXProvider(BaseLLMProvider):
             done_reason=str(choice.get("finish_reason") or ""),
             eval_count=int(usage.get("completion_tokens") or 0),
         )
+
+    def _parsed_or_refuse(self, completion: Completion) -> dict:
+        """Parse first; a truncation that did not corrupt the answer is not a failure.
+
+        The guard used to run before the parse, and that threw away good work: a
+        response can hit the cap *after* closing its JSON - padding to the limit
+        with whitespace, which `_post` then strips - so the text is complete and
+        parseable while eval_count says the budget ran out. Measured on a real
+        run: 8192 tokens yielding 1277 characters, 6.4 tokens per character
+        against the ~0.3 that JSON actually costs, discarded after 37 minutes.
+
+        Truncation only matters if it damaged the output. If the JSON parses, we
+        have the answer no matter why generation stopped.
+        """
+        try:
+            return json.loads(completion.text)
+        except json.JSONDecodeError:
+            self._refuse_if_truncated(completion)
+            raise
 
     def _refuse_if_truncated(self, completion: Completion) -> None:
         """Same two-signal guard as ollama.py, for the same measured reason."""

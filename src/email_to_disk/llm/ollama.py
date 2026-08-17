@@ -200,8 +200,7 @@ class OllamaProvider(BaseLLMProvider):
                 prompt, system_prompt, format_spec=schema,
                 caller="generate_structured[1/3 schema]",
             )
-            self._refuse_if_truncated(done)
-            return json.loads(done.text)
+            return self._parsed_or_refuse(done)
         except _SchemaFormatUnsupported:
             print("   schema format rejected by the server, retrying in loose JSON mode")
         except json.JSONDecodeError as e:
@@ -217,8 +216,7 @@ class OllamaProvider(BaseLLMProvider):
                 prompt, system_prompt, format_spec="json",
                 caller="generate_structured[2/3 json]",
             )
-            self._refuse_if_truncated(done)
-            return json.loads(done.text)
+            return self._parsed_or_refuse(done)
         except _SchemaFormatUnsupported:
             print("   loose JSON mode rejected too, retrying free-form")
         except json.JSONDecodeError as e:
@@ -229,8 +227,11 @@ class OllamaProvider(BaseLLMProvider):
             prompt, system_prompt, format_spec=None,
             caller="generate_structured[3/3 free-form]",
         )
-        self._refuse_if_truncated(done)
-        return _lenient_json_parse(done.text)
+        try:
+            return _lenient_json_parse(done.text)
+        except json.JSONDecodeError:
+            self._refuse_if_truncated(done)
+            raise
 
     def generate_explained(self, prompt: str, system_prompt: str = "") -> Completion:
         """Run a prompt with the thinking channel ON and no schema grammar.
@@ -250,6 +251,20 @@ class OllamaProvider(BaseLLMProvider):
             prompt, system_prompt, format_spec=None, think=True,
             caller="generate_explained",
         )
+
+    def _parsed_or_refuse(self, completion: Completion) -> dict:
+        """Parse first; a truncation that did not corrupt the answer is not a failure.
+
+        See the note on the oMLX provider's copy: a response can hit the cap
+        after closing its JSON, leaving text that is complete and parseable
+        while eval_count says the budget ran out. Refusing before parsing threw
+        away a good answer that had already been paid for.
+        """
+        try:
+            return json.loads(completion.text)
+        except json.JSONDecodeError:
+            self._refuse_if_truncated(completion)
+            raise
 
     def _refuse_if_truncated(self, completion: Completion) -> None:
         """Stop the fallback ladder when the response was cut off, not malformed."""

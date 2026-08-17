@@ -635,3 +635,57 @@ class TestTruncatedResponses:
                 "language": "German"
             }
         assert mock_urlopen.call_count == 1
+
+
+class TestTruncationDoesNotDiscardGoodAnswers:
+    """Measured on a real run: 8192 tokens produced 1277 characters - 6.4 tokens
+    per character against the ~0.3 that JSON costs. The model closed its JSON
+    and then padded to the cap; `_post` strips that padding, so the text was
+    complete and parseable while eval_count said the budget ran out. Refusing
+    before parsing threw the answer away after 37 minutes of generation."""
+
+    def test_complete_json_is_returned_even_when_the_cap_was_hit(self):
+        provider = _provider(num_predict=8192)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response(
+                {"response": '{"events": [], "gist": "ok"}',
+                 "done_reason": "length", "eval_count": 8192}
+            )
+            result = provider.generate_structured("prompt", schema={"type": "object"})
+
+        assert result == {"events": [], "gist": "ok"}
+        assert mock_urlopen.call_count == 1, "and it must not climb the ladder either"
+
+    def test_incomplete_json_at_the_cap_still_refuses(self):
+        """The guard's actual job, unchanged: a cut-off document is not an answer."""
+        provider = _provider(num_predict=8192)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response(
+                {"response": '{"events": [{"kind": "pay',
+                 "done_reason": "length", "eval_count": 8192}
+            )
+            with pytest.raises(ResponseTruncated):
+                provider.generate_structured("prompt", schema={"type": "object"})
+
+        assert mock_urlopen.call_count == 1
+
+    def test_an_empty_response_at_the_cap_still_refuses(self):
+        provider = _provider(num_predict=8192)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response(
+                {"response": "", "done_reason": "length", "eval_count": 8192}
+            )
+            with pytest.raises(ResponseTruncated):
+                provider.generate_structured("prompt", schema={"type": "object"})
+
+    def test_malformed_json_below_the_cap_still_climbs_the_ladder(self):
+        """Not truncated, just unparseable - the case the ladder exists for."""
+        provider = _provider(num_predict=8192)
+        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+            mock_urlopen.side_effect = [
+                _ok_response({"response": "not json", "done_reason": "stop", "eval_count": 12}),
+                _ok_response({"response": '{"ok": 1}', "done_reason": "stop", "eval_count": 12}),
+            ]
+            assert provider.generate_structured("p", schema={"type": "object"}) == {"ok": 1}
+
+        assert mock_urlopen.call_count == 2

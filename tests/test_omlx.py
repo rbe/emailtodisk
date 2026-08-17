@@ -225,3 +225,29 @@ def test_a_rejected_template_kwarg_does_not_read_as_a_rejected_schema():
     assert "chat_template_kwargs" not in retried
     assert retried["response_format"]["type"] == "json_schema", "the schema was kept"
     assert provider._send_template_kwargs is False, "the session must stop asking"
+
+
+def test_complete_json_at_the_cap_is_kept():
+    """Same as the Ollama provider: a truncation that did not corrupt the
+    answer is not a failure. 8192 tokens, 1277 characters, 37 minutes."""
+    provider = _provider(num_predict=8192)
+    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+        urlopen.return_value = _ok(
+            {"choices": [{"message": {"content": '{"gist": "ok"}'},
+                          "finish_reason": "length"}],
+             "usage": {"completion_tokens": 8192}}
+        )
+        assert provider.generate_structured("p", schema={"type": "object"}) == {"gist": "ok"}
+    assert urlopen.call_count == 1
+
+
+def test_incomplete_json_at_the_cap_still_refuses_on_omlx():
+    provider = _provider(num_predict=8192)
+    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+        urlopen.return_value = _ok(
+            {"choices": [{"message": {"content": '{"gist": "o'},
+                          "finish_reason": "length"}],
+             "usage": {"completion_tokens": 8192}}
+        )
+        with pytest.raises(ResponseTruncated):
+            provider.generate_structured("p", schema={"type": "object"})
