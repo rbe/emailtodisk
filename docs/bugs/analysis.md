@@ -14,6 +14,27 @@ renumbered here; within a status/severity group they appear in numeric order.
 
 ### Medium
 
+#### 46. `--redo-changed-prompt` cannot see a JSON-schema change
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/analysis/prompts.py` (`prompt_id`), `analysis/pipeline.py` (`_prompt_changed_since_analysis`)
+
+`prompt_hash` is a digest of the *rendered system prompt*, which captures the template, the kind
+vocabulary and the capacity limits — all three are substituted into it. It does **not** cover
+`EXTRACTION_JSON_SCHEMA`.
+
+So a schema change that does not touch the vocabulary — adding a field, changing a `maxItems`,
+loosening a `required` — leaves `prompt_hash` identical, and `--redo-changed-prompt` offers to redo
+nothing. `SCHEMA_VERSION` exists but governs *migration* of stored files, not re-analysis. The
+model was asked a different question and no staleness axis can tell.
+
+[Feature 7](../features/07-externalise-prompts-and-templates.md) specified a fingerprint covering
+"the template before substitution, the variable names, **and the JSON schema**", and the
+implementation covers the first two. Found by auditing that page against what shipped, not by a
+run.
+
+**Fix:** fold a digest of `EXTRACTION_JSON_SCHEMA` into `prompt_id`. The cost is one forced re-run
+when it lands, which is what every prompt edit already costs.
+
 #### 42. The catch-all moved again: `deadline` now absorbs `request` and `payment`
 
 **Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/prompts/structured_system.md` (rule 2), `analysis/schema.py` (`EVENT_KIND_DEFINITIONS`)
@@ -74,15 +95,31 @@ Current state, at temperature 0, with the reordered definition:
 | fixture | status |
 |---|---|
 | invoice classified `payment` | **fixed** |
-| `950,00 CHF` extracted at all | **open** - the record is dropped, not misclassified |
+| `950,00 CHF` extracted at all | **fixed** - it was thinking, not the grammar; see below |
 | "bitte senden Sie mir … bis zum 12.02." → `request` | open, and the expectation may be the thing that is wrong |
 | power cut → `other` rather than `statement` | open, and `statement`'s definition already excludes narration |
 
-The dropped CHF record is now the serious one. The unconstrained `--explain` trace produced three
-events for that message, including the CHF charge with `amount: 950.00, currency: CHF`; the
-grammar-constrained run produces one. Whatever is losing it sits between the reasoning and the
-constrained emission, and no verification check can catch it - a record that was never emitted has
-nothing to verify against.
+**The dropped record was diagnosed wrongly here for a day, and the correction is the useful part.**
+This entry previously said the loss sat "between the reasoning and the constrained emission",
+reasoning that the `--explain` trace runs unconstrained and the production run does not. But the
+trace differs from production in **two** ways - grammar *and* thinking - and only one was ever
+varied. Holding the grammar constant on the same message:
+
+```
+grammar ON, think OFF (production)   302 tokens   1 event
+grammar ON, think ON                 444 tokens   3 events
+```
+
+Nothing was lost between reasoning and emission; the reasoning simply did not happen. Without
+deliberation the model reads the first sentence, emits one event and stops. `llm.enable_thinking`
+(`aaa4175`) makes it switchable, and the setting that caused it - `enable_thinking: false` - had
+been added in the same week, correctly, back when oMLX accepted a schema without applying it. It
+became expensive the moment xgrammar was repaired, was noted at the time as "belt-and-braces", and
+was not re-tested.
+
+Two lessons, and the second is the one that generalises: a comparison with two variables changed
+answers nothing, and a fix that is correct under one condition needs re-testing when that
+condition changes.
 
 Reproduce with `uv run pytest -m extraction_facts --run-model -q`. Do not read this as an argument
 for reverting the prompt: the same run shows `tempting_other` passing, i.e. four meetings named

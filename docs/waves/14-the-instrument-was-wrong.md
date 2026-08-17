@@ -182,6 +182,27 @@ including the half that is not an API question: `analysis.json` records `model` 
 but not **where the inference happened**, and the question asked afterwards is not "which model
 wrote this" but "which of my correspondence left this machine".
 
+## Afterwards
+
+Three commits landed after this episode was first written up, and they belong to it.
+
+`control` grew to cover every long stage — `convert`, `export` and `translate`, not just
+`summarize` (`847f697`). Doing `convert` forced two changes worth knowing: the wait needed a lock,
+so four workers announce one pause rather than four, and the memory caveat had to become
+stage-specific, because "the model stays loaded" is true of `summarize` and false of `convert`,
+which runs OCR and genuinely does return the whole machine.
+
+`control --unload` released the weights (`d017dbe`), which is what "I need computing power for
+other things" usually means. Measured on oMLX: `loaded=2 mem=6.25GB` before, `loaded=1 mem=0.00GB`
+after. The endpoint was found by reading the server's own `openapi.json` rather than guessing —
+which also produced `/v1/models/status`, and so produced the measurement.
+
+And a documentation audit found the tracker still carrying **a diagnosis this episode disproved**:
+[bug 42](../bugs/analysis.md) said the dropped record was lost "between the reasoning and the
+constrained emission" long after that had been shown to be thinking, not the grammar. Corrected,
+and worth noting as its own instance of the pattern above — the write-up was an instrument too, and
+it was wrong.
+
 ## What was deliberately not done
 
 - **No daemon**, for `control`. A file carries one bit; a daemon carries a lifecycle.

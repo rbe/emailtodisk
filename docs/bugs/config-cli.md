@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 4 · **Total: 4**
+**In this file:** Fixed: 6 · **Total: 6**
 
 ---
 
@@ -99,3 +99,42 @@ EMAIL_TO_DISK_LLM_ALLOW_REMOTE='disabled'   -> allow_remote = True   (as audited
 Current source (`settings.py:441`) uses `_parse_bool_env(raw, *, safe_default)` — an allow-list that
 falls back to the safe value for that flag on anything unrecognised — at all three call sites
 (`:476`, `:493`, `:516`).
+
+---
+
+#### 44. A configured setting could do nothing, silently, depending on the provider
+
+**Severity:** Medium (was) · **Status:** Fixed · **Location:** `src/email_to_disk/llm/base.py` (`unsupported_settings`), `analysis/pipeline.py`, `budget.py`
+
+`llm.enable_thinking` was measured to triple recall on oMLX and is actively harmful on Ollama,
+where deliberation goes to a field the provider does not read and the answer comes back empty
+([bug 40](llm.md)). It was never wired into the Ollama provider at all, so setting it there did
+nothing and said nothing.
+
+A knob meaning *much better*, *actively harmful* and *no effect* depending on a provider the user
+did not change is worse than no knob. Providers now declare `constrained_decoding` and
+`thinking_channel`; `summarize` prints anything the configured provider will ignore before the
+first model call, and `budget` prints the backend's capabilities beside the numbers that depend on
+them.
+
+Two related CLI faults were found and fixed in the same area, both of the same shape — something
+configured that quietly did not exist. `cli.py` carried **two** `COMMANDS` registries, the second
+shadowing the first, so a command added to the wrong one simply was not there; and the `--dir`/`-v`
+allow-list was a hand-maintained tuple, so `dedupe` shipped without `--dir` exactly as
+`convert --only` once shipped unwired. The registry is now single and the flags are derived by
+exclusion, both with tests. The first version of `dedupe` passed all 835 unit tests while failing
+on every real invocation, which is why it was also run end to end.
+
+#### 45. An interrupted run left the timeline describing the previous run
+
+**Severity:** Medium (was) · **Status:** Fixed · **Location:** `src/email_to_disk/analysis/pipeline.py` (`_install_interrupt_handler`)
+
+`MASTER_TIMELINE.md` is written once, after the loop. A `Ctrl-C` aborted mid-loop, so the write
+never happened and the file on disk still described the run *before* the one just interrupted —
+silently, and looking entirely current.
+
+The analyses themselves were never at risk: each `analysis.json` is written as it is produced. Only
+the summary artifact was, which is the harder kind to notice. The first `Ctrl-C` now stops after the
+current message and writes the timeline; a second is immediate. Found while building
+[feature 28](../features/28-pausing-a-long-run.md), on an archive that had been interrupted often
+enough that it had almost certainly already happened.

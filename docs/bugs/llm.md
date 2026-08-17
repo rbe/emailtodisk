@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Partially fixed: 1 · Fixed: 5 · Closed by decision: 1 · **Total: 7**
+**In this file:** Partially fixed: 1 · Fixed: 7 · Closed by decision: 1 · **Total: 9**
 
 ---
 
@@ -122,6 +122,28 @@ error above.
 Two lessons, both about the same blind spot: we read one field of the response and assumed it held
 everything, and the ladder was silent, so three generations per message left no trace in our own
 output. `generate_structured` now prints why it climbs.
+
+### High
+
+#### 43. The truncation guard discarded complete answers
+
+**Severity:** High (was) · **Status:** Fixed · **Location:** `src/email_to_disk/llm/ollama.py`, `omlx.py` (`_parsed_or_refuse`)
+
+A message failed after 2257 seconds with "8192 tokens ... 1277 characters of partial JSON". Those
+numbers do not describe truncated JSON: 1277 characters from 8192 tokens is 6.4 tokens per
+character, against the ~0.3 that JSON costs. The model closed its object and then padded to the
+cap, and `_post` strips that padding — so the text was **complete and parseable**, and the guard
+threw it away because `eval_count` said the budget had run out.
+
+The guard exists to stop the fallback ladder being climbed for a reason no retry can fix. Ordering
+it before the parse made it discard a finished answer instead, at 37 minutes a time, on precisely
+the long messages that are most expensive to redo. `_parsed_or_refuse` now parses first; only when
+that fails does truncation decide between refusing and climbing. The three cases that mattered
+before are unchanged and each has a test.
+
+Introduced by the fix for [bug 40](#), which is the point worth carrying: a guard added against one
+failure became a new way to lose work, and the arithmetic in its own error message was what
+revealed it.
 
 ### High
 

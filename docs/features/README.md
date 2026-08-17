@@ -36,7 +36,12 @@ the shape: they were never proposed separately, so their pages were written afte
 | [27. `budget`](27-budget-do-the-numbers-agree.md) | `c84ebfc`, `228182f` | Five numbers govern whether a run completes and all five were chosen in isolation: the schema permitted ~4330-token responses against a 4096 cap, so truncation was a *design outcome*. Measures rather than assumes, and flags a reading taken while another run held the server. |
 | [28. `control`](28-pausing-a-long-run.md) | `128a3a8` | Pause and resume from another terminal. A file, not the daemon that was asked for — this needs one bit of state, and a daemon carries a lifecycle for the same bit. Says the thing most likely to disappoint: pausing frees the GPU, not its memory. |
 
-Two more moved without being built. [Feature 2](02-sidecar-provenance-tracking.md) is **partly
+Two more are **partly delivered**. [Feature 7](07-externalise-prompts-and-templates.md) got its
+prompt half from [21](21-prompts-as-files.md) — files, `string.Template`, a prompt hash, an
+override directory — while its output-template half is untouched. Its page records one divergence
+that is a real gap rather than a preference: the fingerprint it specified covers the JSON schema,
+and what shipped does not, so a schema change no `--redo-` flag can see.
+[Feature 2](02-sidecar-provenance-tracking.md) is **partly
 delivered**: the translator now records provenance in front matter for files it writes, which is
 the narrow first slice of it, while extraction still writes sidecars with no record of why they
 exist — so the idea remains open where it always mattered most.
@@ -92,7 +97,7 @@ another: it is the capability the threading-header capture unlocks, written up s
 before: it is 17's absence section, restricted to what 18's edges make deterministic, and it is a
 page because it made decisions of its own.
 
-7. [Externalise prompts and output templates](07-externalise-prompts-and-templates.md) — prompts
+7. **[PARTLY DELIVERED]** [Externalise prompts and output templates](07-externalise-prompts-and-templates.md) — prompts
    and the Markdown artifacts as editable files under `config/`, resolved with `string.Template`
    rather than a template engine. Carries two requirements that are easy to miss: a prompt hash
    on `analysis.json`, and escaping built into the template layer so
