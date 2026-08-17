@@ -578,6 +578,17 @@ class MailboxStorage:
         candidate = self.base_path / relative_dir
         return candidate.is_dir() and any(candidate.iterdir())
 
+    def existing_email_dir(self, relative_dir: str) -> Path | None:
+        """The folder a message was exported into last time, if it is still there.
+
+        Used to re-export a message *into its own folder* rather than deriving
+        a fresh name. The derived name embeds a timestamp, and a message with
+        no Date header has one synthesised from the clock, so re-deriving gives
+        the same message a second folder every minute (bug 7).
+        """
+        candidate = self.base_path / relative_dir
+        return candidate if candidate.is_dir() else None
+
     def create_email_dir(
             self, msg_date: datetime, subject: str, msg_id_str: str
     ) -> Path:

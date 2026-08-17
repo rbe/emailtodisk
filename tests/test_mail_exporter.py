@@ -7,6 +7,7 @@ SEARCH/FETCH instead of the UID variants.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import datetime
 from email.message import EmailMessage
 import imaplib
@@ -15,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk import mail_exporter
+from email_to_disk import email_tools, mail_exporter
 from email_to_disk.mail_exporter import (
     ThreadingHeaders,
     backfill_threading_headers,
@@ -1147,3 +1148,137 @@ def test_malformed_message_id_normalises_the_same_under_either_policy(tmp_path):
 
     assert parse_message_id("<abc��@example.invalid>") == "abc@example.invalid"
     assert parse_message_id("<abc@example.invalid>") == "abc@example.invalid"
+
+
+# --------------------------------------------------------------------------
+# Re-export reuses the recorded folder (bug 7)
+# --------------------------------------------------------------------------
+
+
+@contextmanager
+def clock_at(moment: datetime):
+    """Pin the timestamp a Date-less message gets synthesised from.
+
+    The folder name has minute resolution, so two exports in the same minute
+    collide harmlessly - which is exactly why this went unnoticed. Every test
+    below has to place its runs in different minutes to say anything.
+    """
+    real = email_tools.datetime
+
+    class Frozen(real):
+        @classmethod
+        def now(cls, tz=None):
+            return moment
+
+    email_tools.datetime = Frozen
+    try:
+        yield
+    finally:
+        email_tools.datetime = real
+
+
+def dateless_message(subject: str = "Kein Datum", body: str = "No Date header here.") -> bytes:
+    """A message with no Date header, so its folder timestamp is invented."""
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = "sender@example.invalid"
+    msg.set_content(body)
+    return msg.as_bytes()
+
+
+def test_a_dateless_message_reexported_does_not_get_a_second_folder(tmp_path, fake_imap):
+    """Bug 7. --full re-derives the folder name, and a synthesised timestamp
+    makes it a different name every minute - so the same message ends up in two
+    folders, and every later stage reads it as two messages."""
+    fake_imap.messages = {7: dateless_message()}
+    settings = make_settings(tmp_path)
+    with clock_at(datetime(2026, 8, 9, 18, 27)):
+        export_emails(settings)
+    first = exported_dirs(settings.output_dir)
+    assert len(first) == 1
+
+    with clock_at(datetime(2026, 8, 9, 18, 45)):
+        export_emails(make_settings(tmp_path, force=True))
+
+    after = exported_dirs(settings.output_dir)
+    assert [p.name for p in after] == [p.name for p in first], "one message, two folders"
+
+
+def test_the_reexported_body_lands_in_the_reused_folder(tmp_path, fake_imap):
+    """Reuse must not mean 'skip': --full exists to overwrite what is on disk."""
+    fake_imap.messages = {7: dateless_message()}
+    settings = make_settings(tmp_path)
+    with clock_at(datetime(2026, 8, 9, 18, 27)):
+        export_emails(settings)
+
+    FakeIMAPConfig.messages = {7: dateless_message(body="REEXPORTED")}
+    with clock_at(datetime(2026, 8, 9, 18, 45)):
+        export_emails(make_settings(tmp_path, force=True))
+
+    folders = exported_dirs(settings.output_dir)
+    assert len(folders) == 1
+    assert b"REEXPORTED" in (folders[0] / "email.eml").read_bytes()
+
+
+def test_the_recorded_synthesised_date_is_kept_rather_than_reinvented(tmp_path, fake_imap):
+    """The folder name and export_metadata.json must not disagree about when
+    the message is filed - a later stage reads the metadata, a human reads the
+    name."""
+    fake_imap.messages = {7: dateless_message()}
+    settings = make_settings(tmp_path)
+    with clock_at(datetime(2026, 8, 9, 18, 27)):
+        export_emails(settings)
+
+    with clock_at(datetime(2026, 8, 9, 18, 45)):
+        export_emails(make_settings(tmp_path, force=True))
+
+    folder = exported_dirs(settings.output_dir)[0]
+    metadata = json.loads((folder / "export_metadata.json").read_text())
+    assert metadata["date"].startswith("2026-08-09T18:27")
+    assert metadata["date_synthesised"] is True
+    assert "2026-08-09_1827" in folder.name
+
+
+def test_a_uidvalidity_change_still_gets_fresh_folders(tmp_path, fake_imap):
+    """The one case where reuse would be wrong: those UIDs no longer identify
+    those messages, and the old folders have been moved aside."""
+    fake_imap.messages = {7: dateless_message()}
+    settings = make_settings(tmp_path)
+    with clock_at(datetime(2026, 8, 9, 18, 27)):
+        export_emails(settings)
+
+    fake_imap.uidvalidity = 9001
+    with clock_at(datetime(2026, 8, 9, 18, 45)):
+        export_emails(settings)
+
+    live = exported_dirs(settings.output_dir)
+    visible = [p for p in live if not any(part.startswith(".") for part in p.parts)]
+    assert len(visible) == 1
+    assert "1845" in visible[0].name, "a superseded folder must not be written into"
+
+
+def test_a_folder_the_user_deleted_is_recreated_rather_than_skipped(tmp_path, fake_imap):
+    import shutil
+
+    fake_imap.messages = {7: dateless_message()}
+    settings = make_settings(tmp_path)
+    with clock_at(datetime(2026, 8, 9, 18, 27)):
+        export_emails(settings)
+    shutil.rmtree(exported_dirs(settings.output_dir)[0])
+
+    with clock_at(datetime(2026, 8, 9, 18, 45)):
+        export_emails(make_settings(tmp_path, force=True))
+
+    assert len(exported_dirs(settings.output_dir)) == 1
+
+
+def test_a_message_with_a_date_header_is_unaffected(tmp_path, fake_imap):
+    """Its name was always stable; this must not change where it lands."""
+    fake_imap.messages = {10: plain_message("First")}
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+    before = exported_dirs(settings.output_dir)
+
+    export_emails(make_settings(tmp_path, force=True))
+
+    assert [p.name for p in exported_dirs(settings.output_dir)] == [p.name for p in before]

@@ -693,6 +693,25 @@ def write_export_metadata(
     )
 
 
+def recorded_synthesised_date(email_dir: Path | None) -> datetime | None:
+    """The invented timestamp a previous export of this message settled on.
+
+    Only meaningful for a message with no Date header. Reusing it keeps
+    ``export_metadata.json`` agreeing with the folder name it sits in - a later
+    stage reads the metadata and a human reads the name, and they should not
+    tell different stories about when the message is filed.
+    """
+    if email_dir is None:
+        return None
+    metadata = MailboxStorage.load_export_metadata(email_dir)
+    if not metadata or not metadata.get("date_synthesised"):
+        return None
+    try:
+        return EmailTools.normalize_datetime(datetime.fromisoformat(str(metadata["date"])))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def process_single_email(
     mail: imaplib.IMAP4,
     uid: int,
@@ -700,27 +719,36 @@ def process_single_email(
     folder: str = "",
     uidvalidity: int | None = None,
     date_default: datetime | None = None,
+    reuse_dir: str | None = None,
 ) -> Path | None:
-    """Fetch, parse, and write one message. Returns its folder, or None on failure."""
+    """Fetch, parse, and write one message. Returns its folder, or None on failure.
+
+    ``reuse_dir`` is the folder a previous export of this UID wrote into. When
+    it is still on disk the message is written back into it instead of into a
+    freshly derived name - see ``export_emails`` for why (bug 7).
+    """
     raw_email = fetch_raw_email_bytes(mail, uid)
     if not raw_email:
         print(f"Skipping UID {uid}: server returned an empty payload.")
         return None
 
     msg = email.message_from_bytes(raw_email, policy=MESSAGE_POLICY)
+    reused = storage.existing_email_dir(reuse_dir) if reuse_dir else None
 
     header_date = EmailTools.parse_header_date(msg)
     date_synthesised = header_date is None
     msg_date = (
         header_date
         if header_date is not None
-        else EmailTools.parse_email_date(msg, default=date_default)
+        else EmailTools.parse_email_date(
+            msg, default=date_default or recorded_synthesised_date(reused)
+        )
     )
     subject = EmailTools.decode_header_str(
         msg.get("Subject"), default=EmailTools.MISSING_SUBJECT
     )
 
-    email_dir = storage.create_email_dir(msg_date, subject, str(uid))
+    email_dir = reused or storage.create_email_dir(msg_date, subject, str(uid))
     (email_dir / "email.eml").write_bytes(raw_email)
 
     result = extract_body_and_attachments(msg, email_dir)
@@ -810,12 +838,30 @@ def export_emails(settings: PipelineSettings) -> None:
     if settings.force:
         print("Full re-export requested (--full/--force): ignoring stored export state.")
 
+    superseding = not reusable and uidvalidity_changed(state, server, folder, uidvalidity)
+
+    # A folder name embeds a timestamp, and a message with no Date header has
+    # one synthesised from the clock - so re-deriving the name for a UID
+    # already on disk puts the same message in a second folder, which every
+    # later stage then reads as two messages (bug 7). The recorded names are
+    # kept across the --force reset below and written back into.
+    #
+    # Not kept when those folders were just moved aside, or when the state
+    # describes a different mailbox: a UIDVALIDITY change means these UIDs no
+    # longer identify those messages, which is the whole point of superseding
+    # them.
+    reusable_paths: dict[int, str] = {}
+    if not superseding and state.server == server and state.folder == folder:
+        reusable_paths = {
+            int(recorded): path for recorded, path in state.messages.items() if recorded.isdigit()
+        }
+
     if not reusable or settings.force:
         # The messages already on disk were named after UIDs that no longer
         # identify anything. Re-exporting on top of them would leave both
         # copies for the analysis stage to read, so the old one is moved aside
         # (never deleted) before the new names are issued.
-        if not reusable and uidvalidity_changed(state, server, folder, uidvalidity):
+        if superseding:
             storage.supersede_exported_dirs(
                 sorted(state.messages.values()), f"uidvalidity-{state.uidvalidity}"
             )
@@ -863,6 +909,7 @@ def export_emails(settings: PipelineSettings) -> None:
                 folder=folder,
                 uidvalidity=uidvalidity,
                 date_default=None,
+                reuse_dir=reusable_paths.get(uid),
             )
             if email_dir is None:
                 state.record_failure(uid)

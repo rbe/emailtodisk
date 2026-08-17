@@ -23,7 +23,7 @@ severity govern order, not the number.
 
 | area | file | Open | Partially fixed | Fixed | Closed | Total |
 |---|---|---|---|---|---|---|
-| Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 1 | 0 | 9 | 0 | **10** |
+| Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 0 | 0 | 10 | 0 | **10** |
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 4 | 0 | **4** |
 | Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 2 | 0 | 11 | 2 | **15** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 1 | 6 | 1 | **8** |
@@ -34,17 +34,15 @@ severity govern order, not the number.
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 0 | 3 | 0 | **3** |
+| **Open** | 0 | 0 | 2 | 0 | **2** |
 | **Partially fixed** | 0 | 1 | 0 | 0 | **1** |
-| **Fixed** | 10 | 12 | 11 | 6 | **39** |
+| **Fixed** | 10 | 12 | 12 | 6 | **40** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
 | **Total** | 10 | 13 | 17 | 6 | **46** |
 
-Three entries are Open, all Medium. [Bug 7](export.md) — a `--full` re-export of a message with
-no `Date` header creates a second folder for the same UID, because the folder name embeds a
-timestamp synthesised from `datetime.now()`. It does not lose content; it duplicates it, and the
-duplicate is analysed twice.
+Two entries are Open, both Medium, and both are about the same thing: the `kind` vocabulary has a
+catch-all that keeps moving rather than closing.
 
 [Bug 39](analysis.md) is new, and is [entry 38](analysis.md)'s sequel rather than its return: the
 vocabulary's catch-all *moved* instead of closing. `other` measures 10.3% over 222 messages

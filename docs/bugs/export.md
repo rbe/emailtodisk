@@ -6,29 +6,9 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 1 · Fixed: 9 · **Total: 10**
+**In this file:** Fixed: 10 · **Total: 10**
 
 ---
-
-## Open
-
-### Medium
-
-#### 7. `--full` re-export of a message with no `Date` header creates a second folder for the same UID
-
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/mail_exporter.py:843` (`existing = None if settings.force else state.path_for(uid)`), `:816-817` (the UIDVALIDITY-supersede branch, which this does not take)
-
-A missing `Date` header synthesises a timestamp from `datetime.now()`, which becomes part of the folder name. `--full` sets `existing = None` unconditionally for every UID, so a re-export of the same Date-less message lands in a freshly-named folder every time. The old folder stays on disk and `list_email_dirs()` still returns it, so the message is analysed twice.
-
-```
-2026-08-09_1827_Kein_Datum_7
-2026-08-09_1845_Kein_Datum_7      <- same UID 7, second folder
-state.messages: {'7': '2026-08/2026-08-09_1845_Kein_Datum_7'}
-```
-
-**Re-verified today**, reproduces identically. Worth noting explicitly: this is *not* fixed by bug 26's UIDVALIDITY-supersede mechanism — `supersede_exported_dirs` is only called from the `uidvalidity_changed(...)` branch (`mail_exporter.py:816-817`); a plain `--full` re-export with an unchanged UIDVALIDITY takes neither that branch nor any other path that moves the old folder aside. Bugs 7 and 26 were the same underlying shape (a folder name encodes something unstable) but only the UIDVALIDITY trigger got a fix.
-
-**Fix:** when re-exporting a UID already in `ExportState.messages`, reuse its recorded folder rather than deriving a fresh name — regardless of `--force`. Probe: `probe-export/p10.py`.
 
 ## Fixed
 
@@ -146,6 +126,31 @@ result: has_html_body=True body_from_html=True body_chars=129
 The real offer text (amount, validity date) now reaches `message_body.txt`; the placeholder sentence is discarded instead. Probe: `probe-export/p12.py` (adapted).
 
 ### Medium
+
+#### 7. `--full` re-export of a message with no `Date` header created a second folder for the same UID
+
+**Severity:** Medium (was) · **Status:** Fixed, verified by test
+
+A missing `Date` header synthesises a timestamp from `datetime.now()`, which becomes part of the folder name. `--full` set `existing = None` unconditionally for every UID, so a re-export of the same Date-less message landed in a freshly-named folder every time. The old folder stayed on disk and `list_email_dirs()` still returned it, so the message was analysed twice.
+
+```
+2026-08-09_1827_Kein_Datum_7
+2026-08-09_1845_Kein_Datum_7      <- same UID 7, second folder
+state.messages: {'7': '2026-08/2026-08-09_1845_Kein_Datum_7'}
+```
+
+Not fixed by bug 26's UIDVALIDITY-supersede mechanism — `supersede_exported_dirs` is only called from the `uidvalidity_changed(...)` branch; a plain `--full` re-export with an unchanged UIDVALIDITY took neither that branch nor any other path that moved the old folder aside. Bugs 7 and 26 were the same underlying shape (a folder name encodes something unstable) but only the UIDVALIDITY trigger got a fix.
+
+**Fix:** `export_emails` keeps the recorded UID → folder mapping across the `--force` state reset and passes it to `process_single_email` as `reuse_dir`; a message whose folder is still on disk is written back into it rather than into a newly derived name. This restores what `--full` already documented ("overwriting what is already on disk") — the synthesised timestamp was what defeated it.
+
+Three details decided with it:
+
+- **Reuse is by recorded path, not by re-deriving a stable name.** The date is the instability we know about; the sanitised subject is another, and bug 26 was a third. A recorded name is immune to all of them.
+- **The synthesised date is read back from the old `export_metadata.json` rather than re-invented**, so the metadata and the folder name do not tell different stories about when the message is filed. A later stage reads one and a human reads the other.
+- **Never reused after a UIDVALIDITY change or a different mailbox.** Those UIDs no longer identify those messages and their folders have just been moved aside; writing into them is precisely what superseding exists to prevent.
+
+Verified by six tests, of which the interesting two are the ones about not over-applying it: a UIDVALIDITY change still gets a fresh folder, and a folder the user deleted is recreated rather than skipped. Reproducing it at all needed a pinned clock — the folder name has minute resolution, so back-to-back runs collide harmlessly, which is why this survived so long.
+
 
 #### 8. Raw 8-bit bytes in a `filename` parameter become U+FFFD in the attachment name
 
