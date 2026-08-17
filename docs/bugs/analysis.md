@@ -54,6 +54,36 @@ dropped entirely. That is recall, not classification, and it is the more serious
 `12.480,75 EUR` came back as `amount=12480.75, currency=EUR`, which the prompt states and nothing
 had ever checked end to end.
 
+**Update, after the fix and a reproducible re-measurement.** The `payment` half is closed. A
+`--explain` trace caught the model paraphrasing that definition out loud as "payment is money
+transferred/demanded" - reading the first clause and dropping the rest, which is where "an
+invoice" and "falling due" lived. Reordering it so the concrete nouns come first (`1d2f6b7`) moved
+the failure from "missing `payment`" to "missing the second amount", i.e. the invoice is now
+classified correctly and only the dropped record remains.
+
+That re-measurement also cost a false alarm worth recording. An intermediate run showed
+`forwarded_message` regressing, which would have been an argument for reverting the fix. It was
+sampling noise: `config.json` carried `temperature: 0.1` against the project default of `0.0`,
+whose own comment says "any non-zero temperature loses that property" - the property being that a
+diff between two runs means the data or the code changed. At `temperature: 0` the fixture passes
+again and the three real failures reproduce exactly. **No measurement in this entry is meaningful
+without temperature 0**, and none taken before it was.
+
+Current state, at temperature 0, with the reordered definition:
+
+| fixture | status |
+|---|---|
+| invoice classified `payment` | **fixed** |
+| `950,00 CHF` extracted at all | **open** - the record is dropped, not misclassified |
+| "bitte senden Sie mir … bis zum 12.02." → `request` | open, and the expectation may be the thing that is wrong |
+| power cut → `other` rather than `statement` | open, and `statement`'s definition already excludes narration |
+
+The dropped CHF record is now the serious one. The unconstrained `--explain` trace produced three
+events for that message, including the CHF charge with `amount: 950.00, currency: CHF`; the
+grammar-constrained run produces one. Whatever is losing it sits between the reasoning and the
+constrained emission, and no verification check can catch it - a record that was never emitted has
+nothing to verify against.
+
 Reproduce with `uv run pytest -m extraction_facts --run-model -q`. Do not read this as an argument
 for reverting the prompt: the same run shows `tempting_other` passing, i.e. four meetings named
 things the vocabulary does not use were all classified `appointment` with no `other` in sight -
