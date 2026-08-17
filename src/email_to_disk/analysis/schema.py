@@ -175,9 +175,18 @@ EVENT_KIND_DEFINITIONS: dict[EventKind, str] = {
         "a point in time by which something must be done, or after which an "
         "option, offer or entitlement lapses"
     ),
+    # Reordered, not reworded, after a --explain trace caught the model
+    # paraphrasing this definition as "money transferred/demanded" and dropping
+    # the rest - which is exactly the part that decides the two cases it then
+    # got wrong. An invoice falling due became a `deadline`, and a charge
+    # already calculated became a `statement`, both because the model had read
+    # `payment` as meaning a payment *instruction*. The concrete nouns now come
+    # first, and the two confusions are named rather than left to inference.
     EventKind.PAYMENT: (
-        "money transferred, demanded, owed or falling due - an amount, an "
-        "invoice, a fee, a reimbursement"
+        "an invoice, a fee, a charge or an amount owed, paid or falling due - "
+        "any sum of money the text names. An invoice with a due date is a "
+        "payment, not a deadline, and a charge already calculated is still a "
+        "payment"
     ),
     EventKind.DECISION: (
         "an outcome that was settled and communicated - an approval, a refusal, "
