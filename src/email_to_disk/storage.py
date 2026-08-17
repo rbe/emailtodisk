@@ -5,6 +5,7 @@ from email.parser import BytesParser
 import email.utils
 import fnmatch
 import json
+import os
 from pathlib import Path
 
 from email_to_disk.email_tools import EmailTools
@@ -652,9 +653,30 @@ class MailboxStorage:
         return any(part.startswith(".") for part in relative.parts)
 
     def list_email_dirs(self) -> list[Path]:
-        return sorted(
-            p for p in self.base_path.rglob("*_*") if p.is_dir() and not self._is_hidden(p)
-        )
+        """Every exported message folder, without walking what is inside them.
+
+        A message folder holds attachments, converted Markdown and sidecars,
+        and none of those can contain another message - so the walk stops at
+        each match instead of descending. ``rglob("*_*")`` did descend, which
+        cost a full enumeration of the archive at the start of every stage that
+        calls this; on a synced volume that is minutes before any work begins,
+        and it also returned attachment subfolders whose names happen to carry
+        an underscore.
+
+        Still a walk rather than a fixed two-level scan: the layout is
+        ``<root>/<YYYY-MM>/<message>`` today, and finding messages should not
+        be the thing that breaks if that ever changes.
+        """
+        found: list[Path] = []
+        for dirpath, dirnames, _ in os.walk(self.base_path):
+            # Hidden directories are the superseded holding areas; skipping
+            # them here also keeps os.walk out of them entirely.
+            dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+            matched = [d for d in dirnames if "_" in d]
+            for name in matched:
+                found.append(Path(dirpath) / name)
+            dirnames[:] = [d for d in dirnames if d not in set(matched)]
+        return sorted(found)
 
     def load_email_context(
             self,

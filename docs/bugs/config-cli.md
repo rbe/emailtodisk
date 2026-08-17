@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 6 · **Total: 6**
+**In this file:** Fixed: 7 · **Total: 7**
 
 ---
 
@@ -63,6 +63,25 @@ All three now leave the pipeline running on defaults instead of aborting. Probe:
 `probe-extract/probe1_config_shape.py`.
 
 ### Medium
+
+#### 47. `budget`'s probe was never capped, and its throughput was read off the visible answer
+
+**Severity:** Medium (was) · **Status:** Fixed, verified by measurement
+
+Three faults in one preflight, found by running it: it did not complete, twice, and had to be killed.
+
+**The cap was declared and never wired.** `PROBE_TOKENS = 120` sat in `budget.py` unused; the probe called `provider.generate`, which sends `max_tokens = llm.num_predict` — 8192 here. Measured on this archive's model with `enable_thinking: true`, an unconstrained two-sentence answer cost **3202 tokens and 160 seconds**. A preflight that costs more than the messages it is planning for does not get run, and an unrun preflight checks nothing. Same family as [bug 44](llm.md): a configured value that silently does nothing.
+
+**The rate was computed from the wrong numerator.** `produced = estimate_tokens(text)` counts the *answer*; the backend charges for everything it generated. With deliberation on, 55 visible tokens over 160s reads as **0.34 tok/s** — below the `CONTENDED_TOKENS_PER_SECOND` threshold, so the report would have warned that another run was holding the server and inflated every estimate roughly fiftyfold. The machine actually decodes at ~17 tok/s.
+
+**A duration was measured with `time.time()`**, which is neither monotonic nor fine-grained; a fast call could measure as exactly zero elapsed and be reported as "could not be measured". Found because it made a test flaky.
+
+**Fix:** the probe runs under a `_capped` context manager that restores the provider's own setting afterwards; the rate comes from `last_completion_tokens`, added to the provider contract for this; `perf_counter` replaces `time.time()`.
+
+**One thing the fix deliberately does *not* do.** The probe generates freely and the run generates under a grammar, and that is the whole difference. Measured, same model, same message: unconstrained cost 3202 tokens, while under `EXTRACTION_JSON_SCHEMA` the same message cost **705 tokens with thinking on and 782 with it off** — 41.1s against 46.6s, three events extracted either way. The grammar leaves no room to deliberate in. So the probe's deliberation is reported but applied to the archive estimate only where `constrained_decoding != "grammar"`; scaling a grammar backend by it would inflate the estimate fourfold, which is the same error in the other direction.
+
+Before: killed after 7 minutes with no output, twice. After: **7.4 seconds**, `~17.2 tokens/second (120 tokens in 7.0s)`, all four checks passing.
+
 
 #### 10. `migrate_plaintext_password` crashes uncaught if writing `../config.json` fails after the Keychain write already succeeded
 

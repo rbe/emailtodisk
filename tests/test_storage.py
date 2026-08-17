@@ -784,3 +784,51 @@ def test_broken_symlink_keeps_its_own_name_not_its_missing_target(tmp_path):
 
     found = MailboxStorage(tmp_path).find_convertible_attachments({".pdf"})
     assert [p.name for p in found] == ["invoice.pdf"]
+
+
+# --------------------------------------------------------------------------
+# Listing messages must not walk what is inside them
+# --------------------------------------------------------------------------
+
+
+def test_listing_messages_does_not_descend_into_them(tmp_path):
+    """Every stage starts by listing messages. Descending into each one meant
+    enumerating every attachment first - minutes, on a synced volume, before
+    any work began."""
+    root = tmp_path / "mailbox"
+    for relative in (
+        "2026-01/2026-01-05_1200_Rechnung_11",
+        "2026-01/2026-01-06_0900_Kein_Datum_12",
+        "2026-02/2026-02-01_0800_Angebot_13",
+    ):
+        (root / relative).mkdir(parents=True)
+    deep = root / "2026-01/2026-01-05_1200_Rechnung_11/extracted_pages"
+    deep.mkdir()
+
+    listed = MailboxStorage(root).list_email_dirs()
+
+    assert len(listed) == 3
+    assert deep not in listed, "a folder inside a message is not a second message"
+
+
+def test_a_message_folder_at_the_root_is_still_found(tmp_path):
+    """The layout is <root>/<YYYY-MM>/<message> today; finding messages should
+    not be what breaks if that changes."""
+    root = tmp_path / "mailbox"
+    (root / "loose_message_99").mkdir(parents=True)
+    (root / "2026-01/2026-01-05_1200_Rechnung_11").mkdir(parents=True)
+
+    listed = {p.name for p in MailboxStorage(root).list_email_dirs()}
+
+    assert listed == {"loose_message_99", "2026-01-05_1200_Rechnung_11"}
+
+
+def test_superseded_folders_are_never_listed(tmp_path):
+    root = tmp_path / "mailbox"
+    (root / "2026-01/2026-01-05_1200_Rechnung_11").mkdir(parents=True)
+    (root / ".superseded-uidvalidity-9000/2026-01/2026-01-05_1200_Old_11").mkdir(parents=True)
+
+    listed = MailboxStorage(root).list_email_dirs()
+
+    assert len(listed) == 1
+    assert ".superseded" not in str(listed[0])

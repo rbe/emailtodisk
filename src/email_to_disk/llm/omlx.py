@@ -374,7 +374,7 @@ class OMLXProvider(BaseLLMProvider):
         choice = choices[0] if isinstance(choices[0], dict) else {}
         message = choice.get("message") or {}
         usage = data.get("usage") or {}
-        return Completion(
+        completion = Completion(
             text=(message.get("content") or "").strip(),
             # Some OpenAI-compatible servers expose a thinking model's
             # deliberation here; kept for the same reason ollama.py keeps it.
@@ -382,6 +382,8 @@ class OMLXProvider(BaseLLMProvider):
             done_reason=str(choice.get("finish_reason") or ""),
             eval_count=int(usage.get("completion_tokens") or 0),
         )
+        self.last_completion_tokens = completion.eval_count
+        return completion
 
     def _parsed_or_refuse(self, completion: Completion) -> dict:
         """Parse first; a truncation that did not corrupt the answer is not a failure.

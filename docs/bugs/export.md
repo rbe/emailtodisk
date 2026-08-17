@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 10 · **Total: 10**
+**In this file:** Fixed: 11 · **Total: 11**
 
 ---
 
@@ -126,6 +126,21 @@ result: has_html_body=True body_from_html=True body_chars=129
 The real offer text (amount, validity date) now reaches `message_body.txt`; the placeholder sentence is discarded instead. Probe: `probe-export/p12.py` (adapted).
 
 ### Medium
+
+#### 48. Listing messages walked everything inside them, at the start of every stage
+
+**Severity:** Medium (was) · **Status:** Fixed, verified by comparison against the old implementation
+
+`MailboxStorage.list_email_dirs` was `rglob("*_*")` filtered to directories. `rglob` descends unconditionally, so listing 434 message folders first enumerated every attachment, every converted Markdown file and every sidecar inside them — and `summarize`, `render`, `dedupe` and `budget` all begin by calling it.
+
+Found while investigating why `budget` never returned. It was not only `budget`: a single `os.scandir` of this archive's root blocked for **over 20 seconds** (the volume is synced, and enumeration is not free there), and a full-tree walk multiplies that by every directory in it. The pipeline was paying it four times over.
+
+A second, quieter fault came with it: a directory *inside* a message folder whose name contains an underscore was returned as a message. Every stage would then treat it as one — analysed, counted, timelined.
+
+**Fix:** `os.walk` with pruning. Hidden directories (the `.superseded-` holding areas) are dropped before descent, and a directory that matches is recorded and then pruned — a message folder cannot contain another message. Still a walk rather than a fixed two-level scan, because the layout is `<root>/<YYYY-MM>/<message>` *today* and finding messages should not be the thing that breaks if that changes.
+
+Verified by running both implementations over a synthetic tree covering all five shapes (message, message at root, month folder, attachment subfolder with an underscore, hidden superseded copy). Identical output except the attachment subfolder, which the old one returned and which was never a message.
+
 
 #### 7. `--full` re-export of a message with no `Date` header created a second folder for the same UID
 

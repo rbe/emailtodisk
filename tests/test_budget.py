@@ -14,8 +14,11 @@ from unittest.mock import patch
 import pytest
 
 from email_to_disk.budget import (
+    PROBE_TOKENS,
+    Throughput,
     build_checks,
     measure_record_sizes,
+    measure_throughput,
     report_budget,
 )
 from email_to_disk.analysis.schema import (
@@ -28,6 +31,14 @@ from email_to_disk.analysis.schema import (
 
 def _failing(checks):
     return {c.name for c in checks if not c.ok}
+
+
+def _measured(rate: float, generated: int = 120, visible: int | None = None) -> Throughput:
+    """A probe result at a given decode rate; visible defaults to all of it."""
+    visible = generated if visible is None else visible
+    return Throughput(
+        tokens_per_second=rate, generated=generated, visible=visible, seconds=generated / rate
+    )
 
 
 def test_a_schema_larger_than_the_budget_is_reported(tmp_path, settings_for):
@@ -145,7 +156,7 @@ def test_no_measure_makes_no_model_call(tmp_path, settings_for, capsys):
 def test_a_contended_measurement_is_flagged(tmp_path, settings_for, capsys):
     """3.6 tok/s was measured while a summarize run held the server. Planning a
     solo run against that number would have inflated every estimate sixfold."""
-    with patch("email_to_disk.budget.measure_throughput", return_value=3.6):
+    with patch("email_to_disk.budget.measure_throughput", return_value=_measured(3.6)):
         report_budget(settings_for(tmp_path), measure=True)
 
     out = capsys.readouterr().out
@@ -154,7 +165,7 @@ def test_a_contended_measurement_is_flagged(tmp_path, settings_for, capsys):
 
 
 def test_a_healthy_measurement_is_not_flagged(tmp_path, settings_for, capsys):
-    with patch("email_to_disk.budget.measure_throughput", return_value=17.0):
+    with patch("email_to_disk.budget.measure_throughput", return_value=_measured(17.0)):
         report_budget(settings_for(tmp_path), measure=True)
     assert "unusually low" not in capsys.readouterr().out
 
@@ -173,3 +184,108 @@ def test_the_exit_code_reports_whether_anything_is_misaligned(tmp_path, settings
         )
     assert bad == 1
     assert good == 0
+
+
+# --------------------------------------------------------------------------
+# The probe must cost less than the run it is planning
+# --------------------------------------------------------------------------
+
+
+class _Recorder:
+    """A provider stand-in that records the cap it was called under."""
+
+    num_predict = 8192
+    last_completion_tokens = 0
+    constrained_decoding = "grammar"
+
+    def __init__(self):
+        self.cap_during_call = None
+
+    def check_health(self):
+        return None
+
+    def generate(self, prompt, system_prompt=""):
+        self.cap_during_call = self.num_predict
+        self.last_completion_tokens = 120
+        return "one two three"
+
+
+def test_the_probe_is_capped_and_the_setting_is_put_back(tmp_path, settings_for):
+    """PROBE_TOKENS was declared and never wired, so the probe inherited
+    num_predict. With deliberation on that made the preflight cost minutes -
+    more than the messages it was planning for, so it would not be run."""
+    provider = _Recorder()
+    with patch("email_to_disk.budget.create_provider", return_value=provider):
+        measure_throughput(settings_for(tmp_path, **{"llm.num_predict": 8192}))
+
+    assert provider.cap_during_call == PROBE_TOKENS
+    assert provider.num_predict == 8192, "the provider's own setting must survive the probe"
+
+
+def test_the_rate_comes_from_generated_tokens_not_the_visible_answer(tmp_path, settings_for):
+    """With deliberation on, an answer of a few tokens can cost thousands.
+    Dividing the visible ones by the elapsed time reports a fast machine as a
+    contended one, and every estimate below is scaled from this number."""
+    provider = _Recorder()
+
+    def deliberate(prompt, system_prompt=""):
+        provider.last_completion_tokens = 3202
+        return "Due dates exist so payment has a deadline."
+
+    provider.generate = deliberate
+    with patch("email_to_disk.budget.create_provider", return_value=provider):
+        measured = measure_throughput(settings_for(tmp_path))
+
+    assert measured.generated == 3202
+    assert measured.hidden > 3000, "the deliberation is what the answer does not show"
+    naive = measured.visible / measured.seconds
+    assert measured.tokens_per_second == pytest.approx(measured.generated / measured.seconds)
+    assert measured.tokens_per_second > 100 * naive, "reading the answer alone understates it"
+
+
+def test_a_grammar_backend_is_not_charged_for_the_probes_deliberation(
+    tmp_path, settings_for, capsys
+):
+    """Measured: unconstrained, one short answer cost 3202 tokens; the same
+    message under the extraction schema cost 705 with thinking on and 782 with
+    it off. The grammar leaves no room to deliberate, so applying the probe's
+    overhead to the archive estimate would inflate it fourfold."""
+    (tmp_path / "2026-01-01_msg_1").mkdir(parents=True)
+    settings = settings_for(tmp_path, **{"llm.provider": "ollama"})
+    with patch(
+        "email_to_disk.budget.measure_throughput",
+        return_value=_measured(17.0, generated=1000, visible=100),
+    ):
+        report_budget(settings, measure=True)
+
+    out = capsys.readouterr().out
+    assert "leaves no room for it" in out
+    assert "includes deliberation" not in out
+
+
+def test_the_archive_scan_is_bounded_and_shallow(tmp_path, settings_for):
+    """Reading every analysis in the archive is what made this unusable: the
+    scan globbed ** and enumerated every attachment, before printing a line."""
+    from email_to_disk.budget import MAX_SAMPLED_ANALYSES, _analysis_paths
+
+    root = tmp_path / "mailbox"
+    for i in range(3):
+        message = root / "2026-01" / f"2026-01-0{i + 1}_1200_Msg_{i}"
+        message.mkdir(parents=True)
+        (message / "analysis.json").write_text(
+            json.dumps({"events": [{"description": "x" * 40}], "action_items": []}),
+            encoding="utf-8",
+        )
+        # Attachments live below the message and must never be enumerated.
+        deep = message / "attachments"
+        deep.mkdir()
+        (deep / "analysis.json").write_text("{}", encoding="utf-8")
+
+    found = list(_analysis_paths(root))
+
+    assert len(found) == 3
+    assert all(p.count("attachments") == 0 for p in found)
+    assert MAX_SAMPLED_ANALYSES > 0
+
+    events, actions, sample = measure_record_sizes(root)
+    assert sample == 3, "three events, no action items"

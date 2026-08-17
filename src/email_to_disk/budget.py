@@ -25,10 +25,10 @@ the fallback, not the basis.
 
 from __future__ import annotations
 
-import glob
 import json
 import os
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from email_to_disk.analysis.analyzers.structured import system_prompt_for
@@ -65,6 +65,42 @@ class Check:
     remedy: str = ""
 
 
+#: Analyses read before the median is called good enough. A median does not
+#: need the whole archive, and reading the whole archive is what made this
+#: unusable: measured on a synced volume, one directory listing blocked for
+#: over 20 seconds, so a preflight that enumerates every attachment never
+#: finishes. Reported in the output, so the sample size is never implied.
+MAX_SAMPLED_ANALYSES = 250
+
+
+def _analysis_paths(output_dir) -> "Iterator[str]":
+    """Stored analyses, without descending into message folders.
+
+    ``export`` writes ``<root>/<YYYY-MM>/<message>/analysis.json``, so the file
+    is always exactly two levels down and every level below it is attachments.
+    Globbing ``**`` enumerated all of them - thousands of files, to read a few
+    hundred - and did it before printing a single line.
+
+    Tolerant of a tree that does not match: anything unreadable is skipped, and
+    finding nothing leaves the caller on the schema's constants, which it
+    already reports as such.
+    """
+    root = str(output_dir)
+    try:
+        months = sorted(e.path for e in os.scandir(root) if e.is_dir() and e.name[0] != ".")
+    except OSError:
+        return
+    for month in months:
+        try:
+            entries = sorted(e.path for e in os.scandir(month) if e.is_dir() and e.name[0] != ".")
+        except OSError:
+            continue
+        for message_dir in entries:
+            candidate = os.path.join(message_dir, "analysis.json")
+            if os.path.isfile(candidate):
+                yield candidate
+
+
 def measure_record_sizes(output_dir) -> tuple[int, int, int]:
     """``(event_tokens, action_tokens, sample_size)`` from stored analyses.
 
@@ -74,14 +110,15 @@ def measure_record_sizes(output_dir) -> tuple[int, int, int]:
     """
     events: list[int] = []
     actions: list[int] = []
-    pattern = os.path.join(str(output_dir), "**", "analysis.json")
-    for path in glob.glob(pattern, recursive=True):
-        if os.sep + "." in path:  # skip .superseded- and friends
-            continue
+    read = 0
+    for path in _analysis_paths(output_dir):
+        if read >= MAX_SAMPLED_ANALYSES:
+            break
         try:
             data = json.loads(open(path, encoding="utf-8").read())
         except (OSError, json.JSONDecodeError):
             continue
+        read += 1
         for record in data.get("events", []):
             events.append(estimate_tokens(json.dumps(record, ensure_ascii=False)))
         for record in data.get("action_items", []):
@@ -100,13 +137,69 @@ def measure_record_sizes(output_dir) -> tuple[int, int, int]:
     )
 
 
-def measure_throughput(settings: PipelineSettings) -> float | None:
-    """Tokens per second, from one short generation. None if it could not run.
+@dataclass(frozen=True)
+class Throughput:
+    """One timed probe: how fast tokens arrive, and how many were never shown.
+
+    ``generated`` is what the backend charged for; ``visible`` is what came
+    back as an answer. With deliberation enabled the two diverge sharply, and
+    the gap is wall clock the run pays for every message - so it is measured
+    here rather than assumed away.
+    """
+
+    tokens_per_second: float
+    generated: int
+    visible: int
+    seconds: float
+
+    @property
+    def hidden(self) -> int:
+        """Tokens generated that never reached the answer."""
+        return max(0, self.generated - self.visible)
+
+    @property
+    def hidden_share(self) -> float:
+        return self.hidden / self.generated if self.generated else 0.0
+
+
+class _capped:
+    """Cap a provider's output for a probe, then put its setting back.
+
+    The probe exists to be *timed*, not read, and it inherits
+    ``llm.num_predict`` - 8192 here. With deliberation on that is not a short
+    generation: measured on this archive's model, a two-sentence answer cost
+    3202 tokens and 160 seconds. A preflight that costs more than the messages
+    it is planning for will not be run, and an unrun preflight checks nothing.
+    """
+
+    def __init__(self, provider: BaseLLMProvider, max_tokens: int):
+        self.provider = provider
+        self.max_tokens = max_tokens
+        self.original = getattr(provider, "num_predict", 0)
+
+    def __enter__(self) -> BaseLLMProvider:
+        if self.original:
+            self.provider.num_predict = min(self.original, self.max_tokens)
+        else:
+            self.provider.num_predict = self.max_tokens
+        return self.provider
+
+    def __exit__(self, *exc) -> None:
+        self.provider.num_predict = self.original
+
+
+def measure_throughput(settings: PipelineSettings) -> Throughput | None:
+    """Decode rate from one short, capped generation. None if it could not run.
 
     Measured rather than assumed because this is the number that differs
     between an 8-bit and a 4-bit model, between one machine and another, and
     between a cold and a warm model - which is the whole reason the other
     numbers cannot be chosen once and written down.
+
+    The rate is taken from the tokens the backend says it produced, not from
+    the length of the answer. Those were the same thing until deliberation was
+    enabled; now an answer of 55 tokens can cost 3202, and dividing the visible
+    ones by the elapsed time reports a fast machine as a contended one.
     """
     provider = create_provider(settings.llm)
     try:
@@ -118,16 +211,30 @@ def measure_throughput(settings: PipelineSettings) -> float | None:
         "Count slowly from one to sixty in English words, one per line, "
         "and stop when you reach sixty."
     )
-    started = time.time()
-    try:
-        text = provider.generate(prompt, system_prompt="Answer directly.")
-    except Exception:
-        return None
-    elapsed = time.time() - started
+    provider.last_completion_tokens = 0
+    with _capped(provider, PROBE_TOKENS):
+        # perf_counter, not time(): this is a duration, and time() is both
+        # non-monotonic and coarse enough that a fast call can measure as zero
+        # elapsed - which this function then reports as "could not measure".
+        started = time.perf_counter()
+        try:
+            text = provider.generate(prompt, system_prompt="Answer directly.")
+        except Exception:
+            return None
+        elapsed = time.perf_counter() - started
+
     if elapsed <= 0:
         return None
-    produced = estimate_tokens(text)
-    return produced / elapsed if produced else None
+    visible = estimate_tokens(text)
+    generated = provider.last_completion_tokens or visible
+    if not generated:
+        return None
+    return Throughput(
+        tokens_per_second=generated / elapsed,
+        generated=generated,
+        visible=visible,
+        seconds=elapsed,
+    )
 
 
 def build_checks(
@@ -220,7 +327,6 @@ def _round_up(tokens: int) -> int:
 
 def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
     """Print the capacity report. Returns an exit code: 1 if any check failed."""
-    event_tokens, action_tokens, sample = measure_record_sizes(settings.output_dir)
     prompt_tokens = estimate_tokens(system_prompt_for(settings))
 
     provider_cls = PROVIDER_REGISTRY.get(settings.llm.provider, BaseLLMProvider)
@@ -230,19 +336,44 @@ def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
         f"thinking channel: {provider_cls.thinking_channel}"
     )
     print(f"Context     num_ctx {settings.llm.num_ctx}, system prompt {prompt_tokens} tokens")
-    print(f"Generation  num_predict {settings.llm.num_predict}, timeout {settings.llm.timeout}s")
+    print(f"Generation  num_predict {settings.llm.num_predict}, timeout {settings.llm.timeout}s", flush=True)
+
+    # Everything above is configuration and costs nothing. The archive scan is
+    # the first thing that touches the disk, and on a synced volume that can
+    # take a while - so the settings are on screen before it starts rather than
+    # after, and the reader knows what is being waited for.
+    event_tokens, action_tokens, sample = measure_record_sizes(settings.output_dir)
     source = f"measured from {sample} stored records" if sample else "schema defaults, no archive to measure"
     print(f"Records     event ~{event_tokens} tokens, action item ~{action_tokens} ({source})")
 
     for note in provider_cls.unsupported_settings(settings.llm):
         print(f"\n⚠️  {note}")
 
+    throughput = None
     tokens_per_second = None
     if measure:
-        print("\nMeasuring throughput with one short generation...", flush=True)
-        tokens_per_second = measure_throughput(settings)
-        if tokens_per_second:
-            print(f"Throughput  ~{tokens_per_second:.1f} tokens/second")
+        print(
+            f"\nMeasuring throughput with one short generation "
+            f"(capped at {PROBE_TOKENS} tokens)...",
+            flush=True,
+        )
+        throughput = measure_throughput(settings)
+        if throughput:
+            tokens_per_second = throughput.tokens_per_second
+            print(
+                f"Throughput  ~{tokens_per_second:.1f} tokens/second "
+                f"({throughput.generated} tokens in {throughput.seconds:.1f}s)"
+            )
+            if throughput.hidden_share > 0.25:
+                # Free-form generation deliberates; generation under a grammar
+                # does not. Said here because the number below is a decode rate
+                # either way, and a reader who saw only "120 tokens, 7s" would
+                # not know the answer was empty.
+                print(
+                    f"            {throughput.hidden} of those "
+                    f"({throughput.hidden_share:.0%}) never reached the answer - "
+                    f"this probe is unconstrained, so the model deliberates in it"
+                )
             if tokens_per_second < CONTENDED_TOKENS_PER_SECOND:
                 print(
                     "            ⚠️  unusually low - another run is probably holding the\n"
@@ -272,28 +403,62 @@ def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
             if check.remedy:
                 print(f"    {check.remedy}")
 
-    if tokens_per_second:
-        _print_estimate(settings, tokens_per_second, needed)
+    if throughput:
+        _print_estimate(settings, throughput, needed)
 
     return 1 if failed else 0
 
 
-def _print_estimate(settings: PipelineSettings, tokens_per_second: float, needed: int) -> None:
+#: A typical answer, in tokens, before any deliberation is added to it.
+TYPICAL_ANSWER_TOKENS = 600
+
+
+def _print_estimate(settings: PipelineSettings, throughput: Throughput, needed: int) -> None:
     """Wall clock for the archive, from the sizes actually seen in it.
 
     Deliberately bracketed rather than given as one number. Response length is
     the thing that varies most between messages, and a single figure would be
     read as a promise.
+
+    The bracket is scaled by the deliberation measured above, because that is
+    generated at the same rate and charged the same way - an estimate built
+    from the answer alone silently drops the larger half of the work whenever
+    ``llm.enable_thinking`` is on.
     """
     from email_to_disk.storage import MailboxStorage
 
     count = len(MailboxStorage(settings.output_dir).list_email_dirs())
     if not count:
         return
-    typical = 600 / tokens_per_second
-    worst = min(settings.llm.num_predict, needed) / tokens_per_second
+    rate = throughput.tokens_per_second
+    # The probe generates freely; the run generates under a grammar. Measured
+    # on this archive's model, that is the whole difference: unconstrained, one
+    # short answer cost 3202 tokens of deliberation, while the same message
+    # under the extraction schema cost 705 with thinking on and 782 with it off
+    # - the grammar leaves no room to deliberate in. So the probe's overhead is
+    # applied only where sampling is not actually constrained; on a grammar
+    # backend it would inflate this figure fourfold.
+    constrained = PROVIDER_REGISTRY.get(settings.llm.provider, BaseLLMProvider).constrained_decoding
+    overhead = 1.0
+    if constrained != "grammar" and throughput.hidden_share < 0.95:
+        overhead = 1 / (1 - throughput.hidden_share)
+    typical = TYPICAL_ANSWER_TOKENS * overhead / rate
+    worst = min(settings.llm.num_predict, needed) / rate
     print(
         f"\n{count} message(s): roughly {count * typical / 3600:.1f}h at a typical "
-        f"600-token response, {count * worst / 3600:.1f}h if every message filled the "
-        f"budget. Real runs land between the two, nearer the first."
+        f"{TYPICAL_ANSWER_TOKENS}-token answer, {count * worst / 3600:.1f}h if every "
+        f"message filled the budget. Real runs land between the two, nearer the first."
     )
+    if overhead > 1.25:
+        without = count * TYPICAL_ANSWER_TOKENS / rate / 3600
+        print(
+            f"            The first figure includes deliberation ({overhead:.1f}x); "
+            f"it would be {without:.1f}h without it. Deliberation was measured to "
+            f"raise recall, so this is a trade, not waste - see llm.enable_thinking."
+        )
+    elif throughput.hidden_share > 0.25:
+        print(
+            f"            The probe spent {throughput.hidden_share:.0%} of its tokens "
+            f"deliberating, and this estimate does not include that: the run emits "
+            f"under a grammar, which leaves no room for it. Measured, not assumed."
+        )

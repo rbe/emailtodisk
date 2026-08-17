@@ -25,6 +25,19 @@ class BaseLLMProvider(ABC):
     #: "none"         - no constrained decoding at all
     constrained_decoding: str = "none"
 
+    #: Tokens one call may generate. Declared here because a caller that wants
+    #: a generation *timed* rather than read has to cap it: the budget probe
+    #: inherits llm.num_predict otherwise, and with deliberation on that made
+    #: the preflight cost minutes - more than the messages it was planning for.
+    #: Providers with no such limit leave it 0.
+    num_predict: int = 0
+
+    #: Completion tokens the backend reported for the most recent call, 0 if it
+    #: reported none. The run is charged for tokens, not for characters, and
+    #: with deliberation enabled the two diverge by a lot - reading a rate off
+    #: the visible answer alone is how a fast machine looks contended.
+    last_completion_tokens: int = 0
+
     #: Where a thinking model's deliberation goes, and therefore whether
     #: ``llm.enable_thinking`` means anything here.
     #: "in_content"       - deliberation lands in the answer; can be enabled

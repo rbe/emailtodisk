@@ -493,9 +493,11 @@ class OllamaProvider(BaseLLMProvider):
         )
         with urllib.request.urlopen(req, timeout=self.timeout) as response:
             res_data = json.loads(response.read().decode("utf-8"))
-            return Completion(
+            completion = Completion(
                 text=(res_data.get("response") or "").strip(),
                 thinking=(res_data.get("thinking") or "").strip(),
                 done_reason=str(res_data.get("done_reason", "") or ""),
                 eval_count=int(res_data.get("eval_count") or 0),
             )
+            self.last_completion_tokens = completion.eval_count
+            return completion
