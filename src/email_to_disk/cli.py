@@ -622,7 +622,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help=(
             "Re-analyse messages whose stored prompt_hash is not the hash of the "
-            "prompt now in force, and reuse the rest. An analysis written before "
+            "question now in force - the prompt text and the extraction JSON "
+            "schema, since both change what is asked. An analysis written before "
             "schema 5 records no prompt at all and counts as stale"
         ),
     )

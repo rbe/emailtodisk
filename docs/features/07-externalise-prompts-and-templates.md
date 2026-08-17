@@ -108,23 +108,30 @@ half is done; the output-template half is not.
 |---|---|
 | prompts as editable files | ✅ all seven, `src/email_to_disk/prompts/*.md` |
 | `string.Template`, not a template engine | ✅ and for the reason argued here — the JSON body needs no brace-doubling |
-| a prompt hash on `analysis.json` | ✅ `prompt_hash`, schema 5 |
+| a prompt hash on `analysis.json` | ✅ `prompt_hash`, schema 5 — covering the JSON schema too, after [bug 46](../bugs/analysis.md) |
 | override the bundled defaults | ✅ `analysis.prompt_dir`, per prompt name, falling back for anything the directory lacks |
 | files under `config/` | ❌ they ship **inside the package**, so an install has them |
 | a `prompts init` that writes the defaults out | ❌ `cp` from the package does the same job |
 | Markdown output templates as files | ❌ untouched; rendering is still Python |
 
-**One divergence is a real gap, not a preference.** This page decided the fingerprint should cover
-"the template before substitution, the variable names, **and the JSON schema**". What shipped hashes
-the *rendered* system prompt — which does capture the template, the kind vocabulary and the
-capacity limits, since all three are substituted into it, but **not** `EXTRACTION_JSON_SCHEMA`.
+**One divergence was a real gap, not a preference — now closed.** This page decided the
+fingerprint should cover "the template before substitution, the variable names, **and the JSON
+schema**". What shipped hashed the *rendered* system prompt — which does capture the template, the
+kind vocabulary and the capacity limits, since all three are substituted into it, but **not**
+`EXTRACTION_JSON_SCHEMA`.
 
-So a change to the extraction schema that does not touch the vocabulary — adding a field, changing
-a `maxItems`, loosening a `required` — leaves `prompt_hash` identical, and
-`--redo-changed-prompt` will not offer to redo anything. `SCHEMA_VERSION` exists but governs
-*migration* of stored files, not re-analysis. Nothing currently detects that the model was asked a
-different question.
+So a change to the extraction schema that did not touch the vocabulary — adding a field, changing
+a `maxItems`, loosening a `required` — left `prompt_hash` identical, and `--redo-changed-prompt`
+would not offer to redo anything. `SCHEMA_VERSION` exists but governs *migration* of stored files,
+not re-analysis. Nothing detected that the model had been asked a different question.
 
-That is worth closing, and it is cheap: fold a digest of `EXTRACTION_JSON_SCHEMA` into
-`prompt_id`. The cost is one forced re-run at the moment it lands, which is the same cost every
-prompt edit already has.
+Filed as [bug 46](../bugs/analysis.md) and fixed as this page prescribed: `prompt_id` digests the
+pair — the schema, serialised in declaration order because under constrained decoding that order
+is the emission order, and the rendered prompt. The two halves are combined *inside* `prompt_id`
+rather than at its three call sites, since a forgotten ingredient is exactly what this was.
+
+**Worth keeping for the next reader of this page:** the gap was found by reading this
+specification against the shipped code, not by running anything. No run could have found it — the
+symptom of a staleness axis that cannot see a change is a re-run that silently does not happen,
+and the test suite was green before the fix because nothing tested the half that was missing. A
+proposal page is worth auditing against its implementation for exactly this class of divergence.

@@ -99,6 +99,104 @@ def test_prompt_id_is_stable_and_sensitive():
     assert len(prompts.prompt_id("abc")) == 12
 
 
+# ---------------------------------------------------------------------------
+# prompt_id covers the JSON schema too (bug 46)
+#
+# The prose and the schema are two halves of one question. Hashing only the
+# prose let a schema edit ask the model for something different while leaving
+# every stored hash identical, so --redo-changed-prompt found nothing stale.
+# Each test below is a schema edit that changes the answer and used to be
+# invisible; the prompt text is held constant throughout, which is the point.
+# ---------------------------------------------------------------------------
+
+UNCHANGING_PROMPT = "a system prompt that this test never edits"
+
+
+def _with_schema(monkeypatch, patched: dict) -> None:
+    """Swap in an edited extraction schema and drop the digest cache."""
+    from email_to_disk.analysis import schema
+
+    monkeypatch.setattr(schema, "EXTRACTION_JSON_SCHEMA", patched)
+    prompts.reload()
+
+
+def _edited_schema(**changes) -> dict:
+    import copy
+
+    from email_to_disk.analysis.schema import EXTRACTION_JSON_SCHEMA
+
+    patched = copy.deepcopy(EXTRACTION_JSON_SCHEMA)
+    patched["properties"].update(changes)
+    return patched
+
+
+def test_adding_a_schema_field_changes_the_prompt_id(monkeypatch):
+    before = prompts.prompt_id(UNCHANGING_PROMPT)
+    _with_schema(monkeypatch, _edited_schema(invented_field={"type": "string"}))
+    assert prompts.prompt_id(UNCHANGING_PROMPT) != before
+
+
+def test_changing_a_capacity_limit_changes_the_prompt_id(monkeypatch):
+    """maxItems is asked of the model, not just of the validator."""
+    import copy
+
+    from email_to_disk.analysis.schema import EXTRACTION_JSON_SCHEMA
+
+    before = prompts.prompt_id(UNCHANGING_PROMPT)
+    patched = copy.deepcopy(EXTRACTION_JSON_SCHEMA)
+    patched["properties"]["events"]["maxItems"] = 999
+    _with_schema(monkeypatch, patched)
+    assert prompts.prompt_id(UNCHANGING_PROMPT) != before
+
+
+def test_loosening_required_changes_the_prompt_id(monkeypatch):
+    import copy
+
+    from email_to_disk.analysis.schema import EXTRACTION_JSON_SCHEMA
+
+    before = prompts.prompt_id(UNCHANGING_PROMPT)
+    patched = copy.deepcopy(EXTRACTION_JSON_SCHEMA)
+    patched["required"] = list(patched["required"])[:-1]
+    _with_schema(monkeypatch, patched)
+    assert prompts.prompt_id(UNCHANGING_PROMPT) != before
+
+
+def test_reordering_properties_changes_the_prompt_id(monkeypatch):
+    """Under constrained decoding the declaration order is the emission order,
+    so the schema is digested as sent rather than as an unordered mapping."""
+    import copy
+
+    from email_to_disk.analysis.schema import EXTRACTION_JSON_SCHEMA
+
+    before = prompts.prompt_id(UNCHANGING_PROMPT)
+    patched = copy.deepcopy(EXTRACTION_JSON_SCHEMA)
+    patched["properties"] = dict(reversed(list(patched["properties"].items())))
+    _with_schema(monkeypatch, patched)
+    assert prompts.prompt_id(UNCHANGING_PROMPT) != before
+
+
+def test_a_schema_change_makes_stored_analyses_stale(tmp_path: Path, settings_for, monkeypatch):
+    """The end of the chain: the staleness axis, not just the digest."""
+    from email_to_disk.analysis.pipeline import _prompt_changed_since_analysis
+    from email_to_disk.analysis.schema import EmailAnalysis
+
+    settings = settings_for(tmp_path)
+    analysed = EmailAnalysis(
+        schema_version=5, message_uid="1", sent_at="", subject="", language="",
+        participants=(), gist="", events=(), action_items=(), model="m",
+        generated_at="", prompt_hash=prompts.prompt_id(system_prompt_for(settings)),
+    )
+    assert not _prompt_changed_since_analysis(settings, analysed)
+
+    _with_schema(monkeypatch, _edited_schema(invented_field={"type": "string"}))
+    assert _prompt_changed_since_analysis(settings, analysed)
+
+
+def test_the_schema_id_is_stable_and_independent_of_the_prompt():
+    assert prompts.extraction_schema_id() == prompts.extraction_schema_id()
+    assert len(prompts.extraction_schema_id()) == 12
+
+
 def test_system_prompt_for_honours_the_setting(tmp_path: Path, settings_for):
     (tmp_path / "structured_system.md").write_text("variant", encoding="utf-8")
     settings = settings_for(tmp_path, **{"analysis.prompt_dir": str(tmp_path)})

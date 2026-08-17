@@ -30,7 +30,7 @@ the shape: they were never proposed separately, so their pages were written afte
 | [18. A conversation graph from threading headers](18-conversation-graph-from-threading-headers.md) | `422ad17` | A `threads` command: grouping that survives subject drift, reply latency, and who went quiet — all deterministic. Backfills from the stored `.eml`, so no re-export. |
 | [19. Absence queries](19-absence-queries.md) | `b197c17` | `threads --absence`: the graph joined to `analysis.json`, so an obligation with no reply is a row. Two refusals carry it — a finding may not rest on an unverified quote, and a gap in the archive is not silence. |
 | [20. Reading the model's reasoning](20-reading-the-models-reasoning.md) | `052b376`, `48976d8` | `summarize --explain N`: stop inferring why a prompt rule misfires and read the model's own deliberation. Explains the *prompt*, not a run — under the schema grammar there is no deliberation to read. Found two prompt gaps in its first message that no statistic could show. |
-| [21. Prompts as files](21-prompts-as-files.md) | `b978040`, `bf9609f` | All seven prompts leave Python for `prompts/*.md`, with `string.Template` so their JSON bodies need no brace-doubling. `analysis.prompt_dir` tries a variant without touching the repo; `prompt_hash` in schema 5 plus `--redo-changed-prompt` turn a prompt edit from re-running 434 messages into re-running the stale ones. |
+| [21. Prompts as files](21-prompts-as-files.md) | `b978040`, `bf9609f` | All seven prompts leave Python for `prompts/*.md`, with `string.Template` so their JSON bodies need no brace-doubling. `analysis.prompt_dir` tries a variant without touching the repo; `prompt_hash` in schema 5 plus `--redo-changed-prompt` turn a prompt edit from re-running 434 messages into re-running the stale ones. The hash covers the extraction JSON schema as well as the prose, after [bug 46](../bugs/analysis.md). |
 | [23. Fixtures covering every fact](23-fixtures-covering-every-fact.md) | `70ad2c7` | Seven groups closing measured gaps — `request` and `other` were produced by no fixture, nor were partial dates, nor forwarded messages. Expectations assert facts rather than golden files, so a prompt change does not rewrite them. Found [bug 42](../bugs/analysis.md) on their first run. |
 | [26. `dedupe`](26-dedupe-exported-duplicates.md) | `c1d6674` | Export never compared `message_id` to anything, so 13 of 434 messages were exported, analysed and timelined twice. Two refusals carry it — a Message-ID alone is not enough to act on, and nothing is deleted. Does not stop new duplicates; [feature 5](05-content-addressed-message-identity.md) is the root fix. |
 | [27. `budget`](27-budget-do-the-numbers-agree.md) | `c84ebfc`, `228182f` | Five numbers govern whether a run completes and all five were chosen in isolation: the schema permitted ~4330-token responses against a 4096 cap, so truncation was a *design outcome*. Measures rather than assumes, and flags a reading taken while another run held the server. |
@@ -38,9 +38,11 @@ the shape: they were never proposed separately, so their pages were written afte
 
 Two more are **partly delivered**. [Feature 7](07-externalise-prompts-and-templates.md) got its
 prompt half from [21](21-prompts-as-files.md) — files, `string.Template`, a prompt hash, an
-override directory — while its output-template half is untouched. Its page records one divergence
-that is a real gap rather than a preference: the fingerprint it specified covers the JSON schema,
-and what shipped does not, so a schema change no `--redo-` flag can see.
+override directory — while its output-template half is untouched. Its page recorded one divergence
+that was a real gap rather than a preference: the fingerprint it specified covers the JSON schema
+and what shipped did not, so a schema change was invisible to every `--redo-` flag. Filed as
+[bug 46](../bugs/analysis.md) and now fixed as the page prescribed — found by reading the
+specification against the code, since no run can show a re-run that fails to happen.
 [Feature 2](02-sidecar-provenance-tracking.md) is **partly
 delivered**: the translator now records provenance in front matter for files it writes, which is
 the narrow first slice of it, while extraction still writes sidecars with no record of why they

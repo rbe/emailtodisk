@@ -6,34 +6,13 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 3 · Fixed: 10 · Closed, not observed: 1 · Closed by decision: 1 · **Total: 15**
+**In this file:** Open: 2 · Fixed: 11 · Closed, not observed: 1 · Closed by decision: 1 · **Total: 15**
 
 ---
 
 ## Open
 
 ### Medium
-
-#### 46. `--redo-changed-prompt` cannot see a JSON-schema change
-
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/analysis/prompts.py` (`prompt_id`), `analysis/pipeline.py` (`_prompt_changed_since_analysis`)
-
-`prompt_hash` is a digest of the *rendered system prompt*, which captures the template, the kind
-vocabulary and the capacity limits — all three are substituted into it. It does **not** cover
-`EXTRACTION_JSON_SCHEMA`.
-
-So a schema change that does not touch the vocabulary — adding a field, changing a `maxItems`,
-loosening a `required` — leaves `prompt_hash` identical, and `--redo-changed-prompt` offers to redo
-nothing. `SCHEMA_VERSION` exists but governs *migration* of stored files, not re-analysis. The
-model was asked a different question and no staleness axis can tell.
-
-[Feature 7](../features/07-externalise-prompts-and-templates.md) specified a fingerprint covering
-"the template before substitution, the variable names, **and the JSON schema**", and the
-implementation covers the first two. Found by auditing that page against what shipped, not by a
-run.
-
-**Fix:** fold a digest of `EXTRACTION_JSON_SCHEMA` into `prompt_id`. The cost is one forced re-run
-when it lands, which is what every prompt edit already costs.
 
 #### 42. The catch-all moved again: `deadline` now absorbs `request` and `payment`
 
@@ -132,7 +111,7 @@ which is bug 39's original mechanism, fixed.
 
 #### 39. The vocabulary's catch-all moved rather than closed: `other` is 4x the experiment's figure, and `subtype` is being used where a real `kind` fits
 
-**Severity:** Medium · **Location:** `src/email_to_disk/analysis/analyzers/structured.py` (`SYSTEM_PROMPT` rule 4 and the generated `_KIND_VOCABULARY` block), `analysis/schema.py` (`EVENT_KIND_DEFINITIONS`)
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/analysis/analyzers/structured.py` (`SYSTEM_PROMPT` rule 4 and the generated `_KIND_VOCABULARY` block), `analysis/schema.py` (`EVENT_KIND_DEFINITIONS`)
 
 [Entry 38](analysis.md) fixed the case where `other` was 90% of events and `statement` was never emitted once, and a controlled single-month experiment measured `other` falling to **2.6%**. A partial run over the full corpus (222 of 434 messages, 1305 events) now measures it at **10.3%** — four times the experiment's figure — and `statement` at **609 events, 47% of the total**.
 
@@ -363,6 +342,50 @@ Current source (`schema.py:67`/`:83-117`, `_ISO_DATE`/`parse_date`; `render.py:6
 | missing / `""` | `(0, 0, 0)` | `(9999, 99, 99, 999999)` — undated, last |
 
 Re-verified today by calling `parse_date`/`_date_sort_key` directly against current source for every value above; all match. Probe: `probe-analysis/p8_render_store.py`.
+
+#### 46. `--redo-changed-prompt` could not see a JSON-schema change
+
+**Severity:** Medium (was) · **Status:** Fixed, verified by test
+
+`prompt_hash` digested the *rendered system prompt*, which captures the template, the kind
+vocabulary and the capacity limits — all three are substituted into it. It did **not** cover
+`EXTRACTION_JSON_SCHEMA`.
+
+So a schema change that did not touch the vocabulary — adding a field, changing a `maxItems`,
+loosening a `required` — left `prompt_hash` identical, and `--redo-changed-prompt` offered to redo
+nothing. `SCHEMA_VERSION` exists but governs *migration* of stored files, not re-analysis. The
+model was asked a different question and no staleness axis could tell.
+
+[Feature 7](../features/07-externalise-prompts-and-templates.md) specified a fingerprint covering
+"the template before substitution, the variable names, **and the JSON schema**", and the
+implementation covered the first two. Found by auditing that page against what shipped, not by a
+run — no run could have found it, which is the point: the symptom of this bug is a re-run that
+does not happen.
+
+**Fix** (`prompts.py`): `prompt_id` now digests the pair — `extraction_schema_id()` and the prompt
+text — so the stored hash identifies the whole *question* rather than its prose half.
+
+Three details are load-bearing:
+
+- **The schema is serialised in declaration order, not sorted.** Under constrained decoding the
+  order of properties is the order of emission, so reordering them is a real change to what the
+  model produces and must move the hash. `json.dumps(..., sort_keys=False)` digests the schema as
+  it will be sent.
+- **The two halves are combined inside `prompt_id`, not at its three call sites.** This bug *was*
+  a forgotten ingredient; an ingredient that has to be remembered in three places will be
+  forgotten again.
+- **No new `analysis.json` field, so no schema 6 and no migration.** The cost is that a stale
+  hash cannot say *which* half changed. Worth it: the answer to either is the same re-run.
+
+**This cost one forced re-analysis of the whole archive when it landed**, because every stored
+hash was computed the old way and now mismatches. That is the same cost every prompt edit already
+carries, and paying it once buys the axis being right from here on.
+
+Verified by five tests that each make a schema edit while holding the prompt text constant — add a
+field, change a `maxItems`, drop a `required`, reorder the properties, and the end-to-end one
+through `_prompt_changed_since_analysis`. All five fail against the old one-line digest, which is
+the check that matters: the suite was green *before* the fix too, because nothing tested the half
+that was missing.
 
 ### Low
 

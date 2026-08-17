@@ -184,7 +184,7 @@ wrote this" but "which of my correspondence left this machine".
 
 ## Afterwards
 
-Three commits landed after this episode was first written up, and they belong to it.
+Four commits landed after this episode was first written up, and they belong to it.
 
 `control` grew to cover every long stage — `convert`, `export` and `translate`, not just
 `summarize` (`847f697`). Doing `convert` forced two changes worth knowing: the wait needed a lock,
@@ -202,6 +202,17 @@ And a documentation audit found the tracker still carrying **a diagnosis this ep
 constrained emission" long after that had been shown to be thinking, not the grammar. Corrected,
 and worth noting as its own instance of the pattern above — the write-up was an instrument too, and
 it was wrong.
+
+That audit also found the fifth instrument fault of this episode, and the only one **no run could
+have exposed**: `prompt_hash` covered the rendered prompt but not `EXTRACTION_JSON_SCHEMA`, so a
+schema edit changed the question while leaving every stored hash identical — and
+`--redo-changed-prompt` answered "nothing is stale", correctly, to the wrong question. Filed as
+[bug 46](../bugs/analysis.md) and fixed by digesting both halves. The pattern holds to the end:
+the faults above were caught because some output looked wrong, and this one produces no output at
+all. Its symptom is a re-run that does not happen, and the suite was green before the fix as well
+as after — five tests had to be written that hold the prompt text constant and edit only the
+schema. The cost was one forced re-analysis of the archive, since every hash written before it
+mismatches.
 
 ## What was deliberately not done
 

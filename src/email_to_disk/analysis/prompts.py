@@ -24,10 +24,12 @@ other half of what those twelve iterations needed.
 from __future__ import annotations
 
 import hashlib
+import json
 from functools import lru_cache
 from pathlib import Path
 from string import Template
 
+from email_to_disk.analysis import schema as _schema
 from email_to_disk.analysis.schema import (
     MAX_ACTION_ITEMS,
     MAX_EVENTS,
@@ -124,16 +126,44 @@ def load_prompt(name: str, prompt_dir: str | None = None) -> str:
     return render_prompt(name, prompt_dir)
 
 
+@lru_cache(maxsize=1)
+def extraction_schema_id() -> str:
+    """A short digest of the JSON schema the model is constrained to emit.
+
+    Serialised in declaration order rather than sorted, because under
+    constrained decoding the order of properties is the order of emission: the
+    schema is digested as it will be sent, not as a set of key-value pairs.
+    """
+    serialized = json.dumps(
+        _schema.EXTRACTION_JSON_SCHEMA, sort_keys=False, separators=(",", ":")
+    )
+    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()[:12]
+
+
 def prompt_id(text: str) -> str:
-    """A short, stable digest of a rendered prompt.
+    """A short, stable digest of the whole question a message is asked.
 
     Stored in ``analysis.json`` so a run can tell which messages were analysed
-    under which prompt - the thing that turns "the prompt changed, re-run all
+    under which question - the thing that turns "the prompt changed, re-run all
     434 messages" into "re-run the ones that are stale".
+
+    The question is the rendered prompt *and* ``EXTRACTION_JSON_SCHEMA``, and
+    both halves are digested here. Hashing only the prose was bug 46: adding a
+    field, changing a ``maxItems`` or loosening a ``required`` asks the model
+    for something different while leaving the hash identical, so
+    ``--redo-changed-prompt`` had nothing to offer. ``SCHEMA_VERSION`` does not
+    cover this - it governs migration of stored files, not re-analysis.
+
+    Folding the schema in here rather than asking each caller to combine the
+    two is deliberate: the bug was a forgotten ingredient, and an ingredient
+    that must be remembered at three call sites will be forgotten again.
     """
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+    return hashlib.sha256(
+        f"{extraction_schema_id()}\n{text}".encode("utf-8")
+    ).hexdigest()[:12]
 
 
 def reload() -> None:
-    """Drop the cache, so an edited prompt file is picked up in-process."""
+    """Drop the caches, so an edited prompt file is picked up in-process."""
     load_template.cache_clear()
+    extraction_schema_id.cache_clear()

@@ -25,7 +25,7 @@ severity govern order, not the number.
 |---|---|---|---|---|---|---|
 | Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 1 | 0 | 9 | 0 | **10** |
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 4 | 0 | **4** |
-| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 3 | 0 | 10 | 2 | **15** |
+| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 2 | 0 | 11 | 2 | **15** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 1 | 6 | 1 | **8** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 6 | 0 | **6** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 3 | 0 | **3** |
@@ -34,14 +34,14 @@ severity govern order, not the number.
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 0 | 4 | 0 | **4** |
+| **Open** | 0 | 0 | 3 | 0 | **3** |
 | **Partially fixed** | 0 | 1 | 0 | 0 | **1** |
-| **Fixed** | 10 | 12 | 10 | 6 | **38** |
+| **Fixed** | 10 | 12 | 11 | 6 | **39** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
 | **Total** | 10 | 13 | 17 | 6 | **46** |
 
-Four entries are Open, all Medium. [Bug 7](export.md) — a `--full` re-export of a message with
+Three entries are Open, all Medium. [Bug 7](export.md) — a `--full` re-export of a message with
 no `Date` header creates a second folder for the same UID, because the folder name embeds a
 timestamp synthesised from `datetime.now()`. It does not lose content; it duplicates it, and the
 duplicate is analysed twice.
@@ -91,6 +91,19 @@ via `latin-1`/`surrogateescape`" fallback the entry offered had nothing left to 
 Parsing with `email.policy.default` was the only route, and it was checked against the malformed
 shapes this pipeline must survive before being adopted, so that a stricter parser could not
 become a new way to lose a message.
+
+[Bug 46](analysis.md) closed last, and is the only entry here **no run could have produced**:
+`prompt_hash` covered the prompt text but not `EXTRACTION_JSON_SCHEMA`, so a schema edit asked the
+model a different question while leaving every stored hash identical and `--redo-changed-prompt`
+with nothing to offer. Its symptom is a re-run that does not happen. It was found by auditing
+[feature 7](../features/07-externalise-prompts-and-templates.md)'s specification — which named the
+JSON schema explicitly — against what shipped. `prompt_id` now digests both halves; the fix cost
+one forced re-analysis of the archive, because every hash written before it mismatches.
+
+Two entries above carried a `**Severity:**` line with no `**Status:**` at all, which is why the
+count check in `db98403`'s message under-reported Open by two. Both now say `Open` explicitly, so
+the six per-file headers and the tables above can be verified mechanically rather than by eye —
+which is what got them wrong twice.
 
 **"Closed" is not "Fixed," and there are two kinds of it.** Both mean the entry is finished
 without its reported behaviour having been repaired, and they are kept apart because they say

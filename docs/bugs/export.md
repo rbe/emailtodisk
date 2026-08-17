@@ -16,7 +16,7 @@ renumbered here; within a status/severity group they appear in numeric order.
 
 #### 7. `--full` re-export of a message with no `Date` header creates a second folder for the same UID
 
-**Severity:** Medium · **Location:** `src/email_to_disk/mail_exporter.py:843` (`existing = None if settings.force else state.path_for(uid)`), `:816-817` (the UIDVALIDITY-supersede branch, which this does not take)
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/mail_exporter.py:843` (`existing = None if settings.force else state.path_for(uid)`), `:816-817` (the UIDVALIDITY-supersede branch, which this does not take)
 
 A missing `Date` header synthesises a timestamp from `datetime.now()`, which becomes part of the folder name. `--full` sets `existing = None` unconditionally for every UID, so a re-export of the same Date-less message lands in a freshly-named folder every time. The old folder stays on disk and `list_email_dirs()` still returns it, so the message is analysed twice.
 

@@ -70,12 +70,19 @@ is the flag that turns a prompt edit from "re-run everything" into "re-run what 
 third staleness axis alongside `--redo-before` (made before an instant) and
 `--redo-changed-sources` (built from inputs that have moved).
 
+The hash covers the *question*, which is two things: the rendered prompt **and**
+`EXTRACTION_JSON_SCHEMA`. Shipping it over the prose alone was [bug 46](../bugs/analysis.md) — a
+schema edit that left the vocabulary alone changed what the model was asked while leaving every
+stored hash identical. The schema is digested in declaration order rather than sorted, because
+under constrained decoding the order of properties is the order of emission.
+
 The 4→5 migration leaves `prompt_hash` **empty rather than stamping the current hash**. Empty reads
 as unknown and counts as stale. Guessing "current" would be the one wrong answer available: it
 would skip precisely the messages most likely to need redoing, since they were analysed under
 whatever prompt was in force at the time. Unknown costs a re-run; a guess costs a silent lie.
 
-**`--explain` names the prompt it explains** — file path and hash in the report header. A trace
+**`--explain` names the prompt it explains** — file path, hash, and the schema half of that hash
+in the report header. A trace
 that does not say which prompt it came from is unfalsifiable a week later, and after twelve
 iterations a week later is exactly when it gets read.
 

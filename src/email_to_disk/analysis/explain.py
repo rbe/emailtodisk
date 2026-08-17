@@ -35,7 +35,7 @@ from email_to_disk.analysis.analyzers.structured import (
     chunk_prompts,
     system_prompt_for,
 )
-from email_to_disk.analysis.prompts import prompt_id, prompt_path
+from email_to_disk.analysis.prompts import extraction_schema_id, prompt_id, prompt_path
 from email_to_disk.analysis.pipeline import _translation_languages
 from email_to_disk.llm import create_provider
 from email_to_disk.settings import PipelineSettings
@@ -218,7 +218,8 @@ def _render_report(
 
     header = [
         "# Prompt reasoning traces\n",
-        f"\nPrompt `{source}` · id `{prompt_id(prompt)}`\n",
+        f"\nPrompt `{source}` · id `{prompt_id(prompt)}` "
+        f"(prompt text + schema `{extraction_schema_id()}`)\n",
         f"Generated {datetime.now():%Y-%m-%d %H:%M} · model `{settings.llm.model}` · ",
         f"{traced} message(s) traced, {failed} failed · ",
         f"chunk budget {chunk_budget_for(settings)} tokens, "

@@ -63,7 +63,9 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     at fault: deliberation in a field never read, a schema accepted and not applied, a complete
     answer discarded by our own guard, a setting never wired into one provider, a fixture
     "regression" that was `temperature: 0.1`, and a dropped record blamed on the grammar when only
-    one of two variables had been changed. Ends with providers declaring what they can actually do.
+    one of two variables had been changed. Ends with providers declaring what they can actually do,
+    and — in its afterword — with a seventh of the same kind that no run could have surfaced: a
+    staleness check blind to the JSON schema, answering "nothing to redo" to the wrong question.
 
 ## See also
 
