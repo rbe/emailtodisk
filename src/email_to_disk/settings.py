@@ -184,6 +184,18 @@ class LLMSettings:
     # the structured ladder, which tier) plus every non-content field. Message
     # bodies are reduced to character counts - see llm/debug.py for why.
     debug_payloads: bool = False
+    # Let the model deliberate before answering. Measured on oMLX with xgrammar
+    # enforcing the schema: the same message, same grammar, yielded 1 event with
+    # thinking off and 3 with it on - the two it dropped were real facts. Costs
+    # about 47% more tokens.
+    #
+    # Default False because it is only safe where a grammar is genuinely
+    # enforced. Ollama routes deliberation into a separate "thinking" field and
+    # leaves "response" empty (bug 40), so it must stay off there; and on any
+    # server that accepts a schema without applying it, thinking runs to the
+    # token cap in prose. Turn it on when `budget` and a schema probe say the
+    # grammar is real.
+    enable_thinking: bool = False
 
     # Sampling. The pipeline's whole premise is that the model extracts verbatim
     # quotes from source documents, which downstream code then verifies against the
@@ -363,6 +375,7 @@ def _default_layer() -> dict[str, Any]:
         "llm.max_retries": 3,
         "llm.allow_remote_providers": False,
         "llm.debug_payloads": False,
+        "llm.enable_thinking": False,
         "llm.temperature": 0.0,
         "llm.top_p": 1.0,
         "llm.top_k": 0,
@@ -478,6 +491,8 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
         layer["llm.allow_remote_providers"] = llm_section["allow_remote_providers"]
     if "debug_payloads" in llm_section:
         layer["llm.debug_payloads"] = llm_section["debug_payloads"]
+    if "enable_thinking" in llm_section:
+        layer["llm.enable_thinking"] = llm_section["enable_thinking"]
     if "temperature" in llm_section:
         layer["llm.temperature"] = llm_section["temperature"]
     if "top_p" in llm_section:
@@ -646,6 +661,7 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
             max_retries=layer["llm.max_retries"],
             allow_remote_providers=bool(layer["llm.allow_remote_providers"]),
             debug_payloads=bool(layer["llm.debug_payloads"]),
+            enable_thinking=bool(layer["llm.enable_thinking"]),
             temperature=parse_temperature(layer["llm.temperature"], name="llm.temperature"),
             top_p=parse_top_p(layer["llm.top_p"], name="llm.top_p"),
             top_k=parse_top_k(layer["llm.top_k"], name="llm.top_k"),
@@ -690,6 +706,7 @@ CLI_ARG_MAPPING: dict[str, str] = {
     "num_ctx": "llm.num_ctx",
     "num_predict": "llm.num_predict",
     "debug_payloads": "llm.debug_payloads",
+    "enable_thinking": "llm.enable_thinking",
     "timeout": "llm.timeout",
     "temperature": "llm.temperature",
     "seed": "llm.seed",

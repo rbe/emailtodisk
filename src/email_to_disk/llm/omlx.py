@@ -94,6 +94,7 @@ class OMLXProvider(BaseLLMProvider):
         num_predict: int = 4096,
         api_key: str = "",
         debug_payloads: bool = False,
+        enable_thinking: bool = False,
     ):
         self.model = model
         self.host = host.rstrip("/")
@@ -105,6 +106,7 @@ class OMLXProvider(BaseLLMProvider):
         self.num_predict = num_predict
         self.api_key = api_key or resolve_api_key()
         self.debug_payloads = debug_payloads
+        self.enable_thinking = enable_thinking
         self._send_schema = True
         # oMLX has no `think` parameter and no separate reasoning field: a
         # thinking model's deliberation lands in `content`, and - measured - it
@@ -131,6 +133,7 @@ class OMLXProvider(BaseLLMProvider):
             seed=settings.seed,
             num_predict=settings.num_predict,
             debug_payloads=settings.debug_payloads,
+            enable_thinking=settings.enable_thinking,
         )
 
     # -- public interface ---------------------------------------------------
@@ -271,6 +274,10 @@ class OMLXProvider(BaseLLMProvider):
             payload["seed"] = self.seed
         if response_format is not None:
             payload["response_format"] = response_format
+        if not think and self.enable_thinking:
+            # Deliberation costs tokens and buys recall - only safe where the
+            # grammar is genuinely enforced. See LLMSettings.enable_thinking.
+            think = True
         if not think and self._send_template_kwargs:
             payload["chat_template_kwargs"] = {"enable_thinking": False}
 

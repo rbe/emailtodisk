@@ -251,3 +251,26 @@ def test_incomplete_json_at_the_cap_still_refuses_on_omlx():
         )
         with pytest.raises(ResponseTruncated):
             provider.generate_structured("p", schema={"type": "object"})
+
+
+def test_enable_thinking_turns_the_suppression_off():
+    """Measured: same message, same grammar, 1 event with thinking off and 3
+    with it on - the two it dropped were real facts. Only safe where a grammar
+    is genuinely enforced, which is why it defaults to off."""
+    provider = _provider(enable_thinking=True)
+    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+        urlopen.return_value = _ok(_completion('{"a": 1}'))
+        provider.generate_structured("p", schema={"type": "object"})
+
+    sent = json.loads(urlopen.call_args[0][0].data.decode("utf-8"))
+    assert "chat_template_kwargs" not in sent, "thinking must not be suppressed"
+
+
+def test_thinking_is_still_suppressed_by_default():
+    provider = _provider()
+    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+        urlopen.return_value = _ok(_completion('{"a": 1}'))
+        provider.generate_structured("p", schema={"type": "object"})
+
+    sent = json.loads(urlopen.call_args[0][0].data.decode("utf-8"))
+    assert sent["chat_template_kwargs"] == {"enable_thinking": False}
