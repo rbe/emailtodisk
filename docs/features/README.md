@@ -75,8 +75,8 @@ repairs was measured and refuted.
 
 ## Proposed capabilities
 
-Twelve proposals from the project owner — 7, 8, 10–14, 16, 17 and 22–24 — plus two documents they
-forced out. Four of them ([10](10-multiple-accounts-and-folders.md),
+Thirteen proposals from the project owner — 7, 8, 10–14, 16, 17 and 22–25 — plus two documents
+they forced out. Four of them ([10](10-multiple-accounts-and-folders.md),
 [11](11-directory-as-input-source.md), [12](12-text-and-markdown-as-input.md),
 [13](13-chat-exports-as-a-source.md)) turned out to be one feature wearing four hats, so the
 shared abstraction they all need is written up separately as [9](09-source-abstraction.md) and
@@ -220,6 +220,15 @@ page because it made decisions of its own.
     dataset that can answer "is this rule being read" per prompt version. The objection that
     forced the root placement no longer applies: `EXPLAIN_FILENAME` is already registered in
     `ANALYSIS_OUTPUT_NAMES`.
+
+25. [Provider capabilities, and recording where each fact was computed](25-provider-capabilities-and-inference-provenance.md)
+    — Ollama and oMLX do **not** work the same, and `llm.enable_thinking` means "much better",
+    "actively harmful" and "no effect" depending on which one is configured. The declarations in
+    `c9c0825` stop that being silent; this page is the rest. Its larger half is not an API
+    question: `analysis.json` records `model` and `prompt_hash` but not **where the inference
+    happened**, so if a hosted provider is ever enabled — even once, even by accident — nothing on
+    disk can answer "which of my correspondence left this machine". That question is asked once,
+    afterwards, and only a field written at the time can answer it.
 
 ## Suggested sequencing
 
