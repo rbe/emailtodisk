@@ -1,10 +1,41 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+import json
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from email_to_disk.settings import LLMSettings
+
+
+def parse_object(text: str, *, backend: str) -> dict:
+    """``json.loads``, insisting on the object ``generate_structured`` promises.
+
+    Valid JSON is not necessarily an extraction: a top-level array, string,
+    number or ``null`` parses fine and satisfies nothing downstream. Every tier
+    of every fallback ladder used to return it unchecked, and the chunk then
+    contributed nothing - no exception, no warning, no counter (bug 29).
+    ``parse_extraction`` now raises on the mismatch, which turned the silent
+    loss into a counted failure; this closes the same hole one layer lower, at
+    the boundary whose type annotation makes the promise.
+
+    A ``TypeError`` rather than a ``JSONDecodeError`` on purpose, and the
+    difference decides behaviour: a decode error means the server did not honour
+    the format asked for, which is what the ladder exists to retry under a
+    looser one. Well-formed JSON of the wrong shape is not that. Retrying it
+    under a *looser* format is more likely to produce the wrong shape, not less
+    - the same argument that stopped ``ResponseTruncated`` climbing the ladder.
+    """
+    payload = json.loads(text)
+    if not isinstance(payload, dict):
+        raise TypeError(
+            f"{backend} returned a JSON {type(payload).__name__} where an object with "
+            f"the extraction keys was required. The response parsed, so this is the "
+            f"model answering the wrong shape rather than the server rejecting the "
+            f"format - not retried, because a looser format makes that likelier, not "
+            f"less. Received: {text[:200]!r}"
+        )
+    return payload
 
 
 class BaseLLMProvider(ABC):

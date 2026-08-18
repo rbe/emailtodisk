@@ -26,7 +26,7 @@ severity govern order, not the number.
 | Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 0 | 0 | 11 | 0 | **11** |
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 4 | 0 | **4** |
 | Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 1 | 12 | 2 | **15** |
-| LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 1 | 1 | 6 | 1 | **9** |
+| LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 1 | 0 | 7 | 1 | **9** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 7 | 0 | **7** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 3 | 0 | **3** |
 
@@ -35,8 +35,8 @@ severity govern order, not the number.
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
 | **Open** | 0 | 0 | 1 | 0 | **1** |
-| **Partially fixed** | 0 | 1 | 1 | 0 | **2** |
-| **Fixed** | 10 | 12 | 15 | 6 | **43** |
+| **Partially fixed** | 0 | 0 | 1 | 0 | **1** |
+| **Fixed** | 10 | 13 | 15 | 6 | **44** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
 | **Total** | 10 | 13 | 20 | 6 | **49** |

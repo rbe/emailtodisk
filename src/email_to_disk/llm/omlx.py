@@ -28,7 +28,7 @@ import urllib.error
 import urllib.request
 from typing import TYPE_CHECKING
 
-from .base import BaseLLMProvider
+from .base import BaseLLMProvider, parse_object
 from .debug import describe_payload
 from .ollama import Completion, ResponseTruncated, _backoff_delay, is_loopback_host
 
@@ -402,7 +402,7 @@ class OMLXProvider(BaseLLMProvider):
         have the answer no matter why generation stopped.
         """
         try:
-            return json.loads(completion.text)
+            return parse_object(completion.text, backend=f"{self.host}")
         except json.JSONDecodeError:
             self._refuse_if_truncated(completion)
             raise

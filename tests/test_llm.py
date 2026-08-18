@@ -689,3 +689,57 @@ class TestTruncationDoesNotDiscardGoodAnswers:
             assert provider.generate_structured("p", schema={"type": "object"}) == {"ok": 1}
 
         assert mock_urlopen.call_count == 2
+
+
+# --------------------------------------------------------------------------
+# A provider must return the object its signature promises (bug 29)
+# --------------------------------------------------------------------------
+
+
+class TestParseObject:
+    """Valid JSON is not necessarily an extraction. Every tier of every fallback
+    ladder used to return a list or a string unchecked, and the chunk then
+    contributed nothing - no exception, no warning, no counter."""
+
+    def test_an_object_passes_through(self):
+        from email_to_disk.llm.base import parse_object
+
+        assert parse_object('{"events": []}', backend="X") == {"events": []}
+
+    @pytest.mark.parametrize("payload", ['[1, 2, 3]', '"a string"', "42", "null", "true"])
+    def test_valid_json_that_is_not_an_object_is_refused(self, payload):
+        from email_to_disk.llm.base import parse_object
+
+        with pytest.raises(TypeError) as excinfo:
+            parse_object(payload, backend="X")
+        assert "extraction keys" in str(excinfo.value)
+
+    def test_the_refusal_is_not_a_decode_error(self):
+        """The distinction decides behaviour: a decode error climbs the fallback
+        ladder because the server did not honour the format, and well-formed
+        JSON of the wrong shape is not that. Retrying it under a looser format
+        makes the wrong shape likelier, not less."""
+        import json
+
+        from email_to_disk.llm.base import parse_object
+
+        with pytest.raises(TypeError):
+            parse_object("[]", backend="X")
+        with pytest.raises(json.JSONDecodeError):
+            parse_object("{not json", backend="X")
+
+    def test_the_message_names_the_backend_and_shows_what_came_back(self):
+        from email_to_disk.llm.base import parse_object
+
+        with pytest.raises(TypeError) as excinfo:
+            parse_object('["nope"]', backend="http://localhost:8000/v1")
+        message = str(excinfo.value)
+        assert "http://localhost:8000/v1" in message
+        assert "nope" in message
+
+    def test_a_huge_wrong_payload_is_truncated_in_the_message(self):
+        from email_to_disk.llm.base import parse_object
+
+        with pytest.raises(TypeError) as excinfo:
+            parse_object(json.dumps(["x" * 5000]), backend="X")
+        assert len(str(excinfo.value)) < 800

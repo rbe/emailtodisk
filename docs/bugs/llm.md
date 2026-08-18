@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 1 · Partially fixed: 1 · Fixed: 6 · Closed by decision: 1 · **Total: 9**
+**In this file:** Open: 1 · Fixed: 7 · Closed by decision: 1 · **Total: 9**
 
 ---
 
@@ -51,37 +51,6 @@ rather than two messages before trusting either direction, or to treat the merge
 problem and split an event that carries an amount but is not a `payment`. The first is the one
 this tracker's own history argues for — [bug 39](analysis.md) is an entry about a 40-message
 sample that was never justified.
-
-## Partially fixed
-
-### High
-
-#### 29. `generate_structured` can return a non-dict, and the chunk's records vanish without an error or a counter
-
-**Severity:** High · **Status:** Partially fixed · **Location (fixed):** `src/email_to_disk/analysis/analyzers/structured.py` (`parse_extraction`) · **Location (still open):** `src/email_to_disk/llm/ollama.py:137-158` (`generate_structured`), `:61` (`_lenient_json_parse`), `src/email_to_disk/llm/openai_provider.py` (same interface, same gap)
-
-Originally: all three tiers of the JSON-parsing fallback chain returned `json.loads(...)` unchecked, though the type signature promises `dict`. A top-level array, string, number, or `null` passed through silently; `parse_extraction` used to do `payload if isinstance(payload, dict) else {}`, so the chunk contributed nothing — no exception, warning, or counter.
-
-**What's fixed:** `parse_extraction` now does `if not isinstance(payload, dict): raise TypeError(...)` instead of swallowing the mismatch. This propagates up through `map_reduce`/`extract` (uncaught there) to `analysis/pipeline.py`'s `_analyze_one`, which has a broad `except Exception` and counts the chunk in `failed` rather than losing it silently.
-
-```
-generate_structured returns a list -> parse_extraction -> RAISED TypeError: Model returned a
-  JSON list for a.md, expected an object with the extraction keys.
-same for a bare string / number / null -> all four now raise instead of returning {}
-```
-
-**What's still open:** the fix landed one layer up, at the sole real consumer, not at the
-function whose docstring and type signature promise `dict`. `generate_structured` in both
-`llm/ollama.py` and `llm/openai_provider.py` still returns whatever `json.loads` produced with no
-`isinstance` check — the interface itself still lies about its return type. Today this is
-harmless because `analyzers/structured.py` is the only caller in the codebase, but any future
-caller of `generate_structured` that trusts its declared `-> dict` return type (the same
-reasonable assumption the original `parse_extraction` made) would reproduce the exact silent-loss
-bug this entry describes.
-
-**Fix:** have `generate_structured` itself raise (or unwrap a single-element array) when the
-parsed payload isn't a dict, so the contract holds at the boundary and not just at today's one
-caller. Probe: `probe-analysis/p9_llm.py`.
 
 ## Fixed
 
@@ -166,6 +135,60 @@ everything, and the ladder was silent, so three generations per message left no 
 output. `generate_structured` now prints why it climbs.
 
 ### High
+
+#### 29. `generate_structured` can return a non-dict, and the chunk's records vanish without an error or a counter
+
+**Severity:** High (was) · **Status:** Fixed, verified by test · **Location (was):** `src/email_to_disk/analysis/analyzers/structured.py` (`parse_extraction`) · **Location (was):** `src/email_to_disk/llm/ollama.py` (`_parsed_or_refuse`, `_lenient_json_parse`), `src/email_to_disk/llm/omlx.py` (`_parsed_or_refuse`) — not `openai_provider.py`, see below
+
+Originally: all three tiers of the JSON-parsing fallback chain returned `json.loads(...)` unchecked, though the type signature promises `dict`. A top-level array, string, number, or `null` passed through silently; `parse_extraction` used to do `payload if isinstance(payload, dict) else {}`, so the chunk contributed nothing — no exception, warning, or counter.
+
+**What's fixed:** `parse_extraction` now does `if not isinstance(payload, dict): raise TypeError(...)` instead of swallowing the mismatch. This propagates up through `map_reduce`/`extract` (uncaught there) to `analysis/pipeline.py`'s `_analyze_one`, which has a broad `except Exception` and counts the chunk in `failed` rather than losing it silently.
+
+```
+generate_structured returns a list -> parse_extraction -> RAISED TypeError: Model returned a
+  JSON list for a.md, expected an object with the extraction keys.
+same for a bare string / number / null -> all four now raise instead of returning {}
+```
+
+**What's still open:** the fix landed one layer up, at the sole real consumer, not at the
+function whose docstring and type signature promise `dict`. `generate_structured` in both
+`llm/ollama.py` and `llm/openai_provider.py` still returns whatever `json.loads` produced with no
+`isinstance` check — the interface itself still lies about its return type. Today this is
+harmless because `analyzers/structured.py` is the only caller in the codebase, but any future
+caller of `generate_structured` that trusts its declared `-> dict` return type (the same
+reasonable assumption the original `parse_extraction` made) would reproduce the exact silent-loss
+bug this entry describes.
+
+**Fix:** have `generate_structured` itself raise (or unwrap a single-element array) when the
+parsed payload isn't a dict, so the contract holds at the boundary and not just at today's one
+caller. Probe: `probe-analysis/p9_llm.py`.
+
+---
+
+**Closed (2026-08-18).** `parse_object` in `llm/base.py` is now the single place that turns a
+response into the object `generate_structured`'s annotation promises, and all three parse sites
+call it: `OllamaProvider._parsed_or_refuse`, the free-form tier's `_lenient_json_parse`, and
+`OMLXProvider._parsed_or_refuse` — which did not exist when this entry was written and arrived
+carrying the same gap.
+
+**It raises `TypeError`, not `JSONDecodeError`, and the difference is behaviour rather than
+taste.** A decode error means the server did not honour the format it was asked for, which is the
+one failure the three-tier ladder exists to retry under a looser one. Well-formed JSON of the
+wrong shape is not that: the format *was* honoured and the model answered the wrong shape, so
+retrying under a looser format makes the wrong shape likelier rather than less. That is the same
+argument [entry 31](#) settled for `ResponseTruncated`, which is why the ladder does not climb
+here either. The `TypeError` reaches `_analyze_one`'s broad handler and the chunk is counted in
+`failed` — the outcome `parse_extraction` already produced, now guaranteed one layer lower.
+
+**One claim in this entry was wrong and is corrected rather than quietly dropped.** It named
+`openai_provider.py` as having "the same interface, same gap". It does not: its
+`generate_structured` raises `NotImplementedError`, so there is no parse to get wrong. The entry
+was written from the interface rather than from the file.
+
+Verified by six tests: an object passes through; a list, a string, a number, `null` and `true` are
+each refused; the refusal is a `TypeError` while malformed text still raises `JSONDecodeError`;
+the message names the backend and shows what came back, truncated.
+
 
 #### 43. The truncation guard discarded complete answers
 

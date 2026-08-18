@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
-from .base import BaseLLMProvider
+from .base import BaseLLMProvider, parse_object
 from .debug import describe_payload
 
 if TYPE_CHECKING:
@@ -73,7 +73,7 @@ def _lenient_json_parse(raw: str) -> dict:
         text = re.sub(r"\s*```\s*$", "", text)
     text = text.strip()
     try:
-        return json.loads(text)
+        return parse_object(text, backend="Ollama")
     except json.JSONDecodeError as e:
         raise RuntimeError(
             f"Could not parse a structured JSON response from Ollama: {e}\n"
@@ -268,7 +268,7 @@ class OllamaProvider(BaseLLMProvider):
         away a good answer that had already been paid for.
         """
         try:
-            return json.loads(completion.text)
+            return parse_object(completion.text, backend="Ollama")
         except json.JSONDecodeError:
             self._refuse_if_truncated(completion)
             raise
