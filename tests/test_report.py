@@ -645,3 +645,64 @@ def test_a_mixed_archive_classifies_the_mail_and_counts_the_rest(tmp_path):
     assert data.body_outcomes["text"] == 1
     assert data.units_without_a_body == 1
     assert "no body by construction" in render_text(data)
+
+
+def test_the_report_separates_ground_truth_participants_from_quoted_ones(tmp_path):
+    """The distinction is the point of schema 7, and a single count would hide
+    exactly the thing worth knowing: how much of the participant list rests on
+    a quote rather than on an envelope."""
+    from email_to_disk.analysis.schema import Participant, ParticipantSource, SourceRef
+
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    store.save(
+        d,
+        analysis(
+            participants=(
+                Participant("Anna", "anna@example.test", "sender",
+                            provenance=ParticipantSource.HEADERS.value),
+                Participant("Nordbau", "", "mentioned",
+                            provenance=ParticipantSource.DOCUMENT.value,
+                            source=SourceRef(file=BODY, quote="Nordbau")),
+                Participant("Erfunden", "", "mentioned",
+                            provenance=ParticipantSource.DOCUMENT.value,
+                            source=SourceRef(file=BODY, quote="nope"),
+                            verified=False, verification_reason="quote_not_found"),
+            ),
+            folder=d.name,
+        ),
+    )
+
+    data = build_report([d])
+    text = render_text(data)
+
+    assert data.participant_provenance["headers"] == 1
+    assert data.participant_provenance["document"] == 2
+    assert data.participants_unverified == 1
+    assert "named in the text, quote verified" in text
+    assert "named without text to support it" in text
+
+
+def test_participants_do_not_enter_the_verification_totals_the_report_prints(tmp_path):
+    """Every drop rate already stored was computed over events and action items;
+    a third record type in the denominator makes the figure incomparable with
+    every one already written down."""
+    from email_to_disk.analysis.schema import Participant, ParticipantSource, SourceRef
+
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    store.save(
+        d,
+        analysis(
+            participants=(
+                Participant("Erfunden", "", "mentioned",
+                            provenance=ParticipantSource.DOCUMENT.value,
+                            source=SourceRef(file=BODY, quote="nope"),
+                            verified=False),
+            ),
+            folder=d.name,
+        ),
+    )
+
+    data = build_report([d])
+
+    assert data.records_total == 0
+    assert data.participants_unverified == 1

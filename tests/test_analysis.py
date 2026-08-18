@@ -14,6 +14,9 @@ import pytest
 from email_to_disk.analysis import store
 from email_to_disk.analysis.analyzers.structured import SYSTEM_PROMPT
 from email_to_disk.analysis.schema import (
+    ParticipantSource,
+    participant_from_dict,
+    participant_to_dict,
     ANALYSIS_JSON_SCHEMA,
     EVENT_KIND_DEFINITIONS,
     EXTRACTION_JSON_SCHEMA,
@@ -186,7 +189,14 @@ def test_the_model_facing_schema_still_validates_a_well_formed_extraction():
     payload = {
         "language": "German",
         "gist": "Kurze Zusammenfassung.",
-        "participants": [{"name": "Anna", "address": "anna@example.test", "role": "sender"}],
+        "participants": [
+            {
+                "name": "Anna",
+                "address": "anna@example.test",
+                "role": "sender",
+                "source": {"file": BODY, "quote": "Anna bestaetigt den Eingang"},
+            }
+        ],
         "events": [
             {
                 "date": "2024-02-01",
@@ -1185,3 +1195,153 @@ def test_a_report_stays_quiet_when_nothing_left_the_machine():
     _fold_analysis(data, _analysis_with(inference_local=True), 0.8)
 
     assert "OFF THIS MACHINE" not in render_text(data)
+
+
+# ---------------------------------------------------------------------------
+# Schema 7: where a participant came from
+# ---------------------------------------------------------------------------
+
+
+def participant(**kwargs) -> Participant:
+    return Participant(
+        **{
+            "name": "Anna",
+            "address": "anna@example.test",
+            "role": "sender",
+            **kwargs,
+        }
+    )
+
+
+def test_a_header_participant_is_stamped_rather_than_left_to_the_default():
+    """The default is 'unrecorded', which means "nobody knows". A sender read
+    off an envelope is the opposite of that, and must say so."""
+    from email_to_disk.storage import AnalysisUnit
+
+    unit = AnalysisUnit(
+        unit_dir=Path("."),
+        unit_name="x",
+        date_str="",
+        subject="s",
+        body_text="b",
+        documents={},
+        sender="Anna <anna@example.test>",
+        recipients=("Ralf <ralf@example.test>",),
+    )
+
+    people = unit.header_participants()
+
+    assert {p.provenance for p in people} == {ParticipantSource.HEADERS.value}
+    assert all(p.source is None for p in people)
+
+
+def test_a_model_participant_must_carry_a_quote_to_be_valid_against_the_schema():
+    """The enforcement is the schema, not the prompt: under constrained decoding
+    the model cannot name a person without pointing at the text naming them."""
+    payload = {
+        "language": "de",
+        "gist": "g",
+        "participants": [{"name": "Anna", "address": "", "role": "sender"}],
+        "events": [],
+        "action_items": [],
+    }
+
+    problems = validate_against_schema(payload, EXTRACTION_JSON_SCHEMA)
+
+    assert any("source" in problem for problem in problems)
+
+
+def test_a_quoted_participant_is_verified_like_any_other_record():
+    """Not a softer quality regime - a citation, failing the same way an event's
+    does when the text does not support it."""
+    from email_to_disk.analysis.verify import verify_analysis
+
+    supported = participant(
+        provenance=ParticipantSource.DOCUMENT.value,
+        source=SourceRef(file=BODY, quote="Anna Meier, Geschaeftsfuehrung"),
+    )
+    invented = participant(
+        name="Boris",
+        provenance=ParticipantSource.DOCUMENT.value,
+        source=SourceRef(file=BODY, quote="Boris war nie hier"),
+    )
+    analysis = _analysis_with(participants=(supported, invented))
+
+    checked = verify_analysis(analysis, {BODY: "Anna Meier, Geschaeftsfuehrung"})
+
+    by_name = {p.name: p for p in checked.participants}
+    assert by_name["Anna"].verified is True
+    assert by_name["Boris"].verified is False
+    assert by_name["Boris"].overlap >= 0.0
+
+
+def test_a_header_participant_is_never_marked_unverified():
+    """It is not a claim about any file, so there is nothing to check and
+    nothing that could fail. Running it through the quote check would fail every
+    one of them for having no quote."""
+    from email_to_disk.analysis.verify import verify_analysis
+
+    analysis = _analysis_with(
+        participants=(participant(provenance=ParticipantSource.HEADERS.value),)
+    )
+
+    checked = verify_analysis(analysis, {BODY: "irrelevant"})
+
+    assert checked.participants[0].verified is True
+    assert checked.participants[0].verification_reason == ""
+
+
+def test_participants_stay_out_of_the_verification_summary():
+    """Every drop rate already stored in an archive was computed over events and
+    action items. Folding a third record type in would silently change what the
+    number means and make it incomparable with every one already written down."""
+    from email_to_disk.analysis.verify import verify_analysis
+
+    analysis = _analysis_with(
+        participants=(
+            participant(
+                provenance=ParticipantSource.DOCUMENT.value,
+                source=SourceRef(file=BODY, quote="nowhere in the text"),
+            ),
+        )
+    )
+
+    checked = verify_analysis(analysis, {BODY: "something else entirely"})
+
+    assert checked.verification.total == 0
+    assert checked.participants[0].verified is False
+
+
+def test_migrating_from_six_marks_participants_unrecorded_not_headers():
+    """A schema-6 file merged header and model participants into one list with
+    nothing distinguishing them. Guessing 'headers' would assert ground truth
+    for records that may have been the model's."""
+    from email_to_disk.analysis.store import MIGRATIONS
+
+    upgraded = MIGRATIONS[6](
+        {
+            "schema_version": 6,
+            "participants": [{"name": "Anna", "address": "", "role": "sender"}],
+        }
+    )
+
+    assert upgraded["schema_version"] == 7
+    assert upgraded["participants"][0]["provenance"] == "unrecorded"
+    assert upgraded["participants"][0]["source"] is None
+
+
+def test_a_participant_round_trips_through_storage_with_its_provenance():
+    stored = participant_to_dict(
+        participant(
+            provenance=ParticipantSource.DOCUMENT.value,
+            source=SourceRef(file=BODY, quote="q"),
+            verified=False,
+            verification_reason="quote_not_found",
+        )
+    )
+
+    restored = participant_from_dict(stored)
+
+    assert restored.provenance == ParticipantSource.DOCUMENT.value
+    assert restored.source.quote == "q"
+    assert restored.verified is False

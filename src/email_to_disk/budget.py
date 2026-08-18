@@ -37,9 +37,11 @@ from email_to_disk.analysis.analyzers.structured import system_prompt_for
 from email_to_disk.analysis.schema import (
     MAX_ACTION_ITEMS,
     MAX_EVENTS,
+    MAX_PARTICIPANTS,
     TOKENS_PER_ACTION_ITEM,
     TOKENS_PER_ENVELOPE,
     TOKENS_PER_EVENT,
+    TOKENS_PER_PARTICIPANT,
 )
 from email_to_disk.llm import compute_chunk_budget, create_provider, estimate_tokens
 from email_to_disk.llm.base import BaseLLMProvider
@@ -299,6 +301,9 @@ def build_checks(
     needed = (
         MAX_EVENTS * event_tokens
         + MAX_ACTION_ITEMS * action_tokens
+        # Declared rather than measured: schema 7 gave every participant a
+        # quote, and no stored record has one yet to measure from.
+        + MAX_PARTICIPANTS * TOKENS_PER_PARTICIPANT
         + TOKENS_PER_ENVELOPE
     )
     budget = settings.llm.num_predict

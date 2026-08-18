@@ -22,6 +22,9 @@ from email_to_disk.budget import (
     report_budget,
 )
 from email_to_disk.analysis.schema import (
+    MAX_PARTICIPANTS,
+    TOKENS_PER_ENVELOPE,
+    TOKENS_PER_PARTICIPANT,
     MAX_ACTION_ITEMS,
     MAX_EVENTS,
     TOKENS_PER_ACTION_ITEM,
@@ -44,13 +47,23 @@ def _measured(rate: float, generated: int = 120, visible: int | None = None) -> 
 def test_a_schema_larger_than_the_budget_is_reported(tmp_path, settings_for):
     """Measured on a real run: 25 events plus 15 action items needs ~4330
     tokens and num_predict defaulted to 4096, so rich messages truncated by
-    design and the error advised lowering the budget."""
+    design and the error advised lowering the budget.
+
+    Participants joined the sum in schema 7, when each of them gained a quote.
+    Twenty short strings fitted inside the flat envelope allowance; twenty
+    quotes do not, and leaving them there would have made this check
+    under-report the exact thing it was written to catch."""
     settings = settings_for(tmp_path, **{"llm.num_predict": 4096})
     checks, needed = build_checks(
         settings, event_tokens=TOKENS_PER_EVENT,
         action_tokens=TOKENS_PER_ACTION_ITEM, tokens_per_second=None,
     )
-    assert needed == MAX_EVENTS * TOKENS_PER_EVENT + MAX_ACTION_ITEMS * TOKENS_PER_ACTION_ITEM + 200
+    assert needed == (
+        MAX_EVENTS * TOKENS_PER_EVENT
+        + MAX_ACTION_ITEMS * TOKENS_PER_ACTION_ITEM
+        + MAX_PARTICIPANTS * TOKENS_PER_PARTICIPANT
+        + TOKENS_PER_ENVELOPE
+    )
     assert "schema fits num_predict" in _failing(checks)
 
     generous = settings_for(tmp_path, **{"llm.num_predict": needed + 1})

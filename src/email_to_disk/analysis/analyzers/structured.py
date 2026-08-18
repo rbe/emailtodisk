@@ -51,6 +51,8 @@ from email_to_disk.analysis.schema import (
     Event,
     EventKind,
     Participant,
+    ParticipantSource,
+    SourceRef,
     action_item_from_dict,
     event_from_dict,
     event_kind_vocabulary_lines,
@@ -200,9 +202,28 @@ def parse_extraction(payload: dict, filename: str) -> ExtractionResult:
     return ExtractionResult(
         language=str(payload.get("language", "") or "").strip(),
         gist=str(payload.get("gist", "") or "").strip(),
-        participants=tuple(participant_from_dict(p) for p in listed("participants")),
+        participants=tuple(
+            _as_document_participant(participant_from_dict(p), filename)
+            for p in listed("participants")
+        ),
         events=events,
         action_items=action_items,
+    )
+
+
+def _as_document_participant(participant: Participant, filename: str) -> Participant:
+    """Stamp a model-reported participant with where it came from and which file.
+
+    The filename is overwritten with the file actually being read, exactly as it
+    is for events and action items: the model is told which document it is
+    looking at, and it still sometimes cites another one. We know better than it
+    does, and a quote checked against the wrong file fails for the wrong reason.
+    """
+    source = participant.source or SourceRef(file=filename, quote="")
+    return replace(
+        participant,
+        provenance=ParticipantSource.DOCUMENT.value,
+        source=replace(source, file=filename),
     )
 
 
@@ -454,8 +475,13 @@ def _with_header_participants(
 ) -> tuple[Participant, ...]:
     """Header-derived sender/recipients first, then whoever the model found.
 
-    The headers are ground truth and free; the model's participants are only
-    interesting for people *mentioned* in the text.
+    The headers are ground truth and free, so they win every collision: if the
+    model reports someone the envelope already named, the header record is kept
+    and the quoted one dropped. That is the right way round - a quote is
+    evidence about the text, and the envelope is not a claim needing evidence.
+
+    For a unit with no envelope this returns exactly what the model found, each
+    carrying the quote that names them.
     """
     merged: dict[tuple[str, str, str], Participant] = {}
     for participant in (*ctx.header_participants(), *extracted):

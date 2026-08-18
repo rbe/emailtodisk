@@ -853,3 +853,61 @@ def test_a_source_written_a_second_later_does_count_as_changed(tmp_path, corpus)
     analysis = replace(corpus[0], generated_at=made.replace(microsecond=0).isoformat())
 
     assert _sources_changed_since_analysis(unit_dir, analysis) is True
+
+
+def _participants_analysis(people: tuple) -> EmailAnalysis:
+    return EmailAnalysis(
+        schema_version=SCHEMA_VERSION,
+        message_uid="1", sent_at="", subject="s", language="de",
+        participants=people, gist="g", events=(), action_items=(),
+        model="m", generated_at="",
+    )
+
+
+def test_a_participant_read_from_the_text_is_marked_as_such():
+    """So a reader can tell a name read off an envelope from one the model found
+    in a document, without opening analysis.json."""
+    from email_to_disk.analysis.schema import Participant, ParticipantSource, SourceRef
+
+    analysis = _participants_analysis(
+        (
+            Participant(
+                name="Anna", address="anna@example.test", role="sender",
+                provenance=ParticipantSource.HEADERS.value,
+            ),
+            Participant(
+                name="Nordbau GmbH", address="", role="mentioned",
+                provenance=ParticipantSource.DOCUMENT.value,
+                source=SourceRef(file="rechnung.pdf.md", quote="Nordbau GmbH"),
+            ),
+        )
+    )
+
+    text = render_email_summary(analysis)
+
+    assert "- Anna <anna@example.test> — sender\n" in text
+    assert "named in the text" in text
+    assert text.count("named in the text") == 1, "a header participant must carry no marker"
+
+
+def test_an_unquotable_participant_is_hidden_like_any_other_unsupported_record():
+    """It is a claim about a document that the document does not support, and it
+    is filtered by exactly the rule that filters an unsupported event."""
+    from email_to_disk.analysis.schema import Participant, ParticipantSource, SourceRef
+
+    analysis = _participants_analysis(
+        (
+            Participant(
+                name="Erfunden", address="", role="mentioned",
+                provenance=ParticipantSource.DOCUMENT.value,
+                source=SourceRef(file="rechnung.pdf.md", quote="nowhere"),
+                verified=False, verification_reason="quote_not_found", overlap=0.0,
+            ),
+        )
+    )
+
+    hidden = render_email_summary(analysis, include_unverified=False)
+    shown = render_email_summary(analysis, include_unverified=True)
+
+    assert "Erfunden" not in hidden
+    assert "Erfunden" in shown

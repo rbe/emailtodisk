@@ -137,8 +137,34 @@ the source folder's own `.sidecars.json` claims, and — only when the source fo
 one of ours — the reserved names. So pointing `import` at a previous archive does not re-ingest its
 sidecars, while a folder that merely happens to contain a file named like one of ours keeps it.
 
-**Participants are still empty for these units**, and the owner's answer to that — that a folder can
-hold documents which name their own participants — is a separate, larger change: participants named
-in a document must be carried with a verbatim quote so they can be verified like any other record,
-rather than asked of the model on trust. Not built here.
+**Participants are no longer empty for these units.** This page argued that a directory has no
+ground truth to offer and that the choice is therefore between an empty list and a different
+quality regime. The owner rejected the framing, correctly: a folder holds documents that name their
+own participants — an issuer block, a letterhead, a signature — and discarding those is a worse
+answer than the documents already contain.
+
+Schema 7 takes the third option the page did not consider. The model may name a participant **only
+by quoting the text that names them**, enforced by the extraction schema rather than by the prompt,
+and that quote is verified exactly like an event's. So it is not a softer regime — it is a
+citation, and an unverifiable one fails the same way an unverifiable event does. Header
+participants keep their existing status: ground truth, never asked of the model, no quote to check.
+`ParticipantSource` records which of the two any participant is, with `unrecorded` as the third
+state for everything written before the field existed.
+
+**Measured, and it took two attempts.** The first version wrote the participants example into the
+prompt as an eight-line block and added a rule restating what the schema already enforces. That
+cost the corpus the `request` event again — `{deadline: 1, request: 1}` became `{deadline: 2}` —
+and pushed the `statement` share back up from 11.8% to 16.7%. Collapsing the example to one line
+and the rule to one clause, with the *schema unchanged*, recovered it and then some:
+
+| | before schema 7 | verbose prompt | shipped |
+|---|---|---|---|
+| failing groups | `forwarded_message` | `explicit_request`, `forwarded_message` | **none** |
+| `statement` share | 11.8% | 16.7% | **5.9%** |
+| events | 17 | 18 | 17 |
+
+`forwarded_message` had failed in **every** measurement taken this session, including the original
+baseline, always missing its `payment`. Requiring participants to be quoted is what made it appear.
+That is one run on one fixture and is not a mechanism, but the stamp differs, so it is an effect
+rather than noise — and it is the first time all seven groups have passed at once.
 

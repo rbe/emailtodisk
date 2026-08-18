@@ -39,7 +39,7 @@ from email_to_disk.body_outcome import (
 )
 from email_to_disk.analysis.schema import VerificationGrade, grade_for
 from email_to_disk.settings import AnalysisSettings
-from email_to_disk.analysis.schema import EmailAnalysis, EventKind
+from email_to_disk.analysis.schema import EmailAnalysis, EventKind, ParticipantSource
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.provenance import read_manifest
 from email_to_disk.storage import (
@@ -126,6 +126,14 @@ class ReportData:
     inference_remote: int = 0
     inference_unknown: int = 0
     inference_hosts: Counter = field(default_factory=Counter)
+
+    # Where each participant came from, and how the quoted ones fared. Counted
+    # separately from `records_total` on purpose: every drop rate already stored
+    # in this archive was computed over events and action items, and folding a
+    # third record type into that denominator would silently change what the
+    # number means (see verify._checked_participants).
+    participant_provenance: Counter = field(default_factory=Counter)
+    participants_unverified: int = 0
 
 
 def _classify_date(date: str | None) -> str:
@@ -353,6 +361,11 @@ def _fold_analysis(
     for item in analysis.action_items:
         data.source_kinds[_source_kind(item.source.file)] += 1
 
+    for participant in analysis.participants:
+        data.participant_provenance[participant.provenance] += 1
+        if participant.provenance == ParticipantSource.DOCUMENT.value and not participant.verified:
+            data.participants_unverified += 1
+
     data.schema_versions[analysis.schema_version] += 1
     data.models[analysis.model or "(unknown)"] += 1
     data.strategies[analysis.strategy or "(unknown)"] += 1
@@ -575,6 +588,23 @@ def render_text(data: ReportData) -> str:
     # The local-only guarantee, asked of the archive rather than assumed of the
     # gate. Enforcement and evidence are different claims, and only the second
     # can answer "which of my correspondence left this machine".
+    total_participants = sum(data.participant_provenance.values())
+    if total_participants:
+        lines.append("Participants:")
+        for source in ParticipantSource:
+            count = data.participant_provenance.get(source.value, 0)
+            note = {
+                ParticipantSource.HEADERS: "  (ground truth, never asked of the model)",
+                ParticipantSource.DOCUMENT: "  (named in the text, quote verified)",
+                ParticipantSource.UNRECORDED: "  (written before schema 7)",
+            }[source]
+            lines.append(f"  {source.value:<24}{count:>6}{note}")
+        if data.participants_unverified:
+            lines.append(
+                f"  {'of those, unquotable':<24}{data.participants_unverified:>6}"
+                f"  ⚠️  named without text to support it"
+            )
+
     lines.append("Inference:")
     lines.append(f"  {'on this machine':<24}{data.inference_local:>6}")
     lines.append(f"  {'unrecorded':<24}{data.inference_unknown:>6}  (written before schema 6)")
@@ -649,6 +679,10 @@ def render_json(data: ReportData) -> dict[str, Any]:
             "legacy_count": data.legacy_count,
             "models": dict(data.models),
             "strategies": dict(data.strategies),
+            "participants": {
+                **{s.value: data.participant_provenance.get(s.value, 0) for s in ParticipantSource},
+                "unverified_document": data.participants_unverified,
+            },
             "inference": {
                 "local": data.inference_local,
                 "remote": data.inference_remote,

@@ -349,7 +349,20 @@ write the literal string `"null"`, which `report` would have counted as a subtyp
 printed as one. `_clean_subtype` now maps the model's ways of writing "nothing" to empty,
 independent of prompt wording.
 
+**Prompt-shape sensitivity, measured 2026-08-18.** The fix holds under the shipped prompt, and
+four benchmark runs that day showed it can be knocked out by edits elsewhere in the prompt that
+have nothing to do with the vocabulary. Two distinct failures appeared, one for each half of this
+entry's fix: `{deadline: 1}` — the request event skipped entirely, which is rule 5 ("recorded IN
+ADDITION to the event") giving way — and `{deadline: 2}` — two events emitted with the request
+typed as a deadline, which is the vocabulary tie-break giving way. The action item was found in
+every run; only the event beside it moved.
 
+Both were caused by unrelated edits: putting the source-language rule first in `<critical_rules>`,
+and writing the schema-7 participants example as an eight-line block. Both were recovered by
+changing the *shape* of the edit, not its content. The status stays Fixed — the shipped prompt
+passes — but the fix should be read as holding rather than as settled, and
+[`scripts/bench_prompt.py`](../../scripts/bench_prompt.py) is the gate for any prompt edit,
+including ones that look unrelated to the vocabulary.
 #### 16. Schema migration turns non-dict junk records into empty, *verified* events
 
 **Severity:** Medium (was) · **Status:** Fixed, verified in current source

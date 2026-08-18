@@ -94,21 +94,43 @@ class AnalysisUnit:
     def header_participants(self) -> tuple:
         """Sender and recipients as ``Participant`` records, from the real headers.
 
-        Ground truth, and free - so it is never left to the model.
+        Ground truth, and free - so it is never left to the model. Stamped
+        ``headers`` rather than left to the default, because the default is
+        ``unrecorded`` and a reader must be able to tell "read off an envelope"
+        from "we no longer know" (see ``ParticipantSource``).
+
+        A unit with no envelope returns nothing here, which is correct and is
+        not the end of the answer: its documents may still name people, and the
+        model may report those - with a quote.
         """
         # Imported lazily: the analysis package imports this module.
-        from email_to_disk.analysis.schema import Participant, ParticipantRole
+        from email_to_disk.analysis.schema import (
+            Participant,
+            ParticipantRole,
+            ParticipantSource,
+        )
 
+        headers = ParticipantSource.HEADERS.value
         participants = []
         if self.sender:
             name, address = _split_address(self.sender)
             participants.append(
-                Participant(name=name, address=address, role=ParticipantRole.SENDER.value)
+                Participant(
+                    name=name,
+                    address=address,
+                    role=ParticipantRole.SENDER.value,
+                    provenance=headers,
+                )
             )
         for recipient in self.recipients:
             name, address = _split_address(recipient)
             participants.append(
-                Participant(name=name, address=address, role=ParticipantRole.RECIPIENT.value)
+                Participant(
+                    name=name,
+                    address=address,
+                    role=ParticipantRole.RECIPIENT.value,
+                    provenance=headers,
+                )
             )
         return tuple(participants)
 

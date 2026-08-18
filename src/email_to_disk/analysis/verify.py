@@ -55,6 +55,8 @@ from email_to_disk.analysis.schema import (
     ActionItem,
     EmailAnalysis,
     Event,
+    Participant,
+    ParticipantSource,
     SourceRef,
     VerificationSummary,
     precision_for,
@@ -339,10 +341,55 @@ def verify_analysis(
     )
     return replace(
         analysis,
+        participants=_checked_participants(analysis, sources, fuzzy_threshold, missing),
         events=tuple(checked_events),
         action_items=tuple(checked_items),
         verification=summary,
     )
+
+
+def _checked_participants(
+    analysis: EmailAnalysis,
+    sources: dict[str, str],
+    fuzzy_threshold: float,
+    missing: set[str],
+) -> tuple[Participant, ...]:
+    """Verify the participants the model read out of the text; pass the rest through.
+
+    A ``document`` participant is a claim about what a file says, so it is
+    checked exactly like an event's quote - same matcher, same threshold, same
+    overlap measurement. A ``headers`` participant is not a claim about any file
+    and has no quote to check; an ``unrecorded`` one comes from before schema 7
+    and cannot be checked after the fact without inventing which kind it was.
+    Both are returned untouched rather than marked either way.
+
+    **They are deliberately not added to ``VerificationSummary``.** That summary
+    counts events and action items, and every stored drop rate in the archive -
+    and every figure `report` prints about them - was computed on that
+    denominator. Folding a new record type in would silently change what the
+    number means and make it incomparable with every one already written down.
+    `report` counts participants separately instead.
+    """
+    checked: list[Participant] = []
+    for participant in analysis.participants:
+        if participant.provenance != ParticipantSource.DOCUMENT.value or participant.source is None:
+            checked.append(participant)
+            continue
+        ok, reason = _check(
+            participant.source.file, participant.source.quote, sources, fuzzy_threshold, missing
+        )
+        if ok:
+            checked.append(replace(participant, verified=True, verification_reason="", overlap=1.0))
+            continue
+        checked.append(
+            replace(
+                participant,
+                verified=False,
+                verification_reason=reason,
+                overlap=_overlap_for(participant.source, sources),
+            )
+        )
+    return tuple(checked)
 
 
 def _with_corrected_precision(event: Event) -> Event:

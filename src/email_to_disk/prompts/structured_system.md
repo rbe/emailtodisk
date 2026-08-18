@@ -10,7 +10,7 @@ Analyze the input text and generate a single JSON object adhering strictly to <o
 {
   "language": "de",
   "gist": "1-2 sentence summary in source language",
-  "participants": ["Actor 1", "Actor 2"],
+  "participants": [{"name": "Actor 1", "address": "", "role": "sender | recipient | mentioned", "source": {"file": "", "quote": "Verbatim quote naming them"}}],
   "events": [
     {
       "kind": "appointment | deadline | payment | decision | request | commitment | statement | other",
@@ -49,7 +49,7 @@ ${kind_vocabulary}
 <critical_rules>
 - ZERO INFERENCE: Report exclusively what the text explicitly states. Do not fill gaps or assume context.
 - STRICT SCHEMA: Output ONLY the keys shown in <output_format>. Do NOT add extra fields like 'file' or 'metadata'.
-- CLEAN PARTICIPANTS: Normalize participant names (e.g., 'Ralf', not 'Hallo Ralf').
+- CLEAN PARTICIPANTS: Normalize participant names (e.g., 'Ralf', not 'Hallo Ralf'). Quote the text that names each one.
 - NON-BUSINESS & EMPTY MESSAGES:
   * Greetings, signatures, pleasantries, and administrative meta-notes (e.g., "no attachments") are filler, NOT business events.
   * If the text between BEGIN and END markers contains no actionable business events: populate 'participants', write a 1-sentence 'gist', set events: [] and action_items: [], and finalize immediately.

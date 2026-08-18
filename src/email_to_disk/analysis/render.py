@@ -25,6 +25,7 @@ import re
 from collections.abc import Iterable, Sequence
 
 from email_to_disk.analysis.schema import (
+    ParticipantSource,
     ActionItem,
     EmailAnalysis,
     Event,
@@ -254,23 +255,34 @@ def render_email_summary(
     lines.append(_escaped(analysis.gist) or "_No summary produced._")
     lines.append("")
 
-    lines.append("## Participants")
-    lines.append("")
-    if analysis.participants:
-        for participant in analysis.participants:
-            address = f" <{_escaped(participant.address)}>" if participant.address else ""
-            name = _escaped(participant.name) or "(unnamed)"
-            lines.append(f"- {name}{address} — {_escaped(participant.role)}")
-    else:
-        lines.append("_None recorded._")
-    lines.append("")
-
     def shown(record) -> bool:
         if include_unverified:
             return True
         # A near-miss is grounded but paraphrased: worth showing, marked.
         # Only an unsupported record stays hidden.
         return grade_for(record.verified, record.overlap, near_miss_threshold) is not VerificationGrade.UNSUPPORTED
+
+    lines.append("## Participants")
+    lines.append("")
+    if analysis.participants:
+        for participant in analysis.participants:
+            if not shown(participant):
+                continue
+            address = f" <{_escaped(participant.address)}>" if participant.address else ""
+            name = _escaped(participant.name) or "(unnamed)"
+            # A participant read from the text is a claim about that text and
+            # says so, so a reader can tell it from one read off the envelope
+            # without opening analysis.json. A header participant carries no
+            # marker: it is the ordinary case and annotating it would make the
+            # exception invisible by making everything an exception.
+            marker = ""
+            if participant.provenance == ParticipantSource.DOCUMENT.value:
+                marker = "  _(named in the text"
+                marker += ")_" if participant.verified else ", unverified)_"
+            lines.append(f"- {name}{address} — {_escaped(participant.role)}{marker}")
+    else:
+        lines.append("_None recorded._")
+    lines.append("")
 
     events = [e for e in analysis.events if shown(e)]
     items = [a for a in analysis.action_items if shown(a)]

@@ -52,7 +52,7 @@ from enum import Enum
 import re
 from typing import Any
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 # Only unambiguous ISO 8601 (or a leading-truncated prefix of it - "2024",
 # "2024-07") is accepted. A German "15.07.2024" is readable to a human but
@@ -346,6 +346,40 @@ class ParticipantRole(str, Enum):
         return cls.MENTIONED.value
 
 
+class ParticipantSource(str, Enum):
+    """Where the knowledge that this person is involved came from.
+
+    The distinction is the whole of it. A sender read off an envelope is ground
+    truth and costs nothing, which is why participants have never been left to
+    the model. But a unit imported from a directory has no envelope, and its
+    documents routinely name the people involved - an issuer block on an
+    invoice, a letterhead, a signature. Discarding those would mean an imported
+    unit has no participants at all, which is a worse answer than the documents
+    already contain.
+
+    So the model may name one, on a condition: it must point at the text that
+    says so, and that quote is verified exactly like any event's. This is not a
+    second, softer quality regime - it is a citation, and an unverifiable one
+    fails the same way an unverifiable event does.
+
+    UNRECORDED is the third state, and it is not a synonym for either: a record
+    written before schema 7 merged header and model participants into one list,
+    and nothing can now say which any given entry was.
+    """
+
+    HEADERS = "headers"
+    DOCUMENT = "document"
+    UNRECORDED = "unrecorded"
+
+    @classmethod
+    def coerce(cls, value: Any) -> str:
+        text = str(value or "").strip().lower()
+        for member in cls:
+            if member.value == text:
+                return member.value
+        return cls.UNRECORDED.value
+
+
 @dataclass(frozen=True)
 class SourceRef:
     """Where a claim came from, and the verbatim span that supports it.
@@ -392,6 +426,15 @@ class Participant:
     name: str
     address: str
     role: str  # sender | recipient | mentioned
+    #: headers | document | unrecorded - see ``ParticipantSource``.
+    provenance: str = ParticipantSource.UNRECORDED.value
+    #: The text that names this person, when the model found them rather than
+    #: the envelope. None for a header participant, which needs no quote
+    #: because it was never a claim about the contents.
+    source: SourceRef | None = None
+    verified: bool = True
+    verification_reason: str = ""
+    overlap: float = UNMEASURED_OVERLAP
 
 
 @dataclass(frozen=True)
@@ -545,15 +588,26 @@ def participant_to_dict(participant: Participant) -> dict[str, Any]:
         "name": participant.name,
         "address": participant.address,
         "role": participant.role,
+        "provenance": participant.provenance,
+        "source": source_ref_to_dict(participant.source) if participant.source else None,
+        "verified": bool(participant.verified),
+        "verification_reason": participant.verification_reason,
+        "overlap": participant.overlap,
     }
 
 
 def participant_from_dict(data: Any) -> Participant:
     data = data if isinstance(data, dict) else {}
+    raw_source = data.get("source")
     return Participant(
         name=str(data.get("name", "") or ""),
         address=str(data.get("address", "") or ""),
         role=ParticipantRole.coerce(data.get("role")),
+        provenance=ParticipantSource.coerce(data.get("provenance")),
+        source=source_ref_from_dict(raw_source) if isinstance(raw_source, dict) else None,
+        verified=bool(data.get("verified", True)),
+        verification_reason=str(data.get("verification_reason", "") or ""),
+        overlap=float(data.get("overlap", UNMEASURED_OVERLAP)),
     )
 
 
@@ -764,7 +818,14 @@ def _kind_description() -> str:
 TOKENS_PER_EVENT = 113
 TOKENS_PER_ACTION_ITEM = 87
 #: language, gist, participants and the enclosing object.
-TOKENS_PER_ENVELOPE = 200
+TOKENS_PER_ENVELOPE = 120
+
+#: A participant costs a quote now (schema 7), which is most of its size. Not
+#: measured from stored records the way an event is, because no archive has a
+#: quoted participant in it yet - a declared allowance with its basis written
+#: down beats a measurement of a field that did not exist. Revisit from data
+#: once a real run has produced some.
+TOKENS_PER_PARTICIPANT = 60
 
 
 def worst_case_response_tokens() -> int:
@@ -775,10 +836,18 @@ def worst_case_response_tokens() -> int:
     than the budget allows makes truncation a *design* outcome for any message
     rich enough to reach the caps - and the truncation error then advises
     lowering num_predict, which is exactly the wrong direction.
+
+    Participants are counted here from schema 7 onwards. Before it they were
+    three short strings and lived inside the flat envelope allowance; now each
+    one carries a verbatim quote, and twenty of them are no longer a rounding
+    error. Leaving them in the envelope would have made this check - the one
+    that found the original truncation - quietly under-report the thing it
+    exists to catch.
     """
     return (
         MAX_EVENTS * TOKENS_PER_EVENT
         + MAX_ACTION_ITEMS * TOKENS_PER_ACTION_ITEM
+        + MAX_PARTICIPANTS * TOKENS_PER_PARTICIPANT
         + TOKENS_PER_ENVELOPE
     )
 
@@ -827,16 +896,6 @@ _ACTION_ITEM_PROPERTIES: dict[str, Any] = {
     "source": _SOURCE_REF_SCHEMA,
 }
 
-_PARTICIPANT_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "name": {"type": "string"},
-        "address": {"type": "string"},
-        "role": {"type": "string", "enum": [m.value for m in ParticipantRole]},
-    },
-    "required": ["name", "address", "role"],
-}
-
 _VERIFIED_PROPERTY: dict[str, Any] = {
     "type": "boolean",
     "description": "False when verify.py could not find the quote in the named source file.",
@@ -851,6 +910,43 @@ _VERIFICATION_REASON_PROPERTY: dict[str, Any] = {
     "type": "string",
     "enum": ["", "quote", "missing-source", "confidence"],
     "description": "Empty when verified; otherwise why the record failed verification.",
+}
+
+_PARTICIPANT_EXTRACTION_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string"},
+        "address": {"type": "string"},
+        "role": {"type": "string", "enum": [m.value for m in ParticipantRole]},
+        # Required, and that is the enforcement rather than the prompt: under
+        # constrained decoding the model cannot name a person without pointing
+        # at the text that names them. A participant it cannot quote is a
+        # participant it does not get to claim.
+        "source": _SOURCE_REF_SCHEMA,
+    },
+    "required": ["name", "address", "role", "source"],
+}
+
+_PARTICIPANT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string"},
+        "address": {"type": "string"},
+        "role": {"type": "string", "enum": [m.value for m in ParticipantRole]},
+        "provenance": {
+            "type": "string",
+            "enum": [m.value for m in ParticipantSource],
+            "description": "Where this participant came from: the envelope, the text, or unrecorded.",
+        },
+        "source": {
+            "anyOf": [_SOURCE_REF_SCHEMA, {"type": "null"}],
+            "description": "The quote naming this person; null for a header participant.",
+        },
+        "verified": _VERIFIED_PROPERTY,
+        "verification_reason": _VERIFICATION_REASON_PROPERTY,
+        "overlap": _OVERLAP_PROPERTY,
+    },
+    "required": ["name", "address", "role", "provenance"],
 }
 
 _VERIFICATION_SUMMARY_SCHEMA: dict[str, Any] = {
@@ -891,7 +987,7 @@ EXTRACTION_JSON_SCHEMA: dict[str, Any] = {
         "gist": {"type": "string", "description": "One or two sentences, in the source language."},
         "participants": {
             "type": "array",
-            "items": _PARTICIPANT_SCHEMA,
+            "items": _PARTICIPANT_EXTRACTION_SCHEMA,
             "maxItems": MAX_PARTICIPANTS,
         },
         "events": {

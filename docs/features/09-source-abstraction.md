@@ -124,3 +124,55 @@ and the registry generalises `convert`, unchanged.
 **Still open:** what identifies a unit when there is no UID and no `Message-ID` — a content hash
 is available everywhere and is the obvious answer, but it makes identity change whenever the file
 does.
+
+---
+
+## What shipped, and the one thing this page did not name
+
+**Partly delivered.** The unit record and the acquisition seam exist;
+[11](11-directory-as-input-source.md) and [12](12-text-and-markdown-as-input.md) are built on them.
+[10](10-multiple-accounts-and-folders.md) and [13](13-chat-exports-as-a-source.md) are not.
+
+**The cost estimate was wrong, and this page's own decisions are why.** It says the work "touches
+`storage.py`, `analysis/pipeline.py`, and the state layer". Follow the two things it settles —
+every Source writes into a tree the pipeline owns, and a Source is thin — and the middle one drops
+out entirely: **by the time analysis runs there is no Source left.** `list_unit_dirs` plus
+`load_unit` already *is* the universal reader, and `verify_analysis` already consumes nothing but
+filename→text. `analysis/pipeline.py` needed no change at all.
+
+**What actually had to generalise is the thing this page does not name.** `EmailContext` was
+already an analysis unit — the page says so — but `export_metadata.json` is mail-shaped in a way
+nothing else could fill: `uid`, `uidvalidity`, `folder`, `message_id`, `date_synthesised`. That
+record is now `unit_metadata.json` with a `kind`, and `export_metadata.json` is **read, never
+written**: renaming files across an existing archive is a migration whose only product is a tidier
+name, and the legacy read costs one `exists()` on a path already being stat-ed.
+
+An absent `kind` reads as mail. That is a fact about this codebase's history — nothing but the mail
+exporter could create a unit before the field existed — rather than a guess about the folder, which
+is why it is a default and not an `UNKNOWN` member, unlike
+[feature 25](25-provider-capabilities-and-inference-provenance.md)'s inference provenance where
+unknown genuinely is unknown. A `kind` written by a *later* version does not make a folder
+unreadable either: the mail fields are still the ones this version knows how to read, and refusing
+the folder would answer "is this readable?" with "no" to protect against a question that has a safe
+answer.
+
+**The rename was the bulk of it, and it is what the abstraction mostly consists of:**
+`EmailContext` → `AnalysisUnit`, `load_email_context` → `load_unit`, `list_email_dirs` →
+`list_unit_dirs`, `MailboxStorage` → `ArchiveStorage`, `attachment_texts` → `documents`. Around 180
+references, no behaviour change.
+
+**Its still-open question is answered.** "What identifies a unit when there is no UID and no
+`Message-ID` — a content hash is available everywhere and is the obvious answer, but it makes
+identity change whenever the file does." It does, and that is correct rather than a drawback: an
+edited document *is* something the archive has not seen, and silently keeping the stale copy under
+the old identity would be the worse failure. `identity_for_documents` folds each file's byte digest
+together with its name, so a rename is also a new unit — a folder is identified by what it holds
+and by what those things are called.
+
+**And the metadata half of the page's "where the owner's instinct is right" section grew a
+consequence it did not foresee.** It says a Source knows things a format cannot infer — sender,
+timestamp, participants — "recorded as metadata carried alongside the unit". True, and for a
+directory there is no such metadata to carry: no envelope, so no participants. Schema 7's answer is
+that the *documents* can name them, if the model quotes the text that does. See
+[11](11-directory-as-input-source.md).
+

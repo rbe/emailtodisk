@@ -204,6 +204,36 @@ def _migrate_5_to_6(data: dict[str, Any]) -> dict[str, Any]:
     return upgraded
 
 
+@register_migration(6)
+def _migrate_6_to_7(data: dict[str, Any]) -> dict[str, Any]:
+    """Version 6 -> 7: say where each participant came from.
+
+    Every existing participant becomes ``unrecorded``, and that is the only
+    honest answer available. Before this version the header-derived sender and
+    recipients and whatever the model named in the text were merged into one
+    list with nothing distinguishing them, so a migration cannot recover which
+    an entry was - and guessing would be worse than not knowing, because the
+    two are exactly the ground-truth/claim distinction the field exists to draw.
+
+    Marking them ``headers`` because most of them probably were would assert
+    ground truth for records that may have been the model's; marking them
+    ``document`` would demand a quote none of them carry and fail them all. The
+    third state is not a placeholder here, it is the answer. Re-run `summarize`
+    to get participants that say which they are.
+    """
+    upgraded = dict(data)
+    upgraded["schema_version"] = 7
+    participants = upgraded.get("participants")
+    if isinstance(participants, list):
+        upgraded["participants"] = [
+            {**p, "provenance": "unrecorded", "source": None}
+            if isinstance(p, dict) and not p.get("provenance")
+            else p
+            for p in participants
+        ]
+    return upgraded
+
+
 @register_migration(3)
 def _migrate_3_to_4(data: dict[str, Any]) -> dict[str, Any]:
     """Version 3 -> 4: a payment event can carry a numeric amount.
