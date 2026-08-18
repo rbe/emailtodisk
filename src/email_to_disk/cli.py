@@ -42,6 +42,27 @@ def run_export(settings: PipelineSettings, args: argparse.Namespace | None = Non
     export_emails(settings)
 
 
+def run_import(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """Copy a directory of documents into the archive as analysis units.
+
+    `import` is to a directory what `export` is to IMAP: it reads a place the
+    pipeline does not own and writes only inside one it does. Everything after
+    it - convert, summarize, render - is the same code either way.
+    """
+    from email_to_disk.importer import MAX_FILES_PER_UNIT, run_import as _run_import
+
+    source = getattr(args, "source", None) if args is not None else None
+    if not source:
+        print("import needs a source: email-pipeline import --from /path/to/documents")
+        return
+    _run_import(
+        settings,
+        source,
+        dry_run=bool(getattr(args, "dry_run", False)),
+        max_files=int(getattr(args, "max_files", None) or MAX_FILES_PER_UNIT),
+    )
+
+
 def run_convert(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
     # --only narrows re-extraction to the formats that actually changed. It
     # matters most with --force: redoing every attachment to pick up a
@@ -519,6 +540,7 @@ class Command:
 COMMANDS: tuple[Command, ...] = (
     Command("all", "Run export -> convert -> summarize in order (translate is opt-in, see 'translate')", run_all),
     Command("export", "Step 1: download emails via IMAP", run_export),
+    Command("import", "Step 1 (alternative): copy a directory of documents in as analysis units", run_import),
     Command("convert", "Step 2: extract attachments (PDF/Office/images/text) to Markdown", run_convert),
     Command("summarize", "Step 3: analyze emails and build MASTER_TIMELINE.md", run_summarize),
     Command("render", "Rebuild summaries and MASTER_TIMELINE.md from analysis.json (no LLM calls)", run_render),
@@ -664,6 +686,29 @@ def build_parser() -> argparse.ArgumentParser:
         dest="drop_unverified",
         default=None,
         help="Show records whose quote could not be found in the cited source",
+    )
+
+    sub["import"].add_argument(
+        "--from",
+        dest="source",
+        metavar="DIR",
+        help="Directory to import. One subdirectory is one unit; a loose file is its own unit",
+    )
+    sub["import"].add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+        help="Print the units that would be created and write nothing",
+    )
+    sub["import"].add_argument(
+        "--max-files",
+        type=int,
+        default=None,
+        metavar="N",
+        help=(
+            "Accept a subdirectory holding up to N files as one unit "
+            "(default 200; above it the directory is refused, never re-split)"
+        ),
     )
 
     _add_json(sub["report"])

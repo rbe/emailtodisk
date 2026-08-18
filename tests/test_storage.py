@@ -847,10 +847,32 @@ def test_superseded_folders_are_never_listed(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_an_orphaned_sidecar_is_not_offered_to_analysis_as_a_document(tmp_path):
-    """With its attachment deleted, `report.pdf.md` looks by name exactly like a
-    document somebody dropped in the folder. Reading it as one feeds the model
-    the same text twice under a second name; the record settles it."""
+def test_a_recorded_sidecar_is_an_input_not_an_output(tmp_path):
+    """The correction to how this was first shipped. A sidecar IS the analysable
+    text - it is the only form in which its attachment ever reaches the model -
+    so recording it must not exclude it. Getting this backwards dropped every
+    converted attachment from analysis in any folder that had a manifest, and no
+    unit test noticed because the test asserted the wrong thing; an end-to-end
+    import -> convert -> read is what caught it."""
+    unit_dir = tmp_path / "2024-01" / "2024-01-05_0900_Subject_42"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "message_body.txt").write_text("Body text", encoding="utf-8")
+    (unit_dir / "report.pdf").write_bytes(b"%PDF-1.4")
+    (unit_dir / "report.pdf.md").write_text("Extracted text", encoding="utf-8")
+    (unit_dir / SIDECAR_MANIFEST_NAME).write_text(
+        render_manifest({"report.pdf.md": SidecarRecord(source_file="report.pdf")}),
+        encoding="utf-8",
+    )
+
+    unit = ArchiveStorage(tmp_path).load_unit(unit_dir)
+
+    assert set(unit.documents) == {"report.pdf.md"}
+
+
+def test_a_sidecar_whose_attachment_is_gone_is_still_read_as_input(tmp_path):
+    """What the record adds over the name rules: with the attachment deleted,
+    nothing in the folder can show that `report.pdf.md` is extracted text, and
+    dropping it would lose that document's contents from the analysis."""
     unit_dir = tmp_path / "2024-01" / "2024-01-05_0900_Subject_42"
     unit_dir.mkdir(parents=True)
     (unit_dir / "message_body.txt").write_text("Body text", encoding="utf-8")
@@ -860,10 +882,33 @@ def test_an_orphaned_sidecar_is_not_offered_to_analysis_as_a_document(tmp_path):
         encoding="utf-8",
     )
 
-    context = ArchiveStorage(tmp_path).load_unit(unit_dir)
+    unit = ArchiveStorage(tmp_path).load_unit(unit_dir)
 
-    assert context is not None
-    assert context.documents == {}
+    assert set(unit.documents) == {"report.pdf.md"}
+
+
+def test_a_superseded_legacy_sidecar_is_still_dropped_even_when_recorded(tmp_path):
+    """The one exception the record does not overturn: two sidecars of one
+    attachment would feed the model the same text twice, and the new name wins."""
+    unit_dir = tmp_path / "2024-01" / "2024-01-05_0900_Subject_42"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "message_body.txt").write_text("Body text", encoding="utf-8")
+    (unit_dir / "report.pdf").write_bytes(b"%PDF-1.4")
+    (unit_dir / "report.md").write_text("legacy", encoding="utf-8")
+    (unit_dir / "report.pdf.md").write_text("current", encoding="utf-8")
+    (unit_dir / SIDECAR_MANIFEST_NAME).write_text(
+        render_manifest(
+            {
+                "report.md": SidecarRecord(source_file="report.pdf"),
+                "report.pdf.md": SidecarRecord(source_file="report.pdf"),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    unit = ArchiveStorage(tmp_path).load_unit(unit_dir)
+
+    assert set(unit.documents) == {"report.pdf.md"}
 
 
 def test_without_a_record_the_same_folder_reads_the_sidecar_as_input(tmp_path):

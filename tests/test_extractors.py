@@ -1221,10 +1221,10 @@ def test_ocr_provenance_is_recorded_rather_than_re_derived(tmp_path, mock_pdf_oc
 
 
 def test_a_sidecar_whose_attachment_is_gone_is_still_known_to_be_ours(tmp_path):
-    """The case no name rule can reach, and the one that motivated the idea:
-    with the attachment deleted, `report.pdf.md` is indistinguishable by name
-    from a document somebody put in the folder - and analysing extracted text a
-    second time as if it were a new document is silent duplication."""
+    """The case no name rule can reach: with the attachment deleted, nothing in
+    the folder shows that `report.pdf.md` holds extracted text. It stays an
+    input either way here - what the record changes is that we *know* it is one
+    rather than concluding it from the absence of a matching name."""
     unit_dir = tmp_path / "2024-01" / "2024-01-05_0900_Subject_42"
     unit_dir.mkdir(parents=True)
     (unit_dir / "message_body.txt").write_text("body", encoding="utf-8")
@@ -1233,8 +1233,8 @@ def test_a_sidecar_whose_attachment_is_gone_is_still_known_to_be_ours(tmp_path):
     (unit_dir / "report.pdf").unlink()
 
     siblings = {p.name for p in unit_dir.iterdir()}
-    assert is_generated_markdown("report.pdf.md", siblings) is False
-    assert is_generated_markdown("report.pdf.md", siblings, (), read_manifest(unit_dir))
+    assert read_manifest(unit_dir).get("report.pdf.md") is not None
+    assert is_generated_markdown("report.pdf.md", siblings, (), read_manifest(unit_dir)) is False
 
 
 def test_an_archive_with_no_manifest_is_classified_exactly_as_before(tmp_path):

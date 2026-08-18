@@ -42,7 +42,13 @@ from email_to_disk.settings import AnalysisSettings
 from email_to_disk.analysis.schema import EmailAnalysis, EventKind
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.provenance import read_manifest
-from email_to_disk.storage import BODY_FILENAME, ArchiveStorage, is_generated_markdown
+from email_to_disk.storage import (
+    BODY_FILENAME,
+    ArchiveStorage,
+    UnitKind,
+    _read_unit_kind,
+    is_generated_markdown,
+)
 
 # Buckets match the shape a real run showed: most messages perfect, a small
 # tail at 100%. Boundaries are inclusive on the upper edge so an exact 10%,
@@ -98,6 +104,11 @@ class ReportData:
     body_outcomes: Counter = field(default_factory=Counter)
     body_outcomes_recorded: int = 0
     body_outcomes_derived: int = 0
+    #: Units with no body by construction. A document unit is a folder of files
+    #: and has no message body to have recovered, so classifying one against the
+    #: body outcomes would report "nothing at all" for a unit that is entirely
+    #: intact - a wrong answer, not merely a useless one.
+    units_without_a_body: int = 0
     # Folders that offer no text to the analysis stage at all: no body and no
     # attachment sidecar. `load_unit` returns None for these and every
     # later stage passes over them without a word.
@@ -235,12 +246,15 @@ def build_report(
 
     for unit_dir in unit_dirs:
         metadata = ArchiveStorage.load_unit_metadata(unit_dir)
-        outcome, recorded = body_outcome_for(unit_dir, metadata)
-        data.body_outcomes[outcome.value] += 1
-        if recorded:
-            data.body_outcomes_recorded += 1
+        if _read_unit_kind(metadata) is UnitKind.MAIL:
+            outcome, recorded = body_outcome_for(unit_dir, metadata)
+            data.body_outcomes[outcome.value] += 1
+            if recorded:
+                data.body_outcomes_recorded += 1
+            else:
+                data.body_outcomes_derived += 1
         else:
-            data.body_outcomes_derived += 1
+            data.units_without_a_body += 1
         if not has_analysable_text(unit_dir, translation_languages):
             data.messages_no_analysable_text += 1
 
@@ -400,7 +414,13 @@ def _extraction_lines(data: ReportData) -> list[str]:
     """
     total = sum(data.body_outcomes.values())
     if not total:
-        return ["No exported message folders to classify."]
+        if data.units_without_a_body:
+            return [
+                f"  {data.units_without_a_body} unit(s) have no message body by "
+                f"construction (imported documents).",
+                "  Nothing to classify: this section is about what a mail export recovered.",
+            ]
+        return ["No message folders to classify."]
 
     lines = []
     for outcome, label in _OUTCOME_LABELS:
@@ -420,6 +440,11 @@ def _extraction_lines(data: ReportData) -> list[str]:
         lines.append("  property of the mail - that count has a floor of zero.")
 
     lines.append("")
+    if data.units_without_a_body:
+        lines.append(
+            f"  {'no body by construction':<26}{data.units_without_a_body:>6}"
+            f"  (imported documents; not classified above)"
+        )
     lines.append(
         f"  {'no analysable text at all':<26}{data.messages_no_analysable_text:>6}"
         f"  (skipped silently by every later stage)"
@@ -442,7 +467,7 @@ def render_text(data: ReportData) -> str:
         return "\n".join(lines)
 
     lines += ["", "Coverage", "-" * 60]
-    lines.append(f"Message folders found:      {data.messages_found:>6}")
+    lines.append(f"Unit folders found:         {data.messages_found:>6}")
     lines.append(f"  with stored analysis:     {data.messages_with_analysis:>6}")
     lines.append(f"  no analysis.json yet:     {data.messages_no_analysis:>6}")
     lines.append(f"  unreadable / corrupt:     {data.messages_unreadable:>6}")
@@ -450,7 +475,7 @@ def render_text(data: ReportData) -> str:
         f"Messages with zero events:  {data.messages_zero_events:>6}  (read these manually)"
     )
 
-    lines += ["", "Extraction (what the export recovered)", "-" * 60]
+    lines += ["", "Extraction (what acquisition recovered)", "-" * 60]
     lines += _extraction_lines(data)
 
     lines += ["", "Verification", "-" * 60]
@@ -617,6 +642,7 @@ def render_json(data: ReportData) -> dict[str, Any]:
             "recorded": data.body_outcomes_recorded,
             "derived": data.body_outcomes_derived,
             "no_analysable_text": data.messages_no_analysable_text,
+            "units_without_a_body": data.units_without_a_body,
         },
         "provenance": {
             "schema_versions": [int(v) for v in sorted(data.schema_versions)],

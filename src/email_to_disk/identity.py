@@ -30,6 +30,7 @@ duplicate look like a conflict.
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 import re
 
 #: A Message-ID that is present but cannot mean anything. Some mailers emit a
@@ -121,3 +122,45 @@ def same_message(
     if not digest or not other_digest:
         return True
     return digest == other_digest
+
+
+def digest_file(path: Path) -> str:
+    """A digest of one file's bytes, read in chunks.
+
+    Bytes, not text, because this has to work for a scan and a spreadsheet as
+    well as a note - and unlike a mail body, an imported file has no envelope
+    around it whose per-delivery headers would make two copies of one document
+    differ. That was the reason `digest_text` normalises whitespace instead of
+    hashing raw bytes; it does not apply here.
+
+    An unreadable file digests to "", which callers must treat as *no signal*
+    rather than as a value that can match another unreadable file.
+    """
+    digest = hashlib.sha256()
+    try:
+        with Path(path).open("rb") as handle:
+            for block in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(block)
+    except OSError:
+        return ""
+    return digest.hexdigest()
+
+
+def identity_for_documents(files: dict[str, str]) -> str:
+    """A stable key for a group of documents: ``sha256:...``, or "" for nothing.
+
+    ``files`` maps filename to that file's digest. Both halves are folded in:
+    the same bytes filed under a different name are a different unit (a folder
+    is identified by what it holds *and* what those things are called), while
+    reordering the files changes nothing, since the names are sorted first.
+
+    Returns "" when no file could be read. An empty identity is refused by
+    ``same_message`` and so can never merge two units - which is the behaviour
+    wanted here, because "we could not read any of it" is not evidence that two
+    folders are the same folder.
+    """
+    readable = {name: value for name, value in files.items() if value}
+    if not readable:
+        return ""
+    material = "\n".join(f"{name}\n{readable[name]}" for name in sorted(readable))
+    return f"sha256:{digest_text(material)}"

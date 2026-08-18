@@ -608,3 +608,40 @@ def test_a_sidecar_the_record_does_not_mention_is_still_scanned(tmp_path):
     )
 
     assert build_report([d]).records_from_ocr == 1
+
+
+def test_an_imported_document_unit_is_not_judged_as_a_failed_mail_export(tmp_path):
+    """A document unit has no message body by construction, so classifying it
+    against the body outcomes reported 'nothing at all' for a unit that was
+    entirely intact. That is a wrong answer, not merely a useless one, and it is
+    what the first import-to-report run actually printed."""
+    d = make_dir(tmp_path, "2026-08-18_1200_Vorgang_ia1b2c3d4")
+    (d / "notiz.md").write_text("Notiz", encoding="utf-8")
+    (d / UNIT_METADATA_FILENAME).write_text(
+        json.dumps({"kind": "document", "documents": ["notiz.md"]}), encoding="utf-8"
+    )
+
+    data = build_report([d])
+    text = render_text(data)
+
+    assert data.units_without_a_body == 1
+    assert data.body_outcomes == {}
+    assert "nothing at all" not in text
+
+
+def test_a_mixed_archive_classifies_the_mail_and_counts_the_rest(tmp_path):
+    mail = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    (mail / BODY).write_text("body", encoding="utf-8")
+    export_metadata(mail, body_outcome="text")
+
+    document = make_dir(tmp_path, "2026-08-18_1200_Vorgang_ia1b2c3d4")
+    (document / "notiz.md").write_text("Notiz", encoding="utf-8")
+    (document / UNIT_METADATA_FILENAME).write_text(
+        json.dumps({"kind": "document", "documents": ["notiz.md"]}), encoding="utf-8"
+    )
+
+    data = build_report([mail, document])
+
+    assert data.body_outcomes["text"] == 1
+    assert data.units_without_a_body == 1
+    assert "no body by construction" in render_text(data)

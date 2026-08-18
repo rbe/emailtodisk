@@ -314,6 +314,7 @@ def is_generated_markdown(
         sibling_names: Iterable[str] = (),
         translation_languages: Iterable[str] = (),
         recorded_names: Iterable[str] = (),
+        input_names: Iterable[str] = (),
 ) -> bool:
     """True when a Markdown file in an email folder is pipeline output, not input.
 
@@ -323,12 +324,17 @@ def is_generated_markdown(
     1. A known generated name (``analysis.json`` never reaches here, but
        ``email_summary.md`` and the legacy ``summary.md`` do), or a legacy
        ``summary_*`` name.
-    1b. A name the folder's own sidecar manifest claims (see
-       ``provenance.py``). This is a *record*, so it settles the question
-       outright - including for a sidecar whose attachment has since been
-       deleted, which no rule below can recognise. Its absence settles nothing:
-       an archive converted before the manifest existed has none, so the rules
-       below still decide everything they decided before.
+    1b. A name the folder's own sidecar manifest claims (see ``provenance.py``)
+       is rule 2 with longer reach: a recorded sidecar is an *input*, and the
+       record recognises one whose attachment has since been deleted, which
+       rule 2 cannot. Its absence settles nothing - an archive converted before
+       the manifest existed has none, so the rules below decide exactly what
+       they decided before.
+    1c. A name acquisition recorded as a document it *brought in* is an input,
+       whatever its name looks like. This is the other half of the same record
+       and is what unblocks [feature 12](../../docs/features/12-text-and-markdown-as-input.md):
+       in a mailbox, whether a `.md` is ours can only be guessed from its name;
+       at import time it is simply known.
     2. A file that is the sidecar of an attachment sitting in the same folder is
        an *input*, full stop - the only thing that can still disqualify it is
        being a *superseded legacy sidecar*: after a re-conversion a folder can
@@ -352,10 +358,26 @@ def is_generated_markdown(
         return False
     if name in ANALYSIS_OUTPUT_NAMES or name.startswith(ANALYSIS_OUTPUT_PREFIXES):
         return True
-    if name in set(recorded_names):
-        return True
-
     sibling_names = set(sibling_names)
+    if name in set(recorded_names):
+        # A recorded sidecar is an INPUT - it holds the extracted text of an
+        # attachment, which is the only form in which that attachment ever
+        # reaches the model. The record adds nothing to rule 2 except reach: it
+        # recognises a sidecar whose attachment has since been deleted, which
+        # rule 2 cannot see. The superseded-legacy exception still applies, for
+        # the same reason it applies there - two sidecars of one attachment
+        # would feed the model the same text twice.
+        return _is_superseded_legacy_sidecar(name, sibling_names)
+    if name in set(input_names):
+        # Recorded by acquisition as a document it copied in, so this is not a
+        # judgement about the name at all - it is a fact about where the file
+        # came from, and it is the whole of feature 12. The rules below cannot
+        # reach it: `Angebot_final.md` beside `Angebot.md` looks exactly like a
+        # translation, which is how bug 19 dropped a real document. Checked
+        # after the reserved names above, because those are ours by
+        # construction and import refuses to copy a file onto one.
+        return False
+
     if _sidecar_sources(name, sibling_names):
         return _is_superseded_legacy_sidecar(name, sibling_names)
 
@@ -461,6 +483,22 @@ def _identify_message(folder_name: str, metadata: dict | None) -> tuple[str, str
         sent_at = str(meta_date)
         date_str = _display_date(sent_at)
     return uid, subject, sent_at, date_str
+
+
+def _recorded_input_names(metadata: dict | None) -> frozenset[str]:
+    """Files acquisition recorded as documents it brought into this unit.
+
+    Only a positive record counts, as everywhere else in this codebase: a unit
+    with no ``documents`` list makes no claim, and every mail folder in an
+    existing archive is exactly that - so nothing about how a mailbox is read
+    changes by adding this.
+    """
+    if not metadata:
+        return frozenset()
+    names = metadata.get("documents")
+    if not isinstance(names, list):
+        return frozenset()
+    return frozenset(name for name in names if isinstance(name, str) and name)
 
 
 def _read_unit_kind(metadata: dict | None) -> UnitKind:
@@ -795,10 +833,12 @@ class ArchiveStorage:
 
         sibling_names = {p.name for p in unit_dir.iterdir()}
         recorded = read_manifest(unit_dir)
+        metadata = self.load_unit_metadata(unit_dir)
+        brought_in = _recorded_input_names(metadata)
         documents = {}
         for md_file in sorted(unit_dir.glob("*.md")):
             if is_generated_markdown(
-                md_file.name, sibling_names, translation_languages, recorded
+                md_file.name, sibling_names, translation_languages, recorded, brought_in
             ):
                 continue
             documents[md_file.name] = md_file.read_text(
@@ -809,7 +849,6 @@ class ArchiveStorage:
             return None
 
         folder_name = unit_dir.name
-        metadata = self.load_unit_metadata(unit_dir)
         uid, subject, sent_at, date_str = _identify_message(folder_name, metadata)
         sender, recipients = _read_addresses(unit_dir / "email.eml")
         message_id, in_reply_to, references = _read_threading(metadata)
