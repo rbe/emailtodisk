@@ -438,6 +438,13 @@ class StructuredAnalyzer:
             # analysed under the current prompt from the ones that are stale,
             # instead of re-running all 434 because one rule changed.
             prompt_hash=prompt_id(system_prompt),
+            # Where this ran, as the gate judged it when the provider was
+            # built. Read off the provider rather than off settings, so a
+            # config edited between the run and the question cannot change the
+            # answer an artifact already gave.
+            inference_provider=getattr(llm, "inference_provider", ""),
+            inference_host=getattr(llm, "inference_host", ""),
+            inference_local=getattr(llm, "inference_local", None),
             folder=ctx.folder_name,
         )
 

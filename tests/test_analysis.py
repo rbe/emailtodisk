@@ -1074,3 +1074,114 @@ def test_an_event_must_earn_a_place_on_the_timeline():
     # Filler must be named as filler, or every pleasantry becomes an event.
     assert "Greetings, signatures, pleasantries" in SYSTEM_PROMPT
     assert "NOT business events" in SYSTEM_PROMPT
+
+
+# --------------------------------------------------------------------------
+# Where the inference happened (schema 6, feature 25)
+# --------------------------------------------------------------------------
+
+
+def _analysis_with(**overrides):
+    from email_to_disk.analysis.schema import SCHEMA_VERSION, EmailAnalysis
+
+    base = dict(
+        schema_version=SCHEMA_VERSION, message_uid="1", sent_at="", subject="",
+        language="", participants=(), gist="", events=(), action_items=(),
+        model="m", generated_at="",
+    )
+    base.update(overrides)
+    return EmailAnalysis(**base)
+
+
+def test_the_gate_verdict_reaches_the_stored_analysis():
+    from email_to_disk.analysis.schema import analysis_from_dict, analysis_to_dict
+
+    stored = analysis_to_dict(
+        _analysis_with(
+            inference_provider="omlx",
+            inference_host="http://localhost:8000/v1",
+            inference_local=True,
+        )
+    )
+    assert stored["inference_local"] is True
+
+    back = analysis_from_dict(stored)
+    assert back.inference_host == "http://localhost:8000/v1"
+    assert back.inference_local is True
+
+
+def test_an_unrecorded_verdict_stays_unknown_rather_than_becoming_false():
+    """None means "nobody recorded this". False means "this left the machine".
+    Collapsing the two would make every pre-schema-6 analysis assert something
+    about itself that nobody checked."""
+    from email_to_disk.analysis.schema import analysis_from_dict
+
+    back = analysis_from_dict({"schema_version": 6, "message_uid": "1", "model": "m"})
+    assert back.inference_local is None
+    assert back.inference_local is not False
+
+
+def test_migrating_a_schema_5_file_leaves_the_location_unknown(tmp_path):
+    """Same refusal as the 4 -> 5 migration, with more at stake: stamping these
+    with the provider configured now would assert that a file produced before
+    the field existed was computed locally."""
+    import json
+
+    from email_to_disk.analysis import store
+    from email_to_disk.analysis.schema import SCHEMA_VERSION
+
+    payload = {
+        "schema_version": 5, "message_uid": "1", "sent_at": "", "subject": "",
+        "language": "", "participants": [], "gist": "", "events": [],
+        "action_items": [], "model": "m", "generated_at": "", "prompt_hash": "abc",
+    }
+    (tmp_path / "analysis.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    analysis = store.load(tmp_path)
+
+    assert analysis is not None
+    assert analysis.schema_version == SCHEMA_VERSION
+    assert analysis.inference_local is None, "a guess here is a claim nobody checked"
+    assert analysis.inference_host == ""
+    assert analysis.prompt_hash == "abc", "the migration must not disturb what was recorded"
+
+
+def test_the_factory_stamps_the_verdict_it_reached(monkeypatch):
+    """Recorded from the gate that actually ran, not recomputed later from a
+    config that may since have changed."""
+    from email_to_disk.llm.factory import create_provider
+    from email_to_disk.settings import LLMSettings
+
+    provider = create_provider(LLMSettings(provider="ollama", host="http://localhost:11434"))
+
+    assert provider.inference_provider == "ollama"
+    assert provider.inference_host == "http://localhost:11434"
+    assert provider.inference_local is True
+
+
+def test_a_report_separates_unknown_from_local():
+    """Three buckets, not two. Folding "unrecorded" into "local" would let an
+    archive claim a guarantee it has no evidence for."""
+    from email_to_disk.analysis.report import ReportData, _fold_analysis, render_text
+
+    data = ReportData(messages_found=3, messages_with_analysis=3)
+    for analysis in (
+        _analysis_with(inference_local=True, inference_host="http://localhost:8000/v1"),
+        _analysis_with(inference_local=None),
+        _analysis_with(inference_local=False, inference_host="https://api.example.invalid"),
+    ):
+        _fold_analysis(data, analysis, 0.8)
+
+    assert (data.inference_local, data.inference_unknown, data.inference_remote) == (1, 1, 1)
+    text = render_text(data)
+    assert "OFF THIS MACHINE" in text
+    assert "api.example.invalid" in text
+
+
+def test_a_report_stays_quiet_when_nothing_left_the_machine():
+    from email_to_disk.analysis.report import ReportData, _fold_analysis, render_text
+
+    data = ReportData(messages_found=1, messages_with_analysis=1)
+    _fold_analysis(data, _analysis_with(inference_local=True), 0.8)
+
+    assert "OFF THIS MACHINE" not in render_text(data)

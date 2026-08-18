@@ -185,6 +185,25 @@ def _migrate_4_to_5(data: dict[str, Any]) -> dict[str, Any]:
     return upgraded
 
 
+@register_migration(5)
+def _migrate_5_to_6(data: dict[str, Any]) -> dict[str, Any]:
+    """Version 5 -> 6: record where the inference happened.
+
+    Left UNKNOWN rather than stamped with the provider configured now, for the
+    same reason ``_migrate_4_to_5`` leaves ``prompt_hash`` empty - and with more
+    at stake. ``inference_local`` stays None, which reads as "nobody recorded
+    this", not False and emphatically not True: writing True here would assert
+    that a file produced before the field existed was computed locally, which is
+    exactly the claim this field was added to stop anyone having to guess at.
+    """
+    upgraded = dict(data)
+    upgraded["schema_version"] = 6
+    upgraded.setdefault("inference_provider", "")
+    upgraded.setdefault("inference_host", "")
+    upgraded.setdefault("inference_local", None)
+    return upgraded
+
+
 @register_migration(3)
 def _migrate_3_to_4(data: dict[str, Any]) -> dict[str, Any]:
     """Version 3 -> 4: a payment event can carry a numeric amount.

@@ -69,6 +69,22 @@ class BaseLLMProvider(ABC):
     #: the visible answer alone is how a fast machine looks contended.
     last_completion_tokens: int = 0
 
+    #: Where inference actually happened, stamped by ``create_provider`` at
+    #: construction and copied onto every analysis this provider produces.
+    #: Recorded because configuration changes and an artifact does not: the
+    #: question asked afterwards is "which of my correspondence left this
+    #: machine", it is asked once, after the fact, and only a value written at
+    #: the time can answer it.
+    inference_provider: str = ""
+    inference_host: str = ""
+
+    #: The privacy gate's verdict for the settings this was built from, or None
+    #: when nothing recorded one. Deliberately the gate's own answer rather than
+    #: a stronger claim: it means "the host was loopback", which a loopback
+    #: proxy forwarding to a hosted API would also satisfy. ``inference_host``
+    #: is stored beside it so a reader can judge rather than take it on trust.
+    inference_local: bool | None = None
+
     #: Seconds the backend says the most recent generation took, excluding the
     #: time it spent loading weights - 0.0 when it reports nothing. A cold model
     #: costs ~5s to load here, which a wall-clock probe charges to decoding: a

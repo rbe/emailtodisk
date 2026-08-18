@@ -16,6 +16,7 @@ import pytest
 from email_to_disk.analysis import prompts
 from email_to_disk.analysis.analyzers.structured import SYSTEM_PROMPT, system_prompt_for
 from email_to_disk.analysis.schema import (
+    SCHEMA_VERSION,
     MAX_ACTION_ITEMS,
     MAX_EVENTS,
     EVENT_KIND_DEFINITIONS,
@@ -291,7 +292,10 @@ def test_migrating_a_schema_4_file_leaves_the_prompt_unknown(tmp_path: Path):
     analysis = store.load(tmp_path)
 
     assert analysis is not None
-    assert analysis.schema_version == 5
+    # The live version, not a literal: this test is about the prompt being left
+    # unknown, and pinning the number made it fail on every later schema bump
+    # for a reason unrelated to what it checks.
+    assert analysis.schema_version == SCHEMA_VERSION
     assert analysis.prompt_hash == "", "a guessed hash would silently skip a stale message"
 
 

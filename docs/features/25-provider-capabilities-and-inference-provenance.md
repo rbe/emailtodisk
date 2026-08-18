@@ -115,3 +115,44 @@ it, which is a different and stronger claim.
 - `c9c0825` for the capability declarations this builds on.
 - [2](02-sidecar-provenance-tracking.md) and [21](21-prompts-as-files.md) for the provenance
   argument, of which this is the highest-stakes instance.
+
+---
+
+## What shipped
+
+**The provenance half, in schema 6.** The capability half shipped earlier (`c9c0825`); the
+question this page called "worth building even if the answer is never" is now answered on every
+analysis.
+
+`EmailAnalysis` gains three fields: `inference_provider`, `inference_host`, and `inference_local`.
+`report` folds them into an `Inference:` section and `--json` carries them under `provenance`, so
+"list every message whose facts were computed off this machine" is a query rather than a forensic
+exercise — the thing this page asked for.
+
+Four decisions, three of them the page's own open questions:
+
+- **Per analysis, not per record**, as the page argued. Per record only matters if one message can
+  be split across providers, and nothing does that. The page is right that this field is a reason
+  to think carefully before anything does.
+- **The gate's verdict, stamped by the gate.** `create_provider` records the verdict it just
+  reached onto the provider it returns, and the analyzer copies it off the provider rather than
+  recomputing it from settings. Configuration changes and an artifact does not; recomputing would
+  let a later config edit change the answer an artifact already gave.
+- **It records what it means, and not more.** The page asks whether `is_local_for` is the right
+  thing to record, since it answers "was the host loopback" rather than "did the content stay
+  here" — a loopback proxy forwarding to a hosted API satisfies it. Nothing stronger is available
+  without heroics, so the verdict is stored *with* `inference_host` beside it and named for what
+  it is, letting a reader judge instead of trust.
+- **Unknown is a third state, not False.** `inference_local` is `bool | None`, the 5→6 migration
+  leaves it `None`, and `report` counts "unrecorded" separately from "on this machine". Folding
+  the two would let an archive claim a guarantee it has no evidence for — which is the failure
+  this page exists to prevent, pointed at ourselves.
+
+**No re-run.** These fields are in `ANALYSIS_JSON_SCHEMA`, the storage contract, not in
+`EXTRACTION_JSON_SCHEMA`, so `prompt_id` is unchanged and nothing became stale.
+
+**Still open from this page:** the policy question at the top — whether the local-only constraint
+should relax for fixtures, for one stage, or for an archive marked non-sensitive. Nothing here
+relaxes it. And the translator still names the stage and the language pair in its front matter
+without naming the provider; same argument, smaller blast radius.
+

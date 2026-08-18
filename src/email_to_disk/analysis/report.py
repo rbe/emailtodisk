@@ -90,6 +90,14 @@ class ReportData:
     strategies: Counter = field(default_factory=Counter)
     legacy_count: int = 0
 
+    # Where the facts were computed. Three buckets, not two: an analysis written
+    # before schema 6 recorded nothing, and "unknown" must not be folded in with
+    # "local" - the whole point of the field is that nobody has to guess.
+    inference_local: int = 0
+    inference_remote: int = 0
+    inference_unknown: int = 0
+    inference_hosts: Counter = field(default_factory=Counter)
+
 
 def _classify_date(date: str | None) -> str:
     """"iso" | "unparseable" | "absent". Partial ISO ("2024-07", "2024") counts as iso."""
@@ -225,6 +233,14 @@ def _fold_analysis(
     data.schema_versions[analysis.schema_version] += 1
     data.models[analysis.model or "(unknown)"] += 1
     data.strategies[analysis.strategy or "(unknown)"] += 1
+    if analysis.inference_local is None:
+        data.inference_unknown += 1
+    elif analysis.inference_local:
+        data.inference_local += 1
+    else:
+        data.inference_remote += 1
+    if analysis.inference_host:
+        data.inference_hosts[analysis.inference_host] += 1
     if analysis.verification.legacy:
         data.legacy_count += 1
 
@@ -367,6 +383,20 @@ def render_text(data: ReportData) -> str:
     for strategy, count in data.strategies.most_common():
         lines.append(f"  {strategy:<24}{count:>6}")
 
+    # The local-only guarantee, asked of the archive rather than assumed of the
+    # gate. Enforcement and evidence are different claims, and only the second
+    # can answer "which of my correspondence left this machine".
+    lines.append("Inference:")
+    lines.append(f"  {'on this machine':<24}{data.inference_local:>6}")
+    lines.append(f"  {'unrecorded':<24}{data.inference_unknown:>6}  (written before schema 6)")
+    if data.inference_remote:
+        lines.append(
+            f"  {'OFF THIS MACHINE':<24}{data.inference_remote:>6}  "
+            f"⚠️  these facts were computed elsewhere"
+        )
+    for host, count in data.inference_hosts.most_common(_SUBTYPES_SHOWN):
+        lines.append(f"    via {host:<34}{count:>4}")
+
     return "\n".join(lines)
 
 
@@ -420,6 +450,12 @@ def render_json(data: ReportData) -> dict[str, Any]:
             "legacy_count": data.legacy_count,
             "models": dict(data.models),
             "strategies": dict(data.strategies),
+            "inference": {
+                "local": data.inference_local,
+                "remote": data.inference_remote,
+                "unknown": data.inference_unknown,
+                "hosts": dict(data.inference_hosts),
+            },
         },
     }
 

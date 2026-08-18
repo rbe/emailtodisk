@@ -51,7 +51,9 @@ def create_provider(settings: "LLMSettings") -> BaseLLMProvider:
             f"Unknown LLM provider '{settings.provider}'. Available: {sorted(PROVIDER_REGISTRY)}"
         )
 
-    if not provider_cls.is_local_for(settings) and not settings.allow_remote_providers:
+    is_local = provider_cls.is_local_for(settings)
+
+    if not is_local and not settings.allow_remote_providers:
         raise RemoteProviderNotAllowedError(
             f"Refusing to construct provider '{settings.provider}' (host={settings.host!r}): "
             "it is not local to this machine.\n"
@@ -63,4 +65,11 @@ def create_provider(settings: "LLMSettings") -> BaseLLMProvider:
             "EMAIL_TO_DISK_LLM_ALLOW_REMOTE=1) explicitly."
         )
 
-    return provider_cls.from_settings(settings)
+    provider = provider_cls.from_settings(settings)
+    # Stamped here rather than recomputed at analysis time, so what lands in
+    # analysis.json is the verdict this gate actually reached for the settings
+    # that built this provider - not what configuration claims later.
+    provider.inference_provider = settings.provider
+    provider.inference_host = settings.host
+    provider.inference_local = is_local
+    return provider

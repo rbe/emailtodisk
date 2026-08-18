@@ -52,7 +52,7 @@ from enum import Enum
 import re
 from typing import Any
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 # Only unambiguous ISO 8601 (or a leading-truncated prefix of it - "2024",
 # "2024-07") is accepted. A German "15.07.2024" is readable to a human but
@@ -456,6 +456,18 @@ class EmailAnalysis:
     # the messages a prompt edit actually invalidated. Empty on anything
     # analysed before schema 5, which reads as "unknown", not "current".
     prompt_hash: str = ""
+    # Where these facts were computed. Schema 6, and the highest-stakes instance
+    # of the argument prompt_hash already makes: record it when it is produced,
+    # because it cannot be reconstructed. Getting prompt_hash wrong costs a
+    # re-run; getting this wrong costs a disclosure that cannot be enumerated.
+    #
+    # ``inference_local`` is the privacy gate's verdict, not a stronger claim -
+    # it means the host was loopback. ``inference_host`` is kept beside it so
+    # the claim can be judged rather than trusted. None means no value was
+    # recorded (schema 5 and earlier), which is not the same as False.
+    inference_provider: str = ""
+    inference_host: str = ""
+    inference_local: bool | None = None
     # Mailbox-relative folder name, so the timeline can point back at a message
     # without the renderer needing filesystem access.
     folder: str = ""
@@ -610,6 +622,9 @@ def analysis_to_dict(analysis: EmailAnalysis) -> dict[str, Any]:
         "generated_at": analysis.generated_at,
         "strategy": analysis.strategy,
         "prompt_hash": analysis.prompt_hash,
+        "inference_provider": analysis.inference_provider,
+        "inference_host": analysis.inference_host,
+        "inference_local": analysis.inference_local,
         "folder": analysis.folder,
         "verification": verification_to_dict(analysis.verification),
     }
@@ -638,6 +653,13 @@ def analysis_from_dict(data: Any) -> EmailAnalysis:
         generated_at=str(data.get("generated_at", "") or ""),
         strategy=str(data.get("strategy", "structured") or "structured"),
         prompt_hash=str(data.get("prompt_hash", "") or ""),
+        inference_provider=str(data.get("inference_provider", "") or ""),
+        inference_host=str(data.get("inference_host", "") or ""),
+        # Not coerced with bool(): a missing value must stay None ("nobody
+        # recorded this") rather than becoming False ("this left the machine").
+        inference_local=(
+            None if data.get("inference_local") is None else bool(data["inference_local"])
+        ),
         folder=str(data.get("folder", "") or ""),
         verification=verification_from_dict(data.get("verification")),
     )
@@ -935,6 +957,9 @@ ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
         "generated_at": {"type": "string"},
         "strategy": {"type": "string"},
         "prompt_hash": {"type": "string"},
+        "inference_provider": {"type": "string"},
+        "inference_host": {"type": "string"},
+        "inference_local": {"type": ["boolean", "null"]},
         "folder": {"type": "string"},
         "verification": _VERIFICATION_SUMMARY_SCHEMA,
     },
@@ -952,6 +977,9 @@ ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
         "generated_at",
         "strategy",
         "prompt_hash",
+        "inference_provider",
+        "inference_host",
+        "inference_local",
         "folder",
         "verification",
     ],
