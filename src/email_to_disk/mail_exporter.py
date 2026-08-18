@@ -95,24 +95,32 @@ def quote_folder(folder: str) -> str:
     return f'"{escaped}"'
 
 
-def connect_and_select_folder(settings: PipelineSettings) -> imaplib.IMAP4:
-    password = get_imap_password(settings.imap.username)
+def connect_and_select_folder(
+    settings: PipelineSettings, account=None, folder: str | None = None
+) -> imaplib.IMAP4:
+    """Connect to one account and select one of its folders.
 
-    if settings.imap.use_ssl:
+    ``account``/``folder`` default to the primary account's configured folder,
+    which is every call site that existed before several of either did.
+    """
+    account = account if account is not None else settings.imap
+    password = get_imap_password(account.username)
+
+    if account.use_ssl:
         imap_class: type[imaplib.IMAP4] = imaplib.IMAP4_SSL
-        port = settings.imap.port or imaplib.IMAP4_SSL_PORT
+        port = account.port or imaplib.IMAP4_SSL_PORT
     else:
         imap_class = imaplib.IMAP4
-        port = settings.imap.port or imaplib.IMAP4_PORT
+        port = account.port or imaplib.IMAP4_PORT
         print(
             "WARNING: imap.use_ssl is disabled - the connection (including your "
             "password) is not encrypted."
         )
 
-    mail = imap_class(settings.imap.server, port)
-    mail.login(settings.imap.username, password)
+    mail = imap_class(account.server, port)
+    mail.login(account.username, password)
 
-    target_folder = settings.imap.folder.strip("\"'")
+    target_folder = (folder if folder is not None else account.folder).strip("\"'")
     status, _ = mail.select(quote_folder(target_folder))
 
     if status != "OK":
@@ -686,6 +694,7 @@ def write_export_metadata(
     threading: ThreadingHeaders | None = None,
     message_identity: str = "",
     content_digest: str = "",
+    account: str = "",
 ) -> None:
     threading = threading or ThreadingHeaders()
     metadata = {
@@ -694,6 +703,7 @@ def write_export_metadata(
         # reader assumes, because the default is a fact about this codebase's
         # history and a record should not lean on one.
         "kind": UnitKind.MAIL.value,
+        "account": account,
         "uid": uid,
         "uidvalidity": uidvalidity,
         "folder": folder,
@@ -835,6 +845,7 @@ def process_single_email(
     date_default: datetime | None = None,
     reuse_dir: str | None = None,
     identity_index: dict[str, str] | None = None,
+    account: str = "",
 ) -> Path | None:
     """Fetch, parse, and write one message. Returns its folder, or None on failure.
 
@@ -905,6 +916,7 @@ def process_single_email(
         threading=threading_headers,
         message_identity=message_identity,
         content_digest=content_digest,
+        account=account,
     )
 
     suffix = "  (date synthesised - no usable Date header)" if date_synthesised else ""
@@ -1016,11 +1028,38 @@ def summarise_body_outcomes(
 
 
 def export_emails(settings: PipelineSettings) -> None:
-    storage = ArchiveStorage(settings.output_dir)
+    """Export every configured account, and every folder within each.
 
-    mail = connect_and_select_folder(settings)
-    server = settings.imap.server
-    folder = settings.imap.folder.strip("\"'")
+    One account exporting one folder is the whole of what existed before
+    [feature 10](../../docs/features/10-multiple-accounts-and-folders.md), and
+    it still runs exactly one stream into exactly the directory it used to -
+    see ``PipelineSettings.tree_for``. Each stream keeps its own
+    ``export_state.json`` inside its own tree, which is what stops two accounts
+    colliding on UID 4711 without the state file having to learn about accounts
+    at all: the UID namespace is separated by the directory, not by the key.
+    """
+    streams = [
+        (account, folder)
+        for account in settings.mail_accounts
+        if account.server
+        for folder in account.all_folders
+    ]
+    if not streams:
+        streams = [(settings.imap, settings.imap.folder)]
+
+    for index, (account, folder) in enumerate(streams, 1):
+        if len(streams) > 1:
+            print(f"\n=== [{index}/{len(streams)}] {account.name} / {folder} ===")
+        export_one_stream(settings, account, folder)
+
+
+def export_one_stream(settings: PipelineSettings, account, folder: str) -> None:
+    storage = ArchiveStorage(settings.tree_for(account, folder))
+    account_name = account.name
+
+    mail = connect_and_select_folder(settings, account, folder)
+    server = account.server
+    folder = folder.strip("\"'")
     uidvalidity = read_uidvalidity(mail, folder)
 
     state = storage.load_export_state()
@@ -1119,6 +1158,7 @@ def export_emails(settings: PipelineSettings) -> None:
                 date_default=None,
                 reuse_dir=reusable_paths.get(uid),
                 identity_index=state.identities,
+                account=account_name,
             )
             if unit_dir is None:
                 state.record_failure(uid)

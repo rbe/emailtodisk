@@ -44,6 +44,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -166,6 +167,29 @@ class ImapSettings:
     folder: str = "INBOX"
     use_ssl: bool = True
     port: int | None = None
+    #: A name for this account, used for its directory when more than one is
+    #: configured. Empty means "derive one from the username", so an account
+    #: needs no extra configuration to be exported alongside another.
+    label: str = ""
+    #: Additional folders to export from this account. Empty means ``folder``
+    #: alone, which is every configuration that existed before feature 10.
+    folders: tuple[str, ...] = ()
+
+    @property
+    def all_folders(self) -> tuple[str, ...]:
+        """Every folder to export from this account, in order, without repeats."""
+        ordered = [self.folder, *self.folders]
+        seen: list[str] = []
+        for name in ordered:
+            cleaned = (name or "").strip("\"'")
+            if cleaned and cleaned not in seen:
+                seen.append(cleaned)
+        return tuple(seen)
+
+    @property
+    def name(self) -> str:
+        """What this account is called on disk and in output."""
+        return self.label or self.username or self.server or "account"
 
 
 @dataclass(frozen=True)
@@ -327,14 +351,106 @@ class AnalysisSettings:
     chunk_overlap_tokens: int = 128
 
 
+def _folder_tuple(value: object) -> tuple[str, ...]:
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        return ()
+    return tuple(str(v).strip("\"'") for v in value if str(v).strip())
+
+
+def _extra_accounts(raw: object, layer: dict) -> tuple["ImapSettings", ...]:
+    """Accounts declared beyond the primary one, from ``imap.accounts``.
+
+    Each entry inherits the primary account's connection defaults, so a second
+    mailbox on the same server needs only its username. An entry with no server
+    *and* no username describes nothing and is dropped rather than becoming an
+    account that fails to connect halfway through a long export.
+    """
+    if not isinstance(raw, list):
+        return ()
+    built: list[ImapSettings] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        server = str(entry.get("server", layer["imap.server"]) or "")
+        username = str(entry.get("username", "") or "")
+        if not server or not username:
+            continue
+        built.append(
+            ImapSettings(
+                server=server,
+                username=username,
+                folder=str(entry.get("folder", "INBOX") or "INBOX"),
+                use_ssl=bool(entry.get("use_ssl", layer["imap.use_ssl"])),
+                port=entry.get("port", layer["imap.port"]),
+                label=str(entry.get("label", "") or ""),
+                folders=_folder_tuple(entry.get("folders", [])),
+            )
+        )
+    return tuple(built)
+
+
+_SLUG_UNSAFE = re.compile(r"[^A-Za-z0-9.-]+")
+
+
+def _tree_slug(name: str) -> str:
+    """A directory name for an account or folder: no separators, and no ``_``.
+
+    The underscore matters more than it looks: ``list_unit_dirs`` recognises a
+    message folder by the underscore in its name, so a directory named
+    ``work_gmail`` would be read as one message and everything inside it would
+    never be found.
+    """
+    slug = _SLUG_UNSAFE.sub("-", (name or "").strip()).strip("-.")
+    return slug[:60] or "account"
+
+
 @dataclass(frozen=True)
 class PipelineSettings:
     output_dir: Path = Path("./Organized_Mailbox")
     imap: ImapSettings = field(default_factory=ImapSettings)
+    #: Further accounts beyond ``imap``. Empty for every configuration that
+    #: existed before feature 10, and that case must stay byte-identical on
+    #: disk - see ``tree_for``.
+    accounts: tuple[ImapSettings, ...] = ()
     llm: LLMSettings = field(default_factory=LLMSettings)
     extraction: ExtractionSettings = field(default_factory=ExtractionSettings)
     translation: TranslationSettings = field(default_factory=TranslationSettings)
     analysis: AnalysisSettings = field(default_factory=AnalysisSettings)
+
+    @property
+    def mail_accounts(self) -> tuple[ImapSettings, ...]:
+        """Every configured account, primary first."""
+        return (self.imap, *self.accounts)
+
+    def tree_for(self, account: "ImapSettings", folder: str) -> Path:
+        """Where one account's exported units live.
+
+        **One account exporting one folder keeps the layout it already has**:
+        straight into ``output_dir``, so an existing archive is not moved,
+        re-exported or migrated by the mere existence of this feature. Only a
+        second account or a second folder introduces a level, and only for the
+        streams that need one.
+
+        `ArchiveStorage.list_unit_dirs` walks the tree, so every later stage
+        reads across all of them without being told any of this - which is what
+        makes the merged timeline fall out rather than needing a home of its
+        own. That was [feature 10](../../docs/features/10-multiple-accounts-and-folders.md)'s
+        open question, and the answer is that ``output_dir`` was always above
+        the per-account trees; nothing had to move.
+
+        A slug never contains ``_``, because `list_unit_dirs` treats a directory
+        whose name carries one as a message folder and stops descending into it.
+        An account directory that looked like a unit would hide every message
+        underneath it.
+        """
+        parts: list[str] = []
+        if self.accounts:
+            parts.append(_tree_slug(account.name))
+        if len(account.all_folders) > 1:
+            parts.append(_tree_slug(folder))
+        return self.output_dir.joinpath(*parts) if parts else self.output_dir
 
     # Run-scoped flags.
     force: bool = False
@@ -379,6 +495,9 @@ def _default_layer() -> dict[str, Any]:
         "imap.server": "",
         "imap.username": "",
         "imap.folder": "INBOX",
+        "imap.folders": [],
+        "imap.label": "",
+        "imap.accounts": [],
         "imap.use_ssl": True,
         "imap.port": None,
         "llm.provider": "ollama",
@@ -490,6 +609,14 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
         layer["imap.use_ssl"] = imap_section["use_ssl"]
     if "port" in imap_section:
         layer["imap.port"] = imap_section["port"]
+    if "folders" in imap_section:
+        layer["imap.folders"] = imap_section["folders"]
+    if "label" in imap_section:
+        layer["imap.label"] = imap_section["label"]
+    # Kept as the raw list: an account is a nested record, not a flat key, and
+    # flattening it would need one key per account per field.
+    if isinstance(imap_section.get("accounts"), list):
+        layer["imap.accounts"] = imap_section["accounts"]
     if "provider" in llm_section:
         layer["llm.provider"] = llm_section["provider"]
     if "model" in llm_section:
@@ -668,7 +795,10 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
             folder=layer["imap.folder"],
             use_ssl=bool(layer["imap.use_ssl"]),
             port=layer["imap.port"],
+            label=str(layer["imap.label"] or ""),
+            folders=_folder_tuple(layer["imap.folders"]),
         ),
+        accounts=_extra_accounts(layer["imap.accounts"], layer),
         llm=LLMSettings(
             provider=layer["llm.provider"],
             model=layer["llm.model"],

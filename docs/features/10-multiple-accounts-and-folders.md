@@ -47,3 +47,55 @@ there alongside it, is open. It interacts with the timeline-sharding decision in
 [feature 14](14-scale-sqlite-state-and-sharding.md): if the timeline shards into per-period files
 plus an index, the thing that needs a home above the per-account trees is the index, not one
 file.
+
+---
+
+## What shipped
+
+`imap.accounts` in `config.json`, plus `imap.folders` for several folders of one account. Each
+entry inherits the primary account's connection, so a second mailbox on the same server needs only
+its username:
+
+```json
+"imap": {
+  "server": "mail.example.invalid",
+  "username": "work@example.invalid",
+  "folders": ["INBOX", "Archive"],
+  "accounts": [{"username": "home@example.invalid", "label": "home"}]
+}
+```
+
+**The property held above everything else: one account exporting one folder keeps the layout it
+already has.** Straight into `output_dir`, exactly as before — an existing archive is not moved,
+re-exported or migrated by the mere existence of this feature. A level appears only for the streams
+that need one, and only when a second account or folder exists.
+
+**The open question answered itself, and the answer is that nothing had to move.** This page worried
+that a merged `MASTER_TIMELINE.md` "cannot live inside either account's tree; it belongs above
+them, at a level the per-account decision doesn't define". It already lives at `output_dir`, and the
+per-account trees are *underneath* `output_dir` — so the timeline was always above them.
+`ArchiveStorage.list_unit_dirs` walks the tree, so one pass finds every account's units and every
+later stage reads across all of them without being told any of this. The interaction with
+[feature 14](14-scale-sqlite-state-and-sharding.md)'s sharding is unchanged: whatever needs a home
+above the accounts already has one.
+
+**What the composite key turned into.** This page and [feature 9](09-source-abstraction.md) both
+argue that `(source, account, uidvalidity, uid)` must replace the bare UID, because two accounts
+collide on UID 4711 on day one. That is true of the *namespace* and did not have to become true of
+the *key*: each stream keeps its own `export_state.json` inside its own tree, so the UIDs are
+separated by the directory. `ExportState`'s schema is untouched, which matters more than elegance
+here — bumping `EXPORT_STATE_SCHEMA_VERSION` would have discarded the owner's stored cursor and
+re-fetched 422 messages from IMAP to gain a key they did not need.
+
+Identity is the other half and is unaffected: [feature 5](05-content-addressed-message-identity.md)
+answers "is this the same message" *across* trees, which is exactly the question a merged timeline
+asks on every row, and it is recorded per unit rather than per state file.
+
+**One constraint worth knowing about.** A tree name never contains an underscore.
+`list_unit_dirs` recognises a message folder by the underscore in its name and stops descending
+into it, so an account directory called `work_gmail` would be read as a single message and
+everything underneath it would vanish from every stage. Slugs replace it, and a test pins that.
+
+**Each unit records which account exported it**, in `unit_metadata.json`, so a merged timeline row
+can be traced back to a mailbox without inferring it from the path.
+

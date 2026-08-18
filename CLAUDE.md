@@ -34,6 +34,8 @@ agreements that are not derivable from the code:
 what it deliberately left alone. Read it before proposing structural work.
 `docs/bugs/README.md` and `docs/features/README.md` hold audit findings and ideas under
 discussion, split by area/idea; start at those indexes.
+`docs/backends.md` is the one document written for running the pipeline rather than changing
+it — what constrained decoding is and why `llm.enable_thinking` silently defeats it on oMLX.
 
 Pipeline: `export → convert → summarize → render` (translate is opt-in). Stages take
 a single frozen `PipelineSettings`; commands come from one `cli.COMMANDS` registry.

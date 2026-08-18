@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from email_to_disk.settings import (
+    ImapSettings,
     PipelineSettings,
     _default_layer,
     build_overrides,
@@ -649,6 +650,12 @@ def test_default_config_document_omits_per_run_cli_flags():
 # llm.num_predict shipped exactly that way and was silently inert in config.json.
 NON_DEFAULT_VALUES = {
     "extraction.ocr_auto_rotate": False,
+    "imap.label": "work",
+    "imap.folders": ("Archive",),
+    # An account list is a nested record rather than a flat key, so it has no
+    # place in this table's shape; test_a_second_account_is_read_from_config
+    # covers it instead.
+    "imap.accounts": [],
     "output_dir": "./Somewhere_Else",
     "imap.server": "imap.example.invalid",
     "imap.username": "someone@example.invalid",
@@ -729,9 +736,115 @@ def test_every_setting_in_config_json_is_actually_read_back(tmp_path):
     path.write_text(json.dumps(document), encoding="utf-8")
     resolved = _flatten(PipelineSettings.resolve(config_file=path, env={}))
 
+    # `imap.accounts` is a list of nested records rather than one value, so
+    # "write a different scalar and see it arrive" cannot express it. It has its
+    # own test below; skipping it here keeps this one a guard rather than
+    # forcing a shape it does not fit.
+    structural = {"output_dir", "imap.accounts"}
     ignored = {
         key: (want, resolved.get(key))
         for key, want in NON_DEFAULT_VALUES.items()
-        if key != "output_dir" and resolved.get(key) != want
+        if key not in structural and resolved.get(key) != want
     }
     assert not ignored, f"written to config.json but ignored when read back: {ignored}"
+
+
+# ---------------------------------------------------------------------------
+# Several accounts, several folders (feature 10)
+# ---------------------------------------------------------------------------
+
+
+def test_one_account_and_one_folder_keeps_the_layout_it_already_has(tmp_path):
+    """The property that matters most here: an existing archive must not be
+    moved, re-exported or migrated by the mere existence of this feature."""
+    settings = PipelineSettings(output_dir=tmp_path, imap=ImapSettings(server="s", username="u"))
+
+    assert settings.tree_for(settings.imap, "INBOX") == tmp_path
+
+
+def test_a_second_account_is_read_from_config(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "imap": {
+                    "server": "mail.example.invalid",
+                    "username": "work@example.invalid",
+                    "accounts": [{"username": "home@example.invalid", "label": "home"}],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    settings = PipelineSettings.resolve(config_file=path, env={})
+
+    assert [a.name for a in settings.mail_accounts] == ["work@example.invalid", "home"]
+    # The second account inherits the connection it did not restate.
+    assert settings.accounts[0].server == "mail.example.invalid"
+
+
+def test_an_account_with_nothing_to_connect_to_is_dropped(tmp_path):
+    """Better than an account that fails to connect halfway through an export."""
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps({"imap": {"server": "s", "accounts": [{"label": "typo"}, "not-a-record"]}}),
+        encoding="utf-8",
+    )
+
+    assert PipelineSettings.resolve(config_file=path, env={}).accounts == ()
+
+
+def test_each_account_gets_its_own_tree(tmp_path):
+    """So 'delete this account's data' stays one directory, and two accounts
+    cannot collide on UID 4711 - the UID namespace is separated by the
+    directory rather than by a key the state file would have to learn."""
+    work = ImapSettings(server="s", username="work@x.test")
+    home = ImapSettings(server="s", username="home@x.test")
+    settings = PipelineSettings(output_dir=tmp_path, imap=work, accounts=(home,))
+
+    assert settings.tree_for(work, "INBOX") == tmp_path / "work-x.test"
+    assert settings.tree_for(home, "INBOX") == tmp_path / "home-x.test"
+
+
+def test_several_folders_of_one_account_get_their_own_trees(tmp_path):
+    account = ImapSettings(server="s", username="u", folders=("Archive",))
+    settings = PipelineSettings(output_dir=tmp_path, imap=account)
+
+    assert settings.tree_for(account, "INBOX") == tmp_path / "INBOX"
+    assert settings.tree_for(account, "Archive") == tmp_path / "Archive"
+
+
+def test_a_tree_name_never_carries_an_underscore(tmp_path):
+    """`list_unit_dirs` recognises a message folder by the underscore in its
+    name and stops descending into it. An account directory that looked like a
+    unit would hide every message underneath it."""
+    account = ImapSettings(server="s", username="first_last@x.test")
+    other = ImapSettings(server="s", username="b@x.test")
+    settings = PipelineSettings(output_dir=tmp_path, imap=account, accounts=(other,))
+
+    assert "_" not in settings.tree_for(account, "INBOX").name
+
+
+def test_the_merged_timeline_needs_no_home_of_its_own(tmp_path):
+    """Feature 10 left this open, and the answer is that output_dir was always
+    above the per-account trees: every account's units are found by one walk."""
+    from email_to_disk.storage import ArchiveStorage
+
+    work = ImapSettings(server="s", username="work@x.test")
+    home = ImapSettings(server="s", username="home@x.test")
+    settings = PipelineSettings(output_dir=tmp_path, imap=work, accounts=(home,))
+    for account in settings.mail_accounts:
+        unit = settings.tree_for(account, "INBOX") / "2024-01" / "2024-01-05_0900_Betreff_1"
+        unit.mkdir(parents=True)
+        (unit / "message_body.txt").write_text("text", encoding="utf-8")
+
+    found = ArchiveStorage(tmp_path).list_unit_dirs()
+
+    assert len(found) == 2, "one walk over output_dir must see both accounts"
+
+
+def test_all_folders_drops_repeats_and_quotes():
+    account = ImapSettings(folder='"INBOX"', folders=("INBOX", "Archive", ""))
+
+    assert account.all_folders == ("INBOX", "Archive")
