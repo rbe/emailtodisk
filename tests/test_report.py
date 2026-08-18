@@ -15,12 +15,16 @@ import pytest
 
 from email_to_disk.analysis import store
 from email_to_disk.analysis.report import (
+    body_outcome_for,
     build_report,
+    has_analysable_text,
     drop_rate_histogram,
     render_json,
     render_text,
     run_report,
 )
+from email_to_disk.body_outcome import BodyOutcome
+from email_to_disk.storage import MailboxStorage
 from email_to_disk.analysis.schema import (
     SCHEMA_VERSION,
     ActionItem,
@@ -409,3 +413,154 @@ def test_a_folder_with_no_sidecars_attributes_everything_to_the_text_layer(tmp_p
     data = build_report([d])
     assert data.records_from_ocr == 0
     assert data.records_from_text_layer == 1
+
+
+# ---------------------------------------------------------------------------
+# Extraction: what the export recovered (feature 4)
+# ---------------------------------------------------------------------------
+
+
+def export_metadata(email_dir: Path, **fields) -> None:
+    payload = {"uid": 1001, "subject": "s", "attachments": [], **fields}
+    (email_dir / "export_metadata.json").write_text(json.dumps(payload), encoding="utf-8")
+
+
+def test_a_recorded_outcome_is_taken_from_the_record(tmp_path):
+    """The extractor is the one that knows; a reader must not second-guess it."""
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    export_metadata(d, body_outcome="attachments_only")
+
+    outcome, recorded = body_outcome_for(d, MailboxStorage.load_export_metadata(d))
+
+    assert outcome is BodyOutcome.ATTACHMENTS_ONLY
+    assert recorded is True
+
+
+def test_an_archive_exported_before_this_feature_is_still_classified(tmp_path):
+    """The point of deriving at all: the mailbox that most needs auditing is the
+    one already on disk, and re-exporting it to answer the question is absurd."""
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    (d / BODY).write_text("a real body", encoding="utf-8")
+    export_metadata(d, has_html_body=True, body_from_html=True)
+
+    outcome, recorded = body_outcome_for(d, MailboxStorage.load_export_metadata(d))
+
+    assert outcome is BodyOutcome.FROM_HTML
+    assert recorded is False
+
+
+def test_a_derived_conversion_failure_is_found_without_any_metadata(tmp_path):
+    """`message_body.html` is written whenever there was HTML, so the defect is
+    visible even in a folder whose export_metadata.json is gone."""
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    (d / "message_body.html").write_text("<html><head><p>text</p></html>", encoding="utf-8")
+
+    outcome, _recorded = body_outcome_for(d, None)
+
+    assert outcome is BodyOutcome.HTML_UNREADABLE
+
+
+def test_an_empty_body_file_is_not_a_body(tmp_path):
+    """Writing a zero-byte body and calling the message covered is the same
+    silent success this whole section exists to stop."""
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    (d / BODY).write_text("", encoding="utf-8")
+    export_metadata(d, attachments=["scan.pdf"])
+
+    outcome, _recorded = body_outcome_for(d, MailboxStorage.load_export_metadata(d))
+
+    assert outcome is BodyOutcome.ATTACHMENTS_ONLY
+
+
+def test_a_deleted_body_is_reported_as_it_now_is(tmp_path):
+    """An older record carries no body_outcome, so the derivation reads the
+    folder rather than a stale field - which is what makes it a derivation."""
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    export_metadata(d, has_html_body=False, body_chars=900)
+
+    outcome, _recorded = body_outcome_for(d, MailboxStorage.load_export_metadata(d))
+
+    assert outcome is BodyOutcome.EMPTY
+
+
+def test_a_folder_with_only_generated_markdown_has_no_analysable_text(tmp_path):
+    """`load_email_context` returns None for these and every later stage passes
+    over them without a word - the silence this section is here to break."""
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    (d / "email_summary.md").write_text("generated", encoding="utf-8")
+
+    assert has_analysable_text(d) is False
+
+
+def test_an_attachment_sidecar_counts_as_analysable_text(tmp_path):
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    (d / "scan.pdf.md").write_text("converted text", encoding="utf-8")
+
+    assert has_analysable_text(d) is True
+
+
+def test_the_extraction_section_counts_every_folder_not_just_analysed_ones(tmp_path):
+    """A message that produced no text is exactly the one that will never
+    produce an analysis, so counting only analysed folders would hide it."""
+    good = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    (good / BODY).write_text("body", encoding="utf-8")
+    store.save(good, analysis(events=[event()], folder=good.name))
+
+    broken = make_dir(tmp_path, "2024-01-16_0930_b_1002")
+    export_metadata(broken, body_outcome="html_unreadable", has_html_body=True)
+
+    data = build_report([good, broken])
+
+    assert data.messages_with_analysis == 1
+    assert data.body_outcomes["text"] == 1
+    assert data.body_outcomes["html_unreadable"] == 1
+    assert data.messages_no_analysable_text == 1
+
+
+def test_the_conversion_failure_is_named_as_a_fault_in_the_report(tmp_path):
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    export_metadata(d, body_outcome="html_unreadable", has_html_body=True)
+
+    text = render_text(build_report([d]))
+
+    assert "HTML BUT NO TEXT" in text
+    assert "floor of zero" in text
+
+
+def test_a_clean_mailbox_does_not_mention_the_fault_at_all(tmp_path):
+    """A warning that is printed when there is nothing wrong is noise, and noise
+    is how the real one gets skipped."""
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    (d / BODY).write_text("body", encoding="utf-8")
+    export_metadata(d, body_outcome="text")
+
+    text = render_text(build_report([d]))
+
+    assert "HTML BUT NO TEXT" not in text
+    assert "floor of zero" not in text
+
+
+def test_derived_classifications_are_declared_as_derived(tmp_path):
+    """So a reader knows which figures came from the record and which this
+    report reconstructed - the same discipline the inference section keeps."""
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    (d / BODY).write_text("body", encoding="utf-8")
+
+    data = build_report([d])
+    text = render_text(data)
+
+    assert data.body_outcomes_derived == 1
+    assert data.body_outcomes_recorded == 0
+    assert "derived from the files on disk" in text
+
+
+def test_the_json_report_carries_every_outcome_including_the_zero_ones(tmp_path):
+    """A key that appears only when non-zero cannot be diffed across runs."""
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    (d / BODY).write_text("body", encoding="utf-8")
+
+    extraction = render_json(build_report([d]))["extraction"]
+
+    assert set(extraction["body_outcomes"]) == {o.value for o in BodyOutcome}
+    assert extraction["body_outcomes"]["text"] == 1
+    assert extraction["derived"] == 1

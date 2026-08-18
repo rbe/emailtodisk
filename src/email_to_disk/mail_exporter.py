@@ -20,6 +20,7 @@ id is now the UID):
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -34,6 +35,7 @@ from pathlib import Path
 import re
 import sys
 
+from email_to_disk.body_outcome import ALARMING, BodyOutcome, classify_body, parse_outcome
 from email_to_disk.email_tools import EmailTools
 from email_to_disk.html_text import html_to_text
 from email_to_disk.secrets import get_imap_password, migrate_plaintext_password
@@ -242,6 +244,20 @@ class ExtractionResult:
     has_html_body: bool = False
     body_from_html: bool = False
     body_chars: int = 0
+
+    @property
+    def body_outcome(self) -> BodyOutcome:
+        """What this extraction produced - see ``body_outcome.classify_body``.
+
+        Derived rather than stored, so it cannot disagree with the four fields
+        it is a reading of.
+        """
+        return classify_body(
+            body_chars=self.body_chars,
+            has_html_body=self.has_html_body,
+            body_from_html=self.body_from_html,
+            attachment_count=len(self.attachments),
+        )
 
 
 def _decode_candidates(declared: str) -> list[tuple[str, str]]:
@@ -683,6 +699,12 @@ def write_export_metadata(
         "date_synthesised": date_synthesised,
         "has_html_body": result.has_html_body,
         "body_from_html": result.body_from_html,
+        # What the extraction produced, and how much of it. A reader can derive
+        # the same verdict from the files in this folder (see body_outcome.py),
+        # which is what makes an archive exported before this field auditable -
+        # but the extractor is the one that knows, so it says so.
+        "body_chars": result.body_chars,
+        "body_outcome": result.body_outcome.value,
         "attachments": result.attachments,
         # Threading headers, normalised - see ThreadingHeaders docstring. All
         # three are "" / [] when the message carried no such header; never
@@ -934,6 +956,59 @@ def uidvalidity_changed(
     )
 
 
+#: How each outcome reads in the run summary. Phrased so a reader can tell at a
+#: glance which lines are findings and which are just what mail looks like.
+_OUTCOME_LINES: dict[BodyOutcome, str] = {
+    BodyOutcome.ATTACHMENTS_ONLY: "carried attachments but no body text (normal for a forward)",
+    BodyOutcome.EMPTY: "carried no body, no HTML and no attachments",
+    BodyOutcome.HTML_UNREADABLE: "had an HTML body that produced no text",
+}
+
+
+def summarise_body_outcomes(
+    outcomes: Counter, alarming_uids: dict[str, list[int]]
+) -> list[str]:
+    """The run-level extraction summary, as lines. Empty when nothing was exported.
+
+    Separated from the export loop because it is the part worth testing: the
+    whole value of this summary is that the alarming class is stated as a fault
+    and the benign ones are not, and that distinction is a wording decision, not
+    an IMAP one.
+
+    UIDs are printed only for the alarming class. For the benign classes they
+    would be a list of things to go and look at that are fine, which is how a
+    summary teaches its reader to skip it.
+    """
+    total = sum(outcomes.values())
+    if not total:
+        return []
+
+    text = outcomes.get(BodyOutcome.TEXT.value, 0)
+    from_html = outcomes.get(BodyOutcome.FROM_HTML.value, 0)
+    lines = [
+        f"Body text recovered from {text + from_html} of {total} message(s): "
+        f"{text} plain, {from_html} from HTML."
+    ]
+
+    for outcome, phrase in _OUTCOME_LINES.items():
+        count = outcomes.get(outcome.value, 0)
+        if not count:
+            continue
+        if outcome in ALARMING:
+            uids = alarming_uids.get(outcome.value, [])
+            listed = ", ".join(str(uid) for uid in uids[:20])
+            more = f" (+{len(uids) - 20} more)" if len(uids) > 20 else ""
+            lines.append(f"  WARNING: {count} message(s) {phrase}.")
+            lines.append(
+                "           That is a conversion failure, not a property of the mail."
+            )
+            if listed:
+                lines.append(f"           UID(s): {listed}{more}")
+        else:
+            lines.append(f"  {count} message(s) {phrase}.")
+    return lines
+
+
 def export_emails(settings: PipelineSettings) -> None:
     storage = MailboxStorage(settings.output_dir)
 
@@ -1006,6 +1081,12 @@ def export_emails(settings: PipelineSettings) -> None:
 
     processed = skipped = failed = 0
     interrupted = False
+    # What the export actually recovered, tallied as it goes so an interrupted
+    # run still reports on the messages it did write. Skipped messages are not
+    # counted: they were exported by an earlier run and this run learned
+    # nothing about them - `report` reads those off disk (feature 4).
+    outcomes: Counter = Counter()
+    alarming_uids: dict[str, list[int]] = {}
 
     try:
         for uid in uids:
@@ -1044,6 +1125,14 @@ def export_emails(settings: PipelineSettings) -> None:
                 # the folder can never disagree about what is in it.
                 stored = MailboxStorage.load_export_metadata(email_dir) or {}
                 state.record_identity(str(stored.get("message_identity", "") or ""), relative)
+                # Read back from the record rather than recomputed, for the same
+                # reason as the identity above: the summary should report what
+                # was written, not what this run believes it wrote.
+                outcome = parse_outcome(stored.get("body_outcome"))
+                if outcome is not None:
+                    outcomes[outcome.value] += 1
+                    if outcome in ALARMING:
+                        alarming_uids.setdefault(outcome.value, []).append(uid)
                 processed += 1
 
             # Written after every message so a Ctrl-C cannot cost more than the
@@ -1067,6 +1156,8 @@ def export_emails(settings: PipelineSettings) -> None:
         f"\nFinished{' (interrupted)' if interrupted else ''}. "
         f"Exported {processed}, skipped {skipped} already present, {failed} failed."
     )
+    for line in summarise_body_outcomes(outcomes, alarming_uids):
+        print(line)
 
 
 # --------------------------------------------------------------------------

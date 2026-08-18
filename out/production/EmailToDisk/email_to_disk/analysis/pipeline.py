@@ -1,0 +1,489 @@
+"""Batch driver for the analysis stage.
+
+Two entry points:
+
+``process_mailbox_timeline``
+    Analyse every message that has no stored analysis yet, verify the records,
+    write one ``analysis.json`` and one ``email_summary.md`` per message, and
+    write ``MASTER_TIMELINE.md`` **once, after the loop**. The predecessor
+    rewrote the whole timeline file inside the loop - an O(n^2) full-file
+    rewrite per email - so progress is now reported with a counter line
+    instead. A crash mid-run leaves every completed ``analysis.json`` on disk,
+    so a re-run resumes cheaply rather than paying for the inference again.
+
+``render_mailbox``
+    Rebuild every rendered artifact from the stored ``analysis.json`` files
+    with **no LLM calls at all**. That is the concrete payoff of extracting
+    typed records instead of prose.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from email_to_disk.analysis import store
+from email_to_disk.analysis.analyzers import get_analyzer
+from email_to_disk.analysis.analyzers.structured import system_prompt_for
+from email_to_disk.analysis.prompts import prompt_id
+from email_to_disk.analysis.render import render_email_summary, render_master_timeline
+from email_to_disk.analysis.schema import (
+    MAX_ACTION_ITEMS,
+    MAX_EVENTS,
+    EmailAnalysis,
+    EventKind,
+    VerificationGrade,
+    grade_for,
+)
+from email_to_disk.analysis.schema import worst_case_response_tokens
+from email_to_disk.analysis.verify import summary_line, verify_analysis
+from email_to_disk import control
+from email_to_disk.llm import create_provider
+from email_to_disk.settings import PipelineSettings
+from email_to_disk.storage import (
+    ANALYSIS_OUTPUT_NAMES,
+    BODY_FILENAME,
+    EmailContext,
+    MailboxStorage,
+)
+
+
+def _translation_languages(settings: PipelineSettings) -> tuple[str, ...]:
+    return tuple(
+        lang
+        for lang in (settings.translation.target_language, settings.translation.source_language)
+        if lang
+    )
+
+
+def _include_unverified(settings: PipelineSettings) -> bool:
+    """drop_unverified is now a *rendering* choice: everything is stored either way."""
+    return not settings.analysis.drop_unverified
+
+
+def _write_rendered(email_dir: Path, analysis: EmailAnalysis, *, include_unverified: bool) -> None:
+    MailboxStorage.write_email_summary(
+        email_dir, render_email_summary(analysis, include_unverified=include_unverified)
+    )
+
+
+def _is_stale(analysis: EmailAnalysis, redo_before: str | None) -> bool:
+    """True when this analysis predates the cutoff and should be redone.
+
+    Keyed on `generated_at` - when the *model* produced the record - not the
+    file's mtime, which any read can refresh: loading a file from an older
+    schema migrates and rewrites it in place, so mtime says "touched", not
+    "analysed". An analysis carrying no timestamp counts as old, because a
+    record that cannot say when it was made cannot vouch for itself.
+    """
+    if not redo_before:
+        return False
+    return (analysis.generated_at or "") < redo_before
+
+
+def _sources_changed_since_analysis(email_dir: Path, analysis: EmailAnalysis) -> bool:
+    """True when a source file is newer than the analysis built from it.
+
+    The complement of ``_is_stale``. That one asks "was this made before a wall
+    clock instant" and is right for resuming an interrupted run; this one asks
+    "have the inputs moved since", which is the question after an extractor
+    improvement rewrites some sidecars and not others.
+
+    mtime is a sound signal *here*, unlike in ``_is_stale``, because the thing
+    being timestamped is an input the analysis stage only ever reads - nothing
+    in this pipeline rewrites a sidecar as a side effect of reading it, and
+    ``convert`` deliberately leaves a byte-identical result untouched so its
+    mtime keeps meaning "the text changed" rather than "the file was visited".
+
+    An analysis with no ``generated_at`` counts as changed: a record that cannot
+    say when it was made cannot claim to be newer than anything.
+    """
+    stamp = analysis.generated_at or ""
+    if not stamp:
+        return True
+    try:
+        made_at = datetime.fromisoformat(stamp)
+    except ValueError:
+        return True
+    if made_at.tzinfo is not None:
+        made_at = made_at.astimezone().replace(tzinfo=None)
+
+    # ``utc_timestamp`` records whole seconds on purpose, so an analysis made at
+    # 10.9s is stored as 10.0s and a sidecar written at 10.1s - genuinely
+    # *earlier* - reads as newer. Without this the predicate fires on every
+    # message whose extraction and analysis fell in the same second, which is
+    # not an edge case: it made the flag equivalent to --force in testing.
+    #
+    # So a source must be newer than the *end* of the recorded second. The cost
+    # is that a change made within one second of the analysis is missed; in the
+    # workflow this exists for - `convert` improves extraction, `summarize`
+    # re-runs afterwards - the two are minutes or hours apart, and treating
+    # simultaneous as unchanged is the direction that matches what actually
+    # happened: the sidecar was written just *before* the analysis read it.
+    deadline = made_at + timedelta(seconds=1)
+
+    for source in (*email_dir.glob("*.md"), email_dir / BODY_FILENAME):
+        if source.name in ANALYSIS_OUTPUT_NAMES or not source.exists():
+            continue
+        try:
+            modified = datetime.fromtimestamp(source.stat().st_mtime)
+        except OSError:
+            continue
+        if modified >= deadline:
+            return True
+    return False
+
+
+def _prompt_changed_since_analysis(settings: PipelineSettings, analysis: EmailAnalysis) -> bool:
+    """True when this analysis was not produced by the prompt now in force.
+
+    An empty stored hash means the file predates schema 5, so the prompt behind
+    it is unknown - treated as stale, because the alternative is skipping the
+    messages most likely to need redoing.
+    """
+    if settings.analysis.strategy != "structured":
+        return False
+    return analysis.prompt_hash != prompt_id(system_prompt_for(settings))
+
+
+_INTERRUPTED = False
+
+
+def _install_interrupt_handler() -> None:
+    """First Ctrl-C stops after the current message; a second one is immediate.
+
+    Without this, interrupting a run aborted mid-message and skipped the
+    timeline write, so MASTER_TIMELINE.md described the run before the one that
+    was just interrupted. The work itself was never at risk - each analysis.json
+    is written as it is produced - but the summary artifact silently was.
+    """
+    import signal
+
+    def handle(signum, frame):
+        global _INTERRUPTED
+        if _INTERRUPTED:
+            raise KeyboardInterrupt
+        _INTERRUPTED = True
+        print(
+            "\n⏹  Stopping after the current message. Press Ctrl-C again to stop now "
+            "(the timeline will not be rewritten).",
+            flush=True,
+        )
+
+    try:
+        signal.signal(signal.SIGINT, handle)
+    except ValueError:
+        # Not on the main thread - a caller embedding this; leave their handler.
+        pass
+
+
+def _interrupted() -> bool:
+    return _INTERRUPTED
+
+
+def _warn_if_schema_exceeds_token_budget(settings: PipelineSettings) -> None:
+    """Say up front when a full response cannot fit in ``llm.num_predict``.
+
+    These two numbers are configured independently and nothing related them, so
+    a message rich enough to approach the schema's caps truncated by design -
+    after paying for the whole generation, hours into a run. Worse, the
+    truncation error advises *lowering* num_predict, which is right for a
+    repeating model and exactly wrong here.
+    """
+    if settings.analysis.strategy != "structured":
+        return
+    needed = worst_case_response_tokens()
+    budget = settings.llm.num_predict
+    if not budget or budget >= needed:
+        return
+    print(
+        f"⚠️  llm.num_predict is {budget}, but a response filling the schema's own "
+        f"limits ({MAX_EVENTS} events, {MAX_ACTION_ITEMS} action items) needs about "
+        f"{needed} tokens.\n"
+        f"    A message rich enough to approach those limits will truncate and fail. "
+        f"Raise --num-predict to {((needed // 1024) + 1) * 1024} or more (and --timeout "
+        f"with it), or lower MAX_EVENTS so the schema fits the budget.\n"
+    )
+
+
+def _model_changed_since_analysis(settings: PipelineSettings, analysis: EmailAnalysis) -> bool:
+    """True when this analysis was not produced by the model now configured.
+
+    Unlike the prompt, the model needs no hash: ``analysis.model`` has recorded
+    the name since schema 1. A stored name that is empty is unknown, and
+    unknown counts as stale for the same reason it does for the prompt -
+    skipping a message because we cannot tell is the one wrong answer.
+
+    Compares the name only. A model re-quantised or re-pulled under the same
+    tag will not be noticed, which is a real limit and the reason this is a
+    flag rather than an automatic check: switching qwen3.5:9b for
+    Qwen3.5-9B-MLX-4bit is visible here, re-pulling either of them is not.
+    """
+    return (analysis.model or "") != settings.llm.model
+
+
+def process_mailbox_timeline(
+    settings: PipelineSettings,
+    redo_before: str | None = None,
+    redo_changed_sources: bool = False,
+    redo_changed_prompt: bool = False,
+    redo_changed_model: bool = False,
+) -> None:
+    """Analyze every exported email, then write the master timeline once."""
+    storage = MailboxStorage(settings.output_dir)
+    email_dirs = storage.list_email_dirs()
+    languages = _translation_languages(settings)
+
+    try:
+        analyzer = get_analyzer(settings.analysis.strategy)
+    except ValueError as e:
+        print(f"❌ {e}")
+        return
+
+    print(
+        f"Found {len(email_dirs)} email folders. Analyzing with"
+        f" {settings.llm.provider} ({settings.llm.model}),"
+        f" strategy '{analyzer.name}'...\n"
+    )
+
+    _install_interrupt_handler()
+    _warn_if_schema_exceeds_token_budget(settings)
+
+    llm = create_provider(settings.llm)
+    # Duck-typed providers (the test fakes, a future adapter) need not declare
+    # capabilities; one that declares none has none to report. Tolerated the
+    # same way generate_explained is optional on the interface.
+    report_ignored = getattr(type(llm), "unsupported_settings", None)
+    for note in report_ignored(settings.llm) if report_ignored else []:
+        print(f"⚠️  {note}\n")
+    try:
+        llm.check_health()
+    except RuntimeError as e:
+        print(f"❌ Preflight check failed, aborting before processing any email: {e}")
+        return
+
+    analyses: list[EmailAnalysis] = []
+    analyzed = reused = failed = skipped = resummarised = reprompted = 0
+    remodelled = 0
+
+    stopped_early = False
+    for idx, email_dir in enumerate(email_dirs, 1):
+        # Checked between messages, which is the only place it can be: a model
+        # call is a blocking HTTP request that cannot be suspended part-way.
+        state = control.wait_while_paused(settings.output_dir, model_backed=True)
+        if state.is_stopping or _interrupted():
+            stopped_early = True
+            break
+
+        ctx = storage.load_email_context(email_dir, translation_languages=languages)
+        if ctx is None:
+            continue
+
+        # Checked even under --force: the user asked for a re-analysis, not for
+        # an unreadable artifact to be destroyed. An analysis.json that exists
+        # but cannot be read is left exactly where it is.
+        existing, writable = store.load_for_update(email_dir)
+        if not writable:
+            print(f"⏭️  Leaving {ctx.folder_name[:60]} untouched: its analysis.json could not be read.")
+            skipped += 1
+            continue
+
+        if existing is not None and _is_stale(existing, redo_before):
+            # Produced before the cutoff: treat it as if it were not there.
+            existing = None
+        if (
+            existing is not None
+            and redo_changed_sources
+            and _sources_changed_since_analysis(email_dir, existing)
+        ):
+            resummarised += 1
+            existing = None
+
+        if (
+            existing is not None
+            and redo_changed_prompt
+            and _prompt_changed_since_analysis(settings, existing)
+        ):
+            reprompted += 1
+            existing = None
+
+        if (
+            existing is not None
+            and redo_changed_model
+            and _model_changed_since_analysis(settings, existing)
+        ):
+            remodelled += 1
+            existing = None
+        if existing is not None and not settings.force:
+            analyses.append(existing)
+            reused += 1
+            continue
+
+        started = datetime.now()
+        print(f"[{started:%H:%M:%S}] [{idx}/{len(email_dirs)}] Analyzing: {ctx.folder_name[:60]}...")
+        analysis = _analyze_one(ctx, llm, settings, analyzer)
+        elapsed = (datetime.now() - started).total_seconds()
+        if analysis is None:
+            print(f"   {elapsed:.1f}s")
+            failed += 1
+            continue
+
+        report = analysis.verification
+        marker = "⚠️ " if report.total and report.drop_rate > 0.5 else "   "
+        detail = f" · verification: {summary_line(report)}" if report.total else ""
+        print(f"{marker}{elapsed:.1f}s{detail}")
+
+        analyses.append(analysis)
+        analyzed += 1
+
+    # Written even when stopped early, so the artifact matches what is on disk
+    # rather than describing a run that was interrupted before it could say so.
+    storage.write_master_timeline(
+        render_master_timeline(analyses, include_unverified=_include_unverified(settings))
+    )
+    skipped_note = f", {skipped} skipped (unreadable analysis.json)" if skipped else ""
+    changed_note = f", {resummarised} redone because their sources changed" if resummarised else ""
+    prompt_note = f", {reprompted} redone under a changed prompt" if reprompted else ""
+    model_note = f", {remodelled} redone under a changed model" if remodelled else ""
+    stopped_note = (
+        f"\nStopped early at message {idx} of {len(email_dirs)}. Everything analysed is on "
+        f"disk; re-run the same command to continue."
+        if stopped_early
+        else ""
+    )
+    print(stopped_note) if stopped_note else None
+    print(
+        f"\nFinished. {analyzed} analyzed, {reused} reused from analysis.json,"
+        f" {failed} failed{skipped_note}{changed_note}{prompt_note}{model_note}."
+        f" MASTER_TIMELINE.md written with {len(analyses)} message(s)."
+    )
+
+
+def _analyze_one(
+    ctx: EmailContext,
+    llm,
+    settings: PipelineSettings,
+    analyzer,
+) -> EmailAnalysis | None:
+    """Analyze, verify, and persist one email. Returns None if the model call failed."""
+    try:
+        analysis = analyzer.analyze(ctx, llm, settings)
+    except Exception as e:
+        print(f"❌ Error processing {ctx.folder_name}: {e}")
+        return None
+
+    analysis = verify_analysis(
+        analysis,
+        ctx.source_documents(),
+        min_confidence=settings.analysis.min_confidence,
+        fuzzy_threshold=settings.analysis.fuzzy_threshold,
+    )
+    # Persist before rendering: analysis.json is the artifact that makes a
+    # re-run cheap, and it must exist even if rendering somehow fails.
+    store.save(ctx.folder_path, analysis)
+    _write_rendered(ctx.folder_path, analysis, include_unverified=_include_unverified(settings))
+    return analysis
+
+
+def reverify_mailbox(settings: PipelineSettings) -> int:
+    """Re-run verification over stored analyses against the source files. No LLM calls.
+
+    Verification is a pure function of the stored records and the documents
+    already on disk, so improving it must not cost another pass of the model.
+    This is what lets a verifier change reach an existing archive in seconds
+    rather than hours - the same reasoning that keeps rendering pure, one
+    layer up.
+
+    Verification fields are rewritten, and so is ``Event.precision`` - the one
+    model-authored field verification is allowed to correct, because it is a
+    claim *about* another field (``date``) that can be checked against it. The
+    substance is never touched: descriptions, dates, quotes, kinds and amounts
+    come back exactly as the model wrote them.
+
+    So this also repairs precision in an existing archive for free, without a
+    model call.
+
+    Returns the number of analyses rewritten.
+    """
+    storage = MailboxStorage(settings.output_dir)
+    threshold = settings.analysis.near_miss_threshold
+    languages = _translation_languages(settings)
+
+    rewritten = unchanged = skipped = 0
+    before: Counter[str] = Counter()
+    after: Counter[str] = Counter()
+
+    for email_dir in storage.list_email_dirs():
+        analysis = store.load_quietly(email_dir)
+        if analysis is None:
+            continue
+        ctx = storage.load_email_context(email_dir, translation_languages=languages)
+        if ctx is None:
+            print(f"   skipping {email_dir.name[:50]}: its source documents are gone")
+            skipped += 1
+            continue
+
+        for record in (*analysis.events, *analysis.action_items):
+            before[grade_for(record.verified, record.overlap, threshold).value] += 1
+
+        checked = verify_analysis(
+            analysis,
+            ctx.source_documents(),
+            min_confidence=settings.analysis.min_confidence,
+            fuzzy_threshold=settings.analysis.fuzzy_threshold,
+        )
+        for record in (*checked.events, *checked.action_items):
+            after[grade_for(record.verified, record.overlap, threshold).value] += 1
+
+        if checked == analysis:
+            unchanged += 1
+            continue
+        store.save(email_dir, checked)
+        rewritten += 1
+
+    if not before:
+        print("No stored analyses found - nothing to re-verify.")
+        return 0
+
+    print(f"\nRe-verified without calling the model. {rewritten} file(s) rewritten, "
+          f"{unchanged} already current, {skipped} skipped.")
+    print(f"{'grade':<14}{'before':>8}{'after':>8}")
+    for grade in VerificationGrade:
+        print(f"{grade.value:<14}{before.get(grade.value, 0):>8}{after.get(grade.value, 0):>8}")
+    return rewritten
+
+
+def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -> int:
+    """Rebuild summaries and the master timeline from stored analyses. No LLM calls.
+
+    Returns the number of analyses rendered.
+    """
+    storage = MailboxStorage(settings.output_dir)
+    include_unverified = _include_unverified(settings)
+    email_dirs = storage.list_email_dirs()
+
+    analyses: list[EmailAnalysis] = []
+    for email_dir in email_dirs:
+        analysis = store.load_quietly(email_dir)
+        if analysis is None:
+            continue
+        analyses.append(analysis)
+        _write_rendered(email_dir, analysis, include_unverified=include_unverified)
+
+    if not analyses:
+        print(
+            "No analysis.json files found - nothing to render."
+            " Run 'summarize' first to produce them."
+        )
+        return 0
+
+    wanted: list[EventKind] | None = [EventKind.coerce(k) for k in kinds] if kinds else None
+    timeline = storage.write_master_timeline(
+        render_master_timeline(analyses, kinds=wanted, include_unverified=include_unverified)
+    )
+    print(
+        f"Rendered {len(analyses)} email summary file(s) and {timeline.name}"
+        f" from stored analyses, without calling the model."
+    )
+    return len(analyses)

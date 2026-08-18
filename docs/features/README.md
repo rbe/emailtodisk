@@ -14,7 +14,7 @@ and its file rather than being removed.
 
 ## Built
 
-Fourteen ideas have shipped. Each page keeps its original proposal untouched and carries a **What
+Fifteen ideas have shipped. Each page keeps its original proposal untouched and carries a **What
 shipped** section at the end recording what was actually built, where it diverges from the
 proposal, and how the page's open questions were answered — including the places the proposal was
 wrong. They stay in the lists below at their own numbers, marked, because everything that
@@ -25,6 +25,7 @@ the shape: they were never proposed separately, so their pages were written afte
 |---|---|---|
 | [1. Modernise `translator.py`](01-modernise-translator.md) | `75ef5fb` | All four items, plus provenance front matter the proposal did not ask for; closed [bugs 1, 2 and 4](../bugs/translator.md) together, as the page argued they would be. |
 | [3. Verification as a graded outcome](03-graded-verification-outcome.md) | `8e8f351` (schema 3), `79f886f` | A measured `overlap` per record, a grade *derived* from it at render time, and a `reverify` command that re-measures with no model calls. Offsets were not built. |
+| [4. Per-document extraction coverage](04-extraction-coverage-reporting.md) | this pass | Half (a): five outcomes rather than one count, because "no body" is four findings and only one is a defect — an HTML body that yields no text has a floor of zero, so it can be stated as a fault. `report` derives the same verdict for mail exported before the field existed, so the archive already on disk is auditable without re-exporting it. Half (b), per-chunk counters, is still open. |
 | [5. Content-addressed message identity](05-content-addressed-message-identity.md) | this pass | Identity recorded and consulted, folder names untouched. Closes bugs 7 and 26 at the root — a re-export finds the folder it already has instead of forking the mailbox. Two signals, because a `Message-ID` alone is forgeable; the fallback digest nearly shipped over the body alone, which merged every message sharing one. |
 | [15. A `report` command](15-report-command.md) | `75ef5fb`, `0ba9373` | Terminal-only plus `--json`; distribution rather than one number, aggregate-only by test, and which facts rest on OCR text. |
 | [16. PDF review comments](16-pdf-comment-annotations-not-extracted.md) | `b3015db` | Recovered via `pdfplumber` (already present transitively) under a provenance heading; the separate-section shape won over inline placement. |
@@ -72,9 +73,13 @@ repairs was measured and refuted.
    verification can be re-thresholded without re-running local inference. Targeted the same
    production risk as [bugs 20 and 28](../bugs/analysis.md). Shipped as schema 3 with the
    boolean/derived relationship inverted from the proposal, and without the offsets.
-4. [Surface per-document extraction coverage, not just per-email verification counts](04-extraction-coverage-reporting.md) —
+4. **[PARTLY DELIVERED]**
+   [Surface per-document extraction coverage, not just per-email verification counts](04-extraction-coverage-reporting.md) —
    the same instrument that already caught the 4000-char truncation bug, applied one level up
-   (export) and one level deeper (per-chunk, during analysis).
+   (export) and one level deeper (per-chunk, during analysis). The export half shipped, and its
+   open question is answered: classify, don't count — four of the five outcomes have a legitimate
+   non-zero count, one has a floor of zero, and only that one is stated as a fault. The per-chunk
+   half is untouched, and `map_reduce`'s deliberate genericity is still the reason.
 5. **[BUILT]** [Content-addressed message identity, so re-export cannot duplicate a mailbox](05-content-addressed-message-identity.md) —
    key the on-disk folder on something stable about the message itself, closing the shape of bug
    that [bugs 7 and 26](../bugs/export.md) are two angles on. Becomes more necessary, not less,

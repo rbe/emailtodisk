@@ -23,6 +23,7 @@ from email_to_disk.mail_exporter import (
     backfill_threading_headers,
     export_emails,
     extract_body_and_attachments,
+    summarise_body_outcomes,
     extract_threading_headers,
     parse_message_id,
     parse_message_ids,
@@ -1414,3 +1415,109 @@ def test_the_index_survives_a_state_file_written_before_it_existed(tmp_path):
 
     assert state.identities == {}
     assert state.messages == {"10": "2025-03/x_10"}
+
+
+# --------------------------------------------------------------------------
+# What the export recovered (feature 4)
+# --------------------------------------------------------------------------
+
+
+def empty_html_message(subject: str = "Nothing readable") -> bytes:
+    """An HTML body that converts to no text - the defect this feature names.
+
+    Not a contrived shape: it is what the <meta> regression and bug 18 produced
+    from ordinary mail, and both were found by accident rather than by a count.
+    """
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = "sender@example.invalid"
+    msg["Date"] = DATE
+    msg.set_content("<html><head><style>p{color:red}</style></head></html>", subtype="html")
+    return msg.as_bytes()
+
+
+def test_the_metadata_records_what_the_extraction_produced(tmp_path, fake_imap):
+    fake_imap.messages = {77: plain_message("Dated", body="a body")}
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    metadata = json.loads(
+        (exported_dirs(settings.output_dir)[0] / "export_metadata.json").read_text()
+    )
+    assert metadata["body_outcome"] == "text"
+    assert metadata["body_chars"] == len("a body")
+
+
+def test_an_html_body_that_yields_nothing_is_recorded_as_the_failure_it_is(
+    tmp_path, fake_imap
+):
+    fake_imap.messages = {5: empty_html_message()}
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    metadata = json.loads(
+        (exported_dirs(settings.output_dir)[0] / "export_metadata.json").read_text()
+    )
+    assert metadata["body_outcome"] == "html_unreadable"
+    assert metadata["has_html_body"] is True
+
+
+def test_the_run_summary_names_the_uids_of_the_messages_that_lost_their_text(
+    tmp_path, fake_imap, capsys
+):
+    """The whole return on this feature: the failure is on screen at the end of
+    the run, with the UIDs to go and look at, instead of being discovered later
+    by noticing a message has no facts."""
+    fake_imap.messages = {5: empty_html_message(), 6: plain_message("Fine")}
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    out = capsys.readouterr().out
+    assert "UID(s): 5" in out
+    assert "conversion failure" in out
+
+
+def test_a_clean_run_reports_the_recovery_without_a_warning(tmp_path, fake_imap, capsys):
+    fake_imap.messages = {6: plain_message("Fine")}
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    out = capsys.readouterr().out
+    assert "Body text recovered from 1 of 1" in out
+    assert "WARNING" not in out
+
+
+def test_the_summary_is_silent_when_nothing_was_exported():
+    from collections import Counter
+
+    assert summarise_body_outcomes(Counter(), {}) == []
+
+
+def test_the_benign_classes_are_stated_without_being_alarming():
+    """A bare attachment forward has no body and never did. Reporting that as a
+    fault is how the number that *is* a fault gets ignored."""
+    from collections import Counter
+
+    lines = summarise_body_outcomes(
+        Counter({"text": 8, "attachments_only": 2, "empty": 1}), {}
+    )
+    text = "\n".join(lines)
+
+    assert "WARNING" not in text
+    assert "2 message(s) carried attachments but no body text" in text
+    assert "1 message(s) carried no body, no HTML and no attachments" in text
+
+
+def test_a_long_list_of_failing_uids_is_truncated_not_dumped():
+    """Eighty UIDs down the terminal is not a finding, it is a wall."""
+    from collections import Counter
+
+    lines = summarise_body_outcomes(
+        Counter({"html_unreadable": 80}), {"html_unreadable": list(range(80))}
+    )
+
+    assert "(+60 more)" in "\n".join(lines)

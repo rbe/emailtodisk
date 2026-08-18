@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 import datetime
 import json
@@ -31,11 +31,17 @@ import statistics
 from typing import Any
 
 from email_to_disk.analysis import store
+from email_to_disk.body_outcome import (
+    ALARMING,
+    BodyOutcome,
+    classify_body,
+    parse_outcome,
+)
 from email_to_disk.analysis.schema import VerificationGrade, grade_for
 from email_to_disk.settings import AnalysisSettings
 from email_to_disk.analysis.schema import EmailAnalysis, EventKind
 from email_to_disk.settings import PipelineSettings
-from email_to_disk.storage import BODY_FILENAME, MailboxStorage
+from email_to_disk.storage import BODY_FILENAME, MailboxStorage, is_generated_markdown
 
 # Buckets match the shape a real run showed: most messages perfect, a small
 # tail at 100%. Boundaries are inclusive on the upper edge so an exact 10%,
@@ -84,6 +90,17 @@ class ReportData:
     date_absent: int = 0
 
     source_kinds: Counter = field(default_factory=Counter)
+
+    # What the export recovered, per message folder - asked of every folder,
+    # including the ones with no analysis yet, because a message that never
+    # produced text is exactly the one that will never produce an analysis.
+    body_outcomes: Counter = field(default_factory=Counter)
+    body_outcomes_recorded: int = 0
+    body_outcomes_derived: int = 0
+    # Folders that offer no text to the analysis stage at all: no body and no
+    # attachment sidecar. `load_email_context` returns None for these and every
+    # later stage passes over them without a word.
+    messages_no_analysable_text: int = 0
 
     schema_versions: Counter = field(default_factory=Counter)
     models: Counter = field(default_factory=Counter)
@@ -134,10 +151,74 @@ def _source_kind(filename: str) -> str:
     return "attachment (no extension)"
 
 
+#: Written beside `message_body.txt` whenever the message had an HTML part, so
+#: its presence answers "was there HTML?" for a folder whose metadata is gone.
+_HTML_BODY_FILENAME = "message_body.html"
+
+
+def body_outcome_for(email_dir: Path, metadata: dict | None) -> tuple[BodyOutcome, bool]:
+    """What this folder's export recovered, and whether the export said so.
+
+    Returns ``(outcome, recorded)``. A folder written since this feature carries
+    the verdict; every folder written before it is *derived* from the files that
+    are there - the body, `message_body.html`, and the attachment list - which
+    is sound because those are the same three facts the extractor classified
+    from. That is why this is a derivation and not an "unknown" bucket: unlike
+    where an analysis was computed, nothing here has to be guessed.
+
+    The derivation deliberately does not trust `body_chars` from an older
+    record: the field did not exist then, and a folder whose body file was
+    deleted by hand should read as it now is.
+    """
+    metadata = metadata or {}
+    recorded = parse_outcome(metadata.get("body_outcome"))
+    if recorded is not None:
+        return recorded, True
+
+    body_file = email_dir / BODY_FILENAME
+    try:
+        body_chars = body_file.stat().st_size if body_file.exists() else 0
+    except OSError:
+        body_chars = 0
+    has_html = bool(metadata.get("has_html_body")) or (email_dir / _HTML_BODY_FILENAME).exists()
+    attachments = metadata.get("attachments")
+    return (
+        classify_body(
+            body_chars=body_chars,
+            has_html_body=has_html,
+            body_from_html=bool(metadata.get("body_from_html")),
+            attachment_count=len(attachments) if isinstance(attachments, list) else 0,
+        ),
+        False,
+    )
+
+
+def has_analysable_text(email_dir: Path, translation_languages: Iterable[str] = ()) -> bool:
+    """Whether any stage would find text here - the same test `load_email_context` makes.
+
+    Names only, no file contents: this runs over every folder in the mailbox and
+    the answer is "is there an input file", which the directory listing already
+    knows. `load_email_context` reads those files because it needs their text;
+    this only needs to know they exist.
+    """
+    body = email_dir / BODY_FILENAME
+    try:
+        if body.is_file() and body.stat().st_size > 0:
+            return True
+        names = [p.name for p in email_dir.iterdir()]
+    except OSError:
+        return False
+    return any(
+        name.lower().endswith(".md") and not is_generated_markdown(name, names, translation_languages)
+        for name in names
+    )
+
+
 def build_report(
     email_dirs: list[Path],
     *,
     near_miss_threshold: float = AnalysisSettings().near_miss_threshold,
+    translation_languages: Iterable[str] = (),
 ) -> ReportData:
     """Fold every message folder's stored analysis into aggregate counts.
 
@@ -150,6 +231,16 @@ def build_report(
     data = ReportData(messages_found=len(email_dirs))
 
     for email_dir in email_dirs:
+        metadata = MailboxStorage.load_export_metadata(email_dir)
+        outcome, recorded = body_outcome_for(email_dir, metadata)
+        data.body_outcomes[outcome.value] += 1
+        if recorded:
+            data.body_outcomes_recorded += 1
+        else:
+            data.body_outcomes_derived += 1
+        if not has_analysable_text(email_dir, translation_languages):
+            data.messages_no_analysable_text += 1
+
         path = store.analysis_path(email_dir)
         if not path.exists():
             data.messages_no_analysis += 1
@@ -271,6 +362,58 @@ def _bar(count: int, total: int, width: int = 24) -> str:
 # ---------------------------------------------------------------------------
 
 
+#: How each outcome reads. The benign ones are stated as facts about the mail,
+#: because they are: a bare attachment forward has no body and never did.
+_OUTCOME_LABELS: tuple[tuple[BodyOutcome, str], ...] = (
+    (BodyOutcome.TEXT, "plain text body"),
+    (BodyOutcome.FROM_HTML, "converted from HTML"),
+    (BodyOutcome.ATTACHMENTS_ONLY, "attachments only, no body"),
+    (BodyOutcome.EMPTY, "nothing at all"),
+    (BodyOutcome.HTML_UNREADABLE, "HTML BUT NO TEXT"),
+)
+
+
+def _extraction_lines(data: ReportData) -> list[str]:
+    """The extraction section. Alarming last and named, benign classes plain.
+
+    Ordering is deliberate: the reader should reach the fault after seeing what
+    normal looks like, and the fault should be the last thing on screen in this
+    section rather than a row in a table it scrolls past.
+    """
+    total = sum(data.body_outcomes.values())
+    if not total:
+        return ["No exported message folders to classify."]
+
+    lines = []
+    for outcome, label in _OUTCOME_LABELS:
+        count = data.body_outcomes.get(outcome.value, 0)
+        if outcome in ALARMING and not count:
+            continue
+        # The marker trails the row rather than leading it: an emoji is two
+        # terminal cells wide, so a leading one shifts its whole row out of the
+        # column every other row sits in.
+        mark = "  ⚠️" if outcome in ALARMING and count else ""
+        lines.append(f"  {label:<26}{count:>6}  ({_pct(count, total):5.1f}%){mark}")
+
+    if data.body_outcomes.get(BodyOutcome.HTML_UNREADABLE.value, 0):
+        lines.append(
+            "  An HTML body that yields no text is a conversion failure, not a"
+        )
+        lines.append("  property of the mail - that count has a floor of zero.")
+
+    lines.append("")
+    lines.append(
+        f"  {'no analysable text at all':<26}{data.messages_no_analysable_text:>6}"
+        f"  (skipped silently by every later stage)"
+    )
+    if data.body_outcomes_derived:
+        lines.append(
+            f"  ({data.body_outcomes_derived} of {total} derived from the files on "
+            f"disk; exported before this was recorded)"
+        )
+    return lines
+
+
 def render_text(data: ReportData) -> str:
     """Plain-text report, readable in an 80-column terminal. No colour."""
     lines: list[str] = ["EmailToDisk analysis report", "=" * 60]
@@ -288,6 +431,9 @@ def render_text(data: ReportData) -> str:
     lines.append(
         f"Messages with zero events:  {data.messages_zero_events:>6}  (read these manually)"
     )
+
+    lines += ["", "Extraction (what the export recovered)", "-" * 60]
+    lines += _extraction_lines(data)
 
     lines += ["", "Verification", "-" * 60]
     if data.records_total == 0:
@@ -445,6 +591,15 @@ def render_json(data: ReportData) -> dict[str, Any]:
             "total": total_dates,
         },
         "sources": dict(data.source_kinds),
+        "extraction": {
+            "body_outcomes": {
+                outcome.value: data.body_outcomes.get(outcome.value, 0)
+                for outcome in BodyOutcome
+            },
+            "recorded": data.body_outcomes_recorded,
+            "derived": data.body_outcomes_derived,
+            "no_analysable_text": data.messages_no_analysable_text,
+        },
         "provenance": {
             "schema_versions": [int(v) for v in sorted(data.schema_versions)],
             "legacy_count": data.legacy_count,
@@ -469,7 +624,14 @@ def run_report(settings: PipelineSettings, args: argparse.Namespace | None = Non
     """
     storage = MailboxStorage(settings.output_dir)
     email_dirs = storage.list_email_dirs()
-    data = build_report(email_dirs)
+    data = build_report(
+        email_dirs,
+        near_miss_threshold=settings.analysis.near_miss_threshold,
+        # So a translation sidecar is not mistaken for an analysable input when
+        # its source sidecar has since been deleted - the same allowance
+        # `load_email_context` makes, with the same setting behind it.
+        translation_languages=(settings.translation.target_language,),
+    )
 
     as_json = bool(getattr(args, "json", False)) if args is not None else False
     if as_json:

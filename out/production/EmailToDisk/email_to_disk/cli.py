@@ -1,0 +1,787 @@
+import argparse
+from dataclasses import dataclass
+from getpass import getpass
+import json
+from pathlib import Path
+from typing import Callable
+
+from email_to_disk.analysis.report import run_report
+from email_to_disk.mail_exporter import export_emails
+from email_to_disk.extractors import print_stats_summary, run_extraction
+from email_to_disk.secrets import KeychainSecretProvider, SERVICE_NAME, migrate_plaintext_password
+from email_to_disk.settings import (
+    DEFAULT_CONFIG_FILE,
+    PipelineSettings,
+    build_overrides,
+    default_config_document,
+)
+from email_to_disk.storage import MailboxStorage, atomic_write_text
+from email_to_disk.analysis.conversations import (
+    build_conversations,
+    format_absence,
+    summarise_absence,
+    unanswered_obligations,
+)
+from email_to_disk.analysis.schema import VerificationGrade
+from email_to_disk.threads import (
+    build_thread_graph,
+    format_report,
+    load_thread_messages,
+    summarise,
+)
+from email_to_disk.timeline_summarizer import process_mailbox_timeline, render_mailbox
+from email_to_disk.analysis.explain import MAX_EXPLAIN, explain_mailbox
+from email_to_disk.budget import report_budget
+from email_to_disk import control
+from email_to_disk.duplicates import dedupe_mailbox
+from email_to_disk.analysis.pipeline import reverify_mailbox
+from email_to_disk.translator import translate_markdown_exports
+
+
+def run_export(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    export_emails(settings)
+
+
+def run_convert(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    # --only narrows re-extraction to the formats that actually changed. It
+    # matters most with --force: redoing every attachment to pick up a
+    # PDF-only improvement re-runs OCR over the whole archive for nothing.
+    only = list(getattr(args, "only", None) or []) if args is not None else []
+    run_extraction(settings, only=only or None)
+
+
+def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    # --explain diverts the command entirely rather than adding to it: it writes
+    # no analysis.json, no summary and no timeline, so there is nothing to
+    # combine it with. Checked first for that reason.
+    explain = getattr(args, "explain", None) if args is not None else None
+    if explain is not None:
+        explain_mailbox(settings, explain)
+        return
+
+    # --redo-before resumes an interrupted --force run: reuse what that run
+    # already produced, redo what predates it. Keyed on the analysis's own
+    # generated_at, not file mtime, which a schema migration silently refreshes.
+    redo_before = getattr(args, "redo_before", None) if args is not None else None
+    # --redo-changed-sources is the complement: not "made before an instant"
+    # but "built from inputs that have since moved", which is what an extractor
+    # improvement leaves behind.
+    redo_changed = bool(getattr(args, "redo_changed_sources", False)) if args is not None else False
+    # --redo-changed-prompt is the third staleness axis: not "made before an
+    # instant" and not "built from moved inputs", but "produced by a prompt that
+    # is no longer the prompt". Twelve prompt iterations over 434 messages is
+    # what makes the difference between this and --force worth having.
+    redo_prompt = bool(getattr(args, "redo_changed_prompt", False)) if args is not None else False
+    # --redo-changed-model is the fourth axis. Nothing flags a model swap
+    # otherwise, so choosing a different quantisation after a long run would
+    # otherwise mean --force over the whole archive again.
+    redo_model = bool(getattr(args, "redo_changed_model", False)) if args is not None else False
+    process_mailbox_timeline(
+        settings,
+        redo_before=redo_before,
+        redo_changed_sources=redo_changed,
+        redo_changed_prompt=redo_prompt,
+        redo_changed_model=redo_model,
+    )
+
+
+def run_render(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """Rebuild MASTER_TIMELINE.md and every email_summary.md from stored analysis.json files.
+
+    Makes no LLM calls: rendering is pure, so the timeline can be regenerated,
+    re-sorted, or filtered by event kind without repeating hours of inference.
+    """
+    kinds = list(getattr(args, "kinds", None) or []) if args is not None else []
+    render_mailbox(settings, kinds=kinds or None)
+
+
+def run_reverify(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """Re-check stored records against their sources. Makes no LLM calls.
+
+    Verification is pure, so improving it should not cost another pass of the
+    model over the whole archive.
+    """
+    reverify_mailbox(settings)
+
+
+def run_translate(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    translate_markdown_exports(settings)
+
+
+def run_threads(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """Reconstruct conversations from threading headers. No LLM calls, writes nothing.
+
+    Reads ``export_metadata.json`` where it exists and falls back to the stored
+    ``email.eml``, so an archive exported before those headers were captured is
+    covered by the same local scan - no re-export, no network.
+    """
+    storage = MailboxStorage(settings.output_dir)
+    graph = build_thread_graph(load_thread_messages(storage))
+
+    # Absence needs the extracted facts as well as the headers, so it is opt-in:
+    # `threads` alone stays a pure header scan that works on an archive with no
+    # analyses at all.
+    grade = VerificationGrade.coerce(getattr(args, "grade", None) or "verified")
+    as_of = getattr(args, "as_of", None) or "" if args is not None else ""
+    want_absence = bool(getattr(args, "absence", False)) if args is not None else False
+
+    payload = summarise(graph)
+    conversations = None
+    if want_absence:
+        conversations = build_conversations(graph, storage)
+        payload["absence"] = summarise_absence(
+            graph,
+            conversations,
+            near_miss_threshold=settings.analysis.near_miss_threshold,
+            minimum_grade=grade,
+            as_of=as_of,
+        )
+
+    if args is not None and getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        return
+
+    print(format_report(graph))
+    if conversations is not None:
+        findings = unanswered_obligations(
+            graph,
+            conversations,
+            near_miss_threshold=settings.analysis.near_miss_threshold,
+            minimum_grade=grade,
+        )
+        print(format_absence(findings, as_of=as_of))
+
+
+def run_config(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """Write a config.json holding every setting at its default value.
+
+    Refuses to overwrite an existing file unless --force: a config holds a
+    server, a folder and an output path that took effort to get right, and
+    silently replacing them with defaults would be a small disaster in a
+    command whose whole purpose is convenience.
+    """
+    path = Path(getattr(args, "out", None) or DEFAULT_CONFIG_FILE)
+    force = bool(getattr(args, "force", False))
+
+    if path.exists() and not force:
+        print(f"{path} already exists. Showing what a default config looks like instead;")
+        print("pass --force to overwrite the file (your current settings would be lost).\n")
+        print(json.dumps(default_config_document(), indent=2))
+        return
+
+    try:
+        atomic_write_text(path, json.dumps(default_config_document(), indent=2) + "\n")
+    except OSError as e:
+        print(f"❌ Could not write {path}: {e}")
+        return
+
+    print(f"Wrote {path} with every setting at its default.")
+    print("Edit imap.server, imap.username, imap.folder and output_dir to match your account.")
+    print(f"The password is not stored here - run 'email-pipeline secrets' to put it in the Keychain.")
+
+
+def run_stats(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    storage = MailboxStorage(settings.output_dir)
+    history = storage.load_history()
+    print_stats_summary(history, storage=storage, verbose=settings.verbose)
+
+
+def run_all(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """export -> convert -> summarize. Translation is opt-in (it doubles LLM cost); run the 'translate' command explicitly."""
+    export_emails(settings)
+    run_extraction(settings)
+    process_mailbox_timeline(settings)
+
+
+def run_control(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """Pause, resume or stop a run that is already going, from another terminal."""
+    note = getattr(args, "note", None) or "" if args is not None else ""
+    if args is not None and getattr(args, "pause", False):
+        control.write_state(settings.output_dir, control.PAUSED, note)
+        print("Paused. The current message finishes first, then the run waits.")
+        if getattr(args, "unload", False):
+            print(
+                "\nThe unload below runs now, so it may interrupt the message still in\n"
+                "flight. That costs that one message, which the next run redoes.\n"
+            )
+            _unload_model(settings)
+        else:
+            print(
+                "This frees the GPU but not its memory: the model stays loaded in the\n"
+                "server until its keep-alive expires. Add --unload to release it."
+            )
+        return
+    if args is not None and getattr(args, "resume", False):
+        control.write_state(settings.output_dir, control.RUNNING, note)
+        print("Resumed.")
+        return
+    if args is not None and getattr(args, "stop", False):
+        control.write_state(settings.output_dir, control.STOPPING, note)
+        print(
+            "Stopping after the current message. Everything analysed stays on disk;\n"
+            "re-run the same summarize command to continue where it left off."
+        )
+        return
+    if args is not None and getattr(args, "unload", False):
+        _unload_model(settings)
+        return
+    if args is not None and getattr(args, "clear", False):
+        print("Control file removed." if control.clear(settings.output_dir) else "No control file.")
+        return
+    print(f"Run state: {control.format_status(settings.output_dir)}")
+
+
+def _unload_model(settings: PipelineSettings) -> None:
+    """Release the model's memory. The other half of --pause.
+
+    Warns when the run is not paused, because unloading under a live run hits a
+    request in flight: the pause takes effect only after the current message, so
+    "pause then unload" needs the pause to have landed first.
+    """
+    from email_to_disk.llm import create_provider
+
+    state = control.read_state(settings.output_dir)
+    if state.state == control.RUNNING:
+        print(
+            "⚠️  The run is not paused. Unloading now interrupts whatever generation is\n"
+            "    in flight - pause first, wait for the ⏸ line, then unload.\n"
+        )
+
+    try:
+        print(create_provider(settings.llm).unload())
+    except NotImplementedError as e:
+        print(f"❌ {e}")
+    except RuntimeError as e:
+        print(f"❌ {e}")
+
+
+def run_budget(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """Check that schema, context, token cap, timeout and machine agree."""
+    measure = not bool(getattr(args, "no_measure", False)) if args is not None else True
+    report_budget(settings, measure=measure)
+
+
+def run_dedupe(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """Report message folders exported more than once; --apply moves the extras aside."""
+    apply = bool(getattr(args, "apply", False)) if args is not None else False
+    dedupe_mailbox(settings, apply=apply)
+
+
+def run_secrets(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """Manage the Keychain-stored IMAP password: set, clear, or (if neither flag is given) an interactive mini-menu."""
+    set_password = bool(getattr(args, "set", False)) if args is not None else False
+    clear = bool(getattr(args, "clear", False)) if args is not None else False
+
+    username = settings.imap.username or input("IMAP username/account to manage in Keychain: ").strip()
+
+    keychain = KeychainSecretProvider()
+    if not keychain.is_available():
+        print("The macOS Keychain ('security' binary) is not available on this system.")
+        return
+
+    if not set_password and not clear:
+        print(f"\nKeychain secret management for account '{username}' (service '{SERVICE_NAME}')")
+        print("1) Set/replace password")
+        print("2) Clear stored password")
+        print("3) Show status (whether a password is stored)")
+        choice = input("Select an option [1-3]: ").strip()
+        if choice == "3":
+            existing = keychain.get(SERVICE_NAME, username)
+            print("A password IS stored in the Keychain." if existing else "No password stored in the Keychain.")
+            return
+        set_password = choice == "1"
+        clear = choice == "2"
+
+    if set_password:
+        password = getpass(f"New IMAP password for '{username}': ")
+        if not password:
+            print("No password entered; nothing changed.")
+            return
+        if keychain.set(SERVICE_NAME, username, password):
+            print("Password saved to Keychain.")
+        else:
+            print("Failed to save password to Keychain.")
+    elif clear:
+        if keychain.delete(SERVICE_NAME, username):
+            print("Password removed from Keychain (or was already absent).")
+        else:
+            print("Failed to remove password from Keychain.")
+
+
+
+
+# Option groups, and which commands actually use each one.
+#
+# Every command used to advertise every flag, because one shared parent parser
+# was attached to all of them. That made `threads -h` list --model, --num-ctx,
+# --temperature, --seed, --ocr-lang, --strategy, --min-confidence, --inplace
+# and --retry-failed - nine options with no effect on it - and buried the three
+# that do. Help output that lies about what a command accepts is worse than
+# terse help: it is the CLI's own documentation, and a reader has no way to
+# tell the working flags from the decorative ones.
+#
+# All flags still default to None so an unset one never clobbers config.json
+# (see settings.build_overrides), and build_overrides skips attributes that are
+# absent entirely - which is what makes per-command option sets safe.
+
+
+def _add_output_dir(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--dir", type=str, default=None, help="Override output mailbox directory"
+    )
+
+
+def _add_verbose(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        default=None,
+        help="Show detailed output including full absolute paths for failed attachments",
+    )
+
+
+def _add_force(parser: argparse.ArgumentParser, what: str) -> None:
+    parser.add_argument(
+        "--force", action="store_true", default=None, help=f"Force overwrite existing {what}"
+    )
+
+
+def _add_llm_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--model", type=str, default=None, help="LLM model (default: gemma4:12b)"
+    )
+    parser.add_argument(
+        "--num-ctx",
+        type=str,
+        default=None,
+        help="Model context window; accepts 32768 or the shorthand '32k'",
+    )
+    parser.add_argument(
+        "--temperature",
+        type=float,
+        default=None,
+        help=(
+            "Sampling temperature; 0.0 is deterministic and is the default so "
+            "re-runs reproduce the same analysis.json"
+        ),
+    )
+    parser.add_argument(
+        "--num-predict",
+        type=str,
+        default=None,
+        help=(
+            "Cap on generated tokens per call; accepts 4096 or the shorthand '4k'. "
+            "Both the truncation error and --explain's incomplete-trace warning point "
+            "here, so it needs to be reachable without editing config.json"
+        ),
+    )
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=None,
+        metavar="SECONDS",
+        help=(
+            "How long to wait for one generation (default: 600). Raise this whenever "
+            "you raise --num-predict: a bigger token budget the clock cannot cover just "
+            "moves the failure from truncation to timeout"
+        ),
+    )
+    parser.add_argument(
+        "--seed", type=int, default=None, help="Sampling seed for reproducible runs (default: 0)"
+    )
+
+
+def _add_analysis_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--strategy",
+        type=str,
+        choices=["structured", "prose"],
+        default=None,
+        help="Analysis strategy: typed records (default) or the original free prose",
+    )
+    parser.add_argument(
+        "--debug-payloads",
+        action="store_true",
+        default=None,
+        help=(
+            "Print one line per model request: the calling method (and which tier of "
+            "the structured fallback ladder) plus every non-content field. Message "
+            "bodies are reduced to character counts and never printed"
+        ),
+    )
+    parser.add_argument(
+        "--prompt-dir",
+        type=str,
+        default=None,
+        metavar="DIR",
+        help=(
+            "Directory of prompt files that override the packaged ones (currently "
+            "structured_system.md). Lets a prompt variant be tried against a real "
+            "archive without editing the repo; combine with --explain to read what "
+            "the model makes of it"
+        ),
+    )
+    parser.add_argument(
+        "--min-confidence",
+        type=float,
+        default=None,
+        help=(
+            "Flag EVENTS the model scored below this confidence (default: 0.0, off). "
+            "Events only - action items carry no confidence. Nothing is dropped: "
+            "flagged records are stored and filtered at render time"
+        ),
+    )
+
+
+def _add_translation_selection(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--files",
+        nargs="+",
+        default=None,
+        help="Explicit list of concrete Markdown file paths to translate",
+    )
+    parser.add_argument(
+        "--patterns",
+        nargs="+",
+        default=None,
+        help="Inclusion glob patterns (e.g. 'summary.md' 'invoice*.md')",
+    )
+    parser.add_argument(
+        "--exclude-patterns",
+        nargs="+",
+        default=None,
+        help="Exclusion glob patterns (e.g. 'MASTER_TIMELINE.md' '*_German.md')",
+    )
+    parser.add_argument(
+        "--from-lang", type=str, default=None, help="Source language (default: English)"
+    )
+    parser.add_argument(
+        "--to-lang", type=str, default=None, help="Target language (default: German)"
+    )
+    parser.add_argument(
+        "--inplace",
+        action="store_true",
+        default=None,
+        help="Deprecated and ignored: translations are always written to a new file",
+    )
+
+
+def _add_extraction_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--ocr-lang", type=str, default=None, help="Tesseract OCR language codes (default: deu+eng)"
+    )
+    parser.add_argument(
+        "--retry-failed",
+        action="store_true",
+        default=None,
+        help="Retry only failed or unconverted attachments",
+    )
+    parser.add_argument(
+        "--workers",
+        type=str,
+        default=None,
+        metavar="N",
+        help=(
+            "Convert this many attachments concurrently, or 'auto' (default: 1). "
+            "Worth raising for a scan-heavy archive - measured 1.8x faster over "
+            "OCR work at 4 workers, but ~25%% SLOWER over text-layer attachments"
+        ),
+    )
+    parser.add_argument(
+        "--only",
+        nargs="+",
+        default=None,
+        metavar="SUFFIX",
+        help=(
+            "Only process these file suffixes, e.g. --only pdf, or --only png jpg "
+            "(default: every registered format). Accepts 'pdf' or '.pdf'"
+        ),
+    )
+
+
+def _add_json(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        default=False,
+        help="Emit as machine-readable JSON instead of plain text",
+    )
+
+
+@dataclass(frozen=True)
+class Command:
+    name: str
+    help: str
+    run: Callable[[PipelineSettings, argparse.Namespace | None], None]
+
+
+COMMANDS: tuple[Command, ...] = (
+    Command("all", "Run export -> convert -> summarize in order (translate is opt-in, see 'translate')", run_all),
+    Command("export", "Step 1: download emails via IMAP", run_export),
+    Command("convert", "Step 2: extract attachments (PDF/Office/images/text) to Markdown", run_convert),
+    Command("summarize", "Step 3: analyze emails and build MASTER_TIMELINE.md", run_summarize),
+    Command("render", "Rebuild summaries and MASTER_TIMELINE.md from analysis.json (no LLM calls)", run_render),
+    Command("report", "Report on stored analysis.json files: coverage, verification, event mix (no LLM calls, writes nothing)", run_report),
+    Command("reverify", "Re-check stored records against their sources (no LLM calls)", run_reverify),
+    Command("threads", "Reconstruct conversations from threading headers (no LLM calls, writes nothing)", run_threads),
+    Command("control", "Pause, resume or stop a running summarize from another terminal", run_control),
+    Command("budget", "Check that the schema, context window, token cap, timeout and machine agree (one short model call)", run_budget),
+    Command("dedupe", "Find messages exported more than once under different UIDs (dry run; --apply moves the extras aside)", run_dedupe),
+    Command("translate", "Translate Markdown exports to another language (not part of 'all')", run_translate),
+    Command("config", "Write a config.json with every setting at its default value", run_config),
+    Command("stats", "Show attachment extraction statistics history", run_stats),
+    Command("secrets", "Manage the stored IMAP password in the macOS Keychain", run_secrets),
+)
+COMMANDS_BY_NAME: dict[str, Command] = {cmd.name: cmd for cmd in COMMANDS}
+
+# The only commands that do not operate on a mailbox directory: 'config' writes
+# a settings file and 'secrets' talks to the Keychain. Everything else takes
+# --dir and -v, and build_parser derives that by excluding these rather than by
+# listing the ones that do - see the note there.
+_NO_MAILBOX_COMMANDS = frozenset({"config", "secrets"})
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """The full CLI parser: every command carries only the flags it uses.
+
+    Split out of ``main`` so the wiring is testable. It was not, and
+    ``convert --only`` shipped existing on ``run_extraction`` and on the
+    standalone entry point while failing on ``email-pipeline convert`` with
+    "unrecognized arguments" - a gap no test could reach.
+    """
+    parser = argparse.ArgumentParser(
+        description="EmailToDisk Pipeline CLI",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Run 'email-pipeline <command> --help' for a command's own options.\n"
+            "\n"
+            "export, convert, summarize and translate cost network, disk or local\n"
+            "inference. render, report, reverify, threads, dedupe, control, stats and\n"
+            "config read what is already there and make no model calls. budget makes\n"
+            "exactly one short call, to measure how fast this machine actually is."
+        ),
+    )
+    subparsers = parser.add_subparsers(dest="command", metavar="<command>")
+    sub = {
+        cmd.name: subparsers.add_parser(
+            cmd.name,
+            help=cmd.help,
+            formatter_class=argparse.RawDescriptionHelpFormatter,
+        )
+        for cmd in COMMANDS
+    }
+
+    # Derived by exclusion, not by listing. The allow-list this replaces was a
+    # hand-maintained tuple, so every new command silently shipped without
+    # --dir and -v until someone tried them - the same way --only shipped
+    # unwired (918a20b). These two commands genuinely have no mailbox to point
+    # at; everything else does, including whatever gets added next.
+    for name in (cmd.name for cmd in COMMANDS if cmd.name not in _NO_MAILBOX_COMMANDS):
+        _add_output_dir(sub[name])
+        _add_verbose(sub[name])
+
+    # all: runs export -> convert -> summarize, so it takes their options.
+    _add_llm_options(sub["all"])
+    _add_analysis_options(sub["all"])
+    _add_extraction_options(sub["all"])
+    _add_force(sub["all"], "conversions and analyses")
+
+    _add_force(sub["export"], "exports (re-download messages already on disk)")
+
+    _add_extraction_options(sub["convert"])
+    _add_force(sub["convert"], "sidecars (re-extract attachments already converted)")
+
+    _add_llm_options(sub["summarize"])
+    _add_analysis_options(sub["summarize"])
+    _add_force(sub["summarize"], "analyses (re-run the model over every message)")
+    sub["summarize"].add_argument(
+        "--redo-before",
+        type=str,
+        default=None,
+        metavar="ISO8601",
+        help=(
+            "Re-analyse messages whose stored analysis was generated before this "
+            "instant (e.g. 2026-08-11T17:00), reusing the rest. Resumes an "
+            "interrupted --force run without redoing what it already did"
+        ),
+    )
+    sub["summarize"].add_argument(
+        "--redo-changed-sources",
+        action="store_true",
+        default=False,
+        help=(
+            "Re-analyse messages whose extracted text has changed since their "
+            "analysis was made, and reuse the rest. Use after a `convert` that "
+            "improved extraction, so only the affected messages cost inference"
+        ),
+    )
+    sub["summarize"].add_argument(
+        "--redo-changed-prompt",
+        action="store_true",
+        default=False,
+        help=(
+            "Re-analyse messages whose stored prompt_hash is not the hash of the "
+            "question now in force - the prompt text and the extraction JSON "
+            "schema, since both change what is asked. An analysis written before "
+            "schema 5 records no prompt at all and counts as stale"
+        ),
+    )
+    sub["summarize"].add_argument(
+        "--redo-changed-model",
+        action="store_true",
+        default=False,
+        help=(
+            "Re-analyse messages whose stored model name is not the model now "
+            "configured, and reuse the rest. Compares the name, so a re-pull under "
+            "the same tag is not noticed"
+        ),
+    )
+    sub["summarize"].add_argument(
+        "--explain",
+        type=int,
+        default=None,
+        metavar="N",
+        help=(
+            f"DIAGNOSTIC: trace the model's own reasoning over the first N messages "
+            f"(max {MAX_EXPLAIN}) and write it to EXPLAIN.md, to see whether a system-prompt "
+            f"rule is being read and weighed. Runs with the schema grammar OFF, because "
+            f"the model does not deliberate under it, so this explains the PROMPT and not "
+            f"a run. Writes no analysis.json, summary or timeline. SLOW: measured at ~7 "
+            f"minutes for one short message, so start with 1"
+        ),
+    )
+
+    sub["render"].add_argument(
+        "--kinds",
+        nargs="+",
+        default=None,
+        help="Only include these event kinds in the timeline (e.g. payment deadline)",
+    )
+    sub["render"].add_argument(
+        "--include-unverified",
+        action="store_false",
+        dest="drop_unverified",
+        default=None,
+        help="Show records whose quote could not be found in the cited source",
+    )
+
+    _add_json(sub["report"])
+
+    _add_json(sub["threads"])
+    sub["threads"].add_argument(
+        "--absence",
+        action="store_true",
+        default=False,
+        help=(
+            "Also report obligations nothing in the archive answers. Needs "
+            "analysis.json files; plain 'threads' is a header-only scan"
+        ),
+    )
+    sub["threads"].add_argument(
+        "--grade",
+        choices=[g.value for g in VerificationGrade],
+        default=None,
+        help=(
+            "Weakest verification grade an absence finding may rest on "
+            "(default: verified). Lowering it trades precision for recall"
+        ),
+    )
+    sub["threads"].add_argument(
+        "--as-of",
+        type=str,
+        default=None,
+        metavar="ISO8601",
+        help="Also count and mark unanswered obligations already past this date",
+    )
+
+    # The LLM options are the whole point here: a planner exists to be asked
+    # "what if num_predict were 8k", and answering that must not require
+    # editing config.json first.
+    group = sub["control"].add_mutually_exclusive_group()
+    group.add_argument("--pause", action="store_true", help="Pause after the current message")
+    group.add_argument("--resume", action="store_true", help="Resume a paused run")
+    group.add_argument(
+        "--stop", action="store_true",
+        help="Stop cleanly after the current message, writing the timeline",
+    )
+    group.add_argument(
+        "--clear", action="store_true",
+        help="Delete the control file (a run with no control file simply runs)",
+    )
+    sub["control"].add_argument(
+        "--unload",
+        action="store_true",
+        help=(
+            "Ask the server to release the model's memory. Pausing frees the GPU but "
+            "not the 5-10 GB the weights hold; this is the other half. Combines with "
+            "--pause, which should land first"
+        ),
+    )
+    sub["control"].add_argument(
+        "--note", type=str, default=None,
+        help="Why, shown to whoever finds the run paused",
+    )
+
+    _add_llm_options(sub["budget"])
+    _add_analysis_options(sub["budget"])
+    sub["budget"].add_argument(
+        "--no-measure",
+        action="store_true",
+        default=False,
+        help=(
+            "Skip the throughput probe. Without a measured tokens/second the "
+            "timeout check and the wall-clock estimate cannot be made"
+        ),
+    )
+
+    sub["dedupe"].add_argument(
+        "--apply",
+        action="store_true",
+        default=False,
+        help=(
+            "Actually move the redundant folders into a hidden .superseded- directory. "
+            "Without this the command only reports. Nothing is ever deleted, and a pair "
+            "sharing a Message-ID but not a body is always left alone"
+        ),
+    )
+
+    _add_translation_selection(sub["translate"])
+    _add_llm_options(sub["translate"])
+    _add_force(sub["translate"], "translations")
+
+    sub["config"].add_argument(
+        "--out",
+        type=str,
+        default=None,
+        metavar="PATH",
+        help=f"Where to write the config (default: {DEFAULT_CONFIG_FILE})",
+    )
+    _add_force(sub["config"], "config file (your current settings would be lost)")
+
+    sub["secrets"].add_argument(
+        "--set",
+        action="store_true",
+        help="Set/replace the stored IMAP password (you'll only be prompted for the password value)",
+    )
+    sub["secrets"].add_argument(
+        "--clear", action="store_true", help="Remove the stored IMAP password from the Keychain"
+    )
+
+    return parser
+
+
+def main() -> None:
+    args = build_parser().parse_args()
+
+    migrate_plaintext_password(DEFAULT_CONFIG_FILE)
+    settings = PipelineSettings.resolve(overrides=build_overrides(args))
+
+    if args.command in COMMANDS_BY_NAME:
+        COMMANDS_BY_NAME[args.command].run(settings, args)
+    else:
+        interactive_menu(settings)
+
+
+if __name__ == "__main__":
+    main()
