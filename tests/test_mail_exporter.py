@@ -18,6 +18,7 @@ import pytest
 
 from email_to_disk import email_tools, mail_exporter
 from email_to_disk.mail_exporter import (
+    backfill_identities,
     ThreadingHeaders,
     backfill_threading_headers,
     export_emails,
@@ -1282,3 +1283,134 @@ def test_a_message_with_a_date_header_is_unaffected(tmp_path, fake_imap):
     export_emails(make_settings(tmp_path, force=True))
 
     assert [p.name for p in exported_dirs(settings.output_dir)] == [p.name for p in before]
+
+
+# --------------------------------------------------------------------------
+# Identity: a re-export finds the folder it already has (feature 5)
+# --------------------------------------------------------------------------
+
+
+def identified_message(message_id: str, subject: str = "Rechnung", body: str = "Hallo") -> bytes:
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = "sender@example.invalid"
+    msg["Date"] = DATE
+    msg["Message-ID"] = message_id
+    msg.set_content(body)
+    return msg.as_bytes()
+
+
+def test_the_same_message_under_a_new_uid_reuses_its_folder(tmp_path, fake_imap):
+    """Bug 26's shape at the root rather than after the fact. A thread dragged
+    back in by a mail client reappears under a new UID; dedupe finds that
+    afterwards, and this stops it happening."""
+    fake_imap.messages = {10: identified_message("<same@example.test>")}
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+    first = exported_dirs(settings.output_dir)
+    assert len(first) == 1
+
+    # Same message, new UID, and the cursor rewound so it is fetched again.
+    FakeIMAPConfig.messages = {77: identified_message("<same@example.test>")}
+    storage = MailboxStorage(settings.output_dir)
+    state = storage.load_export_state()
+    state.highest_uid_seen = 0
+    storage.save_export_state(state)
+
+    export_emails(settings)
+
+    assert [p.name for p in exported_dirs(settings.output_dir)] == [p.name for p in first]
+
+
+def test_a_reused_message_id_with_different_content_keeps_both(tmp_path, fake_imap, capsys):
+    """A Message-ID alone is not enough to act on - the same refusal dedupe
+    makes. Overwriting here would destroy a message."""
+    fake_imap.messages = {10: identified_message("<recycled@example.test>", body="First message")}
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+
+    FakeIMAPConfig.messages = {
+        77: identified_message("<recycled@example.test>", subject="Anderes", body="Different")
+    }
+    storage = MailboxStorage(settings.output_dir)
+    state = storage.load_export_state()
+    state.highest_uid_seen = 0
+    storage.save_export_state(state)
+
+    export_emails(settings)
+
+    assert len(exported_dirs(settings.output_dir)) == 2
+    assert "different content" in capsys.readouterr().out
+
+
+def test_two_messages_with_no_message_id_and_one_body_stay_apart(tmp_path, fake_imap):
+    """The over-merge this feature nearly shipped: a body-only digest made
+    every "Danke" one message and lost the rest."""
+    fake_imap.messages = {
+        10: plain_message("Rechnung 1", body="Danke"),
+        20: plain_message("Rechnung 2", body="Danke"),
+    }
+    export_emails(make_settings(tmp_path))
+
+    assert len(exported_dirs(make_settings(tmp_path).output_dir)) == 2
+
+
+def test_the_identity_is_written_into_the_metadata(tmp_path, fake_imap):
+    fake_imap.messages = {10: identified_message("<stamped@example.test>")}
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+
+    folder = exported_dirs(settings.output_dir)[0]
+    metadata = json.loads((folder / "export_metadata.json").read_text())
+
+    assert metadata["message_identity"] == "mid:stamped@example.test"
+    assert metadata["content_digest"]
+
+
+def test_the_index_is_backfilled_for_an_archive_that_predates_it(tmp_path, fake_imap, capsys):
+    """An existing mailbox has no index. The first run after this change builds
+    one from what is already on disk, or the feature does nothing until every
+    message has been re-exported."""
+    fake_imap.messages = {10: identified_message("<old@example.test>")}
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+
+    # Simulate an export written before feature 5: no index, no identity field.
+    storage = MailboxStorage(settings.output_dir)
+    state = storage.load_export_state()
+    state.identities = {}
+    storage.save_export_state(state)
+    folder = exported_dirs(settings.output_dir)[0]
+    metadata = json.loads((folder / "export_metadata.json").read_text())
+    del metadata["message_identity"]
+    (folder / "export_metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
+
+    state = storage.load_export_state()
+    added = backfill_identities(storage, state)
+
+    assert added == 1
+    assert state.path_for_identity("mid:old@example.test") is not None
+    assert "read from email.eml" in capsys.readouterr().out
+
+
+def test_the_index_survives_a_state_file_written_before_it_existed(tmp_path):
+    """Adding the field must not invalidate an existing state - that would force
+    a full re-export to gain an index rebuildable from the folders."""
+    import json as _json
+
+    storage = MailboxStorage(tmp_path / "Mailbox")
+    storage.base_path.mkdir(parents=True, exist_ok=True)
+    storage.export_state_file.write_text(
+        _json.dumps(
+            {
+                "schema_version": 1, "server": "s", "folder": "INBOX", "uidvalidity": 1,
+                "highest_uid_seen": 10, "messages": {"10": "2025-03/x_10"}, "failed_uids": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    state = storage.load_export_state()
+
+    assert state.identities == {}
+    assert state.messages == {"10": "2025-03/x_10"}

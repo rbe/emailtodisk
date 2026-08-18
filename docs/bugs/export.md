@@ -166,6 +166,8 @@ Three details decided with it:
 
 Verified by six tests, of which the interesting two are the ones about not over-applying it: a UIDVALIDITY change still gets a fresh folder, and a folder the user deleted is recreated rather than skipped. Reproducing it at all needed a pinned clock — the folder name has minute resolution, so back-to-back runs collide harmlessly, which is why this survived so long.
 
+**The class is now closed at the root too.** This fix reuses the folder recorded for a *UID*; [feature 5](../features/05-content-addressed-message-identity.md) records what makes a folder *this message* and reuses it whichever UID it arrives under, which is the same repair from the angle [bug 26](#) approaches it from.
+
 
 #### 8. Raw 8-bit bytes in a `filename` parameter become U+FFFD in the attachment name
 

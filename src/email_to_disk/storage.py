@@ -104,6 +104,17 @@ class ExportState:
     uidvalidity: int | None = None
     highest_uid_seen: int = 0
     messages: dict[str, str] = field(default_factory=dict)
+    #: Message identity -> exported folder, relative to the mailbox root. The
+    #: UID map above answers "have I fetched this UID", which is a question
+    #: about the server; this answers "do I already have this message", which is
+    #: a question about the message and survives a UID namespace being reissued
+    #: or a Date-less message being re-exported (feature 5, bugs 7 and 26).
+    #:
+    #: Not covered by ``schema_version``: it defaults to empty, an older state
+    #: file loads without it, and it fills in as messages are exported. Bumping
+    #: the version would invalidate the whole state and force a full re-export
+    #: to gain an index that can be rebuilt from the folders themselves.
+    identities: dict[str, str] = field(default_factory=dict)
     failed_uids: list[int] = field(default_factory=list)
     last_run: str | None = None
 
@@ -131,6 +142,13 @@ class ExportState:
 
     def path_for(self, uid: int) -> str | None:
         return self.messages.get(str(uid))
+
+    def record_identity(self, identity: str, relative_dir: str) -> None:
+        if identity:
+            self.identities[identity] = relative_dir
+
+    def path_for_identity(self, identity: str) -> str | None:
+        return self.identities.get(identity) if identity else None
 
 
 CONVERSION_HISTORY_SCHEMA_VERSION = 1
@@ -546,6 +564,7 @@ class MailboxStorage:
             return ExportState()
 
         messages = data.get("messages")
+        identities = data.get("identities")
         failed = data.get("failed_uids")
         return ExportState(
             schema_version=int(data.get("schema_version", 0)),
@@ -554,6 +573,11 @@ class MailboxStorage:
             uidvalidity=data.get("uidvalidity"),
             highest_uid_seen=int(data.get("highest_uid_seen", 0)),
             messages={str(k): str(v) for k, v in messages.items()} if isinstance(messages, dict) else {},
+            identities=(
+                {str(k): str(v) for k, v in identities.items()}
+                if isinstance(identities, dict)
+                else {}
+            ),
             failed_uids=[int(u) for u in failed] if isinstance(failed, list) else [],
             last_run=data.get("last_run"),
         )

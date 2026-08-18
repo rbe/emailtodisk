@@ -38,6 +38,7 @@ from email_to_disk.email_tools import EmailTools
 from email_to_disk.html_text import html_to_text
 from email_to_disk.secrets import get_imap_password, migrate_plaintext_password
 from email_to_disk.settings import DEFAULT_CONFIG_FILE, PipelineSettings, build_overrides
+from email_to_disk.identity import digest_text, identity_for, same_message
 from email_to_disk.storage import (
     BODY_FILENAME,
     EXPORT_STATE_SCHEMA_VERSION,
@@ -665,6 +666,8 @@ def write_export_metadata(
     date_synthesised: bool,
     result: ExtractionResult,
     threading: ThreadingHeaders | None = None,
+    message_identity: str = "",
+    content_digest: str = "",
 ) -> None:
     threading = threading or ThreadingHeaders()
     metadata = {
@@ -687,10 +690,93 @@ def write_export_metadata(
         "message_id": threading.message_id,
         "in_reply_to": threading.in_reply_to,
         "references": threading.references,
+        # What makes this folder *this message* rather than this UID at this
+        # timestamp - see identity.py. Written here so a later export can find
+        # the folder again without depending on either (feature 5).
+        "message_identity": message_identity,
+        "content_digest": content_digest,
     }
     (target_dir / "export_metadata.json").write_text(
         json.dumps(metadata, indent=2), encoding="utf-8"
     )
+
+
+def _folder_holding(
+    storage: MailboxStorage,
+    identity_index: dict[str, str] | None,
+    identity: str,
+    digest: str,
+) -> Path | None:
+    """The folder already holding this message, if the index knows one.
+
+    Both signals have to agree (see ``identity.same_message``). When they do
+    not - a reused or forged Message-ID - this returns None and the message
+    gets its own folder, which keeps the disagreement visible instead of
+    overwriting one message with another.
+    """
+    if not identity_index:
+        return None
+    relative = identity_index.get(identity)
+    if not relative:
+        return None
+    folder = storage.existing_email_dir(relative)
+    if folder is None:
+        return None
+    stored = MailboxStorage.load_export_metadata(folder) or {}
+    if not same_message(
+        identity,
+        digest,
+        str(stored.get("message_identity", "") or ""),
+        str(stored.get("content_digest", "") or ""),
+    ):
+        print(
+            f"⚠️  {relative} claims the same identity but different content. "
+            f"Keeping both: a Message-ID can be reused or forged."
+        )
+        return None
+    return folder
+
+
+def backfill_identities(storage: MailboxStorage, state: ExportState) -> int:
+    """Give an already-exported mailbox the identity index it predates.
+
+    Reads ``export_metadata.json`` first, which is cheap and already holds the
+    identity for anything exported since feature 5. Only a folder without one
+    costs an ``email.eml`` parse. Returns how many were added.
+    """
+    added = 0
+    computed = 0
+    for relative in sorted(set(state.messages.values())):
+        if relative in state.identities.values():
+            continue
+        folder = storage.existing_email_dir(relative)
+        if folder is None:
+            continue
+        stored = MailboxStorage.load_export_metadata(folder) or {}
+        identity = str(stored.get("message_identity", "") or "")
+        if not identity:
+            eml = folder / "email.eml"
+            if not eml.is_file():
+                continue
+            try:
+                message = email.message_from_bytes(eml.read_bytes(), policy=MESSAGE_POLICY)
+            except (OSError, ValueError):
+                continue
+            plain, html = collect_body(message)
+            identity = identity_for(
+                extract_threading_headers(message).message_id,
+                plain.strip() or html_to_text(html),
+                subject=str(message.get("Subject") or ""),
+                date_header=str(message.get("Date") or ""),
+                sender=str(message.get("From") or ""),
+            )
+            computed += 1
+        state.record_identity(identity, relative)
+        added += 1
+    if added:
+        source = f", {computed} read from email.eml" if computed else ""
+        print(f"Indexed {added} already-exported message(s) by identity{source}.")
+    return added
 
 
 def recorded_synthesised_date(email_dir: Path | None) -> datetime | None:
@@ -720,6 +806,7 @@ def process_single_email(
     uidvalidity: int | None = None,
     date_default: datetime | None = None,
     reuse_dir: str | None = None,
+    identity_index: dict[str, str] | None = None,
 ) -> Path | None:
     """Fetch, parse, and write one message. Returns its folder, or None on failure.
 
@@ -733,7 +820,33 @@ def process_single_email(
         return None
 
     msg = email.message_from_bytes(raw_email, policy=MESSAGE_POLICY)
+    threading_headers = extract_threading_headers(msg)
+
+    # Computed before any folder is created, because it is what decides which
+    # folder to use. collect_body runs again below via
+    # extract_body_and_attachments; it is pure and cheap, and paying for it
+    # twice is better than deriving a folder name we may not want.
+    plain, html = collect_body(msg)
+    body_text = plain.strip() or html_to_text(html)
+    message_identity = identity_for(
+        threading_headers.message_id,
+        body_text,
+        subject=str(msg.get("Subject") or ""),
+        # The header as sent. A synthesised date would put the instability this
+        # identity exists to route around back into the identity itself.
+        date_header=str(msg.get("Date") or ""),
+        sender=str(msg.get("From") or ""),
+    )
+    content_digest = digest_text(body_text)
+
     reused = storage.existing_email_dir(reuse_dir) if reuse_dir else None
+    if reused is None:
+        reused = _folder_holding(storage, identity_index, message_identity, content_digest)
+        if reused is not None:
+            print(
+                f"UID {uid} is a message already exported as "
+                f"{storage.relative_dir(reused)}; writing back into it."
+            )
 
     header_date = EmailTools.parse_header_date(msg)
     date_synthesised = header_date is None
@@ -761,7 +874,9 @@ def process_single_email(
         msg_date=msg_date,
         date_synthesised=date_synthesised,
         result=result,
-        threading=extract_threading_headers(msg),
+        threading=threading_headers,
+        message_identity=message_identity,
+        content_digest=content_digest,
     )
 
     suffix = "  (date synthesised - no usable Date header)" if date_synthesised else ""
@@ -869,6 +984,12 @@ def export_emails(settings: PipelineSettings) -> None:
     else:
         state.uidvalidity = uidvalidity if uidvalidity is not None else state.uidvalidity
 
+    # An archive exported before feature 5 has no index; build it once from
+    # what is already on disk, so the very first run after this change can
+    # already recognise a message it has seen.
+    if state.messages:
+        backfill_identities(storage, state)
+
     start_uid = state.highest_uid_seen + 1 if state.highest_uid_seen else None
     uids = search_uids(mail, start_uid)
 
@@ -910,12 +1031,19 @@ def export_emails(settings: PipelineSettings) -> None:
                 uidvalidity=uidvalidity,
                 date_default=None,
                 reuse_dir=reusable_paths.get(uid),
+                identity_index=state.identities,
             )
             if email_dir is None:
                 state.record_failure(uid)
                 failed += 1
             else:
-                state.record_success(uid, storage.relative_dir(email_dir))
+                relative = storage.relative_dir(email_dir)
+                state.record_success(uid, relative)
+                # Read back rather than recomputed: the identity that matters is
+                # the one written into this folder's metadata, so the index and
+                # the folder can never disagree about what is in it.
+                stored = MailboxStorage.load_export_metadata(email_dir) or {}
+                state.record_identity(str(stored.get("message_identity", "") or ""), relative)
                 processed += 1
 
             # Written after every message so a Ctrl-C cannot cost more than the

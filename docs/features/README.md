@@ -14,7 +14,7 @@ and its file rather than being removed.
 
 ## Built
 
-Thirteen ideas have shipped. Each page keeps its original proposal untouched and carries a **What
+Fourteen ideas have shipped. Each page keeps its original proposal untouched and carries a **What
 shipped** section at the end recording what was actually built, where it diverges from the
 proposal, and how the page's open questions were answered — including the places the proposal was
 wrong. They stay in the lists below at their own numbers, marked, because everything that
@@ -25,6 +25,7 @@ the shape: they were never proposed separately, so their pages were written afte
 |---|---|---|
 | [1. Modernise `translator.py`](01-modernise-translator.md) | `75ef5fb` | All four items, plus provenance front matter the proposal did not ask for; closed [bugs 1, 2 and 4](../bugs/translator.md) together, as the page argued they would be. |
 | [3. Verification as a graded outcome](03-graded-verification-outcome.md) | `8e8f351` (schema 3), `79f886f` | A measured `overlap` per record, a grade *derived* from it at render time, and a `reverify` command that re-measures with no model calls. Offsets were not built. |
+| [5. Content-addressed message identity](05-content-addressed-message-identity.md) | this pass | Identity recorded and consulted, folder names untouched. Closes bugs 7 and 26 at the root — a re-export finds the folder it already has instead of forking the mailbox. Two signals, because a `Message-ID` alone is forgeable; the fallback digest nearly shipped over the body alone, which merged every message sharing one. |
 | [15. A `report` command](15-report-command.md) | `75ef5fb`, `0ba9373` | Terminal-only plus `--json`; distribution rather than one number, aggregate-only by test, and which facts rest on OCR text. |
 | [16. PDF review comments](16-pdf-comment-annotations-not-extracted.md) | `b3015db` | Recovered via `pdfplumber` (already present transitively) under a provenance heading; the separate-section shape won over inline placement. |
 | [18. A conversation graph from threading headers](18-conversation-graph-from-threading-headers.md) | `422ad17` | A `threads` command: grouping that survives subject drift, reply latency, and who went quiet — all deterministic. Backfills from the stored `.eml`, so no re-export. |
@@ -74,7 +75,7 @@ repairs was measured and refuted.
 4. [Surface per-document extraction coverage, not just per-email verification counts](04-extraction-coverage-reporting.md) —
    the same instrument that already caught the 4000-char truncation bug, applied one level up
    (export) and one level deeper (per-chunk, during analysis).
-5. [Content-addressed message identity, so re-export cannot duplicate a mailbox](05-content-addressed-message-identity.md) —
+5. **[BUILT]** [Content-addressed message identity, so re-export cannot duplicate a mailbox](05-content-addressed-message-identity.md) —
    key the on-disk folder on something stable about the message itself, closing the shape of bug
    that [bugs 7 and 26](../bugs/export.md) are two angles on. Becomes more necessary, not less,
    under [feature 10](10-multiple-accounts-and-folders.md).
