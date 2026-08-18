@@ -90,3 +90,55 @@ defines; the unit boundary is the *first* level under the import root, not every
   [feature 5](05-content-addressed-message-identity.md), which proposes the same content-hash
   identity for the mailbox case — the two should probably share one mechanism rather than invent
   two.
+
+---
+
+## What shipped
+
+`email-pipeline import --from DIR`, plus `--dry-run` and `--max-files`. Every decision on this page
+was implemented as written; the only open question it left is answered below.
+
+**The unit rules are exactly as decided**, and the part worth restating is that no flag chooses
+between them: a subdirectory is one unit however many files it holds, a loose file at the root is
+its own unit, and nesting below the first level belongs to the top-level ancestor. The user
+expresses the intent by how they lay the input out, which is what they were already doing when they
+organised their documents. The size guard names the directory and the flag that would accept it,
+rather than silently reinterpreting it.
+
+**The open question is closed, with the mechanism this page predicted.** It asked for "a content
+hash computed at import time… this overlaps directly with
+[feature 5](05-content-addressed-message-identity.md) — the two should probably share one mechanism
+rather than invent two." They do: `identity_for_documents` folds each file's byte digest together
+with its *name*, so re-importing an unchanged folder is a read rather than a duplicate, editing a
+document produces a unit the archive has not seen, and renaming one does too — a folder is
+identified by what it holds and by what those things are called.
+
+Byte digests here, not `digest_text`'s whitespace-normalised ones. That normalisation exists
+because two deliveries of one mail differ in their envelope; an imported file has no envelope, and
+a scan or a spreadsheet is not text at all.
+
+**Two bugs this found, both about writing on top of something.**
+
+- The unit folder id was a sequence number, and `create_unit_dir` calls `mkdir(exist_ok=True)`. So
+  importing an edited version of the same folder within the same minute derived the same folder
+  name and copied the new files **on top of the old ones** — one unit holding two versions of a
+  document, with nothing to show it had happened. The id now comes from the identity, which cannot
+  collide unless the content and the names are identical, and that case never reaches the copy.
+- A file called `email_summary.md` or `analysis.json` in the user's own folder would be copied
+  under its own name and then destroyed by the render stage. `unique_path` resolves a collision
+  with a file that is already there; it cannot resolve one with a file we have not written yet.
+  Reserved names are prefixed on copy.
+
+**One narrowing this page did not anticipate.** Discovery could not reuse `is_pipeline_output`,
+which claims the whole `.md` extension. That rule is correct inside a mailbox and exactly wrong in
+somebody's documents folder — it would have skipped precisely the files
+[feature 12](12-text-and-markdown-as-input.md) exists to accept. Import excludes dotfiles, anything
+the source folder's own `.sidecars.json` claims, and — only when the source folder is recognisably
+one of ours — the reserved names. So pointing `import` at a previous archive does not re-ingest its
+sidecars, while a folder that merely happens to contain a file named like one of ours keeps it.
+
+**Participants are still empty for these units**, and the owner's answer to that — that a folder can
+hold documents which name their own participants — is a separate, larger change: participants named
+in a document must be carried with a verbatim quote so they can be verified like any other record,
+rather than asked of the model on trust. Not built here.
+

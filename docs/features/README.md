@@ -14,7 +14,7 @@ and its file rather than being removed.
 
 ## Built
 
-Seventeen ideas have shipped. Each page keeps its original proposal untouched and carries a **What
+Eighteen ideas have shipped, and two more in part. Each page keeps its original proposal untouched and carries a **What
 shipped** section at the end recording what was actually built, where it diverges from the
 proposal, and how the page's open questions were answered — including the places the proposal was
 wrong. They stay in the lists below at their own numbers, marked, because everything that
@@ -25,6 +25,9 @@ the shape: they were never proposed separately, so their pages were written afte
 |---|---|---|
 | [1. Modernise `translator.py`](01-modernise-translator.md) | `75ef5fb` | All four items, plus provenance front matter the proposal did not ask for; closed [bugs 1, 2 and 4](../bugs/translator.md) together, as the page argued they would be. |
 | [3. Verification as a graded outcome](03-graded-verification-outcome.md) | `8e8f351` (schema 3), `79f886f` | A measured `overlap` per record, a grade *derived* from it at render time, and a `reverify` command that re-measures with no model calls. Offsets were not built. |
+| [9. A `Source` abstraction](09-source-abstraction.md) | this pass | Partly: the unit record and the acquisition seam. Following the page's own settled decisions, the analysis stage never sees a `Source` — `list_unit_dirs` + `load_unit` already is the universal reader. What had to generalise is the record the page does not name, `export_metadata.json`. |
+| [11. A directory as input](11-directory-as-input-source.md) | this pass | `import --from DIR`, with the unit rules exactly as decided and the size guard refusing rather than reinterpreting. Re-import identity is feature 5's mechanism, as the page predicted. Found two write-on-top-of-something bugs. |
+| [12. `.txt` and `.md` as input](12-text-and-markdown-as-input.md) | this pass | `import` records the files it brought in, so a `.md` is an input whatever its name looks like — including `Angebot_final.md` beside `Angebot.md`, bug 19's exact shape. No `report.md.md`: an imported `.md` needs no conversion. |
 | [8. Output language](08-output-language-evidence-vs-presentation.md) | this pass | One rule, one file, substituted into both analyzer prompts so they cannot be reworded apart — which is what had happened. Placement inside `<critical_rules>` was measured, not chosen: stated first it cost an event, stated last it gained a lower `statement` share. |
 | [2. Sidecar provenance](02-sidecar-provenance-tracking.md) | this pass | Extraction records what it wrote, in a merged per-folder `.sidecars.json` — not front matter, because a sidecar's bytes are the model's input and its mtime is what `--redo-changed-sources` runs on. Recording skips too means one `convert` backfills an existing archive without re-extracting anything. Closes feature 17's OCR-trust gap. |
 | [4. Per-document extraction coverage](04-extraction-coverage-reporting.md) | this pass | Half (a): five outcomes rather than one count, because "no body" is four findings and only one is a defect — an HTML body that yields no text has a floor of zero, so it can be stated as a fault. `report` derives the same verdict for mail exported before the field existed, so the archive already on disk is auditable without re-exporting it. Half (b), per-chunk counters, is still open. |
@@ -132,7 +135,7 @@ page because it made decisions of its own.
    `prompts/shared_language_rule.md`, substituted into both — and its *placement* within
    `<critical_rules>` is pinned by a measurement, because stating it first cost the corpus the
    `request` event [bug 42](../bugs/analysis.md) had just won.
-9. [A `Source` abstraction: where documents come from](09-source-abstraction.md) — **the
+9. **[PARTLY DELIVERED]** [A `Source` abstraction: where documents come from](09-source-abstraction.md) — **the
    keystone.** A `Source` yields analysis units (related documents plus identity, timestamp and
    participants). A mailbox, a directory, a chat export and a second account are four
    implementations of one interface. Also records three settled decisions — merged timeline (and
@@ -145,7 +148,7 @@ page because it made decisions of its own.
     on UID 4711 immediately. **Decided:** one output tree per account. New open question this
     creates: where the merged, cross-account `MASTER_TIMELINE.md` lives, since it can no longer
     live inside either account's tree — interacts with 14's sharding decision.
-11. [Any directory on disk as an input source](11-directory-as-input-source.md) — **Decided:**
+11. **[BUILT]** [Any directory on disk as an input source](11-directory-as-input-source.md) — **Decided:**
     `import` copies input into a pipeline-owned tree first, the same relationship `export` has to
     IMAP, so no stage ever writes into a folder it does not own. **Also decided:** the unit is
     the *subdirectory* — one subdirectory of the import root is one unit however many files it
@@ -153,8 +156,8 @@ page because it made decisions of its own.
     count gets a size guard rather than silently becoming one enormous unit. Open: re-import
     behavior (content hash, provenance) — overlaps
     [feature 5](05-content-addressed-message-identity.md).
-12. [`.txt` and `.md` as input documents](12-text-and-markdown-as-input.md) — `.txt` already
-    works. `.md` is excluded from discovery by construction, and unblocking it *is*
+12. **[BUILT]** [`.txt` and `.md` as input documents](12-text-and-markdown-as-input.md) — `.txt` already
+    worked. `.md` is excluded from discovery by construction, and unblocking it *is*
     [feature 2](02-sidecar-provenance-tracking.md).
 13. [Chat exports as a source, and how to segment them](13-chat-exports-as-a-source.md) — the
     parser is the easy part; the feature is a segmentation policy. Burst-based grouping with

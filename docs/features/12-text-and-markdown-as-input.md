@@ -43,3 +43,45 @@ moves. Feature 2 already concedes that a name-based fallback survives either way
 unknown-provenance files; the question is which of the two is the primary record. Doing both is
 defensible and is the only option that makes a *stray* `.md` — one the pipeline has no record of
 — safe to treat as genuine input rather than as suspected output.
+
+---
+
+## What shipped
+
+**`.txt` needed nothing, as this page said.** `.md` needed a record, also as this page said — and
+the record now exists in two halves, neither of which is the front-matter block the open question
+below expected.
+
+**The blocker was never the extractor.** `PlainTextExtractor` always registered `.md`;
+`PIPELINE_OUTPUT_SUFFIXES` claims the extension so mailbox *discovery* never yields one. That rule
+is correct for a mailbox and it is unchanged — inside a folder this pipeline exported, a Markdown
+file really is always something we wrote.
+
+What changed is that a unit can now carry a positive record of the files acquisition *brought in*.
+`import` writes a `documents` list into `unit_metadata.json`, and `is_generated_markdown` treats a
+name on that list as an input **whatever the name looks like**. That is the step
+[feature 2](02-sidecar-provenance-tracking.md) deliberately left for this page to take, and at
+import time it needs no completeness argument at all: in a mailbox, whether a `.md` is ours can
+only be guessed from its name; at import time it is simply known.
+
+The case that shows why it matters is [bug 19](../bugs/extraction.md)'s exact shape:
+`Angebot_final.md` sitting beside `Angebot.md` matches the translation rule and used to be dropped
+without a word. Both now reach analysis, because both were recorded as brought in.
+
+**And no `report.md.md`.** An imported `.md` is analysable as it stands, so it is not converted and
+no sidecar of a sidecar is ever written — which dissolves the collision
+[feature 11](11-directory-as-input-source.md) proposed to settle by other means, rather than
+resolving it.
+
+**Answering the open question.** It asked whether provenance should live in a front-matter block
+that travels with the file or in the state store, and observed that doing both is "the only option
+that makes a *stray* `.md` safe to treat as genuine input". What shipped is neither and is closer
+to the second: a record beside the files, in the unit's own folder, which travels with the folder
+because it *is* in the folder. Front matter was refused for a reason specific to this pipeline
+rather than to the question — a sidecar's bytes are the model's input and its mtime is the signal
+`--redo-changed-sources` runs on — and the reasoning is written out in feature 2.
+
+A stray `.md` — one no record mentions — is still decided by the name rules, unchanged. That is not
+a gap left open by accident: the mailbox case still needs those rules, and an archive written
+before any of this has nothing else.
+
