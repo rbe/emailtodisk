@@ -176,3 +176,50 @@ directory there is no such metadata to carry: no envelope, so no participants. S
 that the *documents* can name them, if the model quotes the text that does. See
 [11](11-directory-as-input-source.md).
 
+---
+
+## The interface question, now answerable
+
+The section above was written when the seam carried two acquisition implementations.
+[Feature 13](13-chat-exports-as-a-source.md) added the third, which is the first point at which
+"should there be a `Source` base class?" can be answered from evidence rather than guessed at in
+advance — and the honest answer, having built all three, is **not yet**.
+
+What the three genuinely share is thin:
+
+| step | `export` | `import` | `import-chat` |
+|---|---|---|---|
+| enumerate | IMAP `SEARCH`, resumed from a UID cursor | one level under the import root | parse, then cut at silences |
+| identify | `Message-ID`, else a content digest | digest of the files and their names | digest of the rendered segment |
+| materialise | write `.eml`, body, attachments | copy the files in | write the segment as the unit's body |
+
+Only *identify* and *materialise* have the same shape across all three, and both already run through
+shared code — `identity.py` and the unit-metadata writer. **Enumeration, the part a base class
+would exist to abstract, has nothing in common between them**: one is a resumable network cursor,
+one is a directory walk, one is a segmentation policy over a parsed stream. A common signature over
+those three would be a place to put a docstring.
+
+The two things that would change the answer:
+
+- **A fourth source that enumerates like an existing one.** Signal and other chat formats are
+  parsers behind `import-chat`, not new sources, so they do not count. A second *mailbox protocol*
+  would.
+- **A caller that has to treat sources uniformly.** There is none today: acquisition is chosen by
+  the user at the command line, and every stage after it reads the tree. If something ever has to
+  loop over "all configured sources" — a scheduler, or a single `acquire` command — that is the
+  caller the interface would exist for, and its needs should shape it.
+
+Until then this stays three functions and one unit record, which is what the page's own **"a
+`Source` is thin"** decision points at when followed all the way down.
+
+## Delivered
+
+- The unit record and the `kind` that distinguishes mail, documents and chat.
+- `AnalysisUnit`, `ArchiveStorage`, `load_unit`, `list_unit_dirs` — the vocabulary, renamed.
+- Three acquisition stages writing into the tree the pipeline owns.
+- The globally unique identity the merged timeline needs, via
+  [feature 5](05-content-addressed-message-identity.md)'s mechanism, plus the per-stream locator
+  [feature 10](10-multiple-accounts-and-folders.md) forced — kept apart by directory rather than
+  folded into one composite key.
+
+**Still open:** the formal interface above, and nothing else.

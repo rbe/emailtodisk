@@ -37,8 +37,18 @@ discussion, split by area/idea; start at those indexes.
 `docs/backends.md` is the one document written for running the pipeline rather than changing
 it — what constrained decoding is and why `llm.enable_thinking` silently defeats it on oMLX.
 
-Pipeline: `export → convert → summarize → render` (translate is opt-in). Stages take
+Pipeline: `acquire → convert → summarize → render` (translate is opt-in). Stages take
 a single frozen `PipelineSettings`; commands come from one `cli.COMMANDS` registry.
+
+Acquisition is three commands writing the same thing — a tree of *analysis units*, each a
+folder of related documents plus a `unit_metadata.json` naming its `kind`. Everything after
+it is identical whichever ran:
+
+```bash
+uv run email-pipeline export                      # IMAP, one or more accounts and folders
+uv run email-pipeline import --from DIR           # a directory: a subdirectory is one unit
+uv run email-pipeline import-chat --from PATH     # WhatsApp _chat.txt or a Telegram export
+```
 
 ```bash
 uv run pytest -q                    # full suite, hermetic, ~15s

@@ -78,6 +78,16 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     one did. It also finds a rule that had gone missing: the structured prompt had quietly lost its
     source-language mandate in an earlier rewrite.
 
+17. [`16-anything-can-be-a-unit.md`](16-anything-can-be-a-unit.md) — eleven commits that stop this
+    being a mail pipeline: a directory, a Markdown note and a WhatsApp conversation become units
+    like any other, and `export_metadata.json` — the one genuinely mail-shaped thing, which
+    feature 9's page never names — becomes `unit_metadata.json` with a kind. Underneath runs the
+    first sustained contact with the owner's real archive, which finds that deliberation had been
+    silently disabling the grammar for a whole run, that `budget` was vouching for it, and that an
+    error message was printing correspondence to the terminal. Its own theme is less comfortable:
+    **the fixes were the largest source of new defects** — four of eleven commits broke something,
+    one of them dropping every converted attachment from analysis while the suite stayed green.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
