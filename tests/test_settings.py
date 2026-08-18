@@ -848,3 +848,104 @@ def test_all_folders_drops_repeats_and_quotes():
     account = ImapSettings(folder='"INBOX"', folders=("INBOX", "Archive", ""))
 
     assert account.all_folders == ("INBOX", "Archive")
+
+
+# ---------------------------------------------------------------------------
+# Several accounts, several folders (feature 10)
+# ---------------------------------------------------------------------------
+
+
+def test_one_account_and_one_folder_keeps_the_layout_it_already_has(tmp_path):
+    """The property that matters most here: an existing archive must not be
+    moved, re-exported or migrated by the mere existence of this feature."""
+    from email_to_disk.settings import ImapSettings, PipelineSettings
+
+    account = ImapSettings(server="s", username="one@x.test")
+    settings = PipelineSettings(output_dir=tmp_path, imap=account)
+
+    assert settings.tree_for(account, "INBOX") == tmp_path
+
+
+def test_a_second_account_gets_its_own_tree(tmp_path):
+    from email_to_disk.settings import ImapSettings, PipelineSettings
+
+    first = ImapSettings(server="s", username="work@x.test")
+    second = ImapSettings(server="s", username="home@x.test")
+    settings = PipelineSettings(output_dir=tmp_path, imap=first, accounts=(second,))
+
+    assert settings.tree_for(first, "INBOX") == tmp_path / "work-x.test"
+    assert settings.tree_for(second, "INBOX") == tmp_path / "home-x.test"
+
+
+def test_a_second_folder_gets_its_own_tree(tmp_path):
+    """Each stream keeps its own export_state.json inside its own tree, which
+    is what stops two of them colliding on UID 4711 without the state file
+    having to learn about accounts at all."""
+    from email_to_disk.settings import ImapSettings, PipelineSettings
+
+    account = ImapSettings(server="s", username="one@x.test", folders=("Archive",))
+    settings = PipelineSettings(output_dir=tmp_path, imap=account)
+
+    assert settings.tree_for(account, "INBOX") == tmp_path / "INBOX"
+    assert settings.tree_for(account, "Archive") == tmp_path / "Archive"
+
+
+def test_a_tree_name_never_contains_an_underscore():
+    """`list_unit_dirs` recognises a message folder by the underscore in its
+    name, so an account directory called `work_gmail` would be read as one
+    message and everything inside it would never be found."""
+    from email_to_disk.settings import ImapSettings, PipelineSettings
+
+    account = ImapSettings(server="s", username="work_gmail@x.test")
+    settings = PipelineSettings(
+        output_dir=Path("/box"), imap=account, accounts=(ImapSettings(server="s", username="b@x.test"),)
+    )
+
+    assert "_" not in settings.tree_for(account, "INBOX").name
+
+
+def test_folders_are_deduplicated_and_ordered_with_the_primary_first():
+    from email_to_disk.settings import ImapSettings
+
+    account = ImapSettings(folder="INBOX", folders=("Archive", "INBOX", ""))
+
+    assert account.all_folders == ("INBOX", "Archive")
+
+
+def test_an_extra_account_inherits_the_connection_but_not_the_identity(tmp_path):
+    """A second mailbox on the same server needs only its username."""
+    config = tmp_path / "config.json"
+    config.write_text(
+        json.dumps(
+            {
+                "imap": {
+                    "server": "imap.example.invalid",
+                    "username": "work@example.invalid",
+                    "accounts": [{"username": "home@example.invalid"}],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    settings = PipelineSettings.resolve(config_file=config)
+
+    assert [a.username for a in settings.mail_accounts] == [
+        "work@example.invalid",
+        "home@example.invalid",
+    ]
+    assert settings.accounts[0].server == "imap.example.invalid"
+
+
+def test_an_account_entry_describing_nothing_is_dropped(tmp_path):
+    """Rather than becoming an account that fails to connect halfway through a
+    long export."""
+    config = tmp_path / "config.json"
+    config.write_text(
+        json.dumps(
+            {"imap": {"server": "s", "username": "u@x.test", "accounts": [{"label": "empty"}]}}
+        ),
+        encoding="utf-8",
+    )
+
+    assert PipelineSettings.resolve(config_file=config).accounts == ()

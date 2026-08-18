@@ -352,9 +352,15 @@ class AnalysisSettings:
 
 
 def _folder_tuple(value: object) -> tuple[str, ...]:
+    """Extra folder names, from a list, a tuple, or a single string.
+
+    Accepting both list and tuple is not defensive noise: config.json parses to
+    a list and the resolver's own defaults are tuples, so a check for one shape
+    alone silently drops whichever half it does not name.
+    """
     if isinstance(value, str):
         value = [value]
-    if not isinstance(value, list):
+    if not isinstance(value, (list, tuple)):
         return ()
     return tuple(str(v).strip("\"'") for v in value if str(v).strip())
 
@@ -495,6 +501,9 @@ def _default_layer() -> dict[str, Any]:
         "imap.server": "",
         "imap.username": "",
         "imap.folder": "INBOX",
+        "imap.folders": (),
+        "imap.label": "",
+        "imap.accounts": (),
         "imap.folders": [],
         "imap.label": "",
         "imap.accounts": [],
@@ -609,6 +618,18 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
         layer["imap.use_ssl"] = imap_section["use_ssl"]
     if "port" in imap_section:
         layer["imap.port"] = imap_section["port"]
+    if "folders" in imap_section:
+        layer["imap.folders"] = tuple(str(f) for f in imap_section["folders"] or ())
+    if "label" in imap_section:
+        layer["imap.label"] = imap_section["label"]
+    # Further accounts. A list under "imap.accounts", each entry the same shape
+    # as the "imap" section itself, so there is one thing to learn rather than
+    # two. Fields it omits fall back to the primary account's - a second mailbox
+    # on the same server needs only a username.
+    if isinstance(imap_section.get("accounts"), list):
+        layer["imap.accounts"] = tuple(
+            entry for entry in imap_section["accounts"] if isinstance(entry, dict)
+        )
     if "folders" in imap_section:
         layer["imap.folders"] = imap_section["folders"]
     if "label" in imap_section:
