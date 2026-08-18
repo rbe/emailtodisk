@@ -349,6 +349,17 @@ write the literal string `"null"`, which `report` would have counted as a subtyp
 printed as one. `_clean_subtype` now maps the model's ways of writing "nothing" to empty,
 independent of prompt wording.
 
+**The prompt is now tuned for a configuration that is being abandoned.** Every iteration recorded
+above — the source-language rule's placement, the participants example — was measured with
+`llm.enable_thinking` on. The owner's run then forced it off, because on this backend deliberation
+defeats xgrammar and the run was losing whole messages ([bug 49](llm.md)). Holding the schema
+constant and varying only that setting costs, on the fact corpus: two groups that had passed,
+`other` collapsing from 5.9% to 0.0%, and `statement` tripling from 5.9% to 17.6%.
+
+That trade is still worth taking — a shifted distribution is recoverable, a message that produced
+nothing at all is not — but it means the prompt work should be re-run under the new setting rather
+than assumed to carry over. Take a fresh baseline before touching it.
+
 **Prompt-shape sensitivity, measured 2026-08-18.** The fix holds under the shipped prompt, and
 four benchmark runs that day showed it can be knocked out by edits elsewhere in the prompt that
 have nothing to do with the vocabulary. Two distinct failures appeared, one for each half of this

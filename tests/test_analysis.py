@@ -194,7 +194,7 @@ def test_the_model_facing_schema_still_validates_a_well_formed_extraction():
                 "name": "Anna",
                 "address": "anna@example.test",
                 "role": "sender",
-                "source": {"file": BODY, "quote": "Anna bestaetigt den Eingang"},
+                "quote": "Anna bestaetigt den Eingang",
             }
         ],
         "events": [
@@ -1237,7 +1237,13 @@ def test_a_header_participant_is_stamped_rather_than_left_to_the_default():
 
 def test_a_model_participant_must_carry_a_quote_to_be_valid_against_the_schema():
     """The enforcement is the schema, not the prompt: under constrained decoding
-    the model cannot name a person without pointing at the text naming them."""
+    the model cannot name a person without pointing at the text naming them.
+
+    Asked for as a flat `quote`, not a nested `source`: the file half is always
+    overwritten with the file being read, so asking for it spends tokens on a
+    value nothing reads - and a flat array is not mistakable for a whole
+    response, which is how two of the owner's messages failed once the grammar
+    was defeated."""
     payload = {
         "language": "de",
         "gist": "g",
@@ -1248,7 +1254,7 @@ def test_a_model_participant_must_carry_a_quote_to_be_valid_against_the_schema()
 
     problems = validate_against_schema(payload, EXTRACTION_JSON_SCHEMA)
 
-    assert any("source" in problem for problem in problems)
+    assert any("quote" in problem for problem in problems)
 
 
 def test_a_quoted_participant_is_verified_like_any_other_record():
@@ -1345,3 +1351,40 @@ def test_a_participant_round_trips_through_storage_with_its_provenance():
     assert restored.provenance == ParticipantSource.DOCUMENT.value
     assert restored.source.quote == "q"
     assert restored.verified is False
+
+
+def test_the_model_is_not_asked_for_a_filename_it_never_gets_to_choose():
+    """`_as_document_participant` overwrites `source.file` unconditionally, so a
+    schema asking for it would be paying tokens for a discarded value - twenty
+    times per message at the participant cap."""
+    from email_to_disk.analysis.schema import EXTRACTION_JSON_SCHEMA
+
+    properties = EXTRACTION_JSON_SCHEMA["properties"]["participants"]["items"]["properties"]
+
+    assert "quote" in properties
+    assert "source" not in properties
+
+
+def test_a_model_quote_becomes_a_source_naming_the_file_actually_read():
+    from email_to_disk.analysis.schema import participant_from_dict
+
+    parsed = participant_from_dict(
+        {"name": "Anna", "address": "", "role": "mentioned", "quote": "Anna Meier"}
+    )
+
+    assert parsed.source is not None
+    assert parsed.source.quote == "Anna Meier"
+
+
+def test_a_stored_participant_still_round_trips_through_its_full_source():
+    """The stored record keeps the whole SourceRef it was verified against; only
+    the model-facing payload is the shortened one."""
+    from email_to_disk.analysis.schema import participant_from_dict, participant_to_dict
+
+    stored = participant_to_dict(
+        Participant("Anna", "", "mentioned",
+                    provenance=ParticipantSource.DOCUMENT.value,
+                    source=SourceRef(file="rechnung.pdf.md", quote="Anna Meier"))
+    )
+
+    assert participant_from_dict(stored).source.file == "rechnung.pdf.md"

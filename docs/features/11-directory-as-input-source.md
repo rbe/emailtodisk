@@ -168,3 +168,19 @@ baseline, always missing its `payment`. Requiring participants to be quoted is w
 That is one run on one fixture and is not a mechanism, but the stamp differs, so it is an effect
 rather than noise — and it is the first time all seven groups have passed at once.
 
+**Then the quote was flattened, and that needed its own isolation run.** The owner's real run
+forced `llm.enable_thinking` off (see [bug 49](../bugs/llm.md)), which moved a third stamped
+variable, so the first comparison confounded schema shape, prompt wording and the thinking setting
+at once. Holding thinking off and varying only the schema:
+
+| thinking off | `other` | `statement` | failing |
+|---|---|---|---|
+| nested `source` | **0.0%** | **17.6%** | `explicit_request`, `genuine_other` |
+| flat `quote` | 6.2% | 6.2% | `explicit_request`, `forwarded_message` |
+
+Two failing groups either way, so the count does not decide it — the distribution does, and it is
+the distribution [bug 39](../bugs/analysis.md) is about. With the nested schema the `other` kind
+**disappears entirely**: `genuine_other` regressed to `statement`, which is the over-correction
+[feature 23](23-fixtures-covering-every-fact.md) built that fixture to catch, and `statement` went
+back to its pre-language-rule level. The flat quote holds both at 6.2%. Flat ships.
+

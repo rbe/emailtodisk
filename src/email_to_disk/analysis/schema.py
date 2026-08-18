@@ -597,8 +597,20 @@ def participant_to_dict(participant: Participant) -> dict[str, Any]:
 
 
 def participant_from_dict(data: Any) -> Participant:
+    """Read a participant from a stored record or from a model payload.
+
+    The two differ in one key, and deliberately: a stored record carries the
+    whole ``source`` it was verified against, while the model is asked only for
+    ``quote`` - the file half is filled in by the caller that knows which file
+    is being read, so asking for it would spend tokens on a discarded value.
+    Accepting both here keeps that asymmetry in one place instead of giving the
+    extraction path a parser of its own.
+    """
     data = data if isinstance(data, dict) else {}
     raw_source = data.get("source")
+    if not isinstance(raw_source, dict):
+        quote = data.get("quote")
+        raw_source = {"file": "", "quote": str(quote)} if isinstance(quote, str) and quote else None
     return Participant(
         name=str(data.get("name", "") or ""),
         address=str(data.get("address", "") or ""),
@@ -922,9 +934,25 @@ _PARTICIPANT_EXTRACTION_SCHEMA: dict[str, Any] = {
         # constrained decoding the model cannot name a person without pointing
         # at the text that names them. A participant it cannot quote is a
         # participant it does not get to claim.
-        "source": _SOURCE_REF_SCHEMA,
+        #
+        # A flat string rather than a nested SourceRef, for a reason that also
+        # applies to events and action items: the `file` half of a SourceRef is
+        # *always* overwritten with the file actually being read (see
+        # `_as_document_participant`), so asking the model for it spends tokens
+        # on a value that is discarded before anything reads it. Twenty
+        # participants is twenty discarded values.
+        #
+        # It also keeps the participants array from being an array of nested
+        # objects, which matters exactly when the grammar is not in force: with
+        # constrained decoding defeated, a model returned that array *as the
+        # whole response* on two of the owner's messages - valid JSON of the
+        # wrong shape, which parses and satisfies nothing.
+        "quote": {
+            "type": "string",
+            "description": "Verbatim text naming this person - a signature, a letterhead, an issuer line.",
+        },
     },
-    "required": ["name", "address", "role", "source"],
+    "required": ["name", "address", "role", "quote"],
 }
 
 _PARTICIPANT_SCHEMA: dict[str, Any] = {
@@ -1173,13 +1201,23 @@ def _assert_schemas_in_sync() -> None:
                 f"missing {sorted(expected - actual)}, extra {sorted(actual - expected)}"
             )
 
+    # Keys the model is asked for that are not dataclass fields, because the
+    # pipeline maps them onto one. Listed explicitly so the sync check stays a
+    # check rather than becoming a suggestion: anything not named here is still
+    # drift and still fails at import time.
+    _EXTRACTION_ONLY: dict[type, set[str]] = {
+        # -> SourceRef(file=<the file being read>, quote=<this>). The file half
+        # is ours to fill, so the model is not asked for it.
+        Participant: {"quote"},
+    }
+
     extraction_pairs = [
         (Event, EXTRACTION_JSON_SCHEMA["properties"]["events"]["items"]),
         (ActionItem, EXTRACTION_JSON_SCHEMA["properties"]["action_items"]["items"]),
         (Participant, EXTRACTION_JSON_SCHEMA["properties"]["participants"]["items"]),
     ]
     for cls, schema in extraction_pairs:
-        extra = _schema_property_names(schema) - _field_names(cls)
+        extra = _schema_property_names(schema) - _field_names(cls) - _EXTRACTION_ONLY.get(cls, set())
         if extra:
             raise AssertionError(
                 f"Extraction schema for {cls.__name__} has properties the dataclass "

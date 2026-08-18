@@ -10,7 +10,7 @@ Analyze the input text and generate a single JSON object adhering strictly to <o
 {
   "language": "de",
   "gist": "1-2 sentence summary in source language",
-  "participants": [{"name": "Actor 1", "address": "", "role": "sender | recipient | mentioned", "source": {"file": "", "quote": "Verbatim quote naming them"}}],
+  "participants": [{"name": "Actor 1", "address": "", "role": "sender | recipient | mentioned", "quote": "Verbatim text naming them"}],
   "events": [
     {
       "kind": "appointment | deadline | payment | decision | request | commitment | statement | other",
