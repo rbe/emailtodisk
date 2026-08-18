@@ -29,7 +29,7 @@ from email_to_disk.provenance import (
     SidecarRecord,
     render_manifest,
 )
-from email_to_disk.storage import MailboxStorage
+from email_to_disk.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 from email_to_disk.analysis.schema import (
     SCHEMA_VERSION,
     ActionItem,
@@ -425,9 +425,9 @@ def test_a_folder_with_no_sidecars_attributes_everything_to_the_text_layer(tmp_p
 # ---------------------------------------------------------------------------
 
 
-def export_metadata(email_dir: Path, **fields) -> None:
+def export_metadata(unit_dir: Path, **fields) -> None:
     payload = {"uid": 1001, "subject": "s", "attachments": [], **fields}
-    (email_dir / "export_metadata.json").write_text(json.dumps(payload), encoding="utf-8")
+    (unit_dir / UNIT_METADATA_FILENAME).write_text(json.dumps(payload), encoding="utf-8")
 
 
 def test_a_recorded_outcome_is_taken_from_the_record(tmp_path):
@@ -435,7 +435,7 @@ def test_a_recorded_outcome_is_taken_from_the_record(tmp_path):
     d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
     export_metadata(d, body_outcome="attachments_only")
 
-    outcome, recorded = body_outcome_for(d, MailboxStorage.load_export_metadata(d))
+    outcome, recorded = body_outcome_for(d, ArchiveStorage.load_unit_metadata(d))
 
     assert outcome is BodyOutcome.ATTACHMENTS_ONLY
     assert recorded is True
@@ -448,7 +448,7 @@ def test_an_archive_exported_before_this_feature_is_still_classified(tmp_path):
     (d / BODY).write_text("a real body", encoding="utf-8")
     export_metadata(d, has_html_body=True, body_from_html=True)
 
-    outcome, recorded = body_outcome_for(d, MailboxStorage.load_export_metadata(d))
+    outcome, recorded = body_outcome_for(d, ArchiveStorage.load_unit_metadata(d))
 
     assert outcome is BodyOutcome.FROM_HTML
     assert recorded is False
@@ -472,7 +472,7 @@ def test_an_empty_body_file_is_not_a_body(tmp_path):
     (d / BODY).write_text("", encoding="utf-8")
     export_metadata(d, attachments=["scan.pdf"])
 
-    outcome, _recorded = body_outcome_for(d, MailboxStorage.load_export_metadata(d))
+    outcome, _recorded = body_outcome_for(d, ArchiveStorage.load_unit_metadata(d))
 
     assert outcome is BodyOutcome.ATTACHMENTS_ONLY
 
@@ -483,13 +483,13 @@ def test_a_deleted_body_is_reported_as_it_now_is(tmp_path):
     d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
     export_metadata(d, has_html_body=False, body_chars=900)
 
-    outcome, _recorded = body_outcome_for(d, MailboxStorage.load_export_metadata(d))
+    outcome, _recorded = body_outcome_for(d, ArchiveStorage.load_unit_metadata(d))
 
     assert outcome is BodyOutcome.EMPTY
 
 
 def test_a_folder_with_only_generated_markdown_has_no_analysable_text(tmp_path):
-    """`load_email_context` returns None for these and every later stage passes
+    """`load_unit` returns None for these and every later stage passes
     over them without a word - the silence this section is here to break."""
     d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
     (d / "email_summary.md").write_text("generated", encoding="utf-8")

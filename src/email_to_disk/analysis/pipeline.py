@@ -44,8 +44,8 @@ from email_to_disk.settings import PipelineSettings
 from email_to_disk.storage import (
     ANALYSIS_OUTPUT_NAMES,
     BODY_FILENAME,
-    EmailContext,
-    MailboxStorage,
+    AnalysisUnit,
+    ArchiveStorage,
 )
 
 
@@ -62,9 +62,9 @@ def _include_unverified(settings: PipelineSettings) -> bool:
     return not settings.analysis.drop_unverified
 
 
-def _write_rendered(email_dir: Path, analysis: EmailAnalysis, *, include_unverified: bool) -> None:
-    MailboxStorage.write_email_summary(
-        email_dir, render_email_summary(analysis, include_unverified=include_unverified)
+def _write_rendered(unit_dir: Path, analysis: EmailAnalysis, *, include_unverified: bool) -> None:
+    ArchiveStorage.write_email_summary(
+        unit_dir, render_email_summary(analysis, include_unverified=include_unverified)
     )
 
 
@@ -82,7 +82,7 @@ def _is_stale(analysis: EmailAnalysis, redo_before: str | None) -> bool:
     return (analysis.generated_at or "") < redo_before
 
 
-def _sources_changed_since_analysis(email_dir: Path, analysis: EmailAnalysis) -> bool:
+def _sources_changed_since_analysis(unit_dir: Path, analysis: EmailAnalysis) -> bool:
     """True when a source file is newer than the analysis built from it.
 
     The complement of ``_is_stale``. That one asks "was this made before a wall
@@ -123,7 +123,7 @@ def _sources_changed_since_analysis(email_dir: Path, analysis: EmailAnalysis) ->
     # happened: the sidecar was written just *before* the analysis read it.
     deadline = made_at + timedelta(seconds=1)
 
-    for source in (*email_dir.glob("*.md"), email_dir / BODY_FILENAME):
+    for source in (*unit_dir.glob("*.md"), unit_dir / BODY_FILENAME):
         if source.name in ANALYSIS_OUTPUT_NAMES or not source.exists():
             continue
         try:
@@ -231,8 +231,8 @@ def process_mailbox_timeline(
     redo_changed_model: bool = False,
 ) -> None:
     """Analyze every exported email, then write the master timeline once."""
-    storage = MailboxStorage(settings.output_dir)
-    email_dirs = storage.list_email_dirs()
+    storage = ArchiveStorage(settings.output_dir)
+    unit_dirs = storage.list_unit_dirs()
     languages = _translation_languages(settings)
 
     try:
@@ -242,7 +242,7 @@ def process_mailbox_timeline(
         return
 
     print(
-        f"Found {len(email_dirs)} email folders. Analyzing with"
+        f"Found {len(unit_dirs)} email folders. Analyzing with"
         f" {settings.llm.provider} ({settings.llm.model}),"
         f" strategy '{analyzer.name}'...\n"
     )
@@ -268,7 +268,7 @@ def process_mailbox_timeline(
     remodelled = 0
 
     stopped_early = False
-    for idx, email_dir in enumerate(email_dirs, 1):
+    for idx, unit_dir in enumerate(unit_dirs, 1):
         # Checked between messages, which is the only place it can be: a model
         # call is a blocking HTTP request that cannot be suspended part-way.
         state = control.wait_while_paused(settings.output_dir, model_backed=True)
@@ -276,16 +276,16 @@ def process_mailbox_timeline(
             stopped_early = True
             break
 
-        ctx = storage.load_email_context(email_dir, translation_languages=languages)
+        ctx = storage.load_unit(unit_dir, translation_languages=languages)
         if ctx is None:
             continue
 
         # Checked even under --force: the user asked for a re-analysis, not for
         # an unreadable artifact to be destroyed. An analysis.json that exists
         # but cannot be read is left exactly where it is.
-        existing, writable = store.load_for_update(email_dir)
+        existing, writable = store.load_for_update(unit_dir)
         if not writable:
-            print(f"⏭️  Leaving {ctx.folder_name[:60]} untouched: its analysis.json could not be read.")
+            print(f"⏭️  Leaving {ctx.unit_name[:60]} untouched: its analysis.json could not be read.")
             skipped += 1
             continue
 
@@ -295,7 +295,7 @@ def process_mailbox_timeline(
         if (
             existing is not None
             and redo_changed_sources
-            and _sources_changed_since_analysis(email_dir, existing)
+            and _sources_changed_since_analysis(unit_dir, existing)
         ):
             resummarised += 1
             existing = None
@@ -321,7 +321,7 @@ def process_mailbox_timeline(
             continue
 
         started = datetime.now()
-        print(f"[{started:%H:%M:%S}] [{idx}/{len(email_dirs)}] Analyzing: {ctx.folder_name[:60]}...")
+        print(f"[{started:%H:%M:%S}] [{idx}/{len(unit_dirs)}] Analyzing: {ctx.unit_name[:60]}...")
         analysis = _analyze_one(ctx, llm, settings, analyzer)
         elapsed = (datetime.now() - started).total_seconds()
         if analysis is None:
@@ -347,7 +347,7 @@ def process_mailbox_timeline(
     prompt_note = f", {reprompted} redone under a changed prompt" if reprompted else ""
     model_note = f", {remodelled} redone under a changed model" if remodelled else ""
     stopped_note = (
-        f"\nStopped early at message {idx} of {len(email_dirs)}. Everything analysed is on "
+        f"\nStopped early at message {idx} of {len(unit_dirs)}. Everything analysed is on "
         f"disk; re-run the same command to continue."
         if stopped_early
         else ""
@@ -361,7 +361,7 @@ def process_mailbox_timeline(
 
 
 def _analyze_one(
-    ctx: EmailContext,
+    ctx: AnalysisUnit,
     llm,
     settings: PipelineSettings,
     analyzer,
@@ -370,7 +370,7 @@ def _analyze_one(
     try:
         analysis = analyzer.analyze(ctx, llm, settings)
     except Exception as e:
-        print(f"❌ Error processing {ctx.folder_name}: {e}")
+        print(f"❌ Error processing {ctx.unit_name}: {e}")
         return None
 
     analysis = verify_analysis(
@@ -381,8 +381,8 @@ def _analyze_one(
     )
     # Persist before rendering: analysis.json is the artifact that makes a
     # re-run cheap, and it must exist even if rendering somehow fails.
-    store.save(ctx.folder_path, analysis)
-    _write_rendered(ctx.folder_path, analysis, include_unverified=_include_unverified(settings))
+    store.save(ctx.unit_dir, analysis)
+    _write_rendered(ctx.unit_dir, analysis, include_unverified=_include_unverified(settings))
     return analysis
 
 
@@ -406,7 +406,7 @@ def reverify_mailbox(settings: PipelineSettings) -> int:
 
     Returns the number of analyses rewritten.
     """
-    storage = MailboxStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir)
     threshold = settings.analysis.near_miss_threshold
     languages = _translation_languages(settings)
 
@@ -414,13 +414,13 @@ def reverify_mailbox(settings: PipelineSettings) -> int:
     before: Counter[str] = Counter()
     after: Counter[str] = Counter()
 
-    for email_dir in storage.list_email_dirs():
-        analysis = store.load_quietly(email_dir)
+    for unit_dir in storage.list_unit_dirs():
+        analysis = store.load_quietly(unit_dir)
         if analysis is None:
             continue
-        ctx = storage.load_email_context(email_dir, translation_languages=languages)
+        ctx = storage.load_unit(unit_dir, translation_languages=languages)
         if ctx is None:
-            print(f"   skipping {email_dir.name[:50]}: its source documents are gone")
+            print(f"   skipping {unit_dir.name[:50]}: its source documents are gone")
             skipped += 1
             continue
 
@@ -439,7 +439,7 @@ def reverify_mailbox(settings: PipelineSettings) -> int:
         if checked == analysis:
             unchanged += 1
             continue
-        store.save(email_dir, checked)
+        store.save(unit_dir, checked)
         rewritten += 1
 
     if not before:
@@ -459,17 +459,17 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
 
     Returns the number of analyses rendered.
     """
-    storage = MailboxStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir)
     include_unverified = _include_unverified(settings)
-    email_dirs = storage.list_email_dirs()
+    unit_dirs = storage.list_unit_dirs()
 
     analyses: list[EmailAnalysis] = []
-    for email_dir in email_dirs:
-        analysis = store.load_quietly(email_dir)
+    for unit_dir in unit_dirs:
+        analysis = store.load_quietly(unit_dir)
         if analysis is None:
             continue
         analyses.append(analysis)
-        _write_rendered(email_dir, analysis, include_unverified=include_unverified)
+        _write_rendered(unit_dir, analysis, include_unverified=include_unverified)
 
     if not analyses:
         print(

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.storage import MailboxStorage
+from email_to_disk.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 from email_to_disk.threads import (
     LINK_CYCLE,
     LINK_DANGLING,
@@ -250,10 +250,10 @@ EML = (
 
 
 def write_message(root: Path, folder: str, message_id: str, in_reply_to: str = "", **kw) -> Path:
-    email_dir = root / "2024-01" / folder
-    email_dir.mkdir(parents=True, exist_ok=True)
+    unit_dir = root / "2024-01" / folder
+    unit_dir.mkdir(parents=True, exist_ok=True)
     extra = f"In-Reply-To: <{in_reply_to}>\r\n" if in_reply_to else ""
-    (email_dir / "email.eml").write_text(
+    (unit_dir / "email.eml").write_text(
         EML.format(
             subject=kw.get("subject", "Betreff"),
             sender=kw.get("sender", "a@example.invalid"),
@@ -262,8 +262,8 @@ def write_message(root: Path, folder: str, message_id: str, in_reply_to: str = "
         ),
         encoding="utf-8",
     )
-    (email_dir / "message_body.txt").write_text("Body", encoding="utf-8")
-    return email_dir
+    (unit_dir / "message_body.txt").write_text("Body", encoding="utf-8")
+    return unit_dir
 
 
 def test_threading_is_backfilled_from_the_stored_eml(tmp_path):
@@ -273,7 +273,7 @@ def test_threading_is_backfilled_from_the_stored_eml(tmp_path):
     write_message(tmp_path, "msg_a", "id-a")
     write_message(tmp_path, "msg_b", "id-b", in_reply_to="id-a")
 
-    graph = build_thread_graph(load_thread_messages(MailboxStorage(tmp_path)))
+    graph = build_thread_graph(load_thread_messages(ArchiveStorage(tmp_path)))
 
     assert len(graph.threads) == 1
     assert graph.threads[0].size() == 2
@@ -282,36 +282,36 @@ def test_threading_is_backfilled_from_the_stored_eml(tmp_path):
 
 
 def test_export_metadata_wins_over_the_eml_when_present(tmp_path):
-    email_dir = write_message(tmp_path, "msg_a", "id-from-eml")
-    (email_dir / "export_metadata.json").write_text(
+    unit_dir = write_message(tmp_path, "msg_a", "id-from-eml")
+    (unit_dir / UNIT_METADATA_FILENAME).write_text(
         '{"message_id": "id-from-metadata", "in_reply_to": [], "references": [],'
         ' "subject": "From metadata", "date": "2024-01-29T09:00:00"}',
         encoding="utf-8",
     )
 
-    messages = load_thread_messages(MailboxStorage(tmp_path))
+    messages = load_thread_messages(ArchiveStorage(tmp_path))
 
     assert messages[0].message_id == "id-from-metadata"
     assert messages[0].subject == "From metadata"
 
 
 def test_a_corrupt_metadata_file_falls_back_rather_than_failing_the_scan(tmp_path):
-    email_dir = write_message(tmp_path, "msg_a", "id-from-eml")
-    (email_dir / "export_metadata.json").write_text("{ not json", encoding="utf-8")
+    unit_dir = write_message(tmp_path, "msg_a", "id-from-eml")
+    (unit_dir / UNIT_METADATA_FILENAME).write_text("{ not json", encoding="utf-8")
 
-    messages = load_thread_messages(MailboxStorage(tmp_path))
+    messages = load_thread_messages(ArchiveStorage(tmp_path))
 
     assert messages[0].message_id == "id-from-eml"
 
 
 def test_metadata_with_wrong_field_types_is_treated_as_absent(tmp_path):
-    email_dir = write_message(tmp_path, "msg_a", "id-from-eml")
-    (email_dir / "export_metadata.json").write_text(
+    unit_dir = write_message(tmp_path, "msg_a", "id-from-eml")
+    (unit_dir / UNIT_METADATA_FILENAME).write_text(
         '{"message_id": 42, "in_reply_to": "not-a-list", "references": null}',
         encoding="utf-8",
     )
 
-    messages = load_thread_messages(MailboxStorage(tmp_path))
+    messages = load_thread_messages(ArchiveStorage(tmp_path))
 
     assert messages[0].message_id == "id-from-eml"
 
@@ -323,7 +323,7 @@ def test_an_unreadable_eml_does_not_abort_the_scan(tmp_path):
     (broken / "email.eml").write_bytes(b"\xff\xfe not a message at all")
     (broken / "message_body.txt").write_text("Body", encoding="utf-8")
 
-    messages = load_thread_messages(MailboxStorage(tmp_path))
+    messages = load_thread_messages(ArchiveStorage(tmp_path))
 
     assert len(messages) == 2
 
@@ -333,7 +333,7 @@ def test_report_renders_without_a_provider_and_writes_nothing(tmp_path):
     write_message(tmp_path, "msg_b", "id-b", in_reply_to="id-a")
     before = {p for p in tmp_path.rglob("*")}
 
-    graph = build_thread_graph(load_thread_messages(MailboxStorage(tmp_path)))
+    graph = build_thread_graph(load_thread_messages(ArchiveStorage(tmp_path)))
     text = format_report(graph)
 
     assert "Conversations" in text
@@ -341,6 +341,6 @@ def test_report_renders_without_a_provider_and_writes_nothing(tmp_path):
 
 
 def test_empty_mailbox_reports_cleanly(tmp_path):
-    graph = build_thread_graph(load_thread_messages(MailboxStorage(tmp_path)))
+    graph = build_thread_graph(load_thread_messages(ArchiveStorage(tmp_path)))
     assert summarise(graph)["conversations"]["total"] == 0
     assert "Conversations" in format_report(graph)

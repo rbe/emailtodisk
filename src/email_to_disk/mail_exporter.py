@@ -44,8 +44,10 @@ from email_to_disk.identity import digest_text, identity_for, same_message
 from email_to_disk.storage import (
     BODY_FILENAME,
     EXPORT_STATE_SCHEMA_VERSION,
+    UNIT_METADATA_FILENAME,
+    UnitKind,
     ExportState,
-    MailboxStorage,
+    ArchiveStorage,
 )
 
 # Every message is parsed with this policy, never the ``email`` package's
@@ -688,6 +690,10 @@ def write_export_metadata(
     threading = threading or ThreadingHeaders()
     metadata = {
         "schema_version": EXPORT_STATE_SCHEMA_VERSION,
+        # What acquired this unit. Written even though mail is the default a
+        # reader assumes, because the default is a fact about this codebase's
+        # history and a record should not lean on one.
+        "kind": UnitKind.MAIL.value,
         "uid": uid,
         "uidvalidity": uidvalidity,
         "folder": folder,
@@ -718,13 +724,13 @@ def write_export_metadata(
         "message_identity": message_identity,
         "content_digest": content_digest,
     }
-    (target_dir / "export_metadata.json").write_text(
+    (target_dir / UNIT_METADATA_FILENAME).write_text(
         json.dumps(metadata, indent=2), encoding="utf-8"
     )
 
 
 def _folder_holding(
-    storage: MailboxStorage,
+    storage: ArchiveStorage,
     identity_index: dict[str, str] | None,
     identity: str,
     digest: str,
@@ -741,10 +747,10 @@ def _folder_holding(
     relative = identity_index.get(identity)
     if not relative:
         return None
-    folder = storage.existing_email_dir(relative)
+    folder = storage.existing_unit_dir(relative)
     if folder is None:
         return None
-    stored = MailboxStorage.load_export_metadata(folder) or {}
+    stored = ArchiveStorage.load_unit_metadata(folder) or {}
     if not same_message(
         identity,
         digest,
@@ -759,7 +765,7 @@ def _folder_holding(
     return folder
 
 
-def backfill_identities(storage: MailboxStorage, state: ExportState) -> int:
+def backfill_identities(storage: ArchiveStorage, state: ExportState) -> int:
     """Give an already-exported mailbox the identity index it predates.
 
     Reads ``export_metadata.json`` first, which is cheap and already holds the
@@ -771,10 +777,10 @@ def backfill_identities(storage: MailboxStorage, state: ExportState) -> int:
     for relative in sorted(set(state.messages.values())):
         if relative in state.identities.values():
             continue
-        folder = storage.existing_email_dir(relative)
+        folder = storage.existing_unit_dir(relative)
         if folder is None:
             continue
-        stored = MailboxStorage.load_export_metadata(folder) or {}
+        stored = ArchiveStorage.load_unit_metadata(folder) or {}
         identity = str(stored.get("message_identity", "") or "")
         if not identity:
             eml = folder / "email.eml"
@@ -801,7 +807,7 @@ def backfill_identities(storage: MailboxStorage, state: ExportState) -> int:
     return added
 
 
-def recorded_synthesised_date(email_dir: Path | None) -> datetime | None:
+def recorded_synthesised_date(unit_dir: Path | None) -> datetime | None:
     """The invented timestamp a previous export of this message settled on.
 
     Only meaningful for a message with no Date header. Reusing it keeps
@@ -809,9 +815,9 @@ def recorded_synthesised_date(email_dir: Path | None) -> datetime | None:
     stage reads the metadata and a human reads the name, and they should not
     tell different stories about when the message is filed.
     """
-    if email_dir is None:
+    if unit_dir is None:
         return None
-    metadata = MailboxStorage.load_export_metadata(email_dir)
+    metadata = ArchiveStorage.load_unit_metadata(unit_dir)
     if not metadata or not metadata.get("date_synthesised"):
         return None
     try:
@@ -823,7 +829,7 @@ def recorded_synthesised_date(email_dir: Path | None) -> datetime | None:
 def process_single_email(
     mail: imaplib.IMAP4,
     uid: int,
-    storage: MailboxStorage,
+    storage: ArchiveStorage,
     folder: str = "",
     uidvalidity: int | None = None,
     date_default: datetime | None = None,
@@ -861,7 +867,7 @@ def process_single_email(
     )
     content_digest = digest_text(body_text)
 
-    reused = storage.existing_email_dir(reuse_dir) if reuse_dir else None
+    reused = storage.existing_unit_dir(reuse_dir) if reuse_dir else None
     if reused is None:
         reused = _folder_holding(storage, identity_index, message_identity, content_digest)
         if reused is not None:
@@ -883,12 +889,12 @@ def process_single_email(
         msg.get("Subject"), default=EmailTools.MISSING_SUBJECT
     )
 
-    email_dir = reused or storage.create_email_dir(msg_date, subject, str(uid))
-    (email_dir / "email.eml").write_bytes(raw_email)
+    unit_dir = reused or storage.create_unit_dir(msg_date, subject, str(uid))
+    (unit_dir / "email.eml").write_bytes(raw_email)
 
-    result = extract_body_and_attachments(msg, email_dir)
+    result = extract_body_and_attachments(msg, unit_dir)
     write_export_metadata(
-        email_dir,
+        unit_dir,
         uid=uid,
         uidvalidity=uidvalidity,
         folder=folder,
@@ -902,8 +908,8 @@ def process_single_email(
     )
 
     suffix = "  (date synthesised - no usable Date header)" if date_synthesised else ""
-    print(f"Processed UID {uid}: {email_dir.parent.name}/{email_dir.name}{suffix}")
-    return email_dir
+    print(f"Processed UID {uid}: {unit_dir.parent.name}/{unit_dir.name}{suffix}")
+    return unit_dir
 
 
 # --------------------------------------------------------------------------
@@ -1010,7 +1016,7 @@ def summarise_body_outcomes(
 
 
 def export_emails(settings: PipelineSettings) -> None:
-    storage = MailboxStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir)
 
     mail = connect_and_select_folder(settings)
     server = settings.imap.server
@@ -1052,7 +1058,7 @@ def export_emails(settings: PipelineSettings) -> None:
         # copies for the analysis stage to read, so the old one is moved aside
         # (never deleted) before the new names are issued.
         if superseding:
-            storage.supersede_exported_dirs(
+            storage.supersede_unit_dirs(
                 sorted(state.messages.values()), f"uidvalidity-{state.uidvalidity}"
             )
         state = ExportState(server=server, folder=folder, uidvalidity=uidvalidity)
@@ -1099,12 +1105,12 @@ def export_emails(settings: PipelineSettings) -> None:
                 break
 
             existing = None if settings.force else state.path_for(uid)
-            if existing and storage.exported_dir_is_populated(existing):
+            if existing and storage.unit_dir_is_populated(existing):
                 skipped += 1
                 state.highest_uid_seen = max(state.highest_uid_seen, uid)
                 continue
 
-            email_dir = process_single_email(
+            unit_dir = process_single_email(
                 mail,
                 uid,
                 storage,
@@ -1114,16 +1120,16 @@ def export_emails(settings: PipelineSettings) -> None:
                 reuse_dir=reusable_paths.get(uid),
                 identity_index=state.identities,
             )
-            if email_dir is None:
+            if unit_dir is None:
                 state.record_failure(uid)
                 failed += 1
             else:
-                relative = storage.relative_dir(email_dir)
+                relative = storage.relative_dir(unit_dir)
                 state.record_success(uid, relative)
                 # Read back rather than recomputed: the identity that matters is
                 # the one written into this folder's metadata, so the index and
                 # the folder can never disagree about what is in it.
-                stored = MailboxStorage.load_export_metadata(email_dir) or {}
+                stored = ArchiveStorage.load_unit_metadata(unit_dir) or {}
                 state.record_identity(str(stored.get("message_identity", "") or ""), relative)
                 # Read back from the record rather than recomputed, for the same
                 # reason as the identity above: the summary should report what
@@ -1174,7 +1180,7 @@ class BackfillStats:
     unreadable: int = 0
 
 
-def backfill_threading_headers(storage: MailboxStorage) -> BackfillStats:
+def backfill_threading_headers(storage: ArchiveStorage) -> BackfillStats:
     """Add message_id/in_reply_to/references to every export_metadata.json missing them.
 
     Re-reads each message's already-stored ``email.eml`` - no IMAP connection,
@@ -1189,11 +1195,11 @@ def backfill_threading_headers(storage: MailboxStorage) -> BackfillStats:
 
     Only ever reads and writes inside ``storage.base_path`` - the mailbox
     directory the caller constructed ``storage`` with - by construction:
-    every path here comes from ``storage.list_email_dirs()``.
+    every path here comes from ``storage.list_unit_dirs()``.
     """
     stats = BackfillStats()
-    for email_dir in storage.list_email_dirs():
-        metadata_path = email_dir / "export_metadata.json"
+    for unit_dir in storage.list_unit_dirs():
+        metadata_path = ArchiveStorage.unit_metadata_path(unit_dir)
         if not metadata_path.exists():
             continue
         stats.scanned += 1
@@ -1212,7 +1218,7 @@ def backfill_threading_headers(storage: MailboxStorage) -> BackfillStats:
             stats.already_present += 1
             continue
 
-        eml_path = email_dir / "email.eml"
+        eml_path = unit_dir / "email.eml"
         if not eml_path.exists():
             stats.missing_eml += 1
             continue
@@ -1261,7 +1267,7 @@ def main() -> None:
     settings = PipelineSettings.resolve(overrides=build_overrides(args))
 
     if args.backfill_threading_headers:
-        storage = MailboxStorage(settings.output_dir)
+        storage = ArchiveStorage(settings.output_dir)
         stats = backfill_threading_headers(storage)
         print(
             f"Backfilled threading headers: {stats.updated} updated, "

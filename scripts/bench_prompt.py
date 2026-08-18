@@ -55,7 +55,7 @@ from email_to_disk.analysis.analyzers.structured import system_prompt_for  # noq
 from email_to_disk.analysis.prompts import extraction_schema_id, prompt_id  # noqa: E402
 from email_to_disk.llm import create_provider  # noqa: E402
 from email_to_disk.settings import PipelineSettings  # noqa: E402
-from email_to_disk.storage import MailboxStorage  # noqa: E402
+from email_to_disk.storage import ArchiveStorage  # noqa: E402
 from tests.fixtures import MailboxSpec, build_mailbox  # noqa: E402
 from tests.fixtures.expectations import EXPECTATIONS_BY_GROUP  # noqa: E402
 
@@ -130,17 +130,17 @@ def measure(settings: PipelineSettings, label: str) -> dict:
     provider = create_provider(settings.llm)
     provider.check_health()
     analyzer = get_analyzer(settings.analysis.strategy)
-    storage = MailboxStorage(root)
+    storage = ArchiveStorage(root)
 
     groups: dict[str, dict] = {}
     distribution: collections.Counter = collections.Counter()
     started = time.perf_counter()
 
-    for email_dir in storage.list_email_dirs():
-        group = group_for(email_dir.name)
+    for unit_dir in storage.list_unit_dirs():
+        group = group_for(unit_dir.name)
         if group is None:
             continue
-        ctx = storage.load_email_context(email_dir)
+        ctx = storage.load_unit(unit_dir)
         if ctx is None:
             continue
         began = time.perf_counter()

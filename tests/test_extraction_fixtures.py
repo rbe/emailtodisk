@@ -138,7 +138,7 @@ class TestExtractedFacts:
         from email_to_disk.analysis.analyzers import get_analyzer
         from email_to_disk.llm import create_provider
         from email_to_disk.settings import PipelineSettings
-        from email_to_disk.storage import MailboxStorage
+        from email_to_disk.storage import ArchiveStorage
 
         root = build_mailbox(
             tmp_path_factory.mktemp("facts"),
@@ -154,13 +154,13 @@ class TestExtractedFacts:
         provider.check_health()
 
         analyzer = get_analyzer(settings.analysis.strategy)
-        storage = MailboxStorage(root)
+        storage = ArchiveStorage(root)
         results: dict[str, object] = {}
-        for email_dir in storage.list_email_dirs():
-            ctx = storage.load_email_context(email_dir)
+        for unit_dir in storage.list_unit_dirs():
+            ctx = storage.load_unit(unit_dir)
             if ctx is None:
                 continue
-            results[email_dir.name] = analyzer.analyze(ctx, provider, settings)
+            results[unit_dir.name] = analyzer.analyze(ctx, provider, settings)
         return results
 
     def _for(self, analysed, group: str):
@@ -222,7 +222,7 @@ class TestExtractedFacts:
         source map - vacuously true, and it called verify_analysis wrongly.
         This checks the thing that actually matters: every record names a file
         the message really has, so a quote can be checked against it at all."""
-        from email_to_disk.storage import MailboxStorage  # noqa: PLC0415
+        from email_to_disk.storage import ArchiveStorage  # noqa: PLC0415
 
         for folder, analysis in analysed.items():
             for record in (*analysis.events, *analysis.action_items):

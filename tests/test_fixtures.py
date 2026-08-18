@@ -18,12 +18,12 @@ below were updated to match:
 - HTML-only messages used to produce no ``message_body.txt`` at all;
   ``mail_exporter`` now has an ``html_to_text()`` fallback.
 - ``report.pdf``/``report.docx`` used to collide onto a single
-  ``report.md`` sidecar via ``MailboxStorage.get_md_path_for_pdf``
+  ``report.md`` sidecar via ``ArchiveStorage.get_md_path_for_pdf``
   (``with_suffix('.md')``); ``get_md_path_for_pdf`` is now a deprecated
   alias for ``sidecar_path_for``, which *appends* ``.md`` instead of
   replacing the extension, so ``report.pdf.md``/``report.docx.md`` no
   longer collide. The old, colliding behaviour survives on purpose as
-  ``MailboxStorage.legacy_sidecar_path_for``, used only to recognise
+  ``ArchiveStorage.legacy_sidecar_path_for``, used only to recognise
   sidecars an older version of the pipeline already wrote - tested below
   too, so a future refactor cannot silently reintroduce the collision.
 """
@@ -38,7 +38,7 @@ from pdfminer.high_level import extract_text as pdfminer_extract_text
 
 from email_to_disk.email_tools import EmailTools
 from email_to_disk.mail_exporter import extract_body_and_attachments
-from email_to_disk.storage import MailboxStorage
+from email_to_disk.storage import ArchiveStorage
 
 from tests.fixtures import (
     LARGE_DOC_CHUNK_THRESHOLD_CHARS,
@@ -73,8 +73,8 @@ def test_report_pdf_and_report_docx_no_longer_collide_under_get_md_path_for_pdf(
     pdf_path = tmp_path / "report.pdf"
     docx_path = tmp_path / "report.docx"
 
-    md_from_pdf = MailboxStorage.get_md_path_for_pdf(pdf_path)
-    md_from_docx = MailboxStorage.get_md_path_for_pdf(docx_path)
+    md_from_pdf = ArchiveStorage.get_md_path_for_pdf(pdf_path)
+    md_from_docx = ArchiveStorage.get_md_path_for_pdf(docx_path)
 
     assert md_from_pdf != md_from_docx
     assert md_from_pdf == tmp_path / "report.pdf.md"
@@ -85,8 +85,8 @@ def test_legacy_sidecar_path_for_still_collides_report_pdf_and_docx(tmp_path):
     """The pre-fix with_suffix('.md') behaviour is kept on purpose, under a
     new name, purely so an already-converted mailbox from an older version
     of the pipeline is still recognised - it must keep colliding."""
-    legacy_pdf = MailboxStorage.legacy_sidecar_path_for(tmp_path / "report.pdf")
-    legacy_docx = MailboxStorage.legacy_sidecar_path_for(tmp_path / "report.docx")
+    legacy_pdf = ArchiveStorage.legacy_sidecar_path_for(tmp_path / "report.pdf")
+    legacy_docx = ArchiveStorage.legacy_sidecar_path_for(tmp_path / "report.docx")
 
     assert legacy_pdf == legacy_docx == tmp_path / "report.md"
 
@@ -101,8 +101,8 @@ def test_docx_pdf_name_collision_fixture_message_has_distinct_sidecars(tmp_path)
     _, result = _extract_into(messages[0].raw, tmp_path / "msg")
 
     assert sorted(result.attachments) == ["report.docx", "report.pdf"]
-    md_from_pdf = MailboxStorage.get_md_path_for_pdf(tmp_path / "msg" / "report.pdf")
-    md_from_docx = MailboxStorage.get_md_path_for_pdf(tmp_path / "msg" / "report.docx")
+    md_from_pdf = ArchiveStorage.get_md_path_for_pdf(tmp_path / "msg" / "report.pdf")
+    md_from_docx = ArchiveStorage.get_md_path_for_pdf(tmp_path / "msg" / "report.docx")
     assert md_from_pdf != md_from_docx
 
 

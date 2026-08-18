@@ -244,9 +244,9 @@ def test_render_mailbox_rebuilds_everything_without_a_single_provider_call(
 
     root = tmp_path / "mailbox"
     for item in corpus:
-        email_dir = root / "2024-01" / item.folder
-        email_dir.mkdir(parents=True)
-        store.save(email_dir, item)
+        unit_dir = root / "2024-01" / item.folder
+        unit_dir.mkdir(parents=True)
+        store.save(unit_dir, item)
 
     rendered = render_mailbox(settings_for(root))
 
@@ -265,9 +265,9 @@ def test_render_mailbox_is_idempotent(tmp_path: Path, settings_for, monkeypatch,
         lambda *a, **k: ExplodingProvider(),
     )
     root = tmp_path / "mailbox"
-    email_dir = root / "2024-01" / corpus[0].folder
-    email_dir.mkdir(parents=True)
-    store.save(email_dir, corpus[0])
+    unit_dir = root / "2024-01" / corpus[0].folder
+    unit_dir.mkdir(parents=True)
+    store.save(unit_dir, corpus[0])
 
     render_mailbox(settings_for(root))
     first = (root / "MASTER_TIMELINE.md").read_bytes()
@@ -716,10 +716,10 @@ def test_reverify_repairs_a_contradictory_precision_without_a_model_call(
     )
     root = tmp_path / "mailbox"
     item = corpus[0]
-    email_dir = root / "2024-01" / item.folder
-    email_dir.mkdir(parents=True)
+    unit_dir = root / "2024-01" / item.folder
+    unit_dir.mkdir(parents=True)
 
-    body = email_dir / "message_body.txt"
+    body = unit_dir / "message_body.txt"
     body.write_text("Die Besprechung ist bestaetigt.", encoding="utf-8")
 
     broken = replace(
@@ -734,12 +734,12 @@ def test_reverify_repairs_a_contradictory_precision_without_a_model_call(
         ),
         action_items=(),
     )
-    store.save(email_dir, broken)
+    store.save(unit_dir, broken)
 
     rewritten = reverify_mailbox(settings_for(root))
 
     assert rewritten == 1
-    reloaded = store.load(email_dir)
+    reloaded = store.load(unit_dir)
     assert reloaded.events[0].precision == "month"
     assert reloaded.events[0].date == "2024-07"
     assert reloaded.events[0].description == item.events[0].description
@@ -753,13 +753,13 @@ def test_reverify_repairs_a_contradictory_precision_without_a_model_call(
 def test_sources_changed_is_false_when_nothing_moved(tmp_path, corpus):
     from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
 
-    email_dir = tmp_path / "msg"
-    email_dir.mkdir()
-    (email_dir / "message_body.txt").write_text("body", encoding="utf-8")
-    (email_dir / "report.pdf.md").write_text("extracted", encoding="utf-8")
+    unit_dir = tmp_path / "msg"
+    unit_dir.mkdir()
+    (unit_dir / "message_body.txt").write_text("body", encoding="utf-8")
+    (unit_dir / "report.pdf.md").write_text("extracted", encoding="utf-8")
     analysis = replace(corpus[0], generated_at=datetime.now().isoformat())
 
-    assert _sources_changed_since_analysis(email_dir, analysis) is False
+    assert _sources_changed_since_analysis(unit_dir, analysis) is False
 
 
 def test_sources_changed_is_true_when_a_sidecar_is_rewritten(tmp_path, corpus):
@@ -767,13 +767,13 @@ def test_sources_changed_is_true_when_a_sidecar_is_rewritten(tmp_path, corpus):
     documents, and only those messages should cost inference again."""
     from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
 
-    email_dir = tmp_path / "msg"
-    email_dir.mkdir()
-    (email_dir / "message_body.txt").write_text("body", encoding="utf-8")
+    unit_dir = tmp_path / "msg"
+    unit_dir.mkdir()
+    (unit_dir / "message_body.txt").write_text("body", encoding="utf-8")
     analysis = replace(corpus[0], generated_at="2020-01-01T00:00:00")
-    (email_dir / "report.pdf.md").write_text("now with PDF comments", encoding="utf-8")
+    (unit_dir / "report.pdf.md").write_text("now with PDF comments", encoding="utf-8")
 
-    assert _sources_changed_since_analysis(email_dir, analysis) is True
+    assert _sources_changed_since_analysis(unit_dir, analysis) is True
 
 
 def test_the_pipelines_own_output_never_counts_as_a_changed_source(tmp_path, corpus):
@@ -781,29 +781,29 @@ def test_the_pipelines_own_output_never_counts_as_a_changed_source(tmp_path, cor
     would make every message permanently stale and turn the flag into --force."""
     from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
 
-    email_dir = tmp_path / "msg"
-    email_dir.mkdir()
-    (email_dir / "message_body.txt").write_text("body", encoding="utf-8")
-    (email_dir / "report.pdf.md").write_text("extracted", encoding="utf-8")
+    unit_dir = tmp_path / "msg"
+    unit_dir.mkdir()
+    (unit_dir / "message_body.txt").write_text("body", encoding="utf-8")
+    (unit_dir / "report.pdf.md").write_text("extracted", encoding="utf-8")
 
     # The analysis is made *after* the real sources and *before* its own
     # rendered output, which is exactly the real order of events.
     analysis = replace(corpus[0], generated_at=datetime.now().isoformat())
     time.sleep(0.01)
-    (email_dir / "email_summary.md").write_text("rendered later", encoding="utf-8")
+    (unit_dir / "email_summary.md").write_text("rendered later", encoding="utf-8")
 
-    assert _sources_changed_since_analysis(email_dir, analysis) is False
+    assert _sources_changed_since_analysis(unit_dir, analysis) is False
 
 
 def test_an_analysis_with_no_timestamp_counts_as_changed(tmp_path, corpus):
     from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
 
-    email_dir = tmp_path / "msg"
-    email_dir.mkdir()
-    (email_dir / "message_body.txt").write_text("body", encoding="utf-8")
+    unit_dir = tmp_path / "msg"
+    unit_dir.mkdir()
+    (unit_dir / "message_body.txt").write_text("body", encoding="utf-8")
 
-    assert _sources_changed_since_analysis(email_dir, replace(corpus[0], generated_at="")) is True
-    assert _sources_changed_since_analysis(email_dir, replace(corpus[0], generated_at="???")) is True
+    assert _sources_changed_since_analysis(unit_dir, replace(corpus[0], generated_at="")) is True
+    assert _sources_changed_since_analysis(unit_dir, replace(corpus[0], generated_at="???")) is True
 
 
 def test_an_aware_generated_at_is_compared_correctly(tmp_path, corpus):
@@ -811,13 +811,13 @@ def test_an_aware_generated_at_is_compared_correctly(tmp_path, corpus):
     Comparing them without normalising would misjudge by the whole offset."""
     from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
 
-    email_dir = tmp_path / "msg"
-    email_dir.mkdir()
-    (email_dir / "message_body.txt").write_text("body", encoding="utf-8")
+    unit_dir = tmp_path / "msg"
+    unit_dir.mkdir()
+    (unit_dir / "message_body.txt").write_text("body", encoding="utf-8")
     future = datetime.now().astimezone().replace(year=datetime.now().year + 1)
     analysis = replace(corpus[0], generated_at=future.isoformat())
 
-    assert _sources_changed_since_analysis(email_dir, analysis) is False
+    assert _sources_changed_since_analysis(unit_dir, analysis) is False
 
 
 def test_a_source_written_in_the_same_second_does_not_count_as_changed(tmp_path, corpus):
@@ -828,28 +828,28 @@ def test_a_source_written_in_the_same_second_does_not_count_as_changed(tmp_path,
     equivalent to --force."""
     from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
 
-    email_dir = tmp_path / "msg"
-    email_dir.mkdir()
-    sidecar = email_dir / "report.pdf.md"
+    unit_dir = tmp_path / "msg"
+    unit_dir.mkdir()
+    sidecar = unit_dir / "report.pdf.md"
     sidecar.write_text("extracted", encoding="utf-8")
-    (email_dir / "message_body.txt").write_text("body", encoding="utf-8")
+    (unit_dir / "message_body.txt").write_text("body", encoding="utf-8")
 
     truncated = datetime.fromtimestamp(sidecar.stat().st_mtime).replace(microsecond=0)
     analysis = replace(corpus[0], generated_at=truncated.isoformat())
 
-    assert _sources_changed_since_analysis(email_dir, analysis) is False
+    assert _sources_changed_since_analysis(unit_dir, analysis) is False
 
 
 def test_a_source_written_a_second_later_does_count_as_changed(tmp_path, corpus):
     from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
 
-    email_dir = tmp_path / "msg"
-    email_dir.mkdir()
-    (email_dir / "message_body.txt").write_text("body", encoding="utf-8")
-    sidecar = email_dir / "report.pdf.md"
+    unit_dir = tmp_path / "msg"
+    unit_dir.mkdir()
+    (unit_dir / "message_body.txt").write_text("body", encoding="utf-8")
+    sidecar = unit_dir / "report.pdf.md"
     sidecar.write_text("now with comments", encoding="utf-8")
 
     made = datetime.fromtimestamp(sidecar.stat().st_mtime) - timedelta(seconds=2)
     analysis = replace(corpus[0], generated_at=made.replace(microsecond=0).isoformat())
 
-    assert _sources_changed_since_analysis(email_dir, analysis) is True
+    assert _sources_changed_since_analysis(unit_dir, analysis) is True

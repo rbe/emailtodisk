@@ -117,21 +117,21 @@ def test_applying_twice_is_a_no_op(mailbox, settings_for):
 
 
 def test_superseded_folders_leave_the_pipeline(mailbox, settings_for):
-    """Hidden directories are skipped by list_email_dirs, so the moved copy
+    """Hidden directories are skipped by list_unit_dirs, so the moved copy
     stops being analysed and stops being counted twice in the timeline."""
-    from email_to_disk.storage import MailboxStorage
+    from email_to_disk.storage import ArchiveStorage
 
     original = _folders(mailbox)[0]
     _clone(original, "9001")
-    before = len(MailboxStorage(mailbox).list_email_dirs())
+    before = len(ArchiveStorage(mailbox).list_unit_dirs())
 
     dedupe_mailbox(settings_for(mailbox), apply=True)
 
-    assert len(MailboxStorage(mailbox).list_email_dirs()) == before - 1
+    assert len(ArchiveStorage(mailbox).list_unit_dirs()) == before - 1
 
 
 def test_a_relative_output_dir_works(mailbox, settings_for, monkeypatch):
-    """list_email_dirs returns absolute paths; the reported names are relative
+    """list_unit_dirs returns absolute paths; the reported names are relative
     to the mailbox root. Getting that pairing wrong broke every real run while
     the unit tests stayed green."""
     monkeypatch.chdir(mailbox.parent)

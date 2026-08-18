@@ -62,7 +62,7 @@ from email_to_disk.llm import compute_chunk_budget, estimate_tokens, map_reduce,
 if TYPE_CHECKING:
     from email_to_disk.llm import BaseLLMProvider
     from email_to_disk.settings import PipelineSettings
-    from email_to_disk.storage import EmailContext
+    from email_to_disk.storage import AnalysisUnit
 
 
 # The prompt itself now lives in src/email_to_disk/prompts/structured_system.md.
@@ -97,7 +97,7 @@ class ExtractionResult:
 
 
 def build_extraction_prompt(
-    ctx: "EmailContext",
+    ctx: "AnalysisUnit",
     filename: str,
     chunk: str,
     part: str = "",
@@ -116,7 +116,7 @@ def build_extraction_prompt(
 
 
 def chunk_prompts(
-    ctx: "EmailContext", settings: "PipelineSettings"
+    ctx: "AnalysisUnit", settings: "PipelineSettings"
 ) -> list[tuple[str, list[str]]]:
     """``(filename, prompts)`` per source document, exactly as ``analyze`` sends them.
 
@@ -379,7 +379,7 @@ class StructuredAnalyzer:
 
     def analyze(
         self,
-        ctx: "EmailContext",
+        ctx: "AnalysisUnit",
         llm: "BaseLLMProvider",
         settings: "PipelineSettings",
     ) -> EmailAnalysis:
@@ -445,12 +445,12 @@ class StructuredAnalyzer:
             inference_provider=getattr(llm, "inference_provider", ""),
             inference_host=getattr(llm, "inference_host", ""),
             inference_local=getattr(llm, "inference_local", None),
-            folder=ctx.folder_name,
+            folder=ctx.unit_name,
         )
 
 
 def _with_header_participants(
-    ctx: "EmailContext", extracted: tuple[Participant, ...]
+    ctx: "AnalysisUnit", extracted: tuple[Participant, ...]
 ) -> tuple[Participant, ...]:
     """Header-derived sender/recipients first, then whoever the model found.
 

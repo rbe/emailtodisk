@@ -30,7 +30,7 @@ from email_to_disk.mail_exporter import (
     quote_folder,
 )
 from email_to_disk.settings import ImapSettings, PipelineSettings
-from email_to_disk.storage import MailboxStorage
+from email_to_disk.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 
 # --------------------------------------------------------------------------
 # Message builders (inline, so these tests do not depend on tests/fixtures)
@@ -354,7 +354,7 @@ def test_existing_populated_folder_is_skipped_without_refetching(tmp_path, fake_
 
     # Rewind the cursor so the second run re-searches both UIDs; the on-disk
     # folders recorded in the state must still short-circuit the fetch.
-    storage = MailboxStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir)
     state = storage.load_export_state()
     state.highest_uid_seen = 0
     storage.save_export_state(state)
@@ -626,7 +626,7 @@ def test_metadata_records_uid_and_a_real_date(tmp_path, fake_imap):
     export_emails(settings)
 
     directory = exported_dirs(settings.output_dir)[0]
-    metadata = json.loads((directory / "export_metadata.json").read_text())
+    metadata = json.loads((directory / UNIT_METADATA_FILENAME).read_text())
     assert metadata["uid"] == 77
     assert metadata["uidvalidity"] == 9000
     assert metadata["folder"] == "INBOX"
@@ -640,7 +640,7 @@ def test_metadata_flags_a_synthesised_date(tmp_path, fake_imap):
     export_emails(settings)
 
     directory = exported_dirs(settings.output_dir)[0]
-    metadata = json.loads((directory / "export_metadata.json").read_text())
+    metadata = json.loads((directory / UNIT_METADATA_FILENAME).read_text())
     assert metadata["date_synthesised"] is True
     # The synthesised timestamp is still a parseable datetime.
     assert datetime.fromisoformat(metadata["date"])
@@ -677,7 +677,7 @@ def test_threading_headers_are_captured_and_brackets_stripped(tmp_path, fake_ima
     export_emails(settings)
 
     metadata = json.loads(
-        (exported_dirs(settings.output_dir)[0] / "export_metadata.json").read_text()
+        (exported_dirs(settings.output_dir)[0] / UNIT_METADATA_FILENAME).read_text()
     )
     assert metadata["message_id"] == "reply-1@example.invalid"
     assert metadata["in_reply_to"] == ["root-1@example.invalid"]
@@ -691,7 +691,7 @@ def test_threading_headers_absent_produce_clean_empty_values(tmp_path, fake_imap
     export_emails(settings)
 
     metadata = json.loads(
-        (exported_dirs(settings.output_dir)[0] / "export_metadata.json").read_text()
+        (exported_dirs(settings.output_dir)[0] / UNIT_METADATA_FILENAME).read_text()
     )
     assert metadata["message_id"] == ""
     assert metadata["in_reply_to"] == []
@@ -715,7 +715,7 @@ def test_a_folded_references_header_keeps_root_first_parent_last(tmp_path, fake_
     export_emails(settings)
 
     metadata = json.loads(
-        (exported_dirs(settings.output_dir)[0] / "export_metadata.json").read_text()
+        (exported_dirs(settings.output_dir)[0] / UNIT_METADATA_FILENAME).read_text()
     )
     assert metadata["references"] == [
         "root@example.invalid",
@@ -738,7 +738,7 @@ def test_multiple_in_reply_to_identifiers_are_all_kept(tmp_path, fake_imap):
     export_emails(settings)
 
     metadata = json.loads(
-        (exported_dirs(settings.output_dir)[0] / "export_metadata.json").read_text()
+        (exported_dirs(settings.output_dir)[0] / UNIT_METADATA_FILENAME).read_text()
     )
     assert metadata["in_reply_to"] == ["first@example.invalid", "second@example.invalid"]
 
@@ -759,7 +759,7 @@ def test_a_malformed_message_id_does_not_abort_the_export(tmp_path, fake_imap):
 
     directories = exported_dirs(settings.output_dir)
     assert len(directories) == 1
-    metadata = json.loads((directories[0] / "export_metadata.json").read_text())
+    metadata = json.loads((directories[0] / UNIT_METADATA_FILENAME).read_text())
     # Invalid bytes are dropped rather than raised on; the id stays usable.
     assert metadata["message_id"] == "abc@example.invalid"
 
@@ -799,9 +799,9 @@ def test_extract_threading_headers_from_a_parsed_message():
 
 
 def test_backfill_adds_threading_headers_from_existing_eml_files(tmp_path):
-    storage = MailboxStorage(tmp_path / "Mailbox")
-    email_dir = storage.create_email_dir(datetime(2025, 3, 3, 10, 0), "Subj", "1")
-    (email_dir / "email.eml").write_bytes(
+    storage = ArchiveStorage(tmp_path / "Mailbox")
+    unit_dir = storage.create_unit_dir(datetime(2025, 3, 3, 10, 0), "Subj", "1")
+    (unit_dir / "email.eml").write_bytes(
         raw_message(
             "Subject: Subj\r\n"
             "From: a@example.invalid\r\n"
@@ -810,7 +810,7 @@ def test_backfill_adds_threading_headers_from_existing_eml_files(tmp_path):
             "In-Reply-To: <old-parent@example.invalid>"
         )
     )
-    (email_dir / "export_metadata.json").write_text(
+    (unit_dir / UNIT_METADATA_FILENAME).write_text(
         json.dumps({"uid": 1, "subject": "Subj"}), encoding="utf-8"
     )
 
@@ -818,7 +818,7 @@ def test_backfill_adds_threading_headers_from_existing_eml_files(tmp_path):
 
     assert stats.updated == 1
     assert stats.already_present == 0
-    metadata = json.loads((email_dir / "export_metadata.json").read_text())
+    metadata = json.loads((unit_dir / UNIT_METADATA_FILENAME).read_text())
     assert metadata["uid"] == 1  # pre-existing keys untouched
     assert metadata["subject"] == "Subj"
     assert metadata["message_id"] == "old-1@example.invalid"
@@ -827,17 +827,17 @@ def test_backfill_adds_threading_headers_from_existing_eml_files(tmp_path):
 
 
 def test_backfill_is_idempotent(tmp_path):
-    storage = MailboxStorage(tmp_path / "Mailbox")
-    email_dir = storage.create_email_dir(datetime(2025, 3, 3, 10, 0), "Subj", "1")
-    (email_dir / "email.eml").write_bytes(
+    storage = ArchiveStorage(tmp_path / "Mailbox")
+    unit_dir = storage.create_unit_dir(datetime(2025, 3, 3, 10, 0), "Subj", "1")
+    (unit_dir / "email.eml").write_bytes(
         raw_message(f"Subject: Subj\r\nDate: {DATE}\r\nMessage-ID: <a@x>")
     )
-    (email_dir / "export_metadata.json").write_text(json.dumps({"uid": 1}), encoding="utf-8")
+    (unit_dir / UNIT_METADATA_FILENAME).write_text(json.dumps({"uid": 1}), encoding="utf-8")
 
     first = backfill_threading_headers(storage)
-    content_after_first = (email_dir / "export_metadata.json").read_text()
+    content_after_first = (unit_dir / UNIT_METADATA_FILENAME).read_text()
     second = backfill_threading_headers(storage)
-    content_after_second = (email_dir / "export_metadata.json").read_text()
+    content_after_second = (unit_dir / UNIT_METADATA_FILENAME).read_text()
 
     assert first.updated == 1
     assert second.updated == 0
@@ -846,14 +846,14 @@ def test_backfill_is_idempotent(tmp_path):
 
 
 def test_backfill_handles_a_message_without_any_threading_headers(tmp_path):
-    storage = MailboxStorage(tmp_path / "Mailbox")
-    email_dir = storage.create_email_dir(datetime(2025, 3, 3, 10, 0), "Subj", "1")
-    (email_dir / "email.eml").write_bytes(raw_message(f"Subject: Subj\r\nDate: {DATE}"))
-    (email_dir / "export_metadata.json").write_text(json.dumps({"uid": 1}), encoding="utf-8")
+    storage = ArchiveStorage(tmp_path / "Mailbox")
+    unit_dir = storage.create_unit_dir(datetime(2025, 3, 3, 10, 0), "Subj", "1")
+    (unit_dir / "email.eml").write_bytes(raw_message(f"Subject: Subj\r\nDate: {DATE}"))
+    (unit_dir / UNIT_METADATA_FILENAME).write_text(json.dumps({"uid": 1}), encoding="utf-8")
 
     stats = backfill_threading_headers(storage)
 
-    metadata = json.loads((email_dir / "export_metadata.json").read_text())
+    metadata = json.loads((unit_dir / UNIT_METADATA_FILENAME).read_text())
     assert stats.updated == 1
     assert metadata["message_id"] == ""
     assert metadata["in_reply_to"] == []
@@ -861,15 +861,15 @@ def test_backfill_handles_a_message_without_any_threading_headers(tmp_path):
 
 
 def test_backfill_skips_a_folder_with_no_stored_eml(tmp_path):
-    storage = MailboxStorage(tmp_path / "Mailbox")
-    email_dir = storage.create_email_dir(datetime(2025, 3, 3, 10, 0), "Subj", "1")
-    (email_dir / "export_metadata.json").write_text(json.dumps({"uid": 1}), encoding="utf-8")
+    storage = ArchiveStorage(tmp_path / "Mailbox")
+    unit_dir = storage.create_unit_dir(datetime(2025, 3, 3, 10, 0), "Subj", "1")
+    (unit_dir / UNIT_METADATA_FILENAME).write_text(json.dumps({"uid": 1}), encoding="utf-8")
 
     stats = backfill_threading_headers(storage)
 
     assert stats.missing_eml == 1
     assert stats.updated == 0
-    metadata = json.loads((email_dir / "export_metadata.json").read_text())
+    metadata = json.loads((unit_dir / UNIT_METADATA_FILENAME).read_text())
     assert "message_id" not in metadata
 
 
@@ -1070,8 +1070,8 @@ def test_a_uidvalidity_change_leaves_only_one_copy_of_each_message(tmp_path, fak
     fake_imap.messages = {110: plain_message("Vertrag"), 120: plain_message("Rechnung")}
     export_emails(settings)
 
-    storage = MailboxStorage(settings.output_dir)
-    visible = [p.name for p in storage.list_email_dirs() if (p / "email.eml").exists()]
+    storage = ArchiveStorage(settings.output_dir)
+    visible = [p.name for p in storage.list_unit_dirs() if (p / "email.eml").exists()]
     assert sorted(visible) == [
         "2025-03-03_1000_Rechnung_120",
         "2025-03-03_1000_Vertrag_110",
@@ -1235,7 +1235,7 @@ def test_the_recorded_synthesised_date_is_kept_rather_than_reinvented(tmp_path, 
         export_emails(make_settings(tmp_path, force=True))
 
     folder = exported_dirs(settings.output_dir)[0]
-    metadata = json.loads((folder / "export_metadata.json").read_text())
+    metadata = json.loads((folder / UNIT_METADATA_FILENAME).read_text())
     assert metadata["date"].startswith("2026-08-09T18:27")
     assert metadata["date_synthesised"] is True
     assert "2026-08-09_1827" in folder.name
@@ -1313,7 +1313,7 @@ def test_the_same_message_under_a_new_uid_reuses_its_folder(tmp_path, fake_imap)
 
     # Same message, new UID, and the cursor rewound so it is fetched again.
     FakeIMAPConfig.messages = {77: identified_message("<same@example.test>")}
-    storage = MailboxStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir)
     state = storage.load_export_state()
     state.highest_uid_seen = 0
     storage.save_export_state(state)
@@ -1333,7 +1333,7 @@ def test_a_reused_message_id_with_different_content_keeps_both(tmp_path, fake_im
     FakeIMAPConfig.messages = {
         77: identified_message("<recycled@example.test>", subject="Anderes", body="Different")
     }
-    storage = MailboxStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir)
     state = storage.load_export_state()
     state.highest_uid_seen = 0
     storage.save_export_state(state)
@@ -1362,7 +1362,7 @@ def test_the_identity_is_written_into_the_metadata(tmp_path, fake_imap):
     export_emails(settings)
 
     folder = exported_dirs(settings.output_dir)[0]
-    metadata = json.loads((folder / "export_metadata.json").read_text())
+    metadata = json.loads((folder / UNIT_METADATA_FILENAME).read_text())
 
     assert metadata["message_identity"] == "mid:stamped@example.test"
     assert metadata["content_digest"]
@@ -1377,14 +1377,14 @@ def test_the_index_is_backfilled_for_an_archive_that_predates_it(tmp_path, fake_
     export_emails(settings)
 
     # Simulate an export written before feature 5: no index, no identity field.
-    storage = MailboxStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir)
     state = storage.load_export_state()
     state.identities = {}
     storage.save_export_state(state)
     folder = exported_dirs(settings.output_dir)[0]
-    metadata = json.loads((folder / "export_metadata.json").read_text())
+    metadata = json.loads((folder / UNIT_METADATA_FILENAME).read_text())
     del metadata["message_identity"]
-    (folder / "export_metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
+    (folder / UNIT_METADATA_FILENAME).write_text(json.dumps(metadata), encoding="utf-8")
 
     state = storage.load_export_state()
     added = backfill_identities(storage, state)
@@ -1399,7 +1399,7 @@ def test_the_index_survives_a_state_file_written_before_it_existed(tmp_path):
     a full re-export to gain an index rebuildable from the folders."""
     import json as _json
 
-    storage = MailboxStorage(tmp_path / "Mailbox")
+    storage = ArchiveStorage(tmp_path / "Mailbox")
     storage.base_path.mkdir(parents=True, exist_ok=True)
     storage.export_state_file.write_text(
         _json.dumps(
@@ -1443,7 +1443,7 @@ def test_the_metadata_records_what_the_extraction_produced(tmp_path, fake_imap):
     export_emails(settings)
 
     metadata = json.loads(
-        (exported_dirs(settings.output_dir)[0] / "export_metadata.json").read_text()
+        (exported_dirs(settings.output_dir)[0] / UNIT_METADATA_FILENAME).read_text()
     )
     assert metadata["body_outcome"] == "text"
     assert metadata["body_chars"] == len("a body")
@@ -1458,7 +1458,7 @@ def test_an_html_body_that_yields_nothing_is_recorded_as_the_failure_it_is(
     export_emails(settings)
 
     metadata = json.loads(
-        (exported_dirs(settings.output_dir)[0] / "export_metadata.json").read_text()
+        (exported_dirs(settings.output_dir)[0] / UNIT_METADATA_FILENAME).read_text()
     )
     assert metadata["body_outcome"] == "html_unreadable"
     assert metadata["has_html_body"] is True

@@ -225,26 +225,26 @@ def _migrate_3_to_4(data: dict[str, Any]) -> dict[str, Any]:
     return upgraded
 
 
-def analysis_path(email_dir: Path) -> Path:
-    return Path(email_dir) / ANALYSIS_FILENAME
+def analysis_path(unit_dir: Path) -> Path:
+    return Path(unit_dir) / ANALYSIS_FILENAME
 
 
-def save(email_dir: Path, analysis: EmailAnalysis) -> Path:
+def save(unit_dir: Path, analysis: EmailAnalysis) -> Path:
     """Write ``analysis.json`` atomically, so an interrupt cannot truncate it."""
-    target = analysis_path(email_dir)
+    target = analysis_path(unit_dir)
     payload = analysis_to_dict(analysis)
     payload["schema_version"] = SCHEMA_VERSION
     return atomic_write_text(target, json.dumps(payload, indent=2, ensure_ascii=False))
 
 
-def load(email_dir: Path, *, upgrade_in_place: bool = True) -> EmailAnalysis | None:
+def load(unit_dir: Path, *, upgrade_in_place: bool = True) -> EmailAnalysis | None:
     """Load ``analysis.json``, upgrading an older file on the way.
 
     Returns None when there is no file. Raises ``AnalysisReadError`` when there
     is one but it cannot be read, and ``FutureSchemaVersionError`` when it was
     written by a newer pipeline than this one.
     """
-    target = analysis_path(email_dir)
+    target = analysis_path(unit_dir)
     if not target.exists():
         return None
 
@@ -288,11 +288,11 @@ def load(email_dir: Path, *, upgrade_in_place: bool = True) -> EmailAnalysis | N
 
     analysis = analysis_from_dict(raw)
     if migrated and upgrade_in_place:
-        save(email_dir, analysis)
+        save(unit_dir, analysis)
     return analysis
 
 
-def load_quietly(email_dir: Path) -> EmailAnalysis | None:
+def load_quietly(unit_dir: Path) -> EmailAnalysis | None:
     """``load`` that reports a problem and returns None instead of raising.
 
     Read-only callers use this: one corrupt file must not take down a run over
@@ -301,13 +301,13 @@ def load_quietly(email_dir: Path) -> EmailAnalysis | None:
     which is not the same as "nothing is there".
     """
     try:
-        return load(email_dir)
+        return load(unit_dir)
     except AnalysisStoreError as e:
         print(f"⚠️  Skipping stored analysis: {e}")
         return None
 
 
-def load_for_update(email_dir: Path) -> tuple[EmailAnalysis | None, bool]:
+def load_for_update(unit_dir: Path) -> tuple[EmailAnalysis | None, bool]:
     """Load a stored analysis, and say whether overwriting it is safe.
 
     Returns ``(analysis, writable)``. ``writable`` is False when a file exists
@@ -322,17 +322,17 @@ def load_for_update(email_dir: Path) -> tuple[EmailAnalysis | None, bool]:
     calls "a versioned artifact, not a cache" was replaced by a downgraded one.
     """
     try:
-        return load(email_dir), True
+        return load(unit_dir), True
     except AnalysisStoreError as e:
         print(f"⚠️  {e}")
         return None, False
 
 
-def load_all(email_dirs: list[Path]) -> list[EmailAnalysis]:
+def load_all(unit_dirs: list[Path]) -> list[EmailAnalysis]:
     """Every readable stored analysis, in the order the directories were given."""
     found = []
-    for email_dir in email_dirs:
-        analysis = load_quietly(email_dir)
+    for unit_dir in unit_dirs:
+        analysis = load_quietly(unit_dir)
         if analysis is not None:
             found.append(analysis)
     return found

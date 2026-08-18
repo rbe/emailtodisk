@@ -15,11 +15,11 @@ from email_to_disk.analysis.pipeline import process_mailbox_timeline, render_mai
 from email_to_disk.analysis.render import render_master_timeline
 from email_to_disk.analysis.schema import EmailAnalysis
 from email_to_disk.settings import PipelineSettings, build_overrides
-from email_to_disk.storage import EmailContext, MailboxStorage
+from email_to_disk.storage import AnalysisUnit, ArchiveStorage
 
 __all__ = [
-    "EmailContext",
-    "MailboxStorage",
+    "AnalysisUnit",
+    "ArchiveStorage",
     "build_analysis_prompt",
     "generate_master_timeline",
     "get_system_prompt",
@@ -30,7 +30,7 @@ __all__ = [
 
 
 def generate_master_timeline(
-        storage: MailboxStorage,
+        storage: ArchiveStorage,
         analyses: list[EmailAnalysis],
         target_language: str = "",
 ) -> None:

@@ -28,13 +28,14 @@ from email_to_disk.extractors import (
 from email_to_disk import provenance
 from email_to_disk.provenance import read_manifest
 from email_to_disk.storage import (
+    UNIT_METADATA_FILENAME,
     is_generated_markdown,
 )
 from email_to_disk.extractors import driver as driver_mod
 from email_to_disk.extractors import image as image_mod
 from email_to_disk.extractors import pdf as pdf_mod
 from email_to_disk.settings import PipelineSettings
-from email_to_disk.storage import MailboxStorage
+from email_to_disk.storage import ArchiveStorage
 import pytest
 
 from tests.fixtures.documents import (
@@ -185,7 +186,7 @@ def test_registry_returns_none_for_unknown_suffix():
         "email.eml",
         "message_body.txt",
         "message_body.html",
-        "export_metadata.json",
+        UNIT_METADATA_FILENAME,
         "export_state.json",
         "conversion_history.json",
         "pdf_conversion_history.json",
@@ -582,15 +583,15 @@ def test_run_extraction_converts_a_mixed_batch_and_continues_past_failures(
 ):
     mock_pdf_ocr([], raises=RuntimeError("cannot rasterise"))
 
-    email_dir = tmp_path / "2024-01" / "2024-01-05_0900_Subject_42"
-    email_dir.mkdir(parents=True)
-    (email_dir / "report.pdf").write_bytes(make_text_pdf())
-    (email_dir / "letter.docx").write_bytes(make_docx(["Body MARKER-0001"]))
-    (email_dir / "sheet.xlsx").write_bytes(make_xlsx([["a"], ["MARKER-0002"]]))
-    (email_dir / "notes.txt").write_bytes(make_txt("Notes MARKER-0003"))
-    (email_dir / "page.html").write_bytes(make_html("<p>Web MARKER-0004</p>"))
-    (email_dir / "corrupt.pdf").write_bytes(make_corrupt_pdf())
-    (email_dir / "empty.txt").write_bytes(make_zero_byte_file())
+    unit_dir = tmp_path / "2024-01" / "2024-01-05_0900_Subject_42"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "report.pdf").write_bytes(make_text_pdf())
+    (unit_dir / "letter.docx").write_bytes(make_docx(["Body MARKER-0001"]))
+    (unit_dir / "sheet.xlsx").write_bytes(make_xlsx([["a"], ["MARKER-0002"]]))
+    (unit_dir / "notes.txt").write_bytes(make_txt("Notes MARKER-0003"))
+    (unit_dir / "page.html").write_bytes(make_html("<p>Web MARKER-0004</p>"))
+    (unit_dir / "corrupt.pdf").write_bytes(make_corrupt_pdf())
+    (unit_dir / "empty.txt").write_bytes(make_zero_byte_file())
 
     history = run_extraction(make_settings(tmp_path))
 
@@ -602,7 +603,7 @@ def test_run_extraction_converts_a_mixed_batch_and_continues_past_failures(
     assert statuses["empty.txt"] == "failed"
     assert statuses["report.pdf"] == "converted"
     for name in ("report.pdf", "letter.docx", "sheet.xlsx", "notes.txt", "page.html"):
-        sidecar = email_dir / f"{name}.md"
+        sidecar = unit_dir / f"{name}.md"
         assert sidecar.exists() and sidecar.stat().st_size > 0
 
 
@@ -887,10 +888,10 @@ def test_only_narrows_conversion_to_the_named_suffixes(tmp_path):
     """--force with --only is the cheap path for a format-specific improvement:
     redoing every attachment to pick up a PDF-only change re-runs OCR over the
     whole archive for nothing."""
-    email_dir = tmp_path / "2024-01" / "msg"
-    email_dir.mkdir(parents=True)
-    (email_dir / "a.pdf").write_bytes(b"%PDF-1.4")
-    (email_dir / "b.txt").write_text("plain text", encoding="utf-8")
+    unit_dir = tmp_path / "2024-01" / "msg"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "a.pdf").write_bytes(b"%PDF-1.4")
+    (unit_dir / "b.txt").write_text("plain text", encoding="utf-8")
 
     settings = PipelineSettings.resolve(
         config_file=None, env={}, overrides={"output_dir": str(tmp_path)}
@@ -902,10 +903,10 @@ def test_only_narrows_conversion_to_the_named_suffixes(tmp_path):
 
 
 def test_only_accepts_a_suffix_with_or_without_its_dot(tmp_path):
-    email_dir = tmp_path / "2024-01" / "msg"
-    email_dir.mkdir(parents=True)
-    (email_dir / "a.pdf").write_bytes(b"%PDF-1.4")
-    (email_dir / "b.txt").write_text("plain text", encoding="utf-8")
+    unit_dir = tmp_path / "2024-01" / "msg"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "a.pdf").write_bytes(b"%PDF-1.4")
+    (unit_dir / "b.txt").write_text("plain text", encoding="utf-8")
 
     settings = PipelineSettings.resolve(
         config_file=None, env={}, overrides={"output_dir": str(tmp_path)}
@@ -924,17 +925,17 @@ def test_convert_command_passes_only_through_from_the_cli(tmp_path):
     args = parser.parse_args(["convert", "--only", "pdf", "--dir", str(tmp_path)])
     assert args.only == ["pdf"]
 
-    email_dir = tmp_path / "2024-01" / "msg"
-    email_dir.mkdir(parents=True)
-    (email_dir / "a.pdf").write_bytes(b"%PDF-1.4")
-    (email_dir / "b.txt").write_text("plain text", encoding="utf-8")
+    unit_dir = tmp_path / "2024-01" / "msg"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "a.pdf").write_bytes(b"%PDF-1.4")
+    (unit_dir / "b.txt").write_text("plain text", encoding="utf-8")
 
     settings = PipelineSettings.resolve(
         config_file=None, env={}, overrides={"output_dir": str(tmp_path)}
     )
     run_convert(settings, args)
 
-    history = MailboxStorage(tmp_path).load_history()
+    history = ArchiveStorage(tmp_path).load_history()
     assert history.total_found == 1
 
 
@@ -954,15 +955,15 @@ def test_reextracting_identical_text_leaves_the_sidecar_untouched(tmp_path):
     """A rewrite would refresh the sidecar's mtime and destroy the only cheap
     signal for "this message's inputs actually changed", which is what
     summarize --redo-changed-sources keys on."""
-    email_dir = tmp_path / "2024-01" / "msg"
-    email_dir.mkdir(parents=True)
-    (email_dir / "note.txt").write_text("unchanging content", encoding="utf-8")
+    unit_dir = tmp_path / "2024-01" / "msg"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "note.txt").write_text("unchanging content", encoding="utf-8")
 
     settings = PipelineSettings.resolve(
         config_file=None, env={}, overrides={"output_dir": str(tmp_path)}
     )
     run_extraction(settings)
-    sidecar = email_dir / "note.txt.md"
+    sidecar = unit_dir / "note.txt.md"
     assert sidecar.exists()
     before = sidecar.stat().st_mtime_ns
 
@@ -976,16 +977,16 @@ def test_reextracting_identical_text_leaves_the_sidecar_untouched(tmp_path):
 
 
 def test_changed_extraction_does_rewrite_the_sidecar(tmp_path):
-    email_dir = tmp_path / "2024-01" / "msg"
-    email_dir.mkdir(parents=True)
-    source = email_dir / "note.txt"
+    unit_dir = tmp_path / "2024-01" / "msg"
+    unit_dir.mkdir(parents=True)
+    source = unit_dir / "note.txt"
     source.write_text("first content", encoding="utf-8")
 
     settings = PipelineSettings.resolve(
         config_file=None, env={}, overrides={"output_dir": str(tmp_path), "force": True}
     )
     run_extraction(settings)
-    sidecar = email_dir / "note.txt.md"
+    sidecar = unit_dir / "note.txt.md"
     before = sidecar.stat().st_mtime_ns
 
     time.sleep(0.02)
@@ -1008,9 +1009,9 @@ def test_changed_extraction_does_rewrite_the_sidecar(tmp_path):
 
 def _mailbox_with_attachments(root: Path, count: int) -> Path:
     for index in range(count):
-        email_dir = root / "2024-01" / f"msg_{index:03d}"
-        email_dir.mkdir(parents=True)
-        (email_dir / f"note_{index:03d}.txt").write_text(
+        unit_dir = root / "2024-01" / f"msg_{index:03d}"
+        unit_dir.mkdir(parents=True)
+        (unit_dir / f"note_{index:03d}.txt").write_text(
             f"content number {index}", encoding="utf-8"
         )
     return root
@@ -1028,12 +1029,12 @@ def _mailbox_with_mixed_outcomes(root: Path, count: int) -> Path:
     is visible. With uniform outcomes a misalignment is undetectable, because
     every record says the same thing."""
     for index in range(count):
-        email_dir = root / "2024-01" / f"msg_{index:03d}"
-        email_dir.mkdir(parents=True)
+        unit_dir = root / "2024-01" / f"msg_{index:03d}"
+        unit_dir.mkdir(parents=True)
         if index % 2:
-            (email_dir / f"note_{index:03d}.txt").symlink_to(email_dir / "never_existed.txt")
+            (unit_dir / f"note_{index:03d}.txt").symlink_to(unit_dir / "never_existed.txt")
         else:
-            (email_dir / f"note_{index:03d}.txt").write_text(
+            (unit_dir / f"note_{index:03d}.txt").write_text(
                 f"content number {index}", encoding="utf-8"
             )
     return root
@@ -1224,16 +1225,16 @@ def test_a_sidecar_whose_attachment_is_gone_is_still_known_to_be_ours(tmp_path):
     with the attachment deleted, `report.pdf.md` is indistinguishable by name
     from a document somebody put in the folder - and analysing extracted text a
     second time as if it were a new document is silent duplication."""
-    email_dir = tmp_path / "2024-01" / "2024-01-05_0900_Subject_42"
-    email_dir.mkdir(parents=True)
-    (email_dir / "message_body.txt").write_text("body", encoding="utf-8")
-    (email_dir / "report.pdf").write_bytes(make_text_pdf())
+    unit_dir = tmp_path / "2024-01" / "2024-01-05_0900_Subject_42"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "message_body.txt").write_text("body", encoding="utf-8")
+    (unit_dir / "report.pdf").write_bytes(make_text_pdf())
     run_extraction(make_settings(tmp_path))
-    (email_dir / "report.pdf").unlink()
+    (unit_dir / "report.pdf").unlink()
 
-    siblings = {p.name for p in email_dir.iterdir()}
+    siblings = {p.name for p in unit_dir.iterdir()}
     assert is_generated_markdown("report.pdf.md", siblings) is False
-    assert is_generated_markdown("report.pdf.md", siblings, (), read_manifest(email_dir))
+    assert is_generated_markdown("report.pdf.md", siblings, (), read_manifest(unit_dir))
 
 
 def test_an_archive_with_no_manifest_is_classified_exactly_as_before(tmp_path):

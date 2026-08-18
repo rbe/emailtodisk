@@ -3,7 +3,7 @@
 Adding a format is one registration
 -----------------------------------
 Write an ``Extractor`` subclass, then add one line to ``build_default_registry``.
-Discovery (``MailboxStorage.find_convertible_attachments``) is driven by the
+Discovery (``ArchiveStorage.find_convertible_attachments``) is driven by the
 registry's suffix set, so the new format starts being picked up automatically -
 there is no second list to keep in sync.
 

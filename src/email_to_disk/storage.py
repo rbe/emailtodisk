@@ -1,6 +1,7 @@
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
+from enum import Enum
 from email.parser import BytesParser
 import email.utils
 import fnmatch
@@ -13,22 +14,52 @@ from email_to_disk.provenance import read_manifest
 
 BODY_FILENAME = "message_body.txt"
 
+#: What acquisition recorded about one unit. `export` is to IMAP what `import`
+#: is to a directory ([feature 11](../../docs/features/11-directory-as-input-source.md)),
+#: so the file that records what either of them did is named after neither.
+UNIT_METADATA_FILENAME = "unit_metadata.json"
+#: The name every mail export wrote before there was anything but mail. Read,
+#: never written: renaming files in an existing archive would be a migration
+#: with nothing to gain, and this costs one `exists()` on a path already stat-ed.
+LEGACY_UNIT_METADATA_FILENAME = "export_metadata.json"
 
-@dataclass
-class EmailContext:
-    """Everything the analysis stage reads for one exported message.
 
-    ``uid``/``subject``/``sent_at`` come from ``export_metadata.json`` when it
-    exists (it is authoritative) and only fall back to parsing the folder name
-    for archives exported before that file did - see ``load_email_context``.
+class UnitKind(str, Enum):
+    """Where a unit came from.
+
+    Recorded rather than inferred, but with a default that is safe *here* and
+    would not be elsewhere: a unit with no recorded kind is MAIL, because until
+    this field existed nothing but the mail exporter could create one. That is a
+    fact about the history of this codebase, not a guess about the folder - which
+    is why it is a default and not an UNKNOWN member.
     """
 
-    folder_path: Path
-    folder_name: str
+    MAIL = "mail"
+    DOCUMENT = "document"
+
+
+@dataclass
+class AnalysisUnit:
+    """Everything the analysis stage reads for one unit of work.
+
+    A unit is a group of related documents plus the metadata that identifies it:
+    an exported message and its attachments, or an imported folder of files. The
+    analysis stage never asks which - it reads ``source_documents()`` and the
+    fields below, and both are populated the same way whatever acquired them.
+    This is the type [feature 9](../../docs/features/09-source-abstraction.md)
+    calls an analysis unit; it was already one, under a name that said mail.
+
+    ``uid``/``subject``/``sent_at`` come from the recorded unit metadata when it
+    exists (it is authoritative) and only fall back to parsing the folder name
+    for archives written before that file did - see ``load_unit``.
+    """
+
+    unit_dir: Path
+    unit_name: str
     date_str: str
     subject: str
     body_text: str
-    attachment_texts: dict[str, str]
+    documents: dict[str, str]
     uid: str = ""
     sent_at: str = ""
     sender: str = ""
@@ -41,6 +72,11 @@ class EmailContext:
     message_id: str = ""
     in_reply_to: tuple[str, ...] = ()
     references: tuple[str, ...] = ()
+    #: What acquired this unit. Everything above is populated for mail; a unit
+    #: from any other source leaves the mail-only fields empty rather than
+    #: inventing them, and this field is how a reader tells "no header" from
+    #: "no such thing as a header here".
+    kind: UnitKind = UnitKind.MAIL
 
     def source_documents(self) -> dict[str, str]:
         """Filename -> text for every source a claim may be attributed to.
@@ -52,7 +88,7 @@ class EmailContext:
         documents: dict[str, str] = {}
         if self.body_text:
             documents[BODY_FILENAME] = self.body_text
-        documents.update(self.attachment_texts)
+        documents.update(self.documents)
         return documents
 
     def header_participants(self) -> tuple:
@@ -191,7 +227,8 @@ PIPELINE_OUTPUT_NAMES = frozenset(
         "email.eml",
         BODY_FILENAME,
         "message_body.html",
-        "export_metadata.json",
+        UNIT_METADATA_FILENAME,
+        LEGACY_UNIT_METADATA_FILENAME,
         "export_state.json",
         HISTORY_FILENAME,
         LEGACY_HISTORY_FILENAME,
@@ -426,6 +463,24 @@ def _identify_message(folder_name: str, metadata: dict | None) -> tuple[str, str
     return uid, subject, sent_at, date_str
 
 
+def _read_unit_kind(metadata: dict | None) -> UnitKind:
+    """What acquired this unit, from its recorded metadata.
+
+    An absent or unrecognised value reads as MAIL rather than raising: every
+    unit written before this field existed is mail, and a kind this version has
+    never heard of is a unit written by a later one - in which case the mail
+    fields it does understand are still the ones it will read. Refusing the
+    folder outright would make a newer archive unreadable to answer a question
+    that has a safe answer.
+    """
+    if not metadata:
+        return UnitKind.MAIL
+    try:
+        return UnitKind(str(metadata.get("kind", "")) or UnitKind.MAIL.value)
+    except ValueError:
+        return UnitKind.MAIL
+
+
 def _read_threading(metadata: dict | None) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
     """``(message_id, in_reply_to, references)`` from ``export_metadata.json``.
 
@@ -552,7 +607,7 @@ PDFConversionRecord = ConversionRecord
 PDFHistory = ConversionHistory
 
 
-class MailboxStorage:
+class ArchiveStorage:
 
     def __init__(self, base_dir: str | Path):
         self.base_path = Path(base_dir).resolve()
@@ -608,12 +663,12 @@ class MailboxStorage:
         except ValueError:
             return str(path)
 
-    def exported_dir_is_populated(self, relative_dir: str) -> bool:
+    def unit_dir_is_populated(self, relative_dir: str) -> bool:
         """True when a previously exported message directory still exists and has content."""
         candidate = self.base_path / relative_dir
         return candidate.is_dir() and any(candidate.iterdir())
 
-    def existing_email_dir(self, relative_dir: str) -> Path | None:
+    def existing_unit_dir(self, relative_dir: str) -> Path | None:
         """The folder a message was exported into last time, if it is still there.
 
         Used to re-export a message *into its own folder* rather than deriving
@@ -624,7 +679,7 @@ class MailboxStorage:
         candidate = self.base_path / relative_dir
         return candidate if candidate.is_dir() else None
 
-    def create_email_dir(
+    def create_unit_dir(
             self, msg_date: datetime, subject: str, msg_id_str: str
     ) -> Path:
         month_folder = msg_date.strftime("%Y-%m")
@@ -641,7 +696,7 @@ class MailboxStorage:
 
     SUPERSEDED_DIR_PREFIX = ".superseded-"
 
-    def supersede_exported_dirs(self, relative_dirs: Iterable[str], label: str) -> Path | None:
+    def supersede_unit_dirs(self, relative_dirs: Iterable[str], label: str) -> Path | None:
         """Move already-exported message folders into a hidden holding area.
 
         Used when the UIDs those folders were named after stop meaning anything
@@ -652,7 +707,7 @@ class MailboxStorage:
 
         Only folders this pipeline recorded in ``export_state.json`` are moved,
         and nothing is ever deleted. Hidden directories are skipped by
-        ``list_email_dirs`` and ``find_convertible_attachments``, so the copy is
+        ``list_unit_dirs`` and ``find_convertible_attachments``, so the copy is
         out of the pipeline while staying available to the user.
 
         Returns the holding directory, or None when there was nothing to move.
@@ -686,7 +741,7 @@ class MailboxStorage:
             return False
         return any(part.startswith(".") for part in relative.parts)
 
-    def list_email_dirs(self) -> list[Path]:
+    def list_unit_dirs(self) -> list[Path]:
         """Every exported message folder, without walking what is inside them.
 
         A message folder holds attachments, converted Markdown and sidecars,
@@ -712,11 +767,11 @@ class MailboxStorage:
             dirnames[:] = [d for d in dirnames if d not in set(matched)]
         return sorted(found)
 
-    def load_email_context(
+    def load_unit(
             self,
-            email_dir: Path,
+            unit_dir: Path,
             translation_languages: Iterable[str] = (),
-    ) -> EmailContext | None:
+    ) -> AnalysisUnit | None:
         """Load one message's analysable text, metadata, and headers.
 
         Only genuine *inputs* are collected: attachment sidecars and the message
@@ -728,44 +783,45 @@ class MailboxStorage:
         ``report.pdf_German.md`` is recognised even when its source sidecar has
         since been deleted.
         """
-        if not email_dir.is_dir():
+        if not unit_dir.is_dir():
             return None
 
-        body_file = email_dir / BODY_FILENAME
+        body_file = unit_dir / BODY_FILENAME
         body_text = (
             body_file.read_text(encoding="utf-8", errors="ignore")
             if body_file.exists()
             else ""
         )
 
-        sibling_names = {p.name for p in email_dir.iterdir()}
-        recorded = read_manifest(email_dir)
-        attachment_texts = {}
-        for md_file in sorted(email_dir.glob("*.md")):
+        sibling_names = {p.name for p in unit_dir.iterdir()}
+        recorded = read_manifest(unit_dir)
+        documents = {}
+        for md_file in sorted(unit_dir.glob("*.md")):
             if is_generated_markdown(
                 md_file.name, sibling_names, translation_languages, recorded
             ):
                 continue
-            attachment_texts[md_file.name] = md_file.read_text(
+            documents[md_file.name] = md_file.read_text(
                 encoding="utf-8", errors="ignore"
             )
 
-        if not body_text and not attachment_texts:
+        if not body_text and not documents:
             return None
 
-        folder_name = email_dir.name
-        metadata = self.load_export_metadata(email_dir)
+        folder_name = unit_dir.name
+        metadata = self.load_unit_metadata(unit_dir)
         uid, subject, sent_at, date_str = _identify_message(folder_name, metadata)
-        sender, recipients = _read_addresses(email_dir / "email.eml")
+        sender, recipients = _read_addresses(unit_dir / "email.eml")
         message_id, in_reply_to, references = _read_threading(metadata)
+        kind = _read_unit_kind(metadata)
 
-        return EmailContext(
-            folder_path=email_dir,
-            folder_name=folder_name,
+        return AnalysisUnit(
+            unit_dir=unit_dir,
+            unit_name=folder_name,
             date_str=date_str,
             subject=subject,
             body_text=body_text,
-            attachment_texts=attachment_texts,
+            documents=documents,
             uid=uid,
             sent_at=sent_at,
             sender=sender,
@@ -773,17 +829,32 @@ class MailboxStorage:
             message_id=message_id,
             in_reply_to=in_reply_to,
             references=references,
+            kind=kind,
         )
 
     @staticmethod
-    def load_export_metadata(email_dir: Path) -> dict | None:
-        path = email_dir / "export_metadata.json"
+    def unit_metadata_path(unit_dir: Path) -> Path:
+        """Where this unit's metadata is, preferring the current name.
+
+        Returns the current name when neither file exists, so a caller writing
+        metadata writes the new one and a caller reading gets a path whose
+        ``exists()`` is the honest answer.
+        """
+        current = unit_dir / UNIT_METADATA_FILENAME
+        if current.exists():
+            return current
+        legacy = unit_dir / LEGACY_UNIT_METADATA_FILENAME
+        return legacy if legacy.exists() else current
+
+    @staticmethod
+    def load_unit_metadata(unit_dir: Path) -> dict | None:
+        path = ArchiveStorage.unit_metadata_path(unit_dir)
         if not path.exists():
             return None
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as e:
-            print(f"Warning: failed to parse {path.name} in {email_dir.name}: {e}")
+            print(f"Warning: failed to parse {path.name} in {unit_dir.name}: {e}")
             return None
         return data if isinstance(data, dict) else None
 
@@ -833,7 +904,7 @@ class MailboxStorage:
 
         Hidden paths are skipped, so a superseded export parked in
         ``.superseded-<label>/`` stays out of the pipeline (see
-        ``supersede_exported_dirs``) instead of being translated a second time.
+        ``supersede_unit_dirs``) instead of being translated a second time.
         This matched ``find_convertible_attachments``, which has always excluded
         them; the asymmetry meant a UIDVALIDITY change quietly doubled the
         translate stage's work and wrote new output into a folder meant to be
@@ -918,7 +989,7 @@ class MailboxStorage:
     @staticmethod
     def get_md_path_for_pdf(pdf_path: Path) -> Path:
         """Deprecated alias for ``sidecar_path_for``."""
-        return MailboxStorage.sidecar_path_for(pdf_path)
+        return ArchiveStorage.sidecar_path_for(pdf_path)
 
     @staticmethod
     def existing_sidecar_for(attachment_path: Path) -> Path | None:
@@ -934,8 +1005,8 @@ class MailboxStorage:
         behaviour.
         """
         for candidate in (
-            MailboxStorage.sidecar_path_for(attachment_path),
-            MailboxStorage.legacy_sidecar_path_for(attachment_path),
+            ArchiveStorage.sidecar_path_for(attachment_path),
+            ArchiveStorage.legacy_sidecar_path_for(attachment_path),
         ):
             if candidate.exists() and candidate.stat().st_size > 0:
                 return candidate
@@ -1040,6 +1111,6 @@ class MailboxStorage:
         return atomic_write_text(timeline_file, content)
 
     @staticmethod
-    def write_email_summary(email_dir: Path, content: str) -> Path:
-        summary_file = Path(email_dir) / EMAIL_SUMMARY_FILENAME
+    def write_email_summary(unit_dir: Path, content: str) -> Path:
+        summary_file = Path(unit_dir) / EMAIL_SUMMARY_FILENAME
         return atomic_write_text(summary_file, content)

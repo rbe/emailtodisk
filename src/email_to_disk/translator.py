@@ -38,7 +38,7 @@ from email_to_disk.storage import (
     ANALYSIS_OUTPUT_NAMES,
     ANALYSIS_OUTPUT_PREFIXES,
     PIPELINE_OUTPUT_NAMES,
-    MailboxStorage,
+    ArchiveStorage,
     is_attachment_sidecar,
     is_generated_markdown,
 )
@@ -407,7 +407,7 @@ def collect_sources(settings: PipelineSettings) -> list[Path]:
                 sources.append(path)
         return sources
 
-    storage = MailboxStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir)
     return storage.find_markdown_files(
         patterns=list(settings.patterns) or None,
         exclude_patterns=list(settings.exclude_patterns) or None,

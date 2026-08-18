@@ -39,7 +39,7 @@ from email_to_disk.analysis.prompts import extraction_schema_id, prompt_id, prom
 from email_to_disk.analysis.pipeline import _translation_languages
 from email_to_disk.llm import create_provider
 from email_to_disk.settings import PipelineSettings
-from email_to_disk.storage import EXPLAIN_FILENAME, MailboxStorage, atomic_write_text
+from email_to_disk.storage import EXPLAIN_FILENAME, ArchiveStorage, atomic_write_text
 
 # A ceiling, not a default, and set from a measurement rather than a guess.
 # The first real run cost 438 seconds for ONE message on qwen3.5:9b - a
@@ -68,9 +68,9 @@ def explain_mailbox(settings: PipelineSettings, limit: int) -> int:
         )
         return 2
 
-    storage = MailboxStorage(settings.output_dir)
-    email_dirs = storage.list_email_dirs()[:limit]
-    if not email_dirs:
+    storage = ArchiveStorage(settings.output_dir)
+    unit_dirs = storage.list_unit_dirs()[:limit]
+    if not unit_dirs:
         print(f"No email folders found in {settings.output_dir}.")
         return 1
 
@@ -82,7 +82,7 @@ def explain_mailbox(settings: PipelineSettings, limit: int) -> int:
         return 1
 
     print(
-        f"Explaining {len(email_dirs)} message(s) with {settings.llm.model}, thinking channel ON.\n"
+        f"Explaining {len(unit_dirs)} message(s) with {settings.llm.model}, thinking channel ON.\n"
         f"No analysis.json, summary or timeline will be written.\n"
         f"Expect minutes per chunk: unconstrained reasoning is long, and every token "
         f"of it is generated at full price.\n"
@@ -93,13 +93,13 @@ def explain_mailbox(settings: PipelineSettings, limit: int) -> int:
     traced = failed = 0
     languages = _translation_languages(settings)
 
-    for idx, email_dir in enumerate(email_dirs, 1):
-        ctx = storage.load_email_context(email_dir, translation_languages=languages)
+    for idx, unit_dir in enumerate(unit_dirs, 1):
+        ctx = storage.load_unit(unit_dir, translation_languages=languages)
         if ctx is None:
             continue
 
         started = datetime.now()
-        print(f"[{started:%H:%M:%S}] [{idx}/{len(email_dirs)}] Explaining: {ctx.folder_name[:60]}...")
+        print(f"[{started:%H:%M:%S}] [{idx}/{len(unit_dirs)}] Explaining: {ctx.unit_name[:60]}...")
 
         try:
             section = _explain_one(ctx, llm, settings)
@@ -110,7 +110,7 @@ def explain_mailbox(settings: PipelineSettings, limit: int) -> int:
             print(f"❌ {e}")
             return 1
         except Exception as e:
-            print(f"❌ Error explaining {ctx.folder_name}: {e}")
+            print(f"❌ Error explaining {ctx.unit_name}: {e}")
             failed += 1
             continue
 
@@ -132,7 +132,7 @@ def explain_mailbox(settings: PipelineSettings, limit: int) -> int:
 
 def _explain_one(ctx, llm, settings: PipelineSettings) -> str:
     """One message's traces, as a Markdown section."""
-    parts: list[str] = [f"## {ctx.folder_name}\n", f"**Subject:** {ctx.subject or '(none)'}  "]
+    parts: list[str] = [f"## {ctx.unit_name}\n", f"**Subject:** {ctx.subject or '(none)'}  "]
     parts.append(f"**Sent:** {ctx.sent_at or ctx.date_str or '(unknown)'}\n")
 
     prompt_count = 0

@@ -45,7 +45,7 @@ from email_to_disk.analysis.schema import (
     grade_for,
     parse_date,
 )
-from email_to_disk.storage import MailboxStorage
+from email_to_disk.storage import ArchiveStorage
 from email_to_disk.threads import ThreadGraph
 
 # Kinds that create an expectation of a response. An absence question only
@@ -113,7 +113,7 @@ def _sort_key(graph: ThreadGraph, key: str) -> tuple:
 
 def build_conversations(
     graph: ThreadGraph,
-    storage: MailboxStorage,
+    storage: ArchiveStorage,
 ) -> list[Conversation]:
     """Attach each message's stored analysis to its thread, in time order.
 
@@ -122,10 +122,10 @@ def build_conversations(
     the error an absence query cannot afford.
     """
     by_key: dict[str, EmailAnalysis] = {}
-    for email_dir in storage.list_email_dirs():
-        analysis = store.load_quietly(email_dir)
+    for unit_dir in storage.list_unit_dirs():
+        analysis = store.load_quietly(unit_dir)
         if analysis is not None:
-            by_key[storage.relative_dir(email_dir)] = analysis
+            by_key[storage.relative_dir(unit_dir)] = analysis
 
     conversations = []
     for thread in graph.threads:

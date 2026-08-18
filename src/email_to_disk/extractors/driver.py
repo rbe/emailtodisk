@@ -3,7 +3,7 @@
 Sidecars are written next to the attachment as ``<original name>.md``
 (``report.pdf`` -> ``report.pdf.md``). A legacy ``report.md`` from before that
 rule existed is honoured as already-converted, so upgrading does not re-OCR an
-existing archive. See ``MailboxStorage.existing_sidecar_for``.
+existing archive. See ``ArchiveStorage.existing_sidecar_for``.
 
 Extraction writes the **full** Markdown, however large. Splitting documents for
 a model's context window is the analysis stage's job (it owns
@@ -33,7 +33,7 @@ from email_to_disk.settings import PipelineSettings, build_overrides
 from email_to_disk.storage import (
     ConversionHistory,
     ConversionRecord,
-    MailboxStorage,
+    ArchiveStorage,
     atomic_write_text,
     is_broken_symlink,
 )
@@ -56,7 +56,7 @@ def convert_file(
     caught here and recorded as a failure so the batch continues.
     """
     registry = registry or default_registry()
-    sidecar_path = MailboxStorage.sidecar_path_for(path)
+    sidecar_path = ArchiveStorage.sidecar_path_for(path)
     extractor = registry.for_path(path)
 
     if is_broken_symlink(path):
@@ -86,7 +86,7 @@ def convert_file(
         result = extractor.extract(path, settings)
         return "skipped", sidecar_path, result
 
-    existing = MailboxStorage.existing_sidecar_for(path)
+    existing = ArchiveStorage.existing_sidecar_for(path)
     if existing is not None and not overwrite:
         if existing != sidecar_path:
             emit(f" Keeping legacy sidecar: {path.name} -> {existing.name}")
@@ -175,7 +175,7 @@ def run_extraction(
     verbose = settings.verbose
     retry_failed_only = settings.retry_failed
 
-    storage = MailboxStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir)
 
     known_suffixes = registry.suffixes()
     only_suffixes = _normalise_only(only)
@@ -230,7 +230,7 @@ def run_extraction(
             return "skipped", existing, ExtractionResult.skipped(name, "Sidecar already exists")
         return (
             "failed",
-            MailboxStorage.sidecar_path_for(path),
+            ArchiveStorage.sidecar_path_for(path),
             ExtractionResult.failure(name, "No valid Markdown sidecar found"),
         )
 
@@ -249,7 +249,7 @@ def run_extraction(
         state = control.wait_while_paused(settings.output_dir)
         if state.is_stopping:
             stopped_early = True
-            return ("skipped", MailboxStorage.sidecar_path_for(path), None)
+            return ("skipped", ArchiveStorage.sidecar_path_for(path), None)
         return process(path)
 
     if workers > 1:
@@ -348,7 +348,7 @@ def _write_manifests(by_directory: dict[Path, dict[str, SidecarRecord]]) -> None
 
 def print_stats_summary(
         history: ConversionHistory,
-        storage: MailboxStorage | None = None,
+        storage: ArchiveStorage | None = None,
         verbose: bool = False,
 ):
     print("\n" + "=" * 45)

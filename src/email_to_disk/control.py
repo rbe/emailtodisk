@@ -31,7 +31,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-#: Hidden, so ``list_email_dirs`` and every other scan skip it.
+#: Hidden, so ``list_unit_dirs`` and every other scan skip it.
 CONTROL_FILENAME = ".run-control.json"
 
 RUNNING = "running"

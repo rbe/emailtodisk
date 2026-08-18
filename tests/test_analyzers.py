@@ -35,7 +35,7 @@ from email_to_disk.analysis.schema import (
     validate_against_schema,
 )
 from email_to_disk.analysis.verify import verify_analysis
-from email_to_disk.storage import MailboxStorage, is_generated_markdown
+from email_to_disk.storage import UNIT_METADATA_FILENAME, ArchiveStorage, is_generated_markdown
 from tests.fixtures import MailboxSpec, build_mailbox, make_large_document_text
 
 MARKER_RE = re.compile(r"MARKER-\d{4}")
@@ -132,10 +132,10 @@ def large_document_context(mailbox_root: Path):
     """The fixture's 100k+ character document, with its extractor sidecar written."""
     pdfs = list(mailbox_root.rglob("Grosses_Dokument.pdf"))
     assert len(pdfs) == 1
-    email_dir = pdfs[0].parent
+    unit_dir = pdfs[0].parent
     text = make_large_document_text(MailboxSpec().seed, num_markers=160)
-    (email_dir / "Grosses_Dokument.pdf.md").write_text(text, encoding="utf-8")
-    ctx = MailboxStorage(mailbox_root).load_email_context(email_dir)
+    (unit_dir / "Grosses_Dokument.pdf.md").write_text(text, encoding="utf-8")
+    ctx = ArchiveStorage(mailbox_root).load_unit(unit_dir)
     assert ctx is not None
     return ctx, text
 
@@ -527,8 +527,8 @@ def test_prose_prompt_no_longer_truncates_attachments_at_4000_characters(
 
 def test_build_analysis_prompt_keeps_the_original_section_headers(tmp_path: Path):
     root = small_mailbox(tmp_path)
-    email_dir = next(p for p in MailboxStorage(root).list_email_dirs())
-    ctx = MailboxStorage(root).load_email_context(email_dir)
+    unit_dir = next(p for p in ArchiveStorage(root).list_unit_dirs())
+    ctx = ArchiveStorage(root).load_unit(unit_dir)
 
     prompt = build_analysis_prompt(ctx)
     for header in (
@@ -546,22 +546,22 @@ def test_build_analysis_prompt_keeps_the_original_section_headers(tmp_path: Path
 
 
 def make_email_dir(root: Path, folder: str) -> Path:
-    email_dir = root / "2024-01" / folder
-    email_dir.mkdir(parents=True)
-    (email_dir / "message_body.txt").write_text("Hallo Ralf,\n\nkurze Nachricht.", encoding="utf-8")
-    return email_dir
+    unit_dir = root / "2024-01" / folder
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "message_body.txt").write_text("Hallo Ralf,\n\nkurze Nachricht.", encoding="utf-8")
+    return unit_dir
 
 
-def test_load_email_context_prefers_export_metadata_over_the_folder_name(tmp_path: Path):
+def test_load_unit_prefers_export_metadata_over_the_folder_name(tmp_path: Path):
     root = tmp_path / "mailbox"
-    email_dir = make_email_dir(root, "2024-01-15_0930_Re_Rechnung_Nr_4711_1001")
-    (email_dir / "export_metadata.json").write_text(
+    unit_dir = make_email_dir(root, "2024-01-15_0930_Re_Rechnung_Nr_4711_1001")
+    (unit_dir / UNIT_METADATA_FILENAME).write_text(
         '{"uid": 4711, "subject": "Re: Rechnung_Nr_4711", '
         '"date": "2024-01-15T09:30:00+01:00"}',
         encoding="utf-8",
     )
 
-    ctx = MailboxStorage(root).load_email_context(email_dir)
+    ctx = ArchiveStorage(root).load_unit(unit_dir)
 
     # Splitting the folder name on "_" would have produced "Re Rechnung Nr 4711".
     assert ctx.subject == "Re: Rechnung_Nr_4711"
@@ -572,9 +572,9 @@ def test_load_email_context_prefers_export_metadata_over_the_folder_name(tmp_pat
 
 def test_folder_name_parsing_is_still_the_fallback_without_metadata(tmp_path: Path):
     root = tmp_path / "mailbox"
-    email_dir = make_email_dir(root, "2024-01-15_0930_Kurzer_Betreff_1001")
+    unit_dir = make_email_dir(root, "2024-01-15_0930_Kurzer_Betreff_1001")
 
-    ctx = MailboxStorage(root).load_email_context(email_dir)
+    ctx = ArchiveStorage(root).load_unit(unit_dir)
 
     assert ctx.subject == "Kurzer Betreff"
     assert ctx.uid == "1001"
@@ -583,33 +583,33 @@ def test_folder_name_parsing_is_still_the_fallback_without_metadata(tmp_path: Pa
 
 def test_unreadable_metadata_falls_back_instead_of_crashing(tmp_path: Path, capsys):
     root = tmp_path / "mailbox"
-    email_dir = make_email_dir(root, "2024-01-15_0930_Betreff_1001")
-    (email_dir / "export_metadata.json").write_text("{oops", encoding="utf-8")
+    unit_dir = make_email_dir(root, "2024-01-15_0930_Betreff_1001")
+    (unit_dir / UNIT_METADATA_FILENAME).write_text("{oops", encoding="utf-8")
 
-    ctx = MailboxStorage(root).load_email_context(email_dir)
+    ctx = ArchiveStorage(root).load_unit(unit_dir)
 
     assert ctx.subject == "Betreff"
-    assert "failed to parse export_metadata.json" in capsys.readouterr().out
+    assert f"failed to parse {UNIT_METADATA_FILENAME}" in capsys.readouterr().out
 
 
 def test_generated_files_are_never_read_back_as_input(tmp_path: Path):
     root = tmp_path / "mailbox"
-    email_dir = make_email_dir(root, "2024-01-15_0930_Betreff_1001")
+    unit_dir = make_email_dir(root, "2024-01-15_0930_Betreff_1001")
 
-    (email_dir / "report.pdf").write_bytes(b"%PDF-1.4")
-    (email_dir / "report.pdf.md").write_text("echter Anhangstext", encoding="utf-8")
+    (unit_dir / "report.pdf").write_bytes(b"%PDF-1.4")
+    (unit_dir / "report.pdf.md").write_text("echter Anhangstext", encoding="utf-8")
     # Everything below is pipeline output and must be invisible to analysis.
-    (email_dir / "report.md").write_text("veralteter Sidecar", encoding="utf-8")
-    (email_dir / "report.pdf_German.md").write_text("Uebersetzung", encoding="utf-8")
-    (email_dir / "email_summary.md").write_text("frueherer Bericht", encoding="utf-8")
-    (email_dir / "summary.md").write_text("noch aelterer Bericht", encoding="utf-8")
-    (email_dir / "summary_2024.md").write_text("legacy", encoding="utf-8")
-    (email_dir / "MASTER_TIMELINE.md").write_text("timeline", encoding="utf-8")
-    (email_dir / "analysis.json").write_text("{}", encoding="utf-8")
+    (unit_dir / "report.md").write_text("veralteter Sidecar", encoding="utf-8")
+    (unit_dir / "report.pdf_German.md").write_text("Uebersetzung", encoding="utf-8")
+    (unit_dir / "email_summary.md").write_text("frueherer Bericht", encoding="utf-8")
+    (unit_dir / "summary.md").write_text("noch aelterer Bericht", encoding="utf-8")
+    (unit_dir / "summary_2024.md").write_text("legacy", encoding="utf-8")
+    (unit_dir / "MASTER_TIMELINE.md").write_text("timeline", encoding="utf-8")
+    (unit_dir / "analysis.json").write_text("{}", encoding="utf-8")
 
-    ctx = MailboxStorage(root).load_email_context(email_dir)
+    ctx = ArchiveStorage(root).load_unit(unit_dir)
 
-    assert set(ctx.attachment_texts) == {"report.pdf.md"}
+    assert set(ctx.documents) == {"report.pdf.md"}
     assert set(ctx.source_documents()) == {"message_body.txt", "report.pdf.md"}
 
 
@@ -617,17 +617,17 @@ def test_a_translation_is_excluded_by_configured_language_even_without_its_sourc
     tmp_path: Path,
 ):
     root = tmp_path / "mailbox"
-    email_dir = make_email_dir(root, "2024-01-15_0930_Betreff_1001")
-    (email_dir / "notizen.txt.md").write_text("Original", encoding="utf-8")
-    (email_dir / "verwaist_German.md").write_text("Uebersetzung ohne Quelle", encoding="utf-8")
+    unit_dir = make_email_dir(root, "2024-01-15_0930_Betreff_1001")
+    (unit_dir / "notizen.txt.md").write_text("Original", encoding="utf-8")
+    (unit_dir / "verwaist_German.md").write_text("Uebersetzung ohne Quelle", encoding="utf-8")
 
-    storage = MailboxStorage(root)
-    without = storage.load_email_context(email_dir)
-    with_language = storage.load_email_context(email_dir, translation_languages=("German",))
+    storage = ArchiveStorage(root)
+    without = storage.load_unit(unit_dir)
+    with_language = storage.load_unit(unit_dir, translation_languages=("German",))
 
-    assert "verwaist_German.md" in without.attachment_texts
-    assert "verwaist_German.md" not in with_language.attachment_texts
-    assert "notizen.txt.md" in with_language.attachment_texts
+    assert "verwaist_German.md" in without.documents
+    assert "verwaist_German.md" not in with_language.documents
+    assert "notizen.txt.md" in with_language.documents
 
 
 def test_is_generated_markdown_prefers_the_new_sidecar_name_over_the_legacy_one():
@@ -670,13 +670,13 @@ def test_master_timeline_is_written_once_after_the_loop(
 ):
     root = build_mailbox(tmp_path / "mailbox", MailboxSpec(groups=frozenset({"thread"})))
     writes = []
-    original = MailboxStorage.write_master_timeline
+    original = ArchiveStorage.write_master_timeline
 
     def counting_write(self, content):
         writes.append(content)
         return original(self, content)
 
-    monkeypatch.setattr(MailboxStorage, "write_master_timeline", counting_write)
+    monkeypatch.setattr(ArchiveStorage, "write_master_timeline", counting_write)
     patch_provider(monkeypatch, FakeProvider(text=PROSE_OUTPUT))
 
     process_mailbox_timeline(settings_for(root, **{"analysis.strategy": "prose"}))
@@ -726,8 +726,8 @@ def test_an_unreadable_analysis_is_never_overwritten(
     provider = FakeProvider(text=PROSE_OUTPUT)
     patch_provider(monkeypatch, provider)
 
-    email_dir = next(d for d in MailboxStorage(root).list_email_dirs())
-    target = email_dir / "analysis.json"
+    unit_dir = next(d for d in ArchiveStorage(root).list_unit_dirs())
+    target = unit_dir / "analysis.json"
     target.write_text(contents, encoding="utf-8")
 
     process_mailbox_timeline(
@@ -827,8 +827,8 @@ def test_verification_drop_rate_is_reported_per_email(
 
     # Schema 2 keeps the hallucinated record on disk, flagged, so it can be
     # inspected later without paying for inference a second time.
-    email_dir = next(root.rglob("analysis.json")).parent
-    stored = store.load(email_dir)
+    unit_dir = next(root.rglob("analysis.json")).parent
+    stored = store.load(unit_dir)
     assert len(stored.events) == 1
     assert stored.events[0].verified is False
     assert stored.events[0].verification_reason == "quote"
@@ -836,7 +836,7 @@ def test_verification_drop_rate_is_reported_per_email(
     assert stored.verification.unverified == 1
 
     # ...but it stays out of the rendered summary by default.
-    assert "Frei erfunden" not in (email_dir / "email_summary.md").read_text()
+    assert "Frei erfunden" not in (unit_dir / "email_summary.md").read_text()
 
 
 def test_kept_unverified_records_are_stored_flagged(

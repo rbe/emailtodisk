@@ -10,7 +10,7 @@ Design notes
 - Nothing here touches the network, IMAP, or Ollama - every byte is
   assembled locally from literals and from ``tests.fixtures.documents``.
 - ``build_mailbox`` deliberately reuses the real
-  ``MailboxStorage.create_email_dir`` and
+  ``ArchiveStorage.create_unit_dir`` and
   ``mail_exporter.extract_body_and_attachments`` to write the tree, rather
   than re-implementing folder-naming or body/attachment-extraction rules
   here. That keeps this fixture in sync with the code under test as it
@@ -50,7 +50,7 @@ from typing import Callable, Mapping, Sequence
 
 from email_to_disk.email_tools import EmailTools
 from email_to_disk.mail_exporter import extract_body_and_attachments
-from email_to_disk.storage import MailboxStorage
+from email_to_disk.storage import ArchiveStorage
 
 from tests.fixtures.documents import (
     make_corrupt_pdf,
@@ -444,7 +444,7 @@ def _b_docx_pdf_name_collision(seed: int) -> _BuilderResult:
             _dt(2024, 1, 23, 11, 0),
             raw,
             "report.pdf + report.docx: same stem, different extension "
-            "(historically collided under MailboxStorage.get_md_path_for_pdf; "
+            "(historically collided under ArchiveStorage.get_md_path_for_pdf; "
             "see tests/test_fixtures.py)",
         )
     ]
@@ -906,7 +906,7 @@ def eml_bytes(spec: MailboxSpec | None = None) -> list[bytes]:
 def build_mailbox(root: Path, spec: MailboxSpec | None = None) -> Path:
     """Write an exported-mailbox tree as ``mail_exporter`` would have produced it.
 
-    Reuses ``MailboxStorage.create_email_dir`` for folder naming and
+    Reuses ``ArchiveStorage.create_unit_dir`` for folder naming and
     ``mail_exporter.extract_body_and_attachments`` for
     ``message_body.txt``/``message_body.html``/attachment writing - see the
     module docstring for why folder *placement* dates are pinned rather
@@ -916,15 +916,15 @@ def build_mailbox(root: Path, spec: MailboxSpec | None = None) -> Path:
     ``groups``) into two different roots produces byte-identical trees.
     """
     root = Path(root)
-    storage = MailboxStorage(root)
+    storage = ArchiveStorage(root)
 
     for message in build_messages(spec):
         msg = message_from_bytes(message.raw)
         subject = EmailTools.decode_header_str(msg.get("Subject"))
-        email_dir = storage.create_email_dir(
+        unit_dir = storage.create_unit_dir(
             message.placement_date, subject, message.msg_id_str
         )
-        (email_dir / "email.eml").write_bytes(message.raw)
-        extract_body_and_attachments(msg, email_dir)
+        (unit_dir / "email.eml").write_bytes(message.raw)
+        extract_body_and_attachments(msg, unit_dir)
 
     return root

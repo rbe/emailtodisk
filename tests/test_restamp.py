@@ -36,9 +36,9 @@ restamp_script = _load_script()
 
 
 def _analysis_file(root: Path, name: str, prompt_hash: str, **extra) -> Path:
-    """A minimal analysis.json in a folder list_email_dirs will return."""
-    email_dir = root / f"2026-01-01_{name}"
-    email_dir.mkdir(parents=True, exist_ok=True)
+    """A minimal analysis.json in a folder list_unit_dirs will return."""
+    unit_dir = root / f"2026-01-01_{name}"
+    unit_dir.mkdir(parents=True, exist_ok=True)
     record = {
         "schema_version": 5,
         "message_uid": name,
@@ -48,7 +48,7 @@ def _analysis_file(root: Path, name: str, prompt_hash: str, **extra) -> Path:
         "events": [],
         **extra,
     }
-    path = email_dir / "analysis.json"
+    path = unit_dir / "analysis.json"
     path.write_text(json.dumps(record, indent=2), encoding="utf-8")
     return path
 
@@ -133,14 +133,14 @@ def test_a_corrupt_record_is_reported_and_left_alone(tmp_path: Path, settings_fo
     root = tmp_path / "mailbox"
     root.mkdir()
     settings = settings_for(root)
-    email_dir = root / "2026-01-01_broken"
-    email_dir.mkdir()
-    (email_dir / "analysis.json").write_text("{not json", encoding="utf-8")
+    unit_dir = root / "2026-01-01_broken"
+    unit_dir.mkdir()
+    (unit_dir / "analysis.json").write_text("{not json", encoding="utf-8")
 
     report = restamp_script.restamp(settings, apply=True)
 
     assert len(report.unreadable) == 1
-    assert (email_dir / "analysis.json").read_text() == "{not json"
+    assert (unit_dir / "analysis.json").read_text() == "{not json"
 
 
 def test_a_json_array_is_not_a_record(tmp_path: Path, settings_for):
@@ -148,9 +148,9 @@ def test_a_json_array_is_not_a_record(tmp_path: Path, settings_for):
     root = tmp_path / "mailbox"
     root.mkdir()
     settings = settings_for(root)
-    email_dir = root / "2026-01-01_array"
-    email_dir.mkdir()
-    (email_dir / "analysis.json").write_text("[1, 2, 3]", encoding="utf-8")
+    unit_dir = root / "2026-01-01_array"
+    unit_dir.mkdir()
+    (unit_dir / "analysis.json").write_text("[1, 2, 3]", encoding="utf-8")
 
     report = restamp_script.restamp(settings, apply=True)
 
@@ -163,14 +163,14 @@ def test_a_restamped_analysis_is_no_longer_stale(mailbox):
     from email_to_disk.analysis.store import load
 
     root, settings, old = mailbox
-    email_dir = root / "2026-01-01_old_style"
+    unit_dir = root / "2026-01-01_old_style"
 
-    before = load(email_dir, upgrade_in_place=False)
+    before = load(unit_dir, upgrade_in_place=False)
     assert _prompt_changed_since_analysis(settings, before), "precondition: it was stale"
 
     restamp_script.restamp(settings, apply=True)
 
-    after = load(email_dir, upgrade_in_place=False)
+    after = load(unit_dir, upgrade_in_place=False)
     assert not _prompt_changed_since_analysis(settings, after)
 
 

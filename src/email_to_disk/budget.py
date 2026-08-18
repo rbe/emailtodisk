@@ -487,9 +487,9 @@ def _print_estimate(settings: PipelineSettings, throughput: Throughput, needed: 
     from the answer alone silently drops the larger half of the work whenever
     ``llm.enable_thinking`` is on.
     """
-    from email_to_disk.storage import MailboxStorage
+    from email_to_disk.storage import ArchiveStorage
 
-    count = len(MailboxStorage(settings.output_dir).list_email_dirs())
+    count = len(ArchiveStorage(settings.output_dir).list_unit_dirs())
     if not count:
         return
     rate = throughput.tokens_per_second

@@ -15,7 +15,7 @@ from email_to_disk.analysis.schema import EmailAnalysis
 if TYPE_CHECKING:
     from email_to_disk.llm import BaseLLMProvider
     from email_to_disk.settings import PipelineSettings
-    from email_to_disk.storage import EmailContext
+    from email_to_disk.storage import AnalysisUnit
 
 
 @runtime_checkable
@@ -26,7 +26,7 @@ class Analyzer(Protocol):
 
     def analyze(
         self,
-        ctx: "EmailContext",
+        ctx: "AnalysisUnit",
         llm: "BaseLLMProvider",
         settings: "PipelineSettings",
     ) -> EmailAnalysis:

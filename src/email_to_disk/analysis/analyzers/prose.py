@@ -30,7 +30,7 @@ from email_to_disk.llm import compute_chunk_budget, split_text
 if TYPE_CHECKING:
     from email_to_disk.llm import BaseLLMProvider
     from email_to_disk.settings import PipelineSettings
-    from email_to_disk.storage import EmailContext
+    from email_to_disk.storage import AnalysisUnit
 
 
 def get_system_prompt(target_language: str = "", *, prompt_dir: str | None = None) -> str:
@@ -48,7 +48,7 @@ def get_system_prompt(target_language: str = "", *, prompt_dir: str | None = Non
 
 
 def build_analysis_prompt(
-    ctx: "EmailContext",
+    ctx: "AnalysisUnit",
     budget_chars: int | None = None,
     prompt_dir: str | None = None,
 ) -> str:
@@ -59,15 +59,15 @@ def build_analysis_prompt(
     control flow, not prose.
     """
     attachments = ""
-    if ctx.attachment_texts:
+    if ctx.documents:
         attachments = "\n--- ATTACHED DOCUMENTS (MARKDOWN EXTRACTS) ---\n"
-        for filename, content in ctx.attachment_texts.items():
+        for filename, content in ctx.documents.items():
             attachments += f"\n[Attachment: {filename}]\n{_fit(content, budget_chars)}\n"
 
     return render_prompt(
         "prose_analysis",
         prompt_dir,
-        folder=ctx.folder_name,
+        folder=ctx.unit_name,
         timestamp=ctx.date_str,
         subject=ctx.subject,
         body=ctx.body_text if ctx.body_text else "[No Text Body]",
@@ -90,7 +90,7 @@ class ProseAnalyzer:
 
     def analyze(
         self,
-        ctx: "EmailContext",
+        ctx: "AnalysisUnit",
         llm: "BaseLLMProvider",
         settings: "PipelineSettings",
     ) -> EmailAnalysis:
@@ -113,18 +113,18 @@ class ProseAnalyzer:
             model=settings.llm.model,
             generated_at=utc_timestamp(),
             strategy=self.name,
-            folder=ctx.folder_name,
+            folder=ctx.unit_name,
         )
 
 
 def _attachment_budget_chars(
-    ctx: "EmailContext", settings: "PipelineSettings", system_prompt: str
+    ctx: "AnalysisUnit", settings: "PipelineSettings", system_prompt: str
 ) -> int | None:
     """Characters of attachment text this single call can afford, shared evenly.
 
     Returns None when everything fits, so the common case is untouched.
     """
-    if not ctx.attachment_texts:
+    if not ctx.documents:
         return None
     analysis = settings.analysis
     try:
@@ -137,4 +137,4 @@ def _attachment_budget_chars(
     except ValueError:
         return None
     budget_chars = int(budget_tokens * 4) - len(ctx.body_text or "")
-    return max(1000, budget_chars // len(ctx.attachment_texts))
+    return max(1000, budget_chars // len(ctx.documents))

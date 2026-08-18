@@ -42,7 +42,7 @@ from email_to_disk.settings import AnalysisSettings
 from email_to_disk.analysis.schema import EmailAnalysis, EventKind
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.provenance import read_manifest
-from email_to_disk.storage import BODY_FILENAME, MailboxStorage, is_generated_markdown
+from email_to_disk.storage import BODY_FILENAME, ArchiveStorage, is_generated_markdown
 
 # Buckets match the shape a real run showed: most messages perfect, a small
 # tail at 100%. Boundaries are inclusive on the upper edge so an exact 10%,
@@ -99,7 +99,7 @@ class ReportData:
     body_outcomes_recorded: int = 0
     body_outcomes_derived: int = 0
     # Folders that offer no text to the analysis stage at all: no body and no
-    # attachment sidecar. `load_email_context` returns None for these and every
+    # attachment sidecar. `load_unit` returns None for these and every
     # later stage passes over them without a word.
     messages_no_analysable_text: int = 0
 
@@ -157,7 +157,7 @@ def _source_kind(filename: str) -> str:
 _HTML_BODY_FILENAME = "message_body.html"
 
 
-def body_outcome_for(email_dir: Path, metadata: dict | None) -> tuple[BodyOutcome, bool]:
+def body_outcome_for(unit_dir: Path, metadata: dict | None) -> tuple[BodyOutcome, bool]:
     """What this folder's export recovered, and whether the export said so.
 
     Returns ``(outcome, recorded)``. A folder written since this feature carries
@@ -176,12 +176,12 @@ def body_outcome_for(email_dir: Path, metadata: dict | None) -> tuple[BodyOutcom
     if recorded is not None:
         return recorded, True
 
-    body_file = email_dir / BODY_FILENAME
+    body_file = unit_dir / BODY_FILENAME
     try:
         body_chars = body_file.stat().st_size if body_file.exists() else 0
     except OSError:
         body_chars = 0
-    has_html = bool(metadata.get("has_html_body")) or (email_dir / _HTML_BODY_FILENAME).exists()
+    has_html = bool(metadata.get("has_html_body")) or (unit_dir / _HTML_BODY_FILENAME).exists()
     attachments = metadata.get("attachments")
     return (
         classify_body(
@@ -194,22 +194,22 @@ def body_outcome_for(email_dir: Path, metadata: dict | None) -> tuple[BodyOutcom
     )
 
 
-def has_analysable_text(email_dir: Path, translation_languages: Iterable[str] = ()) -> bool:
-    """Whether any stage would find text here - the same test `load_email_context` makes.
+def has_analysable_text(unit_dir: Path, translation_languages: Iterable[str] = ()) -> bool:
+    """Whether any stage would find text here - the same test `load_unit` makes.
 
     Names only, no file contents: this runs over every folder in the mailbox and
     the answer is "is there an input file", which the directory listing already
-    knows. `load_email_context` reads those files because it needs their text;
+    knows. `load_unit` reads those files because it needs their text;
     this only needs to know they exist.
     """
-    body = email_dir / BODY_FILENAME
+    body = unit_dir / BODY_FILENAME
     try:
         if body.is_file() and body.stat().st_size > 0:
             return True
-        names = [p.name for p in email_dir.iterdir()]
+        names = [p.name for p in unit_dir.iterdir()]
     except OSError:
         return False
-    recorded = read_manifest(email_dir)
+    recorded = read_manifest(unit_dir)
     return any(
         name.lower().endswith(".md")
         and not is_generated_markdown(name, names, translation_languages, recorded)
@@ -218,7 +218,7 @@ def has_analysable_text(email_dir: Path, translation_languages: Iterable[str] = 
 
 
 def build_report(
-    email_dirs: list[Path],
+    unit_dirs: list[Path],
     *,
     near_miss_threshold: float = AnalysisSettings().near_miss_threshold,
     translation_languages: Iterable[str] = (),
@@ -231,29 +231,29 @@ def build_report(
     both look like "no analysis" to ``load_all``, but they are different
     findings and want different lines in the report.
     """
-    data = ReportData(messages_found=len(email_dirs))
+    data = ReportData(messages_found=len(unit_dirs))
 
-    for email_dir in email_dirs:
-        metadata = MailboxStorage.load_export_metadata(email_dir)
-        outcome, recorded = body_outcome_for(email_dir, metadata)
+    for unit_dir in unit_dirs:
+        metadata = ArchiveStorage.load_unit_metadata(unit_dir)
+        outcome, recorded = body_outcome_for(unit_dir, metadata)
         data.body_outcomes[outcome.value] += 1
         if recorded:
             data.body_outcomes_recorded += 1
         else:
             data.body_outcomes_derived += 1
-        if not has_analysable_text(email_dir, translation_languages):
+        if not has_analysable_text(unit_dir, translation_languages):
             data.messages_no_analysable_text += 1
 
-        path = store.analysis_path(email_dir)
+        path = store.analysis_path(unit_dir)
         if not path.exists():
             data.messages_no_analysis += 1
             continue
-        analysis = store.load_quietly(email_dir)
+        analysis = store.load_quietly(unit_dir)
         if analysis is None:
             data.messages_unreadable += 1
             continue
         data.messages_with_analysis += 1
-        _fold_analysis(data, analysis, near_miss_threshold, _ocr_derived_sources(email_dir))
+        _fold_analysis(data, analysis, near_miss_threshold, _ocr_derived_sources(unit_dir))
 
     return data
 
@@ -265,7 +265,7 @@ def build_report(
 _OCR_MARKER = re.compile(r"<!--\s*Page\s+\d+\s+\(OCR\)\s*-->")
 
 
-def _ocr_derived_sources(email_dir: Path) -> set[str]:
+def _ocr_derived_sources(unit_dir: Path) -> set[str]:
     """Names of this folder's sidecars whose text came from OCR, not a text layer.
 
     The manifest is asked first, because it is the extractor's own answer
@@ -278,13 +278,13 @@ def _ocr_derived_sources(email_dir: Path) -> set[str]:
     is scanned exactly as it always was.
     """
     ocr: set[str] = set()
-    recorded = read_manifest(email_dir)
+    recorded = read_manifest(unit_dir)
     for name, record in recorded.items():
         if record.used_ocr:
             ocr.add(name)
 
     try:
-        entries = list(email_dir.iterdir())
+        entries = list(unit_dir.iterdir())
     except OSError:
         return ocr
     for path in entries:
@@ -637,17 +637,17 @@ def run_report(settings: PipelineSettings, args: argparse.Namespace | None = Non
     """``email-pipeline report``. Reads stored analyses, no LLM calls, writes nothing.
 
     ``--dir`` already scopes this to any subdirectory of the mailbox - e.g. one
-    month folder - since ``MailboxStorage`` walks whatever directory it is
+    month folder - since ``ArchiveStorage`` walks whatever directory it is
     given; no separate scoping flag is needed.
     """
-    storage = MailboxStorage(settings.output_dir)
-    email_dirs = storage.list_email_dirs()
+    storage = ArchiveStorage(settings.output_dir)
+    unit_dirs = storage.list_unit_dirs()
     data = build_report(
-        email_dirs,
+        unit_dirs,
         near_miss_threshold=settings.analysis.near_miss_threshold,
         # So a translation sidecar is not mistaken for an analysable input when
         # its source sidecar has since been deleted - the same allowance
-        # `load_email_context` makes, with the same setting behind it.
+        # `load_unit` makes, with the same setting behind it.
         translation_languages=(settings.translation.target_language,),
     )
 

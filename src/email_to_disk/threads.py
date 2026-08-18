@@ -35,7 +35,7 @@ from pathlib import Path
 
 from email_to_disk.email_tools import EmailTools
 from email_to_disk.mail_exporter import MESSAGE_POLICY, extract_threading_headers
-from email_to_disk.storage import MailboxStorage
+from email_to_disk.storage import ArchiveStorage
 
 # Why a message has the parent it has. Recorded rather than derived so the
 # reconstruction can be audited: "which edges came from a truncated References
@@ -171,7 +171,7 @@ def _read_threading_from_metadata(metadata: dict | None) -> tuple[str, tuple, tu
     return message_id, in_reply_to, references
 
 
-def load_thread_messages(storage: MailboxStorage) -> list[ThreadMessage]:
+def load_thread_messages(storage: ArchiveStorage) -> list[ThreadMessage]:
     """Every exported message, with whatever threading data it has.
 
     ``export_metadata.json`` is authoritative where it exists; the stored
@@ -186,15 +186,15 @@ def load_thread_messages(storage: MailboxStorage) -> list[ThreadMessage]:
     job.
     """
     messages = []
-    for email_dir in storage.list_email_dirs():
-        metadata = storage.load_export_metadata(email_dir)
+    for unit_dir in storage.list_unit_dirs():
+        metadata = storage.load_unit_metadata(unit_dir)
         message_id, in_reply_to, references = _read_threading_from_metadata(metadata)
         subject = str((metadata or {}).get("subject") or "")
         sent_at = str((metadata or {}).get("date") or "")
 
         # One parse, and only when something is actually missing.
         needs_headers = not (message_id or in_reply_to or references) or not subject or not sent_at
-        msg = _parse_headers(email_dir / "email.eml") if needs_headers else None
+        msg = _parse_headers(unit_dir / "email.eml") if needs_headers else None
         sender = ""
         if msg is not None:
             if not (message_id or in_reply_to or references):
@@ -211,7 +211,7 @@ def load_thread_messages(storage: MailboxStorage) -> list[ThreadMessage]:
 
         messages.append(
             ThreadMessage(
-                key=storage.relative_dir(email_dir),
+                key=storage.relative_dir(unit_dir),
                 message_id=message_id,
                 in_reply_to=tuple(in_reply_to),
                 references=tuple(references),

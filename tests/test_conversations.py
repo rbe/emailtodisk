@@ -29,7 +29,7 @@ from email_to_disk.analysis.schema import (
     SourceRef,
     VerificationGrade,
 )
-from email_to_disk.storage import MailboxStorage
+from email_to_disk.storage import ArchiveStorage
 from email_to_disk.threads import build_thread_graph, load_thread_messages
 
 EML = (
@@ -77,15 +77,15 @@ def write_message(
     events: tuple[Event, ...] = (),
     subject: str = "Betreff",
 ) -> Path:
-    email_dir = root / "2024-01" / folder
-    email_dir.mkdir(parents=True, exist_ok=True)
+    unit_dir = root / "2024-01" / folder
+    unit_dir.mkdir(parents=True, exist_ok=True)
     extra = f"In-Reply-To: <{in_reply_to}>\r\n" if in_reply_to else ""
-    (email_dir / "email.eml").write_text(
+    (unit_dir / "email.eml").write_text(
         EML.format(subject=subject, message_id=message_id, extra=extra), encoding="utf-8"
     )
-    (email_dir / "message_body.txt").write_text("Frist zur Rueckmeldung", encoding="utf-8")
+    (unit_dir / "message_body.txt").write_text("Frist zur Rueckmeldung", encoding="utf-8")
     store.save(
-        email_dir,
+        unit_dir,
         EmailAnalysis(
             schema_version=SCHEMA_VERSION,
             message_uid="1",
@@ -102,11 +102,11 @@ def write_message(
             folder=folder,
         ),
     )
-    return email_dir
+    return unit_dir
 
 
 def graph_and_conversations(root: Path):
-    storage = MailboxStorage(root)
+    storage = ArchiveStorage(root)
     graph = build_thread_graph(load_thread_messages(storage))
     return graph, build_conversations(graph, storage)
 

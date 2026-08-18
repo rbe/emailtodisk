@@ -15,7 +15,7 @@ from email_to_disk.settings import (
     build_overrides,
     default_config_document,
 )
-from email_to_disk.storage import MailboxStorage, atomic_write_text
+from email_to_disk.storage import ArchiveStorage, atomic_write_text
 from email_to_disk.analysis.conversations import (
     build_conversations,
     format_absence,
@@ -115,7 +115,7 @@ def run_threads(settings: PipelineSettings, args: argparse.Namespace | None = No
     ``email.eml``, so an archive exported before those headers were captured is
     covered by the same local scan - no re-export, no network.
     """
-    storage = MailboxStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir)
     graph = build_thread_graph(load_thread_messages(storage))
 
     # Absence needs the extracted facts as well as the headers, so it is opt-in:
@@ -181,7 +181,7 @@ def run_config(settings: PipelineSettings, args: argparse.Namespace | None = Non
 
 
 def run_stats(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
-    storage = MailboxStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir)
     history = storage.load_history()
     print_stats_summary(history, storage=storage, verbose=settings.verbose)
 

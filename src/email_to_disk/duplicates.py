@@ -14,7 +14,7 @@ Two refusals shape this, both about not trusting a header alone:
   the pair is reported and left exactly where it is - that disagreement is the
   interesting finding, not an obstacle to clearing it.
 - **Nothing is deleted, ever.** Redundant folders are moved into the hidden
-  ``.superseded-`` area that ``supersede_exported_dirs`` already uses for the
+  ``.superseded-`` area that ``supersede_unit_dirs`` already uses for the
   UIDVALIDITY case. Later stages skip hidden directories, so the copy leaves
   the pipeline while staying on disk for the user.
 
@@ -34,7 +34,7 @@ from pathlib import Path
 
 from email_to_disk.mail_exporter import collect_body, html_to_text
 from email_to_disk.settings import PipelineSettings
-from email_to_disk.storage import BODY_FILENAME, MailboxStorage
+from email_to_disk.storage import BODY_FILENAME, ArchiveStorage
 
 _TRAILING_UID = re.compile(r"_(\d+)$")
 
@@ -70,7 +70,7 @@ def _uid_of(relative: str) -> int:
 
 
 def _message_id(folder: Path) -> str:
-    metadata = folder / "export_metadata.json"
+    metadata = ArchiveStorage.unit_metadata_path(folder)
     if metadata.is_file():
         try:
             stored = json.loads(metadata.read_text(encoding="utf-8")).get("message_id")
@@ -119,16 +119,16 @@ def _body_digest(folder: Path) -> str:
 
 def scan(settings: PipelineSettings) -> tuple[list[DuplicateGroup], int, int]:
     """``(groups, scanned, without_message_id)``. Reads only; writes nothing."""
-    storage = MailboxStorage(settings.output_dir)
-    # Resolved on both sides: list_email_dirs returns absolute paths while
+    storage = ArchiveStorage(settings.output_dir)
+    # Resolved on both sides: list_unit_dirs returns absolute paths while
     # output_dir is whatever the user typed, so relative_to on the raw pair
     # raises for any relative --dir. The relative form is what
-    # supersede_exported_dirs joins back onto base_path.
+    # supersede_unit_dirs joins back onto base_path.
     root = Path(settings.output_dir).resolve()
     by_id: dict[str, list[Export]] = defaultdict(list)
     scanned = without_id = 0
 
-    for folder in storage.list_email_dirs():
+    for folder in storage.list_unit_dirs():
         if not (folder / "email.eml").is_file():
             continue
         scanned += 1
@@ -210,8 +210,8 @@ def dedupe_mailbox(settings: PipelineSettings, apply: bool = False) -> int:
         print("\nNothing to move.")
         return 0
 
-    storage = MailboxStorage(settings.output_dir)
-    storage.supersede_exported_dirs(
+    storage = ArchiveStorage(settings.output_dir)
+    storage.supersede_unit_dirs(
         [extra.relative for group in actionable for extra in group.redundant],
         label="duplicate-message-ids",
     )

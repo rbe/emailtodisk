@@ -49,7 +49,7 @@ from email_to_disk.analysis.analyzers.structured import system_prompt_for  # noq
 from email_to_disk.analysis.prompts import extraction_schema_id, prompt_id  # noqa: E402
 from email_to_disk.analysis.store import ANALYSIS_FILENAME  # noqa: E402
 from email_to_disk.settings import PipelineSettings  # noqa: E402
-from email_to_disk.storage import MailboxStorage, atomic_write_text  # noqa: E402
+from email_to_disk.storage import ArchiveStorage, atomic_write_text  # noqa: E402
 
 #: Analyses older than this carry no prompt_hash at all (see feature 21).
 FIRST_SCHEMA_WITH_PROMPT_HASH = 5
@@ -93,10 +93,10 @@ def restamp(settings: PipelineSettings, apply: bool = False) -> Report:
     new = prompt_id(prompt)
 
     report = Report(restamped=[], already_current=0, other_prompt=[], no_hash=0, unreadable=[])
-    storage = MailboxStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir)
 
-    for email_dir in storage.list_email_dirs():
-        path = email_dir / ANALYSIS_FILENAME
+    for unit_dir in storage.list_unit_dirs():
+        path = unit_dir / ANALYSIS_FILENAME
         if not path.is_file():
             continue
         try:
