@@ -244,6 +244,12 @@ class LLMSettings:
 @dataclass(frozen=True)
 class ExtractionSettings:
     ocr_lang: str = "deu+eng"
+    #: Detect a page scanned sideways and turn it before reading. The rotation
+    #: is only accepted when the OCR measurably improves (see
+    #: ``extractors/orientation.py``), so this costs one extra detection pass
+    #: per OCR'd page and cannot make a legible page worse. Off is for when
+    #: that pass is not worth its time on a large archive of upright scans.
+    ocr_auto_rotate: bool = True
     # Attachments converted concurrently. This helps on OCR and *hurts*
     # otherwise, which is why the default is 1 rather than something clever.
     # Measured on this machine, same corpus each time:
@@ -390,6 +396,7 @@ def _default_layer() -> dict[str, Any]:
         "llm.seed": 0,
         "llm.num_predict": 4096,
         "extraction.ocr_lang": "deu+eng",
+        "extraction.ocr_auto_rotate": True,
         "extraction.workers": 1,
         "translation.source_language": "English",
         "translation.target_language": "German",
@@ -513,6 +520,8 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
         layer["llm.num_predict"] = llm_section["num_predict"]
     if "ocr_lang" in extraction_section:
         layer["extraction.ocr_lang"] = extraction_section["ocr_lang"]
+    if "ocr_auto_rotate" in extraction_section:
+        layer["extraction.ocr_auto_rotate"] = bool(extraction_section["ocr_auto_rotate"])
     if "workers" in extraction_section:
         layer["extraction.workers"] = extraction_section["workers"]
     if "source_language" in translation_section:
@@ -678,6 +687,7 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
         ),
         extraction=ExtractionSettings(
             ocr_lang=layer["extraction.ocr_lang"],
+            ocr_auto_rotate=bool(layer["extraction.ocr_auto_rotate"]),
             workers=parse_worker_count(layer["extraction.workers"], name="extraction.workers"),
         ),
         translation=TranslationSettings(

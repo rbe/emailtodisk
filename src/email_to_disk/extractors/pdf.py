@@ -21,10 +21,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from email_to_disk.extractors.orientation import page_marker, read_page
 from email_to_disk.extractors.base import Extractor, ExtractionResult, emit
 from email_to_disk.extractors.engine import markitdown_engine
 from pdf2image import convert_from_path, pdfinfo_from_path
-import pytesseract
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from email_to_disk.settings import PipelineSettings
@@ -132,7 +132,9 @@ def _page_count(pdf_path: Path) -> int:
     return int(pdfinfo_from_path(str(pdf_path))["Pages"])
 
 
-def _ocr_pdf_pages(pdf_path: Path, lang: str = "deu+eng") -> tuple[list[str], int]:
+def _ocr_pdf_pages(
+    pdf_path: Path, lang: str = "deu+eng", auto_rotate: bool = True
+) -> tuple[list[str], int]:
     """OCR every page, returning the non-empty page texts and the total page count.
 
     One page is rasterised at a time. The previous form asked
@@ -148,11 +150,11 @@ def _ocr_pdf_pages(pdf_path: Path, lang: str = "deu+eng") -> tuple[list[str], in
         # No page count means no bounded loop; fall back to the whole-document
         # form rather than losing the OCR entirely.
         images = convert_from_path(str(pdf_path))
-        pages = [
-            f"<!-- Page {idx} (OCR) -->\n{text.strip()}"
-            for idx, img in enumerate(images, 1)
-            if (text := pytesseract.image_to_string(img, lang=lang)).strip()
-        ]
+        pages = []
+        for idx, img in enumerate(images, 1):
+            text, rotation = read_page(img, lang, auto_rotate=auto_rotate)
+            if text.strip():
+                pages.append(f"{page_marker(idx, rotation)}\n{text.strip()}")
         return pages, len(images)
 
     extracted_pages: list[str] = []
@@ -160,17 +162,17 @@ def _ocr_pdf_pages(pdf_path: Path, lang: str = "deu+eng") -> tuple[list[str], in
         images = convert_from_path(str(pdf_path), first_page=idx, last_page=idx)
         if not images:
             continue
-        text = pytesseract.image_to_string(images[0], lang=lang)
+        text, rotation = read_page(images[0], lang, auto_rotate=auto_rotate)
         images[0].close()
         if text.strip():
-            extracted_pages.append(f"<!-- Page {idx} (OCR) -->\n{text.strip()}")
+            extracted_pages.append(f"{page_marker(idx, rotation)}\n{text.strip()}")
 
     return extracted_pages, total
 
 
-def ocr_pdf_to_text(pdf_path: Path, lang: str = "deu+eng") -> str:
+def ocr_pdf_to_text(pdf_path: Path, lang: str = "deu+eng", auto_rotate: bool = True) -> str:
     """Fallback OCR engine: converts PDF pages to images and extracts text via Tesseract."""
-    pages, _ = _ocr_pdf_pages(pdf_path, lang=lang)
+    pages, _ = _ocr_pdf_pages(pdf_path, lang=lang, auto_rotate=auto_rotate)
     return "\n\n".join(pages)
 
 
@@ -197,7 +199,9 @@ class PdfExtractor(Extractor):
         # Attempt 2: OCR Fallback for scanned/image PDFs
         try:
             emit(f" 🔍 Running OCR on scanned PDF: {path.name}...")
-            pages, page_count = _ocr_pdf_pages(path, lang=ocr_lang)
+            pages, page_count = _ocr_pdf_pages(
+                path, lang=ocr_lang, auto_rotate=settings.extraction.ocr_auto_rotate
+            )
             ocr_text = "\n\n".join(pages)
 
             if ocr_text.strip():

@@ -33,6 +33,7 @@ from email_to_disk.storage import (
 )
 from email_to_disk.extractors import driver as driver_mod
 from email_to_disk.extractors import image as image_mod
+from email_to_disk.extractors import orientation as orientation_mod
 from email_to_disk.extractors import pdf as pdf_mod
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.storage import ArchiveStorage
@@ -72,12 +73,22 @@ class _FakePage:
 
 
 class FakeTesseract:
-    """Stand-in for the ``pytesseract`` module. Never shells out to anything."""
+    """Stand-in for the ``pytesseract`` module. Never shells out to anything.
+
+    Reports every page as upright and legible by default, which is what keeps
+    the existing extractor tests about extraction rather than about orientation
+    - see ``rotate_by`` to make it claim otherwise.
+    """
 
     def __init__(self, page_texts: list[str] | str):
         self.page_texts = [page_texts] if isinstance(page_texts, str) else list(page_texts)
         self.languages: list[str | None] = []
         self.call_count = 0
+        #: Angle image_to_osd proposes; 0 means "upright", which is the default.
+        self.rotate_by = 0
+        #: Mean word confidence image_to_data reports. Above
+        #: orientation.UPRIGHT_CONFIDENCE by default, so nothing is turned.
+        self.word_confidence = 95
 
     def image_to_string(self, image, lang=None):
         self.languages.append(lang)
@@ -86,6 +97,12 @@ class FakeTesseract:
         if index >= len(self.page_texts):
             return ""
         return self.page_texts[index]
+
+    def image_to_osd(self, image, output_type=None):
+        return {"rotate": self.rotate_by, "orientation_conf": 10.0}
+
+    def image_to_data(self, image, lang=None, output_type=None):
+        return {"text": ["wort"], "conf": [self.word_confidence]}
 
 
 @pytest.fixture
@@ -119,7 +136,9 @@ def mock_pdf_ocr(monkeypatch):
             monkeypatch.setattr(pdf_mod, "convert_from_path", rasterise)
             monkeypatch.setattr(pdf_mod, "pdfinfo_from_path", lambda _path: {"Pages": n})
 
-        monkeypatch.setattr(pdf_mod, "pytesseract", fake)
+        # Both extractors reach Tesseract through orientation.read_page now,
+        # so that is the one place a fake has to stand in.
+        monkeypatch.setattr(orientation_mod, "pytesseract", fake)
         return fake
 
     return install
@@ -129,7 +148,7 @@ def mock_pdf_ocr(monkeypatch):
 def mock_image_ocr(monkeypatch):
     def install(text: str) -> FakeTesseract:
         fake = FakeTesseract(text)
-        monkeypatch.setattr(image_mod, "pytesseract", fake)
+        monkeypatch.setattr(orientation_mod, "pytesseract", fake)
         return fake
 
     return install

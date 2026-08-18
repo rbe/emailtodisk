@@ -284,7 +284,10 @@ def build_report(
 # from a real text layer does not. The marker lives in the sidecar itself, which
 # makes it durable - `conversion_history.json` is rebuilt from scratch on every
 # run and so cannot answer this question about a past extraction.
-_OCR_MARKER = re.compile(r"<!--\s*Page\s+\d+\s+\(OCR\)\s*-->")
+# Matches both the plain marker and the one that records a corrected rotation
+# ("(OCR, rotated 90deg)"), so a sidecar written before or after
+# `extractors/orientation.py` is recognised the same way.
+_OCR_MARKER = re.compile(r"<!--\s*Page\s+\d+\s+\(OCR[^)]*\)\s*-->")
 
 
 def _ocr_derived_sources(unit_dir: Path) -> set[str]:

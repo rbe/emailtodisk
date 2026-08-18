@@ -50,6 +50,12 @@ def pytest_addoption(parser):
         default=False,
         help="Run tests that need a local model (see the extraction_facts marker).",
     )
+    parser.addoption(
+        "--run-ocr",
+        action="store_true",
+        default=False,
+        help="Run tests that shell out to Tesseract (see the ocr marker).",
+    )
 
 
 def pytest_collection_modifyitems(config, items):
@@ -60,9 +66,16 @@ def pytest_collection_modifyitems(config, items):
     rather than auto-detected, because "the server happens to be up" is not a
     decision anyone made.
     """
-    if config.getoption("--run-model"):
-        return
-    skip = pytest.mark.skip(reason="needs a local model: pass --run-model")
-    for item in items:
-        if "extraction_facts" in item.keywords:
-            item.add_marker(skip)
+    if not config.getoption("--run-model"):
+        skip_model = pytest.mark.skip(reason="needs a local model: pass --run-model")
+        for item in items:
+            if "extraction_facts" in item.keywords:
+                item.add_marker(skip_model)
+
+    # Same argument, different dependency: OCR of a full page costs about a
+    # second, and Tesseract's `osd` data is not on every machine.
+    if not config.getoption("--run-ocr"):
+        skip_ocr = pytest.mark.skip(reason="needs tesseract + osd data: pass --run-ocr")
+        for item in items:
+            if "ocr" in item.keywords:
+                item.add_marker(skip_ocr)

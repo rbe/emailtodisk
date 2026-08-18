@@ -24,7 +24,7 @@ severity govern order, not the number.
 | area | file | Open | Partially fixed | Fixed | Closed | Total |
 |---|---|---|---|---|---|---|
 | Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 0 | 0 | 11 | 0 | **11** |
-| Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 4 | 0 | **4** |
+| Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 5 | 0 | **5** |
 | Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 1 | 12 | 2 | **15** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 8 | 1 | **9** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 7 | 0 | **7** |
@@ -36,10 +36,10 @@ severity govern order, not the number.
 |---|---|---|---|---|---|
 | **Open** | 0 | 0 | 0 | 0 | **0** |
 | **Partially fixed** | 0 | 0 | 1 | 0 | **1** |
-| **Fixed** | 10 | 14 | 15 | 6 | **45** |
+| **Fixed** | 10 | 15 | 15 | 6 | **46** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
-| **Total** | 10 | 14 | 19 | 6 | **49** |
+| **Total** | 10 | 15 | 19 | 6 | **50** |
 
 Nothing is Open. One entry is Partially fixed: the `kind` vocabulary's catch-all is closed as a
 *mechanism* ([39](analysis.md), [42](analysis.md)) but its numbers still come from a corpus of

@@ -49,6 +49,7 @@ minutes, so they are opt-in rather than auto-detected:
 
 ```bash
 uv run pytest -m extraction_facts --run-model -q   # what the model extracts from the fixtures
+uv run pytest -m ocr --run-ocr -q                  # real Tesseract over a rendered page
 ```
 
 Three commands exist for operating a long run rather than for producing artifacts:

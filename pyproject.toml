@@ -38,4 +38,8 @@ markers = [
     # default suite stays hermetic - the whole suite runs in ~14 seconds and
     # must keep doing so.
     "extraction_facts: checks what the model extracts from the fact fixtures (needs a model)",
+    # Needs Tesseract and its `osd` language data on the machine. Skipped by
+    # default for the same reason: the hermetic suite must stay fast, and OCR
+    # of a full page costs about a second each.
+    "ocr: runs real Tesseract over a rendered page (needs tesseract + osd data)",
 ]

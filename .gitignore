@@ -1,8 +1,21 @@
 # App
 Mailbox_v*/
+to_analyze/
 config.json
 .testdata/
 *.log
+
+# Real correspondence, wherever it is put. These filenames are what the export
+# stage writes, so any directory holding them is a mailbox rather than source -
+# ignoring them by name means a working copy that happens to contain one cannot
+# be committed by a careless `git add -A`. The repo has no legitimate file of
+# any of these names; the synthetic fixtures are generated into tmp dirs and
+# .testdata/, both already ignored.
+**/email.eml
+**/message_body.txt
+**/message_body.html
+**/export_metadata.json
+**/unit_metadata.json
 
 *.egg-info/
 __pycache__

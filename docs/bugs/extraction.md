@@ -6,11 +6,60 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 4 · **Total: 4**
+**In this file:** Fixed: 5 · **Total: 5**
 
 ---
 
 ## Fixed
+
+### High
+
+#### 50. A page scanned sideways is OCR'd into fluent nonsense, and nothing downstream can tell
+
+**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/extractors/image.py`, `src/email_to_disk/extractors/pdf.py` — found by the owner in a sidecar produced during the 423-message run
+
+Both OCR paths called `pytesseract.image_to_string(image, lang=...)` with Tesseract's default
+page-segmentation mode, which performs **no orientation detection**. A page fed through a scanner
+rotated 90 degrees therefore produced confident, fluent nonsense:
+
+```
+"Bijoe} Ziseyy sıq Is! YNZ 00'052) UOA Benag Jap :g
+```
+
+Reproduced exactly on a synthetic page rendered upright and turned 90 degrees.
+
+**Why it is worse than a bad conversion.** Nothing downstream can distinguish this from a badly
+printed fax. It is not empty, so [feature 4](../features/04-extraction-coverage-reporting.md)'s
+extraction outcomes call it recovered text; it reaches the model as the document's contents; and
+any event the model manufactures from it carries a quote that *verifies*, because the quote really
+is in the sidecar. The verification pass checks that a claim matches its source, not that the
+source means anything.
+
+**Two mechanisms were needed, and the second is what makes the first safe.**
+
+`ImageOps.exif_transpose` applies the orientation a file declares — viewers honour that tag and PIL
+does not, which is how a photographed document can look upright everywhere except here.
+
+For pixels that are genuinely sideways, Tesseract's OSD proposes an angle. **Its own confidence
+cannot be used to decide whether to act on it:** measured, a *correct* detection on a sparse page
+scored 3.77 while an *incorrect* detection on a downscaled page scored 4.91, so no threshold
+separates them. What does separate them is the OCR itself — mean per-word confidence measured 95.0
+upright against 40.2 rotated on a dense page, and 95.2 against 40.4 on a sparse one, a gap that
+holds regardless of how much text the page carries. So the rotation is applied, both readings are
+measured, and the turned one is kept **only if it is better by a margin**.
+
+That asymmetry is deliberate and is the same one that shapes `identity.py`: turning an upright page
+manufactures garbage where there was none, while failing to turn a sideways one only leaves garbage
+that was already there. A wrong proposal now costs time and changes nothing.
+
+**Cost.** One detection pass per OCR'd page, about 50% on top of the OCR — and only on pages that
+reach OCR at all, never on a PDF with a text layer. A page that already reads well skips both the
+detection and the second OCR. `extraction.ocr_auto_rotate` turns it off.
+
+**Not fixed retroactively.** Sidecars already written from rotated pages hold the nonsense and are
+byte-identical to what `convert` would produce for them, so nothing re-converts them on its own.
+Re-run `convert --force` (optionally `--only png,jpg,pdf`) to redo them, then `summarize
+--redo-changed-sources` to re-analyse the messages whose text changed.
 
 ### Critical
 

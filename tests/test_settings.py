@@ -648,6 +648,7 @@ def test_default_config_document_omits_per_run_cli_flags():
 # defaults to defaults - which the round-trip test above does - cannot see that.
 # llm.num_predict shipped exactly that way and was silently inert in config.json.
 NON_DEFAULT_VALUES = {
+    "extraction.ocr_auto_rotate": False,
     "output_dir": "./Somewhere_Else",
     "imap.server": "imap.example.invalid",
     "imap.username": "someone@example.invalid",
