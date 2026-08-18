@@ -67,6 +67,17 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     and — in its afterword — with a seventh of the same kind that no run could have surfaced: a
     staleness check blind to the JSON schema, answering "nothing to redo" to the wrong question.
 
+16. [`15-writing-down-what-we-already-knew.md`](15-writing-down-what-we-already-knew.md) —
+    fifteen commits that nearly all do one thing: record, at the moment it is known, a fact a later
+    reader was previously left to reconstruct from names, mtimes and file contents. `prompt_id`
+    learns about the JSON schema (the wave-14 afterword's finding, fixed); schema 6 records *where*
+    each analysis was computed; messages gain an identity, exports gain a verdict on what text
+    survived, and sidecars gain a record of why they exist. Three instruments are corrected — one
+    of them only after the owner mentioned the machine was in energy-save mode — and a prompt
+    benchmark is built so the next vocabulary fix costs less than the five squinting rounds this
+    one did. It also finds a rule that had gone missing: the structured prompt had quietly lost its
+    source-language mandate in an earlier rewrite.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves

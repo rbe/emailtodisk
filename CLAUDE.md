@@ -59,6 +59,17 @@ uv run email-pipeline control --pause / --resume / --stop     # from another ter
 uv run email-pipeline dedupe        # messages exported twice under different UIDs (dry run)
 ```
 
+Prompt work is measured, not eyeballed: `scripts/bench_prompt.py` runs the fact corpus,
+reports the *distribution* of `kind` rather than pass/fail, and stamps every record with the
+prompt id, schema id and the settings that move a result — so two records under an identical
+stamp that disagree are reported as nondeterminism rather than as an effect. Take a baseline
+before changing a prompt.
+
+```bash
+uv run python scripts/bench_prompt.py --label before-my-change   # needs a local model, ~4 min
+uv run python scripts/bench_prompt.py --label after-my-change    # measures, saves, diffs
+```
+
 `summarize` has four staleness axes besides `--force`, so a change re-runs only what it
 invalidated: `--redo-before`, `--redo-changed-sources`, `--redo-changed-prompt`,
 `--redo-changed-model`. `summarize --explain N` reads the model's own reasoning about the
