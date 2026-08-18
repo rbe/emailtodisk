@@ -13,6 +13,11 @@ import pytest
 
 from email_to_disk.extractors import run_extraction
 from email_to_disk.settings import PipelineSettings
+from email_to_disk.provenance import (
+    SIDECAR_MANIFEST_NAME,
+    SidecarRecord,
+    render_manifest,
+)
 from email_to_disk.storage import (
     BODY_FILENAME,
     CONVERSION_HISTORY_SCHEMA_VERSION,
@@ -832,3 +837,53 @@ def test_superseded_folders_are_never_listed(tmp_path):
 
     assert len(listed) == 1
     assert ".superseded" not in str(listed[0])
+
+
+# ---------------------------------------------------------------------------
+# Sidecar provenance reaching the analysis inputs (feature 2)
+# ---------------------------------------------------------------------------
+
+
+def test_an_orphaned_sidecar_is_not_offered_to_analysis_as_a_document(tmp_path):
+    """With its attachment deleted, `report.pdf.md` looks by name exactly like a
+    document somebody dropped in the folder. Reading it as one feeds the model
+    the same text twice under a second name; the record settles it."""
+    email_dir = tmp_path / "2024-01" / "2024-01-05_0900_Subject_42"
+    email_dir.mkdir(parents=True)
+    (email_dir / "message_body.txt").write_text("Body text", encoding="utf-8")
+    (email_dir / "report.pdf.md").write_text("Extracted text", encoding="utf-8")
+    (email_dir / SIDECAR_MANIFEST_NAME).write_text(
+        render_manifest({"report.pdf.md": SidecarRecord(source_file="report.pdf")}),
+        encoding="utf-8",
+    )
+
+    context = MailboxStorage(tmp_path).load_email_context(email_dir)
+
+    assert context is not None
+    assert context.attachment_texts == {}
+
+
+def test_without_a_record_the_same_folder_reads_the_sidecar_as_input(tmp_path):
+    """The complement, pinned so the manifest's effect is not confused with some
+    other rule: no record, and the name heuristic decides exactly as before."""
+    email_dir = tmp_path / "2024-01" / "2024-01-05_0900_Subject_42"
+    email_dir.mkdir(parents=True)
+    (email_dir / "message_body.txt").write_text("Body text", encoding="utf-8")
+    (email_dir / "report.pdf.md").write_text("Extracted text", encoding="utf-8")
+
+    context = MailboxStorage(tmp_path).load_email_context(email_dir)
+
+    assert set(context.attachment_texts) == {"report.pdf.md"}
+
+
+def test_a_sidecar_whose_attachment_is_present_is_still_an_input(tmp_path):
+    """The record must not invert rule 2: extracted text of an attachment on
+    disk is the analysis's whole reason to look at that attachment."""
+    email_dir = tmp_path / "2024-01" / "2024-01-05_0900_Subject_42"
+    email_dir.mkdir(parents=True)
+    (email_dir / "report.pdf").write_bytes(b"%PDF-1.4")
+    (email_dir / "report.pdf.md").write_text("Extracted text", encoding="utf-8")
+
+    context = MailboxStorage(tmp_path).load_email_context(email_dir)
+
+    assert set(context.attachment_texts) == {"report.pdf.md"}

@@ -14,7 +14,7 @@ and its file rather than being removed.
 
 ## Built
 
-Fifteen ideas have shipped. Each page keeps its original proposal untouched and carries a **What
+Sixteen ideas have shipped. Each page keeps its original proposal untouched and carries a **What
 shipped** section at the end recording what was actually built, where it diverges from the
 proposal, and how the page's open questions were answered — including the places the proposal was
 wrong. They stay in the lists below at their own numbers, marked, because everything that
@@ -25,6 +25,7 @@ the shape: they were never proposed separately, so their pages were written afte
 |---|---|---|
 | [1. Modernise `translator.py`](01-modernise-translator.md) | `75ef5fb` | All four items, plus provenance front matter the proposal did not ask for; closed [bugs 1, 2 and 4](../bugs/translator.md) together, as the page argued they would be. |
 | [3. Verification as a graded outcome](03-graded-verification-outcome.md) | `8e8f351` (schema 3), `79f886f` | A measured `overlap` per record, a grade *derived* from it at render time, and a `reverify` command that re-measures with no model calls. Offsets were not built. |
+| [2. Sidecar provenance](02-sidecar-provenance-tracking.md) | this pass | Extraction records what it wrote, in a merged per-folder `.sidecars.json` — not front matter, because a sidecar's bytes are the model's input and its mtime is what `--redo-changed-sources` runs on. Recording skips too means one `convert` backfills an existing archive without re-extracting anything. Closes feature 17's OCR-trust gap. |
 | [4. Per-document extraction coverage](04-extraction-coverage-reporting.md) | this pass | Half (a): five outcomes rather than one count, because "no body" is four findings and only one is a defect — an HTML body that yields no text has a floor of zero, so it can be stated as a fault. `report` derives the same verdict for mail exported before the field existed, so the archive already on disk is auditable without re-exporting it. Half (b), per-chunk counters, is still open. |
 | [5. Content-addressed message identity](05-content-addressed-message-identity.md) | this pass | Identity recorded and consulted, folder names untouched. Closes bugs 7 and 26 at the root — a re-export finds the folder it already has instead of forking the mailbox. Two signals, because a `Message-ID` alone is forgeable; the fallback digest nearly shipped over the body alone, which merged every message sharing one. |
 | [15. A `report` command](15-report-command.md) | `75ef5fb`, `0ba9373` | Terminal-only plus `--json`; distribution rather than one number, aggregate-only by test, and which facts rest on OCR text. |
@@ -39,17 +40,22 @@ the shape: they were never proposed separately, so their pages were written afte
 | [25. Provider capabilities and inference provenance](25-provider-capabilities-and-inference-provenance.md) | `c9c0825`, schema 6 | Ollama and oMLX do not work the same, and the declarations say so. Schema 6 records *where* each analysis was computed — the gate's own verdict, stamped by the gate, with the host beside it — so the local-only guarantee is auditable rather than merely enforced. Unknown is a third state, never False. |
 | [28. `control`](28-pausing-a-long-run.md) | `128a3a8` | Pause and resume from another terminal. A file, not the daemon that was asked for — this needs one bit of state, and a daemon carries a lifecycle for the same bit. Says the thing most likely to disappoint: pausing frees the GPU, not its memory. |
 
-Two more are **partly delivered**. [Feature 7](07-externalise-prompts-and-templates.md) got its
+Two are **partly delivered**. [Feature 7](07-externalise-prompts-and-templates.md) got its
 prompt half from [21](21-prompts-as-files.md) — files, `string.Template`, a prompt hash, an
 override directory — while its output-template half is untouched. Its page recorded one divergence
 that was a real gap rather than a preference: the fingerprint it specified covers the JSON schema
 and what shipped did not, so a schema change was invisible to every `--redo-` flag. Filed as
 [bug 46](../bugs/analysis.md) and now fixed as the page prescribed — found by reading the
 specification against the code, since no run can show a re-run that fails to happen.
-[Feature 2](02-sidecar-provenance-tracking.md) is **partly
-delivered**: the translator now records provenance in front matter for files it writes, which is
-the narrow first slice of it, while extraction still writes sidecars with no record of why they
-exist — so the idea remains open where it always mattered most.
+[Feature 4](04-extraction-coverage-reporting.md) is the other: its export half shipped and its
+per-chunk half did not, because `map_reduce`'s deliberate genericity makes that a design question
+rather than a detail.
+
+[Feature 2](02-sidecar-provenance-tracking.md) is **now built on both
+sides**: the translator's front matter was the narrow first slice, and extraction now records what
+it writes in a per-folder manifest — deliberately beside the sidecars rather than inside them,
+because a sidecar's bytes are the model's input and its mtime is the signal
+`--redo-changed-sources` runs on.
 [Feature 6](06-disambiguate-german-dates.md) is **unmotivated** rather than pending: the risk it
 repairs was measured and refuted.
 
@@ -59,15 +65,14 @@ repairs was measured and refuted.
    never went through the refactor waves: no exclusion filter, no chunking, no structured result
    type, its own hand-rolled argparse. Fixed [bugs 1, 2, and 4](../bugs/translator.md) at the root
    instead of patching each symptom, which is what it predicted it would do.
-2. **[PARTLY DELIVERED]**
+2. **[BUILT]**
    [Record sidecar provenance instead of inferring it from filenames](02-sidecar-provenance-tracking.md) —
    the structural root of the "guess a file's role from its name" bug family
    ([bug 19](../bugs/extraction.md), [bugs 1 and 2](../bugs/translator.md)): nothing on disk
    records *why* a `.md` file exists, so every heuristic trades one silent-loss direction for
-   the other. **Now a prerequisite** for [feature 12](12-text-and-markdown-as-input.md), not
-   just a nice-to-have. The translator's front-matter block (feature 1) is the first slice, on the
-   write side of one stage; the extraction side is untouched, and that is the side feature 12 is
-   blocked on.
+   the other. **Was a prerequisite** for [feature 12](12-text-and-markdown-as-input.md); the
+   extraction side is now recorded, so what remains for 12 is the argument that a folder's manifest
+   is *complete* — the step from "this file is ours" to "this file is not".
 3. **[BUILT]** [Verification as a graded outcome, not a boolean](03-graded-verification-outcome.md) —
    replace `verified: bool` with a match-quality value and source offsets, so a mailbox's
    verification can be re-thresholded without re-running local inference. Targeted the same
@@ -192,11 +197,12 @@ page because it made decisions of its own.
     thing asked again in different words*), and the conclusion that this is **two** stacks:
     tiered search, and **typed relations** — request→response, commitment→fulfilment — computed
     once offline and stored, in the same artifact model as `analysis.json`. Records four schema
-    gaps, of which **three have since been closed or half-closed**: threading headers (18 — now
+    gaps, of which **three have since been closed**: threading headers (18 — now
     captured *and* consumed by the `threads` command, **closed**); untyped amounts — **closed**, schema 4 gave
     `Event` an `amount: float | None` and a `currency`, so a quantitative question no longer dies
-    at the first `SUM`; OCR trust — **half-closed**, `report` derives it per record from the
-    sidecar's OCR markers but nothing on the record carries it; and the relation concept, now
+    at the first `SUM`; OCR trust — **closed**, [feature 2](02-sidecar-provenance-tracking.md)'s
+    manifest records `used_ocr` at extraction time and `report` reads it, with the marker scan kept
+    as the fallback for sidecars written before it; and the relation concept, now
     **open at its cheap end** — [19](19-absence-queries.md) built the one edge type that needs no
     inference and joined it to the facts, leaving the three *typed*, inferred relations as still
     the largest gap on the page.
@@ -278,16 +284,17 @@ of the database and the UI it was drawn for. Nothing below had to move for eithe
    is per-format parsers.
 
 [11](11-directory-as-input-source.md) and [12](12-text-and-markdown-as-input.md) fall out of 9
-cheaply and can land whenever; 12 is gated on
-[feature 2](02-sidecar-provenance-tracking.md), whose remaining half is the extraction side.
+cheaply and can land whenever; 12's gate on
+[feature 2](02-sidecar-provenance-tracking.md) is now a record rather than a missing one.
 [17](17-query-and-navigation-ui.md) comes last — it needs 14's database and an entity model before
 it — but its schema requirements belong in the 14 conversation now, not after 14 ships. Of the two
 cheap prerequisites it named, [18](18-conversation-graph-from-threading-headers.md) is **done**
 (and consumed, by [19](19-absence-queries.md)), and **propagating the extractor's OCR provenance
-into the analysis is now half answered**: `report` derives it per record from the sidecar's own `<!-- Page N (OCR) -->` markers
-([feature 15](15-report-command.md)), which is a read-time derivation rather than a field on the
-record, and it settles the question of whether the signal is worth carrying — it is — without
-settling where it should live.
+into the analysis is answered**: `report` first read it per record from the sidecar's own
+`<!-- Page N (OCR) -->` markers ([feature 15](15-report-command.md)), which settled that the signal
+was worth carrying without settling where it should live;
+[feature 2](02-sidecar-provenance-tracking.md)'s manifest then gave it a place, recorded by the
+extractor that knew.
 
 ## Smaller items considered, not written up in full
 

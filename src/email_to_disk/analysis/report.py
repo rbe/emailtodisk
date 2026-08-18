@@ -41,6 +41,7 @@ from email_to_disk.analysis.schema import VerificationGrade, grade_for
 from email_to_disk.settings import AnalysisSettings
 from email_to_disk.analysis.schema import EmailAnalysis, EventKind
 from email_to_disk.settings import PipelineSettings
+from email_to_disk.provenance import read_manifest
 from email_to_disk.storage import BODY_FILENAME, MailboxStorage, is_generated_markdown
 
 # Buckets match the shape a real run showed: most messages perfect, a small
@@ -208,8 +209,10 @@ def has_analysable_text(email_dir: Path, translation_languages: Iterable[str] = 
         names = [p.name for p in email_dir.iterdir()]
     except OSError:
         return False
+    recorded = read_manifest(email_dir)
     return any(
-        name.lower().endswith(".md") and not is_generated_markdown(name, names, translation_languages)
+        name.lower().endswith(".md")
+        and not is_generated_markdown(name, names, translation_languages, recorded)
         for name in names
     )
 
@@ -263,14 +266,29 @@ _OCR_MARKER = re.compile(r"<!--\s*Page\s+\d+\s+\(OCR\)\s*-->")
 
 
 def _ocr_derived_sources(email_dir: Path) -> set[str]:
-    """Names of this folder's sidecars whose text came from OCR, not a text layer."""
+    """Names of this folder's sidecars whose text came from OCR, not a text layer.
+
+    The manifest is asked first, because it is the extractor's own answer
+    recorded at the time; the marker scan below is how this was derived before
+    [feature 2](../../docs/features/02-sidecar-provenance-tracking.md) and stays
+    as the fallback for every sidecar written before there was a manifest.
+
+    The two cannot contradict each other in a way that matters: a recorded
+    ``used_ocr`` is authoritative, and a sidecar the manifest does not mention
+    is scanned exactly as it always was.
+    """
     ocr: set[str] = set()
+    recorded = read_manifest(email_dir)
+    for name, record in recorded.items():
+        if record.used_ocr:
+            ocr.add(name)
+
     try:
         entries = list(email_dir.iterdir())
     except OSError:
         return ocr
     for path in entries:
-        if path.suffix.lower() != ".md":
+        if path.suffix.lower() != ".md" or path.name in recorded:
             continue
         try:
             if _OCR_MARKER.search(path.read_text(encoding="utf-8", errors="ignore")):

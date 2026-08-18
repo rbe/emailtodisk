@@ -23,6 +23,12 @@ from pathlib import Path
 from email_to_disk import control
 from email_to_disk.extractors.base import ExtractionResult, emit
 from email_to_disk.extractors.registry import ExtractorRegistry, default_registry
+from email_to_disk.provenance import (
+    SIDECAR_MANIFEST_NAME,
+    SidecarRecord,
+    merged_manifest,
+    render_manifest,
+)
 from email_to_disk.settings import PipelineSettings, build_overrides
 from email_to_disk.storage import (
     ConversionHistory,
@@ -264,6 +270,11 @@ def run_extraction(
             "same command to continue."
         )
 
+    # Collected here and written once per directory below, rather than from
+    # inside `process`: the workers run concurrently and would race each other
+    # over one shared file per folder.
+    manifest_records: dict[Path, dict[str, SidecarRecord]] = {}
+
     for path in all_files:
         status, sidecar, result = outcomes[path]
         if result is None:
@@ -288,12 +299,27 @@ def run_extraction(
             )
         )
 
+        # Recorded for a skip as well as a conversion. A skip means "the
+        # sidecar is already there", which is the same fact - and recording it
+        # is what lets one `convert` over an archive written before this
+        # feature end up with a complete record, without re-extracting a
+        # single document.
+        if status in ("converted", "skipped") and sidecar.exists():
+            manifest_records.setdefault(sidecar.parent, {})[sidecar.name] = SidecarRecord(
+                source_file=path.name,
+                extractor=result.extractor or "",
+                used_ocr=result.used_ocr,
+                generated_at=datetime.now().isoformat(),
+            )
+
         if status == "converted":
             converted += 1
         elif status == "skipped":
             skipped += 1
         elif status == "failed":
             failed += 1
+
+    _write_manifests(manifest_records)
 
     history.converted = converted
     history.skipped = skipped
@@ -302,6 +328,22 @@ def run_extraction(
     storage.save_history(history)
     print_stats_summary(history, storage=storage, verbose=verbose)
     return history
+
+
+def _write_manifests(by_directory: dict[Path, dict[str, SidecarRecord]]) -> None:
+    """Merge this run's records into each directory's manifest, one write each.
+
+    A failure to write one is reported and does not stop the run: the manifest
+    makes later readings *better*, and losing the whole conversion because a
+    folder is read-only would be a worse trade than losing the record. The
+    heuristic that existed before this is still there to fall back on.
+    """
+    for directory, records in by_directory.items():
+        merged = merged_manifest(directory, records)
+        try:
+            atomic_write_text(directory / SIDECAR_MANIFEST_NAME, render_manifest(merged))
+        except OSError as e:
+            emit(f"⚠️  Could not record sidecar provenance in {directory.name}: {e}")
 
 
 def print_stats_summary(

@@ -24,6 +24,11 @@ from email_to_disk.analysis.report import (
     run_report,
 )
 from email_to_disk.body_outcome import BodyOutcome
+from email_to_disk.provenance import (
+    SIDECAR_MANIFEST_NAME,
+    SidecarRecord,
+    render_manifest,
+)
 from email_to_disk.storage import MailboxStorage
 from email_to_disk.analysis.schema import (
     SCHEMA_VERSION,
@@ -564,3 +569,42 @@ def test_the_json_report_carries_every_outcome_including_the_zero_ones(tmp_path)
     assert set(extraction["body_outcomes"]) == {o.value for o in BodyOutcome}
     assert extraction["body_outcomes"]["text"] == 1
     assert extraction["derived"] == 1
+
+
+def test_ocr_provenance_is_read_from_the_record_when_there_is_one(tmp_path):
+    """A sidecar can be OCR-derived without carrying a marker in its text - the
+    markers are a rendering choice, the record is the extractor's own answer."""
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    (d / "scan.pdf.md").write_text("no markers in here", encoding="utf-8")
+    (d / SIDECAR_MANIFEST_NAME).write_text(
+        render_manifest({"scan.pdf.md": SidecarRecord(source_file="scan.pdf", used_ocr=True)}),
+        encoding="utf-8",
+    )
+    store.save(
+        d,
+        analysis(
+            events=[event(source=SourceRef(file="scan.pdf.md", quote="q"))],
+            folder=d.name,
+        ),
+    )
+
+    data = build_report([d])
+
+    assert data.records_from_ocr == 1
+    assert data.records_from_text_layer == 0
+
+
+def test_a_sidecar_the_record_does_not_mention_is_still_scanned(tmp_path):
+    """Every sidecar written before there was a manifest. The fallback is not
+    optional - it is what the whole existing archive relies on."""
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    (d / "scan.pdf.md").write_text("<!-- Page 1 (OCR) -->\ntext", encoding="utf-8")
+    store.save(
+        d,
+        analysis(
+            events=[event(source=SourceRef(file="scan.pdf.md", quote="q"))],
+            folder=d.name,
+        ),
+    )
+
+    assert build_report([d]).records_from_ocr == 1

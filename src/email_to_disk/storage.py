@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 
 from email_to_disk.email_tools import EmailTools
+from email_to_disk.provenance import read_manifest
 
 BODY_FILENAME = "message_body.txt"
 
@@ -275,6 +276,7 @@ def is_generated_markdown(
         name: str,
         sibling_names: Iterable[str] = (),
         translation_languages: Iterable[str] = (),
+        recorded_names: Iterable[str] = (),
 ) -> bool:
     """True when a Markdown file in an email folder is pipeline output, not input.
 
@@ -284,6 +286,12 @@ def is_generated_markdown(
     1. A known generated name (``analysis.json`` never reaches here, but
        ``email_summary.md`` and the legacy ``summary.md`` do), or a legacy
        ``summary_*`` name.
+    1b. A name the folder's own sidecar manifest claims (see
+       ``provenance.py``). This is a *record*, so it settles the question
+       outright - including for a sidecar whose attachment has since been
+       deleted, which no rule below can recognise. Its absence settles nothing:
+       an archive converted before the manifest existed has none, so the rules
+       below still decide everything they decided before.
     2. A file that is the sidecar of an attachment sitting in the same folder is
        an *input*, full stop - the only thing that can still disqualify it is
        being a *superseded legacy sidecar*: after a re-conversion a folder can
@@ -306,6 +314,8 @@ def is_generated_markdown(
     if not name.endswith(".md"):
         return False
     if name in ANALYSIS_OUTPUT_NAMES or name.startswith(ANALYSIS_OUTPUT_PREFIXES):
+        return True
+    if name in set(recorded_names):
         return True
 
     sibling_names = set(sibling_names)
@@ -729,9 +739,12 @@ class MailboxStorage:
         )
 
         sibling_names = {p.name for p in email_dir.iterdir()}
+        recorded = read_manifest(email_dir)
         attachment_texts = {}
         for md_file in sorted(email_dir.glob("*.md")):
-            if is_generated_markdown(md_file.name, sibling_names, translation_languages):
+            if is_generated_markdown(
+                md_file.name, sibling_names, translation_languages, recorded
+            ):
                 continue
             attachment_texts[md_file.name] = md_file.read_text(
                 encoding="utf-8", errors="ignore"

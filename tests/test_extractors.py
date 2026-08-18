@@ -25,6 +25,11 @@ from email_to_disk.extractors import (
     is_pipeline_output,
     run_extraction,
 )
+from email_to_disk import provenance
+from email_to_disk.provenance import read_manifest
+from email_to_disk.storage import (
+    is_generated_markdown,
+)
 from email_to_disk.extractors import driver as driver_mod
 from email_to_disk.extractors import image as image_mod
 from email_to_disk.extractors import pdf as pdf_mod
@@ -1147,3 +1152,94 @@ def test_workers_auto_resolves_to_a_capped_positive_count():
 
     resolved = parse_worker_count("auto")
     assert 1 <= resolved <= 4, "auto must stay modest: memory and external processes bind first"
+
+
+# ---------------------------------------------------------------------------
+# Sidecar provenance (feature 2)
+# ---------------------------------------------------------------------------
+
+
+def test_extraction_records_which_files_it_wrote(tmp_path):
+    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
+    (tmp_path / "notes.txt").write_bytes(make_txt("Notes"))
+
+    run_extraction(make_settings(tmp_path))
+    recorded = read_manifest(tmp_path)
+
+    assert set(recorded) == {"report.pdf.md", "notes.txt.md"}
+    assert recorded["report.pdf.md"].source_file == "report.pdf"
+    assert recorded["report.pdf.md"].extractor == "pdf"
+    assert recorded["notes.txt.md"].generated_at
+
+
+def test_a_second_run_records_the_sidecars_it_skipped(tmp_path):
+    """The migration path, and the reason skips are recorded at all: one
+    `convert` over an archive written before this feature ends up with a
+    complete record without re-extracting a single document."""
+    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
+    run_extraction(make_settings(tmp_path))
+    (tmp_path / provenance.SIDECAR_MANIFEST_NAME).unlink()
+
+    run_extraction(make_settings(tmp_path))
+
+    assert set(read_manifest(tmp_path)) == {"report.pdf.md"}
+
+
+def test_a_failed_conversion_records_nothing(tmp_path):
+    """There is no sidecar to have provenance about, and inventing an entry for
+    one would make the manifest claim a file that is not there."""
+    (tmp_path / "corrupt.pdf").write_bytes(make_corrupt_pdf())
+
+    run_extraction(make_settings(tmp_path))
+
+    assert read_manifest(tmp_path) == {}
+
+
+def test_the_manifest_is_not_itself_an_attachment(tmp_path):
+    """It sits in the folder extraction walks, so if it were discoverable the
+    stage would try to convert its own bookkeeping."""
+    (tmp_path / "notes.txt").write_bytes(make_txt("Notes"))
+    run_extraction(make_settings(tmp_path))
+
+    history = run_extraction(make_settings(tmp_path))
+
+    assert all(
+        Path(r.source_path).name != provenance.SIDECAR_MANIFEST_NAME for r in history.records
+    )
+
+
+def test_ocr_provenance_is_recorded_rather_than_re_derived(tmp_path, mock_pdf_ocr):
+    """`report` scanned each sidecar's text for <!-- Page N (OCR) --> markers to
+    answer this. The extractor knew outright; now it says so."""
+    mock_pdf_ocr(["Scanned MARKER-0001"])
+    (tmp_path / "scan.pdf").write_bytes(make_scanned_pdf("Scanned MARKER-0001"))
+
+    run_extraction(make_settings(tmp_path))
+
+    assert read_manifest(tmp_path)["scan.pdf.md"].used_ocr is True
+
+
+def test_a_sidecar_whose_attachment_is_gone_is_still_known_to_be_ours(tmp_path):
+    """The case no name rule can reach, and the one that motivated the idea:
+    with the attachment deleted, `report.pdf.md` is indistinguishable by name
+    from a document somebody put in the folder - and analysing extracted text a
+    second time as if it were a new document is silent duplication."""
+    email_dir = tmp_path / "2024-01" / "2024-01-05_0900_Subject_42"
+    email_dir.mkdir(parents=True)
+    (email_dir / "message_body.txt").write_text("body", encoding="utf-8")
+    (email_dir / "report.pdf").write_bytes(make_text_pdf())
+    run_extraction(make_settings(tmp_path))
+    (email_dir / "report.pdf").unlink()
+
+    siblings = {p.name for p in email_dir.iterdir()}
+    assert is_generated_markdown("report.pdf.md", siblings) is False
+    assert is_generated_markdown("report.pdf.md", siblings, (), read_manifest(email_dir))
+
+
+def test_an_archive_with_no_manifest_is_classified_exactly_as_before(tmp_path):
+    """An empty record must not become evidence. Everything converted before
+    this feature has none, and those folders have to keep working."""
+    siblings = {"report.pdf", "report.pdf.md"}
+
+    assert is_generated_markdown("report.pdf.md", siblings, (), {}) is False
+    assert is_generated_markdown("email_summary.md", siblings, (), {}) is True
