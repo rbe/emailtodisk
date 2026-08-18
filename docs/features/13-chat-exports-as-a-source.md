@@ -59,3 +59,58 @@ never invalidates an `analysis.json` already paid for.
 (For clarity, since it has caused confusion before: what "adaptive" adapts to is the gap between
 consecutive chat messages, not model or pipeline latency — that is `llm.timeout` and chunk sizing,
 an unrelated concern.)
+
+---
+
+## What shipped
+
+`email-pipeline import-chat --from PATH`, with `--dry-run` and `--overlap`. WhatsApp
+(`_chat.txt`) and Telegram (a directory of `messages*.html`) are recognised by **structure rather
+than by being told which is which**; Signal and the rest are a parser each, against the same
+`ChatMessage` record.
+
+**Every decision on this page was implemented as decided**, and one of them earned itself with a
+number.
+
+**The frozen threshold is not a nicety.** On the test conversation the threshold derived from the
+first import is 3 hours. Append forty messages three minutes apart — an ordinary busy evening — and
+re-deriving gives **20 minutes**, because the 90th-percentile gap collapses. That would re-cut
+every earlier segment, so every `analysis.json` already computed would describe a unit that no
+longer exists. Frozen on first import, reused thereafter, and a test asserts the fixture actually
+makes the two diverge so the guard cannot quietly stop testing anything.
+
+**The materialised segment is the constraint this page said it was.** Each burst is written as the
+unit's body before anything reads it, so `verify_analysis` has a file to check quotes against.
+Participants come from the export and are recorded as ground truth in the schema-7 sense — the
+export states who sent each line, so they are never asked of the model. `date_synthesised` is
+**false**, unlike an imported document's, because a chat export really does say when each line was
+sent.
+
+**Two things the page did not anticipate**, both found by writing the parsers:
+
+- A WhatsApp line with no timestamp is a **continuation** of the message above. Getting that wrong
+  truncates every multi-line message in an export to its first line, with nothing to show for it.
+- Telegram's pages must be ordered **numerically**. A lexical sort puts `messages10.html` before
+  `messages2.html`, which reorders a year of conversation and makes every gap measurement — and so
+  every segment boundary — nonsense.
+
+Telegram is parsed with the standard library's `HTMLParser`, not `lxml` or BeautifulSoup, for the
+reason [bug 18](../bugs/export.md) records about `html_text.py`.
+
+## Open: overlap can duplicate a record
+
+This page proposed overlap to rescue the backward reference — "wie besprochen", answering a
+question asked yesterday — and that is what shipped: the previous burst's tail is carried into the
+next unit and clearly marked.
+
+**The marking is currently advisory, and that is a real gap.** `build_extraction_prompt` wraps the
+*whole* document in the BEGIN/END markers that rule 1 restricts extraction to, so a model may take
+a record from the context block — and the same event then appears in the timeline twice, once from
+each side of the boundary. Nothing dedupes across units: `merge_results` dedupes within one, and
+`dedupe` is about duplicated *messages*.
+
+The fix is to put the context **outside** those markers, which means changing
+`build_extraction_prompt` — a prompt change, and therefore one that invalidates stored analyses and
+wants its own benchmark run. It was deliberately not done on the way past, mid-run on the owner's
+archive. Until it is, `--overlap 0` turns the behaviour off and trades the backward reference for
+certainty.

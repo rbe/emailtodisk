@@ -36,6 +36,7 @@ class UnitKind(str, Enum):
 
     MAIL = "mail"
     DOCUMENT = "document"
+    CHAT = "chat"
 
 
 @dataclass

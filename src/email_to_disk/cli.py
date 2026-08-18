@@ -63,6 +63,27 @@ def run_import(settings: PipelineSettings, args: argparse.Namespace | None = Non
     )
 
 
+def run_import_chat(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """Copy a chat export into the archive as one unit per burst of conversation.
+
+    The third acquisition stage beside `export` and `import`, and the same
+    contract: it reads a place the pipeline does not own and writes only inside
+    one it does.
+    """
+    from email_to_disk.chat.importer import DEFAULT_OVERLAP, run_chat_import
+
+    source = getattr(args, "source", None) if args is not None else None
+    if not source:
+        print("import-chat needs a source: email-pipeline import-chat --from /path/to/export")
+        return
+    run_chat_import(
+        settings,
+        source,
+        dry_run=bool(getattr(args, "dry_run", False)),
+        overlap=int(getattr(args, "overlap", None) or DEFAULT_OVERLAP),
+    )
+
+
 def run_convert(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
     # --only narrows re-extraction to the formats that actually changed. It
     # matters most with --force: redoing every attachment to pick up a
@@ -541,6 +562,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("all", "Run export -> convert -> summarize in order (translate is opt-in, see 'translate')", run_all),
     Command("export", "Step 1: download emails via IMAP", run_export),
     Command("import", "Step 1 (alternative): copy a directory of documents in as analysis units", run_import),
+    Command("import-chat", "Step 1 (alternative): copy a WhatsApp or Telegram export in, one unit per burst", run_import_chat),
     Command("convert", "Step 2: extract attachments (PDF/Office/images/text) to Markdown", run_convert),
     Command("summarize", "Step 3: analyze emails and build MASTER_TIMELINE.md", run_summarize),
     Command("render", "Rebuild summaries and MASTER_TIMELINE.md from analysis.json (no LLM calls)", run_render),
@@ -708,6 +730,29 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Accept a subdirectory holding up to N files as one unit "
             "(default 200; above it the directory is refused, never re-split)"
+        ),
+    )
+
+    sub["import-chat"].add_argument(
+        "--from",
+        dest="source",
+        metavar="PATH",
+        help="A WhatsApp _chat.txt, or a Telegram export directory of messages*.html",
+    )
+    sub["import-chat"].add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+        help="Print the segments that would be created and write nothing",
+    )
+    sub["import-chat"].add_argument(
+        "--overlap",
+        type=int,
+        default=None,
+        metavar="N",
+        help=(
+            "Messages of the previous segment to carry in as context, so a "
+            "reference backwards stays readable (default 3; 0 disables)"
         ),
     )
 

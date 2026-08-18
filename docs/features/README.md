@@ -14,7 +14,7 @@ and its file rather than being removed.
 
 ## Built
 
-Eighteen ideas have shipped, and two more in part. Each page keeps its original proposal untouched and carries a **What
+Twenty ideas have shipped, and two more in part. Each page keeps its original proposal untouched and carries a **What
 shipped** section at the end recording what was actually built, where it diverges from the
 proposal, and how the page's open questions were answered — including the places the proposal was
 wrong. They stay in the lists below at their own numbers, marked, because everything that
@@ -27,6 +27,7 @@ the shape: they were never proposed separately, so their pages were written afte
 | [3. Verification as a graded outcome](03-graded-verification-outcome.md) | `8e8f351` (schema 3), `79f886f` | A measured `overlap` per record, a grade *derived* from it at render time, and a `reverify` command that re-measures with no model calls. Offsets were not built. |
 | Schema 7: participants say where they came from | this pass | A directory has no envelope, but its documents name people. The model may name a participant only by quoting the text that does, enforced by the extraction schema and verified like any event. Headers stay ground truth; `unrecorded` is the third state. |
 | [10. Multiple accounts and folders](10-multiple-accounts-and-folders.md) | this pass | `imap.accounts` and `imap.folders`, each stream in its own tree with its own export state — so two accounts cannot collide on UID 4711 without `ExportState` learning about accounts. One account, one folder keeps today's layout exactly. The merged-timeline question answered itself: `output_dir` was always above the per-account trees. |
+| [13. Chat exports](13-chat-exports-as-a-source.md) | this pass | `import-chat` for WhatsApp and Telegram, recognised by structure. Bursts, not days; the threshold is frozen on first import — measured, re-deriving would have collapsed it 3h → 20min and re-cut every earlier segment. Overlap ships with a recorded gap: it can duplicate a record until the prompt excludes it. |
 | [9. A `Source` abstraction](09-source-abstraction.md) | this pass | Partly: the unit record and the acquisition seam. Following the page's own settled decisions, the analysis stage never sees a `Source` — `list_unit_dirs` + `load_unit` already is the universal reader. What had to generalise is the record the page does not name, `export_metadata.json`. |
 | [11. A directory as input](11-directory-as-input-source.md) | this pass | `import --from DIR`, with the unit rules exactly as decided and the size guard refusing rather than reinterpreting. Re-import identity is feature 5's mechanism, as the page predicted. Found two write-on-top-of-something bugs. |
 | [12. `.txt` and `.md` as input](12-text-and-markdown-as-input.md) | this pass | `import` records the files it brought in, so a `.md` is an input whatever its name looks like — including `Angebot_final.md` beside `Angebot.md`, bug 19's exact shape. No `report.md.md`: an imported `.md` needs no conversion. |
@@ -161,7 +162,7 @@ page because it made decisions of its own.
 12. **[BUILT]** [`.txt` and `.md` as input documents](12-text-and-markdown-as-input.md) — `.txt` already
     worked. `.md` is excluded from discovery by construction, and unblocking it *is*
     [feature 2](02-sidecar-provenance-tracking.md).
-13. [Chat exports as a source, and how to segment them](13-chat-exports-as-a-source.md) — the
+13. **[BUILT]** [Chat exports as a source, and how to segment them](13-chat-exports-as-a-source.md) — the
     parser is the easy part; the feature is a segmentation policy. Burst-based grouping with
     overlap, using the mechanism `llm/chunking.py` already implements for documents. **Decided:**
     burst (not day) is the unit, and the threshold is computed adaptively per conversation on
