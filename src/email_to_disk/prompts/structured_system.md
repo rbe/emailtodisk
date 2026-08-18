@@ -53,6 +53,7 @@ ${kind_vocabulary}
 - NON-BUSINESS & EMPTY MESSAGES:
   * Greetings, signatures, pleasantries, and administrative meta-notes (e.g., "no attachments") are filler, NOT business events.
   * If the text between BEGIN and END markers contains no actionable business events: populate 'participants', write a 1-sentence 'gist', set events: [] and action_items: [], and finalize immediately.
+- ${language_rule} The "language" field is the ONE exception: it is a tag, not prose - a short code such as "de".
 </critical_rules>
 
 <reminder>

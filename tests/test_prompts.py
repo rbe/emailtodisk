@@ -304,6 +304,7 @@ def test_migrating_a_schema_4_file_leaves_the_prompt_unknown(tmp_path: Path):
 # ---------------------------------------------------------------------------
 
 ALL_PROMPTS = (
+    "shared_language_rule",
     "structured_system",
     "structured_extraction",
     "prose_system",
@@ -353,7 +354,8 @@ def test_no_template_carries_a_leftover_sentinel(name):
 INTACT_PHRASES = {
     "structured_system": "meticulous communications analyst",
     "structured_extraction": "EXTRACT STRUCTURED RECORDS FROM THE FOLLOWING TEXT.",
-    "prose_system": "CRITICAL MANDATE: Write your ENTIRE response in the same language",
+    "shared_language_rule": "Never translate anything",
+    "prose_system": "meticulous communications analyst",
     "prose_analysis": "ANALYZE THE FOLLOWING EMAIL COMMUNICATION IN ITS ORIGINAL LANGUAGE:",
     "translation_system": "professional translator specializing in technical and corporate documents",
     "translation_chunk": "TRANSLATE THE FOLLOWING MARKDOWN CONTENT FROM",
@@ -499,3 +501,74 @@ def test_the_prose_strategy_is_not_warned_about_the_extraction_schema(tmp_path, 
         settings_for(tmp_path, **{"analysis.strategy": "prose", "llm.num_predict": 128})
     )
     assert capsys.readouterr().out == ""
+
+
+# ---------------------------------------------------------------------------
+# One rule, one file (feature 8)
+# ---------------------------------------------------------------------------
+
+
+def test_both_analyzers_state_the_language_rule_in_the_same_words():
+    """Feature 8 asked for one phrasing in both prompts. This asserts the
+    stronger property that delivers it: one *text*, substituted into both, so
+    they cannot be reworded apart. They already had been - the two analyzers
+    stated the rule differently, and one then lost it entirely in a rewrite."""
+    rule = prompts.prompt_path("shared_language_rule").read_text(encoding="utf-8").strip()
+
+    for name in ("structured_system", "prose_system"):
+        assert rule in prompts.load_prompt(name), name
+
+
+def test_neither_prompt_file_carries_the_rule_as_its_own_text():
+    """A copy that renders identically today is a copy that drifts tomorrow -
+    the same argument that keeps the kind vocabulary a substitution."""
+    for name in ("structured_system", "prose_system"):
+        raw = prompts.prompt_path(name).read_text(encoding="utf-8")
+        assert "${language_rule}" in raw, name
+        assert "Never translate anything" not in raw, name
+
+
+def test_the_rule_covers_every_field_not_just_the_summary():
+    """What the structured prompt actually lost: after the rewrite the only
+    language instruction left was an inline hint on 'gist', so 'description'
+    and 'subtype' were unconstrained."""
+    rendered = prompts.load_prompt("structured_system").lower()
+
+    assert "not a summary" in rendered
+    assert "not a description" in rendered
+    assert "not a label" in rendered
+    assert "least of all a quote" in rendered
+
+
+def test_the_language_field_keeps_its_carve_out():
+    """The rule says never translate; the 'language' field is a tag whose whole
+    job is to name the language in a fixed vocabulary. Without the exception a
+    model obeying the rule writes 'Deutsch' where the schema wants 'de'."""
+    rendered = prompts.load_prompt("structured_system")
+
+    assert '"language" field is the ONE exception' in rendered
+
+
+def test_an_override_directory_can_replace_the_shared_rule(tmp_path: Path):
+    """It is a prompt like any other, so --prompt-dir reaches it: trying a
+    variant of this rule must not mean editing the repo."""
+    (tmp_path / "shared_language_rule.md").write_text("SPRACHE: unverändert.", encoding="utf-8")
+
+    rendered = prompts.load_prompt("structured_system", str(tmp_path))
+
+    assert "SPRACHE: unverändert." in rendered
+    assert "Never translate anything" not in rendered
+
+
+def test_the_language_rule_is_the_last_critical_rule_and_that_was_measured():
+    """Placement is not cosmetic here, and this is the only reason the position
+    is pinned. Stated as the *first* critical rule, ahead of ZERO INFERENCE, the
+    corpus lost the 'request' event that bug 42's fix had just won - 17 events
+    down to 16. Moved to the end of the same block, with nothing else changed,
+    the event came back and the statement share fell further. Anyone reordering
+    this block should re-measure rather than assume."""
+    rendered = prompts.load_prompt("structured_system")
+    block = rendered[rendered.index("<critical_rules>") : rendered.index("</critical_rules>")]
+
+    assert block.index("ZERO INFERENCE") < block.index("LANGUAGE:")
+    assert block.rstrip().endswith('a short code such as "de".')

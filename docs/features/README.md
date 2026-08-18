@@ -14,7 +14,7 @@ and its file rather than being removed.
 
 ## Built
 
-Sixteen ideas have shipped. Each page keeps its original proposal untouched and carries a **What
+Seventeen ideas have shipped. Each page keeps its original proposal untouched and carries a **What
 shipped** section at the end recording what was actually built, where it diverges from the
 proposal, and how the page's open questions were answered — including the places the proposal was
 wrong. They stay in the lists below at their own numbers, marked, because everything that
@@ -25,6 +25,7 @@ the shape: they were never proposed separately, so their pages were written afte
 |---|---|---|
 | [1. Modernise `translator.py`](01-modernise-translator.md) | `75ef5fb` | All four items, plus provenance front matter the proposal did not ask for; closed [bugs 1, 2 and 4](../bugs/translator.md) together, as the page argued they would be. |
 | [3. Verification as a graded outcome](03-graded-verification-outcome.md) | `8e8f351` (schema 3), `79f886f` | A measured `overlap` per record, a grade *derived* from it at render time, and a `reverify` command that re-measures with no model calls. Offsets were not built. |
+| [8. Output language](08-output-language-evidence-vs-presentation.md) | this pass | One rule, one file, substituted into both analyzer prompts so they cannot be reworded apart — which is what had happened. Placement inside `<critical_rules>` was measured, not chosen: stated first it cost an event, stated last it gained a lower `statement` share. |
 | [2. Sidecar provenance](02-sidecar-provenance-tracking.md) | this pass | Extraction records what it wrote, in a merged per-folder `.sidecars.json` — not front matter, because a sidecar's bytes are the model's input and its mtime is what `--redo-changed-sources` runs on. Recording skips too means one `convert` backfills an existing archive without re-extracting anything. Closes feature 17's OCR-trust gap. |
 | [4. Per-document extraction coverage](04-extraction-coverage-reporting.md) | this pass | Half (a): five outcomes rather than one count, because "no body" is four findings and only one is a defect — an HTML body that yields no text has a floor of zero, so it can be stated as a fault. `report` derives the same verdict for mail exported before the field existed, so the archive already on disk is auditable without re-exporting it. Half (b), per-chunk counters, is still open. |
 | [5. Content-addressed message identity](05-content-addressed-message-identity.md) | this pass | Identity recorded and consulted, folder names untouched. Closes bugs 7 and 26 at the root — a re-export finds the folder it already has instead of forking the mailbox. Two signals, because a `Message-ID` alone is forgeable; the fallback digest nearly shipped over the body alone, which merged every message sharing one. |
@@ -123,10 +124,14 @@ page because it made decisions of its own.
    against — same inherit-nothing tradeoff as `--print-config`. Made more urgent by
    [entry 38](../bugs/analysis.md), where improving prompt and schema wording is the fix and
    currently means editing Python.
-8. [Output language: source language throughout](08-output-language-evidence-vs-presentation.md) —
+8. **[BUILT]** [Output language: source language throughout](08-output-language-evidence-vs-presentation.md) —
    **Decided:** every field stays in the source language; nothing is translated during analysis.
-   The dual-store, render-time-language alternative was considered and rejected. Remaining work is
-   wording only — unify how the two analyzer prompts phrase the rule.
+   The dual-store, render-time-language alternative was considered and rejected. The remaining work
+   was **not** wording only, as the page assumed: the structured prompt had lost the rule entirely
+   in an earlier rewrite, leaving `description` and `subtype` unconstrained. Now one file,
+   `prompts/shared_language_rule.md`, substituted into both — and its *placement* within
+   `<critical_rules>` is pinned by a measurement, because stating it first cost the corpus the
+   `request` event [bug 42](../bugs/analysis.md) had just won.
 9. [A `Source` abstraction: where documents come from](09-source-abstraction.md) — **the
    keystone.** A `Source` yields analysis units (related documents plus identity, timestamp and
    participants). A mailbox, a directory, a chat export and a second account are four

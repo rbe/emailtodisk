@@ -50,18 +50,36 @@ class PromptPlaceholderError(ValueError):
     """Raised when a prompt file names a substitution this code does not provide."""
 
 
-def substitutions() -> dict[str, str]:
-    """Values every prompt may reference, all derived from the schema.
+#: A rule both analyzer prompts state, kept in one file so they cannot state it
+#: differently. It is a prompt, so it lives in ``prompts/`` like every other
+#: prompt (feature 21) rather than as a Python string - and it is a *fragment*,
+#: substituted into the two system prompts rather than sent on its own.
+SHARED_LANGUAGE_RULE = "shared_language_rule"
+
+
+def substitutions(prompt_dir: str | None = None) -> dict[str, str]:
+    """Values every prompt may reference, derived from the schema and shared files.
 
     Call-specific values are merged over these by ``render``; a caller may
     therefore add placeholders but never has to repeat these.
+
+    ``language_rule`` is a *file*, not a constant here, for the reason
+    [feature 8](../../../docs/features/08-output-language-evidence-vs-presentation.md)
+    exists: the two analyzers each stated the source-language rule in their own
+    words, and one of them then lost it entirely in a prompt rewrite while the
+    other kept it. Sharing the wording is what that page asked for; sharing the
+    *text* is stronger, because two files cannot drift when there is one file.
+    It honours ``prompt_dir`` like any other prompt, so a variant can be tried
+    without touching the repo.
     """
+    rule, _source = load_template(SHARED_LANGUAGE_RULE, prompt_dir)
     return {
         "kind_vocabulary": "\n".join(
             f"   - {line}" for line in event_kind_vocabulary_lines()
         ),
         "max_events": str(MAX_EVENTS),
         "max_action_items": str(MAX_ACTION_ITEMS),
+        "language_rule": rule.strip(),
     }
 
 
@@ -81,14 +99,16 @@ def prompt_path(name: str, prompt_dir: str | Path | None = None) -> Path:
     )
 
 
-def render(text: str, *, source: str = "<string>", **values: object) -> str:
+def render(
+    text: str, *, source: str = "<string>", prompt_dir: str | None = None, **values: object
+) -> str:
     """Substitute the schema-derived values, plus any given here, into a body.
 
     Substitution is one pass over the *template*: a value containing ``$`` is
     inserted verbatim and never rescanned, which is what makes it safe to pass
     message text through here.
     """
-    merged = {**substitutions(), **values}
+    merged = {**substitutions(prompt_dir), **values}
     try:
         return Template(text).substitute(merged)
     except KeyError as e:
@@ -118,7 +138,7 @@ def load_template(name: str, prompt_dir: str | None = None) -> tuple[str, str]:
 def render_prompt(name: str, prompt_dir: str | None = None, **values: object) -> str:
     """Load a named prompt and substitute the schema values plus ``values``."""
     text, source = load_template(name, prompt_dir)
-    return render(text, source=source, **values)
+    return render(text, source=source, prompt_dir=prompt_dir, **values)
 
 
 def load_prompt(name: str, prompt_dir: str | None = None) -> str:

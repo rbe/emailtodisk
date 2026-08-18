@@ -502,8 +502,8 @@ def test_prose_prompt_is_domain_neutral_and_does_not_switch_language():
 
     for word in ("legal", "corporate communications", "court", "custody"):
         assert word not in lowered
-    assert "same language as the input" in lowered
-    assert "do not translate" in lowered
+    assert "source language" in lowered
+    assert "never translate anything" in lowered
 
 
 def test_prose_prompt_no_longer_truncates_attachments_at_4000_characters(
