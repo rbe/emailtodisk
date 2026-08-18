@@ -26,7 +26,7 @@ severity govern order, not the number.
 | Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 0 | 0 | 11 | 0 | **11** |
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 4 | 0 | **4** |
 | Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 1 | 12 | 2 | **15** |
-| LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 1 | 0 | 7 | 1 | **9** |
+| LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 8 | 1 | **9** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 7 | 0 | **7** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 3 | 0 | **3** |
 
@@ -34,16 +34,22 @@ severity govern order, not the number.
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 0 | 1 | 0 | **1** |
+| **Open** | 0 | 0 | 0 | 0 | **0** |
 | **Partially fixed** | 0 | 0 | 1 | 0 | **1** |
-| **Fixed** | 10 | 13 | 15 | 6 | **44** |
+| **Fixed** | 10 | 14 | 15 | 6 | **45** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
-| **Total** | 10 | 13 | 20 | 6 | **49** |
+| **Total** | 10 | 14 | 19 | 6 | **49** |
 
-One entry is Open and one is Partially fixed, and the pair is worth reading together: the `kind`
-vocabulary's catch-all is closed as a *mechanism* ([39](analysis.md), [42](analysis.md)) while the
-setting that was supposed to help recall turns out to cut both ways ([49](llm.md)).
+Nothing is Open. One entry is Partially fixed: the `kind` vocabulary's catch-all is closed as a
+*mechanism* ([39](analysis.md), [42](analysis.md)) but its numbers still come from a corpus of
+seven synthetic messages.
+
+[Bug 49](llm.md) closed on the owner's own run and was **raised** to High on the way, because the
+run showed the entry had understated it. It reads as a recall trade between two fixtures; on a real
+archive `enable_thinking` was defeating xgrammar outright, so the run had no constrained decoding
+at all — two responses came back as bare arrays and one spent its whole token budget without
+finishing, at roughly eight minutes each.
 
 [Bug 42](analysis.md) closed on measurement, and the useful part is how. Three attempts failed
 first, all of them putting the rule in the kind that should *lose* — appending an exclusion to

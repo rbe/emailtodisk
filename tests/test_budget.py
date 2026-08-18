@@ -374,3 +374,55 @@ def test_the_power_line_is_silent_where_it_cannot_be_read(tmp_path, settings_for
         report_budget(settings_for(tmp_path), measure=True)
 
     assert "Machine" not in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------
+# Reporting the constraint that is actually in force
+# ---------------------------------------------------------------------------
+
+
+def test_budget_fails_when_a_setting_defeats_the_grammar(tmp_path, settings_for):
+    """It printed "constrained decoding: grammar" through an entire run that had
+    none, because it read the provider class's declared capability. Without the
+    grammar the top-level shape is unconstrained: a response can be a bare array
+    that parses and satisfies nothing, and deliberation can spend the whole token
+    budget before any JSON appears. Both happened."""
+    settings = settings_for(
+        tmp_path, **{"llm.provider": "omlx", "llm.enable_thinking": True}
+    )
+
+    checks, _needed = build_checks(
+        settings, event_tokens=TOKENS_PER_EVENT,
+        action_tokens=TOKENS_PER_ACTION_ITEM, tokens_per_second=None,
+    )
+
+    failing = _failing(checks)
+    assert "constrained decoding is in force" in failing
+    remedy = next(c.remedy for c in checks if c.name == "constrained decoding is in force")
+    assert "enable_thinking" in remedy
+
+
+def test_budget_is_quiet_about_the_grammar_when_it_really_is_in_force(tmp_path, settings_for):
+    """A check that fires when nothing is wrong is noise, and noise is how the
+    real one gets skipped."""
+    settings = settings_for(
+        tmp_path, **{"llm.provider": "omlx", "llm.enable_thinking": False}
+    )
+
+    checks, _needed = build_checks(
+        settings, event_tokens=TOKENS_PER_EVENT,
+        action_tokens=TOKENS_PER_ACTION_ITEM, tokens_per_second=None,
+    )
+
+    assert "constrained decoding is in force" not in _failing(checks)
+    assert not any(c.name == "constrained decoding is in force" for c in checks)
+
+
+def test_a_provider_reports_its_declared_mode_when_nothing_defeats_it():
+    from email_to_disk.llm.base import BaseLLMProvider
+    from email_to_disk.settings import LLMSettings
+
+    mode, why = BaseLLMProvider.effective_constrained_decoding(LLMSettings())
+
+    assert mode == BaseLLMProvider.constrained_decoding
+    assert why == ""

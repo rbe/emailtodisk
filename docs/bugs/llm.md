@@ -16,7 +16,30 @@ renumbered here; within a status/severity group they appear in numeric order.
 
 #### 49. `enable_thinking` merges two facts into one event, and the amount lands on the wrong record
 
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/settings.py` (`LLMSettings.enable_thinking`), measured on the `forwarded_message` fact fixture
+**Resolved by the owner's run of 2026-08-18, and it is worse than this entry recorded.** The entry
+treats `enable_thinking` as a recall trade — better on one message, worse on another. On a real
+423-message archive it is not a trade at all, because of a fact recorded a few lines away in
+`omlx.py` and never joined to this entry: **on this backend deliberation defeats xgrammar**, so
+`response_format` is accepted and silently not applied. With thinking on, the run had no
+constrained decoding whatever, and the top-level shape was unconstrained along with everything
+else.
+
+Three failures in the first 41 messages, all of it downstream of that:
+
+- **two** responses were a bare JSON array - the participants list, finished and ended as if it
+  were the whole answer. Valid JSON, wrong shape, nothing extracted. Structurally impossible under
+  a grammar.
+- **one** response spent the entire 8192-token budget without completing its JSON.
+- each of the three cost 450-570s, so roughly 25 of the run's first 64 minutes bought nothing.
+
+The remedy is `llm.enable_thinking: false`, which this entry already pointed at for a smaller
+reason. Two things were changed alongside it rather than left for the next reader to rediscover:
+`budget` now reports the constraint **in force** rather than the provider class's declared
+capability - it had printed "constrained decoding: grammar" throughout a run that had none - and
+schema 7's participant quote was flattened, since an array of nested objects is exactly what an
+unconstrained model mistook for a whole document.
+
+**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/settings.py` (`LLMSettings.enable_thinking`), `src/email_to_disk/llm/omlx.py`, `src/email_to_disk/budget.py` — measured on the `forwarded_message` fact fixture and on the owner's 423-message run
 
 Deliberation was enabled because it was measured to *raise* recall: [bug 42](analysis.md) records
 1 event against 3 on one message with the grammar held constant. On another message it does the

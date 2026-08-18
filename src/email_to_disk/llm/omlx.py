@@ -126,6 +126,30 @@ class OMLXProvider(BaseLLMProvider):
         self._send_template_kwargs = True
 
     @classmethod
+    def effective_constrained_decoding(cls, settings: "LLMSettings") -> tuple[str, str]:
+        """Thinking defeats xgrammar here, so the grammar is not in force.
+
+        Measured, and recorded in ``__init__`` above: a thinking model's
+        deliberation lands in ``content`` on this backend, and with it enabled
+        the server accepts ``response_format`` and silently does not apply it.
+        The declaration says "grammar" because the backend can do that; this
+        says whether *these settings* will get it.
+
+        The consequence is not academic. Without the grammar the top-level shape
+        is unconstrained, so the model can return a bare array - in practice the
+        participants array, finished and ended as if it were the whole answer -
+        and deliberation can spend the entire token budget before any JSON
+        appears.
+        """
+        if settings.enable_thinking:
+            return (
+                "none",
+                "llm.enable_thinking is on, and deliberation defeats xgrammar on this "
+                "backend: response_format is accepted and not applied",
+            )
+        return cls.constrained_decoding, ""
+
+    @classmethod
     def is_local_for(cls, settings: "LLMSettings") -> bool:
         return is_loopback_host(settings.host)
 

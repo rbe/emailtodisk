@@ -728,16 +728,58 @@ class TestParseObject:
         with pytest.raises(json.JSONDecodeError):
             parse_object("{not json", backend="X")
 
-    def test_the_message_names_the_backend_and_shows_what_came_back(self):
+    def test_the_message_names_the_backend_and_the_shape_that_came_back(self):
         from email_to_disk.llm.base import parse_object
 
         with pytest.raises(TypeError) as excinfo:
             parse_object('["nope"]', backend="http://localhost:8000/v1")
         message = str(excinfo.value)
         assert "http://localhost:8000/v1" in message
-        assert "nope" in message
+        assert "array of 1 element" in message
 
-    def test_a_huge_wrong_payload_is_truncated_in_the_message(self):
+    def test_the_message_never_quotes_the_model_back(self):
+        """It used to print the first 200 characters verbatim. On the owner's
+        archive that put a person's name, postal address and phone number on the
+        terminal and into the run's log - out of a pipeline whose whole premise
+        is that this correspondence is handled carefully on one machine."""
+        from email_to_disk.llm.base import parse_object
+
+        payload = json.dumps(
+            [{"name": "Ein Name", "address": "Strasse 1, Stadt", "role": "sender"}]
+        )
+        with pytest.raises(TypeError) as excinfo:
+            parse_object(payload, backend="X")
+        message = str(excinfo.value)
+
+        assert "Ein Name" not in message
+        assert "Strasse 1" not in message
+
+    def test_the_field_names_are_shown_because_they_identify_the_mistake(self):
+        """Structure is the diagnosis: these four keys say 'this is the
+        participants array' at a glance, and none of them is message content."""
+        from email_to_disk.llm.base import parse_object
+
+        payload = json.dumps([{"name": "x", "address": "y", "role": "sender", "source": {}}])
+        with pytest.raises(TypeError) as excinfo:
+            parse_object(payload, backend="X")
+
+        assert "['address', 'name', 'role', 'source']" in str(excinfo.value)
+
+    def test_a_key_that_is_not_a_field_name_is_counted_not_printed(self):
+        """An unconstrained model can put message text in a key. Field names are
+        lowercase identifiers this project chose; anything else is content until
+        proven otherwise."""
+        from email_to_disk.llm.base import parse_object
+
+        payload = json.dumps([{"Betreff: etwas Privates": 1, "name": "x"}])
+        with pytest.raises(TypeError) as excinfo:
+            parse_object(payload, backend="X")
+        message = str(excinfo.value)
+
+        assert "Privates" not in message
+        assert "1 key(s) not shown" in message
+
+    def test_a_huge_wrong_payload_cannot_bloat_the_message(self):
         from email_to_disk.llm.base import parse_object
 
         with pytest.raises(TypeError) as excinfo:

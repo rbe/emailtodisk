@@ -309,6 +309,23 @@ def build_checks(
     budget = settings.llm.num_predict
     checks: list[Check] = []
 
+    provider_cls = PROVIDER_REGISTRY.get(settings.llm.provider, BaseLLMProvider)
+    mode, defeated = provider_cls.effective_constrained_decoding(settings.llm)
+    if defeated:
+        checks.append(
+            Check(
+                "constrained decoding is in force",
+                False,
+                # Reported as a check rather than a note because it has a
+                # remedy and a consequence: without the grammar the top-level
+                # shape is unconstrained, so a response can be a bare array
+                # that parses and satisfies nothing, and deliberation can spend
+                # the whole budget before any JSON appears.
+                f"the schema is NOT being applied - {defeated}",
+                "set llm.enable_thinking to false",
+            )
+        )
+
     fits = bool(budget) and budget >= needed
     checks.append(
         Check(
@@ -387,8 +404,14 @@ def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
 
     provider_cls = PROVIDER_REGISTRY.get(settings.llm.provider, BaseLLMProvider)
     print(f"Provider    {settings.llm.provider} ({settings.llm.model})")
+    mode, defeated = provider_cls.effective_constrained_decoding(settings.llm)
+    declared = provider_cls.constrained_decoding
+    # The effective mode, not the declared one. Printing the class's capability
+    # while a setting defeats it is how a whole run went out under no grammar
+    # with this line saying "grammar".
+    shown = mode if mode == declared else f"{mode} (backend can do {declared})"
     print(
-        f"Backend     constrained decoding: {provider_cls.constrained_decoding}, "
+        f"Backend     constrained decoding: {shown}, "
         f"thinking channel: {provider_cls.thinking_channel}"
     )
     print(f"Context     num_ctx {settings.llm.num_ctx}, system prompt {prompt_tokens} tokens")
