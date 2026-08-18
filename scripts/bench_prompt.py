@@ -1,0 +1,354 @@
+#!/usr/bin/env python3
+"""Measure what a prompt actually extracts, and diff it against the last time.
+
+Why this exists. Every vocabulary finding in this project was measured by hand
+and most of them cost a wrong turn: entry 38 by a 40-message sample whose size
+was never justified, bug 39 by a partial production run, bug 42 by fixtures -
+with a false alarm caused by a `temperature: 0.1` nobody noticed - and bug 49 by
+a two-message probe written in a scratch directory. Fixing bugs 39 and 42 took
+five rounds of "change the prompt, re-run the corpus, squint at pass/fail",
+because pass/fail is what the fact tests report and *distribution* is what the
+question is about.
+
+The pieces to answer it already existed and nothing joined them: the fact corpus
+([feature 23](../docs/features/23-fixtures-covering-every-fact.md)), the
+expectations beside it, and `report`'s aggregation over stored analyses. This
+joins them and adds the two things that were missing - a record stamped with the
+prompt and the settings that produced it, and a diff.
+
+**The stamp is the point, not a nicety.** A measurement whose prompt and
+temperature are unknown cannot be compared to anything, and this project has
+already lost a day to exactly that. Two records taken under an identical stamp
+that disagree are reporting nondeterminism, and this says so rather than letting
+it read as a change.
+
+Lives in `scripts/` because it imports the test corpus, and the package must not
+depend on `tests/`. If it ever earns promotion to a command, the corpus moves
+into the package first.
+
+    uv run python scripts/bench_prompt.py                   # measure, save, diff vs latest
+    uv run python scripts/bench_prompt.py --label after-fix
+    uv run python scripts/bench_prompt.py --list
+    uv run python scripts/bench_prompt.py --compare before after
+    uv run python scripts/bench_prompt.py --compare before   # vs the newest record
+
+Needs a local model and takes a few minutes: seven messages at whatever your
+machine currently does. Run `email-pipeline budget` first if that number matters.
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import datetime as dt
+import json
+import sys
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO / "src"))
+
+from email_to_disk.analysis.analyzers import get_analyzer  # noqa: E402
+from email_to_disk.analysis.analyzers.structured import system_prompt_for  # noqa: E402
+from email_to_disk.analysis.prompts import extraction_schema_id, prompt_id  # noqa: E402
+from email_to_disk.llm import create_provider  # noqa: E402
+from email_to_disk.settings import PipelineSettings  # noqa: E402
+from email_to_disk.storage import MailboxStorage  # noqa: E402
+from tests.fixtures import MailboxSpec, build_mailbox  # noqa: E402
+from tests.fixtures.expectations import EXPECTATIONS_BY_GROUP  # noqa: E402
+
+#: Where records live. Untracked, like `.testdata/`: these are measurements of a
+#: working tree, not documentation, and committing every one would bury the few
+#: worth keeping. Commit a record deliberately if it settles something.
+BENCH_DIR = REPO / ".bench"
+
+#: Which fixture folder belongs to which expectation group. The folder name is
+#: derived from the subject, so this is the join between the two.
+SUBJECT_FOR = {
+    "explicit_request": "Unterlagen",
+    "tempting_other": "Organisatorisches",
+    "genuine_other": "Stromausfall",
+    "partial_dates": "Zeitplan",
+    "amounts_and_currencies": "Kostenaufstellung",
+    "forwarded_message": "Fwd_Terminbestaetigung",
+    "decisions_and_commitments": "Ergebnis",
+}
+
+#: Settings that change what comes back. A record carrying these can be compared
+#: to another; one without them cannot, which is how a `temperature: 0.1` run got
+#: compared against a `temperature: 0.0` one and read as a regression (bug 42).
+STAMPED_SETTINGS = (
+    "provider",
+    "model",
+    "temperature",
+    "top_p",
+    "enable_thinking",
+    "num_predict",
+    "num_ctx",
+    "seed",
+)
+
+
+def stamp(settings: PipelineSettings) -> dict:
+    """What produced a measurement, in enough detail to compare two of them."""
+    prompt = system_prompt_for(settings)
+    return {
+        "prompt_id": prompt_id(prompt),
+        "extraction_schema_id": extraction_schema_id(),
+        "strategy": settings.analysis.strategy,
+        "llm": {name: getattr(settings.llm, name, None) for name in STAMPED_SETTINGS},
+    }
+
+
+def group_for(folder_name: str) -> str | None:
+    return next((g for g, s in SUBJECT_FOR.items() if s in folder_name), None)
+
+
+def verdict_for(group: str, kinds: dict, amounts: list, currencies: list) -> list[str]:
+    """What the corpus's own expectations say about one group's result."""
+    expected = EXPECTATIONS_BY_GROUP[group]
+    problems = []
+    missing = expected.kinds - set(kinds)
+    if missing:
+        problems.append(f"missing {sorted(missing)}")
+    forbidden = expected.forbidden_kinds & set(kinds)
+    if forbidden:
+        problems.append(f"forbidden {sorted(forbidden)}")
+    if expected.amounts - set(amounts):
+        problems.append(f"amounts missing {sorted(expected.amounts - set(amounts))}")
+    if expected.currencies - set(currencies):
+        problems.append(f"currencies missing {sorted(expected.currencies - set(currencies))}")
+    return problems or ["ok"]
+
+
+def measure(settings: PipelineSettings, label: str) -> dict:
+    """Analyse every fact fixture once and return a stamped record."""
+    corpus = BENCH_DIR / f"corpus-{label}"
+    root = build_mailbox(corpus, MailboxSpec(groups=frozenset(EXPECTATIONS_BY_GROUP)))
+    provider = create_provider(settings.llm)
+    provider.check_health()
+    analyzer = get_analyzer(settings.analysis.strategy)
+    storage = MailboxStorage(root)
+
+    groups: dict[str, dict] = {}
+    distribution: collections.Counter = collections.Counter()
+    started = time.perf_counter()
+
+    for email_dir in storage.list_email_dirs():
+        group = group_for(email_dir.name)
+        if group is None:
+            continue
+        ctx = storage.load_email_context(email_dir)
+        if ctx is None:
+            continue
+        began = time.perf_counter()
+        analysis = analyzer.analyze(ctx, provider, settings)
+        kinds = dict(sorted(collections.Counter(e.kind.value for e in analysis.events).items()))
+        amounts = sorted({e.amount for e in analysis.events if e.amount is not None})
+        currencies = sorted({e.currency for e in analysis.events if e.currency})
+        distribution.update(kinds)
+        groups[group] = {
+            "seconds": round(time.perf_counter() - began, 1),
+            "events": len(analysis.events),
+            "kinds": kinds,
+            "subtypes": sorted({e.subtype for e in analysis.events if e.subtype}),
+            "amounts": amounts,
+            "currencies": currencies,
+            "action_items": len(analysis.action_items),
+            "verdict": verdict_for(group, kinds, amounts, currencies),
+        }
+        print(f"  {group:<26} {groups[group]['seconds']:>5}s  {kinds}", flush=True)
+
+    total = sum(distribution.values())
+    return {
+        "label": label,
+        "taken_at": dt.datetime.now().isoformat(timespec="seconds"),
+        "seconds": round(time.perf_counter() - started, 1),
+        "stamp": stamp(settings),
+        "groups": groups,
+        "distribution": dict(distribution.most_common()),
+        "totals": {
+            "events": total,
+            # The two shares bug 39 is about, so a later pass can check them
+            # without recomputing what "the catch-all" means.
+            "other_share": round(distribution.get("other", 0) / total, 3) if total else 0.0,
+            "statement_share": round(distribution.get("statement", 0) / total, 3) if total else 0.0,
+            "failing": sorted(g for g, d in groups.items() if d["verdict"] != ["ok"]),
+        },
+    }
+
+
+def record_path(label: str) -> Path:
+    return BENCH_DIR / f"{label}.json"
+
+
+def save(record: dict) -> Path:
+    BENCH_DIR.mkdir(parents=True, exist_ok=True)
+    path = record_path(record["label"])
+    path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return path
+
+
+def load(label: str) -> dict:
+    path = record_path(label)
+    if not path.is_file():
+        raise SystemExit(f"No record named '{label}'. Try --list.")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def records() -> list[tuple[str, str]]:
+    """``(label, taken_at)`` for every stored record, newest first."""
+    if not BENCH_DIR.is_dir():
+        return []
+    found = []
+    for path in BENCH_DIR.glob("*.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        found.append((str(data.get("label", path.stem)), str(data.get("taken_at", ""))))
+    return sorted(found, key=lambda pair: pair[1], reverse=True)
+
+
+def _stamp_differences(before: dict, after: dict) -> list[str]:
+    lines = []
+    for key in ("prompt_id", "extraction_schema_id", "strategy"):
+        was, now = before["stamp"].get(key), after["stamp"].get(key)
+        if was != now:
+            lines.append(f"  {key}: {was} -> {now}")
+    for key in STAMPED_SETTINGS:
+        was = before["stamp"]["llm"].get(key)
+        now = after["stamp"]["llm"].get(key)
+        if was != now:
+            lines.append(f"  llm.{key}: {was} -> {now}")
+    return lines
+
+
+def diff(before: dict, after: dict) -> str:
+    """What changed between two records, and whether anything could have."""
+    out = [f"\n{before['label']} ({before['taken_at']})  ->  {after['label']} ({after['taken_at']})\n"]
+
+    changes = _stamp_differences(before, after)
+    if changes:
+        out.append("What was different:")
+        out.extend(changes)
+    else:
+        # Same prompt, same settings. Any difference below is the model not
+        # being deterministic, not an effect - and reading it as an effect is
+        # how a fixture "regression" got blamed on a fix that was working.
+        out.append(
+            "Nothing in the stamp differs: same prompt, same schema, same settings.\n"
+            "Any difference below is nondeterminism, not an effect of a change."
+        )
+    out.append("")
+
+    for group in SUBJECT_FOR:
+        was = before["groups"].get(group)
+        now = after["groups"].get(group)
+        if was is None or now is None:
+            out.append(f"  {group:<26} {'(only in one record)'}")
+            continue
+        moved = was["kinds"] != now["kinds"]
+        verdict_was = was["verdict"] == ["ok"]
+        verdict_now = now["verdict"] == ["ok"]
+        if verdict_was and not verdict_now:
+            mark = "REGRESSED"
+        elif verdict_now and not verdict_was:
+            mark = "FIXED    "
+        elif moved:
+            mark = "changed  "
+        else:
+            mark = "         "
+        out.append(f"  {mark} {group:<26} {was['kinds']}")
+        if moved:
+            out.append(f"{'':<38} -> {now['kinds']}")
+        if not verdict_now:
+            out.append(f"{'':<38}    {'; '.join(now['verdict'])}")
+
+    out.append("")
+    out.append(f"  distribution   {before['distribution']}")
+    out.append(f"              -> {after['distribution']}")
+    for key in ("events", "other_share", "statement_share"):
+        was, now = before["totals"][key], after["totals"][key]
+        arrow = "" if was == now else f"   ({was} -> {now})"
+        out.append(f"  {key:<15}{now}{arrow}")
+    out.append(
+        f"  failing        {after['totals']['failing'] or 'none'}"
+        f"   (was {before['totals']['failing'] or 'none'})"
+    )
+    return "\n".join(out)
+
+
+def summary(record: dict) -> str:
+    out = [
+        f"\n{record['label']}  {record['taken_at']}  {record['seconds']}s",
+        f"  prompt {record['stamp']['prompt_id']} + schema {record['stamp']['extraction_schema_id']}",
+        f"  {record['stamp']['llm']}",
+        "",
+    ]
+    for group, data in record["groups"].items():
+        mark = "ok  " if data["verdict"] == ["ok"] else "FAIL"
+        out.append(f"  {mark} {group:<26} {data['events']} ev  {data['kinds']}")
+        if data["verdict"] != ["ok"]:
+            out.append(f"{'':<38}{'; '.join(data['verdict'])}")
+    out.append("")
+    out.append(f"  distribution   {record['distribution']}")
+    out.append(
+        f"  other {record['totals']['other_share']:.1%}, "
+        f"statement {record['totals']['statement_share']:.1%}, "
+        f"{record['totals']['events']} events"
+    )
+    out.append(f"  failing        {record['totals']['failing'] or 'none'}")
+    return "\n".join(out)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__.split("\n\n")[0],
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--label", default=None, help="Name for this record (default: a timestamp)")
+    parser.add_argument("--list", action="store_true", help="List stored records and exit")
+    parser.add_argument(
+        "--compare",
+        nargs="+",
+        metavar="LABEL",
+        help="Diff two stored records and exit. One label compares it to the newest record.",
+    )
+    args = parser.parse_args()
+
+    if args.list:
+        for label, taken in records():
+            print(f"{taken}  {label}")
+        return 0
+
+    if args.compare:
+        stored = [label for label, _ in records()]
+        if len(args.compare) == 1:
+            others = [label for label in stored if label != args.compare[0]]
+            if not others:
+                raise SystemExit("Only one record stored; nothing to compare it to.")
+            print(diff(load(args.compare[0]), load(others[0])))
+        else:
+            print(diff(load(args.compare[0]), load(args.compare[1])))
+        return 0
+
+    label = args.label or dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    settings = PipelineSettings.resolve(overrides={"output_dir": str(BENCH_DIR / f"corpus-{label}")})
+
+    previous = [name for name, _ in records()]
+    print(f"Measuring {len(SUBJECT_FOR)} fixtures as '{label}'...", flush=True)
+    record = measure(settings, label)
+    path = save(record)
+    print(summary(record))
+    print(f"\nSaved {path.relative_to(REPO)}")
+
+    if previous:
+        print(diff(load(previous[0]), record))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

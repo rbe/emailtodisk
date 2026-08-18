@@ -13,3 +13,6 @@ __pycache__
 # IntellIJ
 .idea/
 *.iml
+
+# Prompt benchmark records and their fixture corpora (scripts/bench_prompt.py)
+.bench/
