@@ -287,3 +287,19 @@ def test_diffing_a_record_against_a_copy_of_itself_shows_nothing_moved():
     assert "FIXED" not in text
     assert "REGRESSED" not in text
     assert "nondeterminism" in text
+
+
+def test_label_with_compare_is_refused_rather_than_silently_ignored(tmp_path, monkeypatch):
+    """--compare reads records that exist and runs nothing. With --label the
+    obvious reading is "measure, then compare against that" - and the silent one
+    is what happened twice in one afternoon: a four-minute run was believed to
+    have happened, and a backwards diff of two old records was read as its
+    result. Two plausible meanings, so refuse instead of picking one."""
+    monkeypatch.setattr(bench, "BENCH_DIR", tmp_path)
+    bench.save(_record("before"))
+    bench.save(_record("after"))
+
+    with pytest.raises(SystemExit) as excinfo:
+        bench.main(["--label", "new", "--compare", "before"])
+
+    assert "never measures" in str(excinfo.value)

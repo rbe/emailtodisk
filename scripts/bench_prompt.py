@@ -304,7 +304,7 @@ def summary(record: dict) -> str:
     return "\n".join(out)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -317,7 +317,7 @@ def main() -> int:
         metavar="LABEL",
         help="Diff two stored records and exit. One label compares it to the newest record.",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.list:
         for label, taken in records():
@@ -325,6 +325,19 @@ def main() -> int:
         return 0
 
     if args.compare:
+        # --compare reads two records that already exist; it runs nothing. Given
+        # --label as well, the obvious reading is "measure, then compare against
+        # that one" - and the silent one is what actually happened, twice in one
+        # afternoon: a four-minute run was believed to have happened, and a
+        # backwards diff of two old records was read as its result. Refuse
+        # rather than pick one of the two meanings.
+        if args.label:
+            raise SystemExit(
+                "--compare only reads records that exist; it never measures. "
+                "Run 'bench_prompt.py --label NAME' first (it diffs against the "
+                "newest record on its own), or drop --label to compare two "
+                "stored records."
+            )
         stored = [label for label, _ in records()]
         if len(args.compare) == 1:
             others = [label for label in stored if label != args.compare[0]]
