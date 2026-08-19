@@ -706,3 +706,49 @@ def test_participants_do_not_enter_the_verification_totals_the_report_prints(tmp
 
     assert data.records_total == 0
     assert data.participants_unverified == 1
+
+
+def test_the_report_counts_records_an_analysis_holds_more_than_once(tmp_path):
+    """Bug 51's cost is invisible to every other figure here: each duplicate
+    verifies, because the quote genuinely is in the source, so the drop rate
+    and the grades both look perfect on a message that repeated one fact
+    nineteen times."""
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    same = event(date="2024-01-15", kind=EventKind.STATEMENT)
+    store.save(
+        d,
+        analysis(
+            events=[same, same, same, event(date="2024-02-01")],
+            action_items=[],
+            folder=d.name,
+            verification=VerificationSummary(total=4, verified=4),
+        ),
+    )
+
+    data = build_report([d])
+    text = render_text(data)
+
+    assert data.records_duplicated == 2
+    assert data.messages_with_duplicates == 1
+    assert "Repeated records: 2" in text
+
+
+def test_an_archive_with_no_repetition_says_nothing_about_it(tmp_path):
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    store.save(
+        d,
+        analysis(events=[event(date="2024-01-15"), event(date="2024-02-01")], folder=d.name),
+    )
+
+    data = build_report([d])
+
+    assert data.records_duplicated == 0
+    assert "Repeated records" not in render_text(data)
+
+
+def test_duplicates_reach_the_json_report_too(tmp_path):
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    same = event(date="2024-01-15")
+    store.save(d, analysis(events=[same, same], folder=d.name))
+
+    assert render_json(build_report([d]))["provenance"]["duplicates"]["records"] == 1

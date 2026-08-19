@@ -31,6 +31,7 @@ import statistics
 from typing import Any
 
 from email_to_disk.analysis import store
+from email_to_disk.analysis.analyzers.structured import action_key, event_key
 from email_to_disk.body_outcome import (
     ALARMING,
     BodyOutcome,
@@ -134,6 +135,13 @@ class ReportData:
     # number means (see verify._checked_participants).
     participant_provenance: Counter = field(default_factory=Counter)
     participants_unverified: int = 0
+
+    # Records a stored analysis holds more than once. Until bug 51 the dedupe
+    # only ran when a message happened to be split into several chunks, so an
+    # archive analysed before the fix carries them - and nothing else in this
+    # report can show it, because every duplicate verifies.
+    records_duplicated: int = 0
+    messages_with_duplicates: int = 0
 
 
 def _classify_date(date: str | None) -> str:
@@ -364,6 +372,14 @@ def _fold_analysis(
     for item in analysis.action_items:
         data.source_kinds[_source_kind(item.source.file)] += 1
 
+    duplicated = (
+        len(analysis.events) - len({event_key(e) for e in analysis.events})
+        + len(analysis.action_items) - len({action_key(a) for a in analysis.action_items})
+    )
+    if duplicated:
+        data.records_duplicated += duplicated
+        data.messages_with_duplicates += 1
+
     for participant in analysis.participants:
         data.participant_provenance[participant.provenance] += 1
         if participant.provenance == ParticipantSource.DOCUMENT.value and not participant.verified:
@@ -591,6 +607,19 @@ def render_text(data: ReportData) -> str:
     # The local-only guarantee, asked of the archive rather than assumed of the
     # gate. Enforcement and evidence are different claims, and only the second
     # can answer "which of my correspondence left this machine".
+    if data.records_duplicated:
+        lines.append(
+            f"Repeated records: {data.records_duplicated} in "
+            f"{data.messages_with_duplicates} message(s)  ⚠️"
+        )
+        lines.append(
+            "  The model returned the same record more than once and it was stored."
+        )
+        lines.append(
+            "  Every copy verifies, so no drop rate shows it. Re-run those with"
+        )
+        lines.append("  'summarize --force' to clear them (bug 51).")
+
     total_participants = sum(data.participant_provenance.values())
     if total_participants:
         lines.append("Participants:")
@@ -682,6 +711,10 @@ def render_json(data: ReportData) -> dict[str, Any]:
             "legacy_count": data.legacy_count,
             "models": dict(data.models),
             "strategies": dict(data.strategies),
+            "duplicates": {
+                "records": data.records_duplicated,
+                "messages": data.messages_with_duplicates,
+            },
             "participants": {
                 **{s.value: data.participant_provenance.get(s.value, 0) for s in ParticipantSource},
                 "unverified_document": data.participants_unverified,

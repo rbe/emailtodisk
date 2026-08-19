@@ -258,7 +258,7 @@ def count_unspecified_other(events: tuple[Event, ...]) -> int:
 # ---------------------------------------------------------------------------
 
 
-def _event_key(event: Event) -> tuple[str, ...]:
+def event_key(event: Event) -> tuple[str, ...]:
     """What makes two event records the same record.
 
     The supporting quote is part of the key, and that is the whole point: two
@@ -286,8 +286,8 @@ def _event_key(event: Event) -> tuple[str, ...]:
     )
 
 
-def _action_key(item: ActionItem) -> tuple[str, ...]:
-    """Same rule as ``_event_key``: the cited span is part of the identity."""
+def action_key(item: ActionItem) -> tuple[str, ...]:
+    """Same rule as ``event_key``: the cited span is part of the identity."""
     return (
         normalise_for_matching(item.description),
         normalise_for_matching(item.owner),
@@ -354,7 +354,7 @@ def merge_results(results: list[ExtractionResult]) -> ExtractionResult:
         for participant in result.participants:
             participants.setdefault(_participant_key(participant), participant)
         for event in result.events:
-            key = _event_key(event)
+            key = event_key(event)
             existing = events.get(key)
             if existing is None:
                 events[key] = event
@@ -367,7 +367,7 @@ def merge_results(results: list[ExtractionResult]) -> ExtractionResult:
                 # it stable is what makes the merge deterministic.
             )
         for item in result.action_items:
-            actions.setdefault(_action_key(item), item)
+            actions.setdefault(action_key(item), item)
 
     return ExtractionResult(
         language=_dominant(languages),
