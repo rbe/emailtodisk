@@ -899,3 +899,86 @@ def test_redo_before_treats_an_older_analysis_as_absent():
     assert _is_stale(at(""), cutoff) is True
     # No cutoff: nothing is stale, and the flag costs nothing when unused.
     assert _is_stale(at("2026-08-10T12:00"), None) is False
+
+
+# ---------------------------------------------------------------------------
+# A model that repeats itself (found in the owner's 422-message run)
+# ---------------------------------------------------------------------------
+
+
+def _repeating_payload(prompt: str) -> dict:
+    """One fact, returned 25 times - the shape a real message came back in."""
+    event = {
+        "date": "2023-06-17",
+        "precision": "day",
+        "kind": "statement",
+        "subtype": "",
+        "description": "Derselbe Satz",
+        "actors": ["Anna"],
+        "source": {"file": "wrong.md", "quote": "MARKER-0001"},
+        "confidence": 0.9,
+    }
+    item = {
+        "description": "Dasselbe Todo",
+        "owner": "Ralf",
+        "due": None,
+        "source": {"file": "wrong.md", "quote": "MARKER-0001"},
+    }
+    return {
+        "language": "German",
+        "gist": "Ein Text.",
+        "participants": [],
+        "events": [dict(event) for _ in range(25)],
+        "action_items": [dict(item) for _ in range(15)],
+    }
+
+
+def test_a_repeated_record_is_deduped_even_in_a_single_chunk_message(
+    synthetic_mailbox: Path, settings_for
+):
+    """`reduce_all` returns a lone item untouched - right for merging, wrong
+    here, because merge_results also dedupes. A single-chunk message is the
+    common case, so for most of an archive the model's raw output was stored
+    verbatim: one real message held 25 events collapsing to 1 and 15 action
+    items collapsing to 1, both at the schema cap."""
+    unit_dir = next(iter(ArchiveStorage(synthetic_mailbox).list_unit_dirs()))
+    ctx = ArchiveStorage(synthetic_mailbox).load_unit(unit_dir)
+    provider = FakeProvider(structured=_repeating_payload)
+
+    analysis = StructuredAnalyzer().analyze(ctx, provider, settings_for(synthetic_mailbox))
+
+    assert len(analysis.events) == 1
+    assert len(analysis.action_items) == 1
+
+
+def test_the_repetition_is_reported_not_only_cleaned_up(
+    synthetic_mailbox: Path, settings_for, capsys
+):
+    """Deduping hides the symptom and does not recover what it cost: a model
+    that spends 19 of its 25 permitted events on one fact never reached the
+    rest of the message, and every duplicate verifies because the quote really
+    is in the source."""
+    unit_dir = next(iter(ArchiveStorage(synthetic_mailbox).list_unit_dirs()))
+    ctx = ArchiveStorage(synthetic_mailbox).load_unit(unit_dir)
+
+    StructuredAnalyzer().analyze(
+        ctx, FakeProvider(structured=_repeating_payload), settings_for(synthetic_mailbox)
+    )
+
+    out = capsys.readouterr().out
+    assert "repetition" in out
+    assert "25 events -> 1" in out
+
+
+def test_an_ordinary_result_says_nothing_about_repetition(
+    synthetic_mailbox: Path, settings_for, capsys
+):
+    """A warning printed when nothing is wrong is how the real one gets skipped."""
+    unit_dir = next(iter(ArchiveStorage(synthetic_mailbox).list_unit_dirs()))
+    ctx = ArchiveStorage(synthetic_mailbox).load_unit(unit_dir)
+
+    StructuredAnalyzer().analyze(
+        ctx, FakeProvider(structured=marker_echo), settings_for(synthetic_mailbox)
+    )
+
+    assert "repetition" not in capsys.readouterr().out

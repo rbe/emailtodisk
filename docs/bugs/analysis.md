@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Partially fixed: 1 · Fixed: 12 · Closed, not observed: 1 · Closed by decision: 1 · **Total: 15**
+**In this file:** Fixed: 13 · Partially fixed: 1 · Closed: 2 · **Total: 16**
 
 ---
 
@@ -71,6 +71,52 @@ the kind distribution. The figures to beat are `other` 10.3% and `statement` 47%
 comparable size — and record the sample size this time.
 
 ## Fixed
+
+### High
+
+#### 51. A repeated record is never deduped in a single-chunk message, and the repetition crowds out the rest
+
+**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/analysis/analyzers/structured.py`, `src/email_to_disk/llm/chunking.py` — found by the owner in an `email_summary.md` from the 422-message run
+
+`merge_results` deduplicates records; `reduce_all` returns a lone item **untouched**:
+
+```python
+if len(items) == 1:
+    return items[0]
+```
+
+That shortcut is correct for *merging* — there is nothing to merge one item with — but
+`merge_results` carries a second responsibility, and dedupe is needed whether or not a second
+chunk existed. **A single-chunk message is the common case**, so for most of an archive the
+model's raw output was stored verbatim.
+
+The reported message: **25 events collapsing to 7 distinct records, one of them repeated 19
+times, and 15 action items collapsing to exactly 1.** Both numbers are the schema's own caps
+(`MAX_EVENTS`, `MAX_ACTION_ITEMS`), so the model repeated itself until it ran out of permitted
+slots — and the rest of the message was never extracted, because there was no room left to
+extract it into.
+
+**Nothing downstream could see it.** Every duplicate verifies, because the quote genuinely is in
+the source; the message scored 40/40 verified with a 0% drop rate. Verification checks that a
+claim matches its source, not that the archive contains it once. This is the same shape as
+[bug 50](extraction.md): a record that is individually valid and collectively wrong.
+
+**Fixed in two parts.** `merge_results` is now applied unconditionally to the final result, so
+dedupe no longer depends on how the message happened to chunk. And the collapse is **printed**
+when it happens, because deduping hides the symptom without recovering what it cost — a model
+that spends 19 of its 25 events on one fact has not read the rest of the message, and only the
+raw-versus-deduped counts show that.
+
+**Not fixed retroactively.** Analyses already written keep their duplicates. Re-run `summarize
+--force` for the affected messages, or `report` to see how widespread it is first.
+
+**Still open: why the model repeats.** Repetition penalties are pinned neutral, deliberately —
+[wave 14](../waves/14-the-instrument-was-wrong.md) found `qwen3.5`'s default `presence_penalty`
+of 1.5 applied to grammar-constrained JSON, where repeated keys and closing braces are the format
+rather than a flaw, so penalising them penalises finishing. A mild penalty might suppress this
+loop, and might reintroduce that one; it is a change that needs
+[`scripts/bench_prompt.py`](../../scripts/bench_prompt.py) and a baseline, not a guess.
+
 
 ### Critical
 

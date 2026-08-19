@@ -305,6 +305,31 @@ def _participant_key(participant: Participant) -> tuple[str, str, str]:
     )
 
 
+def _report_repetition(raw_events: int, raw_items: int, merged: ExtractionResult) -> None:
+    """Say so when the model repeated itself, rather than only cleaning it up.
+
+    Deduping hides the symptom; it does not recover what the repetition cost.
+    A model that spends 19 of its 25 permitted events on one fact has not
+    extracted the rest of the message, and no later stage can tell - every
+    duplicate verifies, because the quote really is in the source. So the
+    collapse is printed for the same reason the drop rate is: it is the user's
+    to see.
+    """
+    lost_events = raw_events - len(merged.events)
+    lost_items = raw_items - len(merged.action_items)
+    if not lost_events and not lost_items:
+        return
+    parts = []
+    if lost_events:
+        parts.append(f"{raw_events} events -> {len(merged.events)}")
+    if lost_items:
+        parts.append(f"{raw_items} action items -> {len(merged.action_items)}")
+    print(
+        f"   ⚠️  repetition: {', '.join(parts)} after dedupe. The model repeated "
+        f"itself, so facts it did not reach were crowded out."
+    )
+
+
 def merge_results(results: list[ExtractionResult]) -> ExtractionResult:
     """Merge extraction results, deduping records and unioning actors.
 
@@ -430,6 +455,19 @@ class StructuredAnalyzer:
             )
 
         merged = reduce_all(per_source, merge_results, budget=budget_tokens, size_fn=_result_size)
+
+        # Deduped unconditionally, and this line is load-bearing. `reduce_all`
+        # returns a lone item untouched - a correct shortcut for *merging*,
+        # since there is nothing to merge it with, but `merge_results` also
+        # DEDUPES, and that is needed whether or not there was a second chunk.
+        # A single-chunk message is the common case, so for most of the archive
+        # the model's raw output was stored verbatim: one real message came back
+        # with 25 events that collapse to 7 and 15 action items that collapse to
+        # 1, having hit both schema caps by repeating itself, so its remaining
+        # content was never extracted at all.
+        raw_events, raw_items = len(merged.events), len(merged.action_items)
+        merged = merge_results([merged])
+        _report_repetition(raw_events, raw_items, merged)
 
         # Counted after the merge so duplicates recovered from overlapping chunks
         # are not reported twice. Printed for the same reason verify.py prints its

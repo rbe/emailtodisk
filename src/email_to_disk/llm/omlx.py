@@ -436,8 +436,15 @@ class OMLXProvider(BaseLLMProvider):
         hit_the_cap = bool(self.num_predict) and completion.eval_count >= self.num_predict
         if completion.done_reason != "length" and not hit_the_cap:
             return
+        # Both numbers, not just the configured one. The message used to name
+        # only `num_predict`, so a failure reporting "the 8192 limit" with a
+        # thousand characters of output was undiagnosable: it could not be told
+        # apart from a server stopping at a limit of its own, and four of six
+        # failures on a real 422-message run looked exactly like that.
         raise ResponseTruncated(
-            f"{self.host} stopped at the max_tokens limit ({self.num_predict}) with "
+            f"{self.host} stopped at the max_tokens limit ({self.num_predict}) after "
+            f"{completion.eval_count} generated token(s), finish_reason="
+            f"{completion.done_reason or 'unset'!r}, with "
             f"{len(completion.text)} characters of partial JSON. Not retrying: the "
             f"prompt and model are unchanged, so another attempt runs away the same "
             f"way under a looser format.\n"
