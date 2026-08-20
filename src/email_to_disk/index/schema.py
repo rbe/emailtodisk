@@ -37,7 +37,7 @@ from pathlib import Path
 #: Bumped when the DDL below changes. A database built under an older version is
 #: rebuilt rather than migrated: it is derived, so migration would be work done
 #: to preserve something that costs seconds to recreate.
-INDEX_VERSION = 2
+INDEX_VERSION = 3
 
 #: A dotfile, for the same reason `.sidecars.json` is one: `is_pipeline_output`
 #: excludes every name starting with a dot, so the index cannot be mistaken for
@@ -191,6 +191,22 @@ CREATE TABLE mentions (
 );
 CREATE INDEX mentions_person ON mentions (person_id);
 CREATE INDEX mentions_normalised ON mentions (normalised);
+
+-- Typed, directed edges between events: feature 17's second stack, and the one
+-- thing no amount of search produces. `derivation` says which tier made the
+-- edge, so a header-derived one is never confused with a guessed one and
+-- re-running the guessing can replace its own rows without touching the others.
+CREATE TABLE relations (
+    id         INTEGER PRIMARY KEY,
+    from_event INTEGER NOT NULL REFERENCES events (id),
+    to_event   INTEGER NOT NULL REFERENCES events (id),
+    type       TEXT NOT NULL,        -- response | fulfilment | action-after
+    derivation TEXT NOT NULL,        -- reply-edge | heuristic
+    detail     TEXT NOT NULL DEFAULT '',
+    UNIQUE (from_event, to_event, type)
+);
+CREATE INDEX relations_from ON relations (from_event);
+CREATE INDEX relations_to ON relations (to_event);
 """
 
 #: Built separately: FTS5 is a compile-time option, and a stdlib `sqlite3`

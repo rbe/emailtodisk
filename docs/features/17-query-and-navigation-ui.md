@@ -576,6 +576,53 @@ string still matches literally and says that is what happened, so an actor nobod
 findable; a name two people answer to returns both and says so rather than picking one; and a date
 filter reports how many records carry no readable date and therefore cannot match it.
 
+## What shipped: typed relations, tiers 1 and 2
+
+**Built** as phase D (`src/email_to_disk/index/relations.py`). Gap 4 - *there is no relation
+concept at all* - is now open at two of its three tiers.
+
+```bash
+email-pipeline query --unanswered
+```
+
+A `relations` table of typed, directed edges between events, with a `derivation` column naming the
+tier that made each one, exactly as this page specified. Two tiers built:
+
+1. **Reply edges.** An obligation in one unit, the first record that could answer it in the nearest
+   unit the reply graph says came after. No inference: the edge is a header fact and the pairing is
+   a kind rule. **One** edge per obligation - the first thing that could answer it is the answer,
+   and a hundred edges from one request is not a stronger answer than one.
+2. **Structural heuristics.** A shared *resolved* person, complementary kinds, and a bounded window
+   afterwards. Capped at three candidates, and stored as candidates.
+
+**Tier 2 only ever sees what tier 1 could not resolve.** That is the tiering argument taken
+literally rather than admired, and it is also what makes the thing finish: 3,745 events pair into
+14 million combinations, and the full index over the owner's archive builds in **1.2 seconds**.
+
+### The numbers, and why they are printed the way they are
+
+On the owner's archive: **911 obligations · 166 answered by a reply edge · 574 answered only by a
+candidate · 171 with nothing after them.**
+
+The counts are deliberately not totalled into one "740 answered". A single obligation can collect
+three candidate edges, so an edge count read as an obligation count overstates the coverage - and,
+worse, hides that **574 of the 740 rest on a guess**. Splitting by evidence is the difference
+between a number a reader can act on and one they will simply trust.
+
+### What it refuses
+
+- **A `statement` answers nothing.** It is the kind the model reaches for when unsure
+  ([bug 39](../bugs/analysis.md)), so admitting it as an answer would let noise close obligations.
+- **An obligation with no readable date gets no window invented for it** - the same refusal
+  [19](19-absence-queries.md) makes for overdue deadlines.
+- **`--unanswered` states its denominator every time**: how many units carry no analysis (687 on
+  the owner's archive, so an obligation answered in one of them is reported here as unanswered),
+  what share of name mentions resolve (45%, so the candidate tier cannot follow an answer through
+  the rest), and how many obligations were closed by a guess rather than a header fact.
+
+**Tier 3 - asking the model "does B answer A?" - is not built**, and belongs on the pairs the first
+two tiers surfaced and could not resolve.
+
 ## Security: this is the project's first network-facing surface, and it must fail closed
 
 A UI means a process listening on a socket. Every other part of this pipeline is a batch command

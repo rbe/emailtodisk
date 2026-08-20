@@ -28,6 +28,7 @@ import sqlite3
 from dataclasses import dataclass, field
 
 from email_to_disk.index.people import normalise
+from email_to_disk.index.relations import OBLIGATION_KINDS
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ class QuerySpec:
     until: str = ""
     source_kinds: tuple[str, ...] = ()
     verified_only: bool = False
+    unanswered: bool = False
     limit: int = 25
 
     @property
@@ -60,6 +62,7 @@ class QuerySpec:
             or self.since
             or self.until
             or self.source_kinds
+            or self.unanswered
         )
 
 
@@ -206,6 +209,13 @@ def _event_clauses(spec: QuerySpec) -> tuple[str, list]:
         params.append(spec.until)
     if spec.verified_only:
         clauses.append("verified = 1")
+    if spec.unanswered:
+        # An obligation with no outgoing edge. Restricted to the four kinds that
+        # create an expectation, for feature 19's reason: nobody owes a reply to
+        # a statement.
+        kinds = ",".join("?" * len(OBLIGATION_KINDS))
+        clauses.append(f"kind IN ({kinds}) AND id NOT IN (SELECT from_event FROM relations)")
+        params.extend(sorted(OBLIGATION_KINDS))
     return (" AND ".join(clauses), params)
 
 
@@ -235,6 +245,41 @@ def coverage(conn: sqlite3.Connection) -> Coverage:
         ambiguous=rows.get("ambiguous", 0),
         unresolved=rows.get("unknown", 0),
     )
+
+
+def _note_absence_denominator(conn: sqlite3.Connection, result: QueryResult) -> None:
+    """Say what an absence answer is computed *against*, every time.
+
+    A gap in the archive is not silence. An obligation answered in a unit that
+    was never analysed is reported here as unanswered, and an answer reached
+    only through a person the model could not resolve is invisible to the
+    heuristic tier. Both are stated rather than left for the reader to assume
+    they do not apply - which is the same refusal
+    [feature 19](../../../docs/features/19-absence-queries.md) is built on.
+    """
+    missing = conn.execute(
+        "SELECT count(*) FROM units WHERE analysis_state <> 'analysed'"
+    ).fetchone()[0]
+    if missing:
+        result.notes.append(
+            f"{missing} unit(s) carry no analysis. An obligation answered in one of "
+            "them is reported here as unanswered."
+        )
+    coverage_now = result.coverage
+    if coverage_now.mentions and coverage_now.resolved < coverage_now.mentions:
+        share = 100.0 * coverage_now.resolved / coverage_now.mentions
+        result.notes.append(
+            f"{share:.0f}% of name mentions resolve to a person; the candidate tier "
+            "cannot follow an answer through the rest."
+        )
+    heuristics = conn.execute(
+        "SELECT count(*) FROM relations WHERE derivation = 'heuristic'"
+    ).fetchone()[0]
+    if heuristics:
+        result.notes.append(
+            f"{heuristics} obligation(s) were closed by a *candidate* edge rather than a "
+            "reply edge, and are therefore not listed here. They are guesses."
+        )
 
 
 def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
@@ -267,6 +312,9 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
         matched = set.intersection(*selections)
     else:
         matched = {int(r[0]) for r in conn.execute("SELECT id FROM units").fetchall()}
+
+    if spec.unanswered:
+        _note_absence_denominator(conn, result)
 
     if (spec.since or spec.until) and not spec.verified_only:
         undated = conn.execute("SELECT count(*) FROM events WHERE date IS NULL").fetchone()[0]
@@ -424,6 +472,7 @@ def spec_from_args(args) -> QuerySpec:
         until=str(getattr(args, "until", "") or ""),
         source_kinds=many("source_kinds"),
         verified_only=bool(getattr(args, "verified_only", False)),
+        unanswered=bool(getattr(args, "unanswered", False)),
         limit=int(getattr(args, "limit", 25) or 25),
     )
 

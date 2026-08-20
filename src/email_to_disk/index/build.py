@@ -25,6 +25,7 @@ from pathlib import Path
 from email_to_disk.analysis import store
 from email_to_disk.analysis.schema import EmailAnalysis
 from email_to_disk.index.people import PeopleStats, read_manual_people, resolve_people
+from email_to_disk.index.relations import RelationStats, derive_relations
 from email_to_disk.index.schema import (
     INDEX_VERSION,
     create_schema,
@@ -71,6 +72,7 @@ class IndexStats:
     action_items: int = 0
     threads: int = 0
     people: PeopleStats = field(default_factory=PeopleStats)
+    relations: RelationStats = field(default_factory=RelationStats)
     fts_rows: int = 0
     fts_available: bool = True
     unanalysed: int = 0
@@ -433,6 +435,7 @@ def build_index(
 
         stats.threads = _insert_threads(conn, storage, unit_ids)
         stats.people = resolve_people(conn, read_manual_people(storage.base_path))
+        stats.relations = derive_relations(conn)
 
         conn.executemany(
             "INSERT INTO meta (key, value) VALUES (?, ?)",
@@ -443,6 +446,7 @@ def build_index(
                 ("units", str(stats.units)),
                 ("events", str(stats.events)),
                 ("people", str(stats.people.people)),
+                ("relations", str(stats.relations.total)),
                 ("fts", "yes" if stats.fts_available else "no"),
             ],
         )
@@ -484,6 +488,15 @@ def format_stats(stats: IndexStats, destination: Path) -> str:
         )
     if people.manual:
         lines.append(f"    from people.json {people.manual:>2}")
+
+    rel = stats.relations
+    if rel.obligations:
+        lines.append(f"  obligations      {rel.obligations:>6}")
+        # Split by evidence, not totalled: only the first line rests on a header
+        # fact, and a reader who sees one "answered" number will trust all of it.
+        lines.append(f"    by reply edge{rel.answered_by_reply:>7}  (deterministic)")
+        lines.append(f"    by candidate {rel.answered_by_candidate:>7}  (a guess, from {rel.edges_candidate} edges)")
+        lines.append(f"    nothing after{rel.unanswered:>7}")
     if stats.fts_available:
         lines.append(f"  searchable text  {stats.fts_rows:>6}")
     else:

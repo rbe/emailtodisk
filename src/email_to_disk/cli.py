@@ -769,6 +769,17 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     sub["query"].add_argument(
+        "--unanswered",
+        action="store_true",
+        default=False,
+        help=(
+            "Obligations with nothing after them: a request, commitment, deadline "
+            "or payment that no later record answers. Reports what it is computed "
+            "against - units with no analysis, and how much of the person model "
+            "the candidate tier cannot reach"
+        ),
+    )
+    sub["query"].add_argument(
         "--limit", type=int, default=25, metavar="N", help="Show at most N units (default 25)"
     )
     _add_json(sub["query"])

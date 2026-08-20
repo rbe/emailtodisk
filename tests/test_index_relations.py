@@ -1,0 +1,308 @@
+"""Typed edges between events - which record answered which record.
+
+Feature 17's second stack, at its cheap end. The tests that matter are the
+refusals: a `statement` answers nothing, an obligation the model could not date
+gets no window invented for it, and a candidate edge is stored as a candidate.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+
+from email_to_disk.analysis import store
+from email_to_disk.analysis.schema import (
+    SCHEMA_VERSION,
+    EmailAnalysis,
+    Event,
+    EventKind,
+    Participant,
+    SourceRef,
+)
+from email_to_disk.index.build import build_index
+from email_to_disk.index.query import QuerySpec, open_index, render_text, search
+from email_to_disk.index.relations import (
+    DERIVATION_HEURISTIC,
+    DERIVATION_REPLY,
+    HEURISTIC_WINDOW_DAYS,
+)
+from email_to_disk.index.schema import index_path
+from email_to_disk.storage import ArchiveStorage
+
+BODY = "message_body.txt"
+ANNA = Participant("Anna Beispiel", "anna@example.test", "sender")
+BOB = Participant("Bob Muster", "bob@example.test", "recipient")
+
+
+def event(kind, date="2024-01-15", description="a record") -> Event:
+    return Event(
+        date=date,
+        precision="day" if date else "unknown",
+        kind=kind,
+        subtype="",
+        description=description,
+        actors=(),
+        source=SourceRef(file=BODY, quote="the quoted span"),
+        confidence=0.9,
+    )
+
+
+def unit(base: Path, name: str, events, *, participants=(ANNA, BOB), message_id="", in_reply_to=(), date="2024-01-15T09:30:00") -> Path:
+    d = base / name
+    d.mkdir(parents=True, exist_ok=True)
+    (d / BODY).write_text("the quoted span", encoding="utf-8")
+    (d / "unit_metadata.json").write_text(
+        json.dumps(
+            {
+                "kind": "mail",
+                "subject": "a subject",
+                "date": date,
+                "message_id": message_id,
+                "in_reply_to": list(in_reply_to),
+            }
+        ),
+        encoding="utf-8",
+    )
+    store.save(
+        d,
+        EmailAnalysis(
+            schema_version=SCHEMA_VERSION,
+            message_uid=name[-4:],
+            sent_at=date,
+            subject="a subject",
+            language="German",
+            participants=tuple(participants),
+            gist="a gist",
+            events=tuple(events),
+            action_items=(),
+            model="gemma4:12b",
+            generated_at="2024-06-01T00:00:00+00:00",
+            folder=name,
+        ),
+    )
+    return d
+
+
+def indexed(root: Path) -> sqlite3.Connection:
+    build_index(ArchiveStorage(root))
+    conn = sqlite3.connect(index_path(root))
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def relations(conn) -> list[tuple[str, str, str]]:
+    return [
+        (r["kind_from"], r["type"], r["derivation"])
+        for r in conn.execute(
+            """
+            SELECT e.kind AS kind_from, r.type AS type, r.derivation AS derivation
+            FROM relations r JOIN events e ON e.id = r.from_event
+            ORDER BY r.id
+            """
+        )
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Tier 1: the reply graph
+# ---------------------------------------------------------------------------
+
+
+def test_a_request_answered_in_a_reply_is_a_deterministic_edge(tmp_path):
+    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST)], message_id="<one@x>")
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [event(EventKind.DECISION, date="2024-01-16")],
+        message_id="<two@x>",
+        in_reply_to=["<one@x>"],
+        date="2024-01-16T09:30:00",
+    )
+
+    assert relations(indexed(tmp_path)) == [("request", "response", DERIVATION_REPLY)]
+
+
+def test_a_statement_answers_nothing(tmp_path):
+    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST)], message_id="<one@x>")
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [event(EventKind.STATEMENT, date="2024-01-16")],
+        message_id="<two@x>",
+        in_reply_to=["<one@x>"],
+        date="2024-01-16T09:30:00",
+    )
+
+    # `statement` is what the model reaches for when it is unsure. Admitting it
+    # as an answer would let noise close obligations.
+    assert relations(indexed(tmp_path)) == []
+
+
+def test_one_obligation_gets_one_edge_not_a_thread_full(tmp_path):
+    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST)], message_id="<one@x>")
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [event(EventKind.DECISION, date="2024-01-16"), event(EventKind.PAYMENT, date="2024-01-17")],
+        message_id="<two@x>",
+        in_reply_to=["<one@x>"],
+        date="2024-01-16T09:30:00",
+    )
+
+    # The first record that could answer it is the answer; the rest are
+    # follow-ups, and a hundred edges is not a stronger answer than one.
+    assert len(relations(indexed(tmp_path))) == 1
+
+
+# ---------------------------------------------------------------------------
+# Tier 2: candidates, and what it refuses
+# ---------------------------------------------------------------------------
+
+
+def test_a_shared_person_and_a_close_date_make_a_candidate_not_a_fact(tmp_path):
+    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date="2024-01-15")])
+    unit(
+        tmp_path,
+        "2024-02-01_0930_b_1002",
+        [event(EventKind.PAYMENT, date="2024-02-01")],
+        date="2024-02-01T09:30:00",
+    )
+
+    found = relations(indexed(tmp_path))
+
+    assert found == [("commitment", "fulfilment", DERIVATION_HEURISTIC)]
+
+
+def test_a_candidate_outside_the_window_is_not_made(tmp_path):
+    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date="2024-01-15")])
+    unit(
+        tmp_path,
+        "2025-01-15_0930_b_1002",
+        [event(EventKind.PAYMENT, date="2025-01-15")],
+        date="2025-01-15T09:30:00",
+    )
+
+    assert relations(indexed(tmp_path)) == []
+    assert HEURISTIC_WINDOW_DAYS < 366
+
+
+def test_an_obligation_with_no_readable_date_gets_no_window_invented(tmp_path):
+    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date=None)])
+    unit(
+        tmp_path,
+        "2024-02-01_0930_b_1002",
+        [event(EventKind.PAYMENT, date="2024-02-01")],
+        date="2024-02-01T09:30:00",
+    )
+
+    # An unreadable date is not "early" or "late". Feature 19 made the same
+    # refusal for overdue deadlines.
+    assert relations(indexed(tmp_path)) == []
+
+
+def test_no_shared_person_means_no_candidate(tmp_path):
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.COMMITMENT, date="2024-01-15")],
+        participants=(ANNA,),
+    )
+    unit(
+        tmp_path,
+        "2024-02-01_0930_b_1002",
+        [event(EventKind.PAYMENT, date="2024-02-01")],
+        participants=(Participant("Zoe", "zoe@example.test", "sender"),),
+        date="2024-02-01T09:30:00",
+    )
+
+    assert relations(indexed(tmp_path)) == []
+
+
+def test_the_cheap_tier_wins_and_the_expensive_one_only_sees_the_rest(tmp_path):
+    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST)], message_id="<one@x>")
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [event(EventKind.DECISION, date="2024-01-16")],
+        message_id="<two@x>",
+        in_reply_to=["<one@x>"],
+        date="2024-01-16T09:30:00",
+    )
+    unit(
+        tmp_path,
+        "2024-01-20_0930_c_1003",
+        [event(EventKind.PAYMENT, date="2024-01-20")],
+        date="2024-01-20T09:30:00",
+    )
+
+    found = relations(indexed(tmp_path))
+
+    # Answered by a reply edge, so the heuristic tier never considers it - which
+    # is what keeps the pairwise problem tractable.
+    assert found == [("request", "response", DERIVATION_REPLY)]
+
+
+# ---------------------------------------------------------------------------
+# Asking about it
+# ---------------------------------------------------------------------------
+
+
+def test_unanswered_lists_the_obligation_and_states_its_denominator(tmp_path):
+    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST, description="bitte um Frist")])
+    no_analysis = tmp_path / "2024-01-16_0930_b_1002"
+    no_analysis.mkdir()
+    (no_analysis / BODY).write_text("nothing analysed here", encoding="utf-8")
+
+    build_index(ArchiveStorage(tmp_path))
+    conn = open_index(tmp_path)
+    try:
+        result = search(conn, QuerySpec(unanswered=True))
+    finally:
+        conn.close()
+    printed = render_text(result, QuerySpec(unanswered=True))
+
+    assert [e.description for u in result.units for e in u.events] == ["bitte um Frist"]
+    # A gap in the archive is not silence.
+    assert any("carry no analysis" in note for note in result.notes)
+    assert "carry no analysis" in printed
+
+
+def test_an_answered_obligation_drops_out_of_unanswered(tmp_path):
+    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST)], message_id="<one@x>")
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [event(EventKind.DECISION, date="2024-01-16")],
+        message_id="<two@x>",
+        in_reply_to=["<one@x>"],
+        date="2024-01-16T09:30:00",
+    )
+
+    build_index(ArchiveStorage(tmp_path))
+    conn = open_index(tmp_path)
+    try:
+        result = search(conn, QuerySpec(unanswered=True))
+    finally:
+        conn.close()
+
+    assert result.matched_units == 0
+
+
+def test_a_candidate_closing_an_obligation_is_declared_as_a_guess(tmp_path):
+    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date="2024-01-15")])
+    unit(
+        tmp_path,
+        "2024-02-01_0930_b_1002",
+        [event(EventKind.PAYMENT, date="2024-02-01")],
+        date="2024-02-01T09:30:00",
+    )
+
+    build_index(ArchiveStorage(tmp_path))
+    conn = open_index(tmp_path)
+    try:
+        result = search(conn, QuerySpec(unanswered=True))
+    finally:
+        conn.close()
+
+    assert any("They are guesses." in note for note in result.notes)
