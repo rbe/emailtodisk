@@ -73,7 +73,7 @@ which is exactly the collateral damage the fixtures catch. The two instruments a
 | 17 | Should a chat display name anchor an identity? | **Probably yes, scoped to the conversation.** 962 of 1,384 units are chat, and a chat participant has no address at all — so the address anchor reaches none of them, and every chat identity rests on a name matching by luck. Within one exported conversation a display name *is* the identity; across conversations it is not. A conversation-scoped anchor is not fuzzy matching, and it is the largest remaining lever on the 46% |
 | 18 | Is `SHARED_NAME_THRESHOLD` a setting? | **Leave it a constant** until a second archive disagrees with it. A threshold in `config.json` invites tuning until the numbers look good, which is how a measurement becomes a preference |
 | 19 | Link the *message* to its summary rather than its folder | **Worth doing** with the `unit_summary.md` rename — a human wants the rendered summary, not a directory listing. See [feature 31](features/31-linked-citations-in-the-timeline.md) |
-| 20 | A wave entry for this episode | **Outstanding.** `docs/waves/` has no entry for the index, the person model, `query`, the relations tier or the shards — the running log now lags the code by five commits |
+| 20 | A wave entry for this episode | **Written** — [wave 17](waves/17-a-read-layer-and-the-numbers-it-made-askable.md) |
 | 21 | Incremental indexing | **No, and here is the baseline:** the full index over 1,384 units, 3,778 events and 10,010 mentions rebuilds in **1.2 seconds**. Revisit only if that number changes by two orders of magnitude |
 
 ## How to read the recommendations

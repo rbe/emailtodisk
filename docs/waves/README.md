@@ -88,6 +88,17 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     **the fixes were the largest source of new defects** — four of eleven commits broke something,
     one of them dropping every converted attachment from analysis while the suite stayed green.
 
+18. [`17-a-read-layer-and-the-numbers-it-made-askable.md`](17-a-read-layer-and-the-numbers-it-made-askable.md)
+    — nine commits giving the archive a derived SQLite view, a person model, a `query` command,
+    typed relations and a sharded timeline. Feature 14 turns out to be two features that share a
+    database and nothing else, and building the *read* half first is what makes "the database is
+    derived" true by construction — a wrong schema costs 1.2 seconds. The theme is what the store
+    made countable: 7 of 11 sidecars mislabelled as text-layer ([bug 53](../bugs/extraction.md), an
+    unknown written down as a negative that then *suppressed* the evidence contradicting it), 45%
+    of name mentions reaching a person, one display name carried by 26 addresses, and 911
+    obligations of which 166 rest on a header fact and 574 on a guess. It also records a green
+    suite through a change that should have broken it, for the second wave running.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
