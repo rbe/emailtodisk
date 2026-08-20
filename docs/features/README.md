@@ -274,6 +274,18 @@ page because it made decisions of its own.
     disk can answer "which of my correspondence left this machine". That question is asked once,
     afterwards, and only a field written at the time can answer it.
 
+29. [Naming what this became](29-naming-what-this-became.md) — the pipeline stopped being about
+    email and its vocabulary did not: a WhatsApp conversation is summarised into
+    `email_summary.md`, and `--dir` tells someone importing a chat export that it is the "output
+    mailbox directory". Answers the owner's rename proposals, and disagrees with one of them:
+    **`fact-pipeline` names the thing this project is built to withhold** — it produces claims with
+    quotes and grades, and schema 2, schema 3 and [19](19-absence-queries.md) are all machinery for
+    not calling them facts. Also finds that `summary.md` is unusable as a replacement name (it is a
+    legacy output name, kept in the exclusion list so the summarizer cannot read its own output back
+    in), that `import` must not become `import-mail` since it imports any directory, and that three
+    of the eight artifact names are already right — the drift is where the pipeline grew past mail,
+    not everywhere.
+
 ## Suggested sequencing
 
 A recommendation, with the reasoning, not a decided plan.

@@ -6,7 +6,56 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 5 · **Total: 5**
+**In this file:** Open: 1 · Fixed: 5 · **Total: 6**
+
+---
+
+## Open
+
+### Medium
+
+#### 52. `conversion_history.json` records absolute paths, so moving the archive invalidates it
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/extractors/driver.py` (the `ConversionRecord(...)` construction), `src/email_to_disk/storage.py` (`ConversionRecord`) — raised by the owner
+
+`ConversionRecord.source_path` and `.sidecar_path` are written as `str(path)`, and `path` comes
+from `find_convertible_attachments`, which walks `base_path.rglob("*")` with an absolute
+`base_path`. So every record in `conversion_history.json` names a location on the machine that
+produced it:
+
+```json
+{"source_path": "/Users/someone/Mailbox_v3/2021-08/2021-08-04_.../Rechnung.pdf"}
+```
+
+**Why it matters here specifically.** The archive is *designed* to be movable — `SourceRef`'s
+docstring says outright that a source reference is "a filename inside the email folder, never an
+absolute path - the mailbox has to stay movable", and
+[feature 14](../features/14-scale-sqlite-state-and-sharding.md) makes reconstruct-from-the-tree a
+hard requirement. One file quietly opts out of that. Copy the mailbox to another machine, rename
+the parent folder, or mount it at a different point, and every history record still points at the
+old location: not an error, just silently about nothing.
+
+**Two fixes, and they are separable.**
+
+1. **Store paths relative to the file that records them.** Mechanical, and it makes the record
+   mean the same thing wherever the tree is opened.
+2. **Stop having one global history at all.** `conversion_history.json` is written once at the
+   archive root, and `convert_attachments` calls `history.records.clear()` and rebuilds a record
+   for every attachment on every run — so it describes only the latest run and is an O(attachments)
+   rewrite each time ([feature 14](../features/14-scale-sqlite-state-and-sharding.md) records
+   both). Meanwhile `.sidecars.json` ([feature 2](../features/02-sidecar-provenance-tracking.md))
+   is already a **per-folder, merged, append-safe** record of exactly the same event, holding the
+   extractor and the OCR flag, keyed by a filename that is relative by construction.
+
+   So the durable answer is probably not "shard the history" but "retire it": the per-folder
+   manifest is the record, and whatever `conversion_history.json` still uniquely provides
+   (`page_count`, `error_message`, run-level counts for `stats`) moves onto the manifest or into
+   the derived index. That is a design decision, not a patch, which is why this entry proposes it
+   rather than doing it.
+
+**Not a defect: `unit_metadata.json`'s `source_path`.** It is absolute on purpose — it points
+*outside* the tree at a folder on the user's own disk that this pipeline does not own and never
+writes to. A relative path there would be relative to nothing.
 
 ---
 

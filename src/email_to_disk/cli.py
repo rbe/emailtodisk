@@ -370,7 +370,7 @@ def run_secrets(settings: PipelineSettings, args: argparse.Namespace | None = No
 
 def _add_output_dir(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
-        "--dir", type=str, default=None, help="Override output mailbox directory"
+        "--dir", type=str, default=None, help="The archive this pipeline owns: where units are written and analysed"
     )
 
 
