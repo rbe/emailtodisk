@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import time
 
+from email_to_disk.extractors.opendocument import OpenDocumentExtractor
 from email_to_disk.extractors import (
     ExtractionResult,
     ExtractorRegistry,
@@ -245,8 +246,14 @@ def test_registry_rejects_duplicate_name_and_suffix():
 
 def test_registry_suffixes_cover_every_registered_extractor():
     registry = build_default_registry()
-    assert registry.names() == ("image", "office", "pdf", "plain")
-    for extractor in (PdfExtractor(), OfficeExtractor(), PlainTextExtractor(), ImageExtractor()):
+    assert registry.names() == ("image", "office", "opendocument", "pdf", "plain")
+    for extractor in (
+        PdfExtractor(),
+        OfficeExtractor(),
+        OpenDocumentExtractor(),
+        PlainTextExtractor(),
+        ImageExtractor(),
+    ):
         assert set(extractor.suffixes) <= registry.suffixes()
 
 

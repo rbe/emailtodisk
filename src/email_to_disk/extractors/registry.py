@@ -32,6 +32,7 @@ from pathlib import Path
 from email_to_disk.extractors.base import Extractor, ExtractionResult
 from email_to_disk.extractors.image import ImageExtractor
 from email_to_disk.extractors.office import OfficeExtractor
+from email_to_disk.extractors.opendocument import OpenDocumentExtractor
 from email_to_disk.extractors.pdf import PdfExtractor
 from email_to_disk.extractors.plain import PlainTextExtractor
 from email_to_disk.storage import (
@@ -132,6 +133,7 @@ def build_default_registry() -> ExtractorRegistry:
     registry = ExtractorRegistry()
     registry.register(PdfExtractor())
     registry.register(OfficeExtractor())
+    registry.register(OpenDocumentExtractor())
     registry.register(PlainTextExtractor())
     registry.register(ImageExtractor())
     return registry

@@ -40,3 +40,33 @@ Worth stating because it is the obvious shortcut: MarkItDown is already a depend
 `.odt` support. Relying on that would make a *silent* capability depend on an upstream release, and
 the failure mode is the one above — an unconvertible attachment that reports nothing. A registered
 extractor that fails loudly is better than an unregistered format that fails invisibly.
+
+---
+
+## What shipped
+
+`OpenDocumentExtractor` (`extractors/opendocument.py`), stdlib only — `zipfile` and
+`xml.etree.ElementTree`, no new package. Registered in one line, so
+`find_convertible_attachments` picks the format up automatically and `convert --only odt` works
+without a second list to update.
+
+Scope as proposed, plus one thing that was free: `.odt`, `.ods`, `.odp` and the flat `.fodt`
+variants; headings by outline level, paragraphs, nested lists, and tables with the first row as the
+header. Embedded images stay out, as the page said.
+
+Four decisions worth reading:
+
+- **The container is checked, not assumed.** `zipfile.is_zipfile` accepts any well-formed archive,
+  so a renamed `.zip` passes it — the same trap `office.py` documents, where a lenient converter
+  chain "succeeds" and hands back a listing of the archive's contents as though it were a document.
+  The `mimetype` member is what makes an OpenDocument package identifiable, and it is checked
+  before anything is parsed.
+- **OpenDocument's whitespace is made of elements.** `text:s` carries a repeat count, and `text:tab`
+  and `text:line-break` are elements rather than characters, so a naive `itertext` runs words
+  together — a conversion that reads as though it worked.
+- **A paragraph inside a list or a table cell is rendered by its container, once.** ElementTree has
+  no parent pointers, so this needs an explicit ancestor check; without it every line of every list
+  appears twice.
+- **`page_count` is read when the file records one and left `None` when it does not.** The value in
+  `meta.xml` is written by the last application to save the file. Estimating one from the character
+  count would be a guess presented as a measurement, which is the rule schema 4 set for amounts.

@@ -114,6 +114,13 @@ uv run email-pipeline convert --force --only pdf --workers 4
 # reusing every other stored analysis. The cheap half of the pair above.
 uv run email-pipeline summarize --redo-changed-sources
 
+# Re-analyse only the units whose stored analysis already holds a given kind,
+# reusing every other analysis untouched. A restriction, not a staleness axis:
+# it narrows what --force applies to, so a prompt change aimed at one kind
+# costs those units instead of the archive. Blind spot worth knowing: it can
+# show a kind turning into something else, never something else turning into it.
+uv run email-pipeline summarize --force --only-kind statement
+
 # Resume an interrupted --force run: re-analyse only what predates the cutoff.
 # Keyed on the analysis's own generated_at, not file mtime.
 uv run email-pipeline summarize --force --redo-before 2026-08-11T17:00
