@@ -41,6 +41,26 @@ here.
 | 10 | Run `index` automatically after `summarize` | yes · no | **No.** An expensive command should not grow a second side effect, and a stale index is visible (`query` says so) rather than silent | — |
 | 11 | Separate derived artifacts from inputs on disk | split unit folders into inputs/outputs · leave, and rely on `documents.role` | **Leave for now.** The index already records the role of every file, so the split is mechanical whenever it is wanted; doing it means moving a live archive | 14b / `reorganize` |
 
+## Batched: the next prompt change
+
+Four items each require editing the prompt or the extraction schema, and **every one of them
+changes `prompt_id` and therefore marks every stored analysis stale**. Done separately that is four
+benchmark runs and four archive re-runs; batched it is one of each. They should land together.
+
+| item | what it changes |
+|---|---|
+| [Feature 30](features/30-time-of-day-on-records.md) — time of day | `DatePrecision` gains `minute`; a prompt rule saying record a time only when the text names one |
+| [Feature 13](13-chat-exports-as-a-source.md)'s overlap gap | move the burst's carried-over context *outside* the BEGIN/END markers, so a record cannot be extracted from both sides of a boundary |
+| The `statement` subtype question | still unmeasured on real data; the fixture corpus holds one `statement` event against ~1,500 in the archive |
+| Relations tier 3 | asking the model "does B answer A?" over the pairs tiers 1 and 2 could not resolve |
+
+**Build `--only-kind` first.** A `summarize` restriction flag - re-analyse only units whose stored
+analysis already holds a given kind, reuse the rest - is what makes the archive half of the
+measurement affordable. It must apply *before* `--force` and mean "re-analyse only these, reuse the
+rest", or the timeline is rewritten missing everything it skipped. Its blind spot is worth writing
+on the page: filtering by prior kind can show `statement → X` and can never show `X → statement`,
+which is exactly the collateral damage the fixtures catch. The two instruments are complements.
+
 ## Raised, not yet scheduled
 
 | # | item | recommendation |
@@ -50,6 +70,11 @@ here.
 | 14 | [Telegram reply edges](features/33-chat-replies-and-repeated-messages.md) | **Capture them** — they are a stated fact, not inference, and they join the graph feature 18 already built. Explicitly **do not** reconstruct WhatsApp's |
 | 15 | Demote a display name shared by many addresses | **Done.** Ambiguous mentions fell from 3,597 to 1,005 and 2,464 moved to `shared` — a verdict a reader can act on. What remains ambiguous is small enough to settle by hand in `people.json`. See [feature 17](features/17-query-and-navigation-ui.md) |
 | 16 | Show the relative path, not the bare filename, while OCR runs | **Do it** — a one-line change in the extractor's progress output. A filename alone does not say which message a slow scan belongs to |
+| 17 | Should a chat display name anchor an identity? | **Probably yes, scoped to the conversation.** 962 of 1,384 units are chat, and a chat participant has no address at all — so the address anchor reaches none of them, and every chat identity rests on a name matching by luck. Within one exported conversation a display name *is* the identity; across conversations it is not. A conversation-scoped anchor is not fuzzy matching, and it is the largest remaining lever on the 46% |
+| 18 | Is `SHARED_NAME_THRESHOLD` a setting? | **Leave it a constant** until a second archive disagrees with it. A threshold in `config.json` invites tuning until the numbers look good, which is how a measurement becomes a preference |
+| 19 | Link the *message* to its summary rather than its folder | **Worth doing** with the `unit_summary.md` rename — a human wants the rendered summary, not a directory listing. See [feature 31](features/31-linked-citations-in-the-timeline.md) |
+| 20 | A wave entry for this episode | **Outstanding.** `docs/waves/` has no entry for the index, the person model, `query`, the relations tier or the shards — the running log now lags the code by five commits |
+| 21 | Incremental indexing | **No, and here is the baseline:** the full index over 1,384 units, 3,778 events and 10,010 mentions rebuilds in **1.2 seconds**. Revisit only if that number changes by two orders of magnitude |
 
 ## How to read the recommendations
 
