@@ -14,7 +14,7 @@ and its file rather than being removed.
 
 ## Built
 
-Twenty ideas have shipped, and two more in part. Each page keeps its original proposal untouched and carries a **What
+Twenty ideas have shipped, and three more in part. Each page keeps its original proposal untouched and carries a **What
 shipped** section at the end recording what was actually built, where it diverges from the
 proposal, and how the page's open questions were answered — including the places the proposal was
 wrong. They stay in the lists below at their own numbers, marked, because everything that
@@ -35,6 +35,7 @@ the shape: they were never proposed separately, so their pages were written afte
 | [2. Sidecar provenance](02-sidecar-provenance-tracking.md) | this pass | Extraction records what it wrote, in a merged per-folder `.sidecars.json` — not front matter, because a sidecar's bytes are the model's input and its mtime is what `--redo-changed-sources` runs on. Recording skips too means one `convert` backfills an existing archive without re-extracting anything. Closes feature 17's OCR-trust gap. |
 | [4. Per-document extraction coverage](04-extraction-coverage-reporting.md) | this pass | Half (a): five outcomes rather than one count, because "no body" is four findings and only one is a defect — an HTML body that yields no text has a floor of zero, so it can be stated as a fault. `report` derives the same verdict for mail exported before the field existed, so the archive already on disk is auditable without re-exporting it. Half (b), per-chunk counters, is still open. |
 | [5. Content-addressed message identity](05-content-addressed-message-identity.md) | this pass | Identity recorded and consulted, folder names untouched. Closes bugs 7 and 26 at the root — a re-export finds the folder it already has instead of forking the mailbox. Two signals, because a `Message-ID` alone is forgeable; the fallback digest nearly shipped over the body alone, which merged every message sharing one. |
+| [14a. The derived read index](14-scale-sqlite-state-and-sharding.md) | this pass | `index`: a SQLite view *of* the archive, built by reading it. Splits 14 in two — everything [17](17-query-and-navigation-ui.md) needs is the read index, everything that risks a live archive is the write-path migration, so a wrong schema costs a rebuild in seconds rather than a migration. Read-only is enforced rather than intended: the ordinary read path upgrades an older `analysis.json` in place, and a test asserts the mailbox is byte-identical after an index run. |
 | [15. A `report` command](15-report-command.md) | `75ef5fb`, `0ba9373` | Terminal-only plus `--json`; distribution rather than one number, aggregate-only by test, and which facts rest on OCR text. |
 | [16. PDF review comments](16-pdf-comment-annotations-not-extracted.md) | `b3015db` | Recovered via `pdfplumber` (already present transitively) under a provenance heading; the separate-section shape won over inline placement. |
 | [18. A conversation graph from threading headers](18-conversation-graph-from-threading-headers.md) | `422ad17` | A `threads` command: grouping that survives subject drift, reply latency, and who went quiet — all deterministic. Backfills from the stored `.eml`, so no re-export. |
@@ -47,7 +48,10 @@ the shape: they were never proposed separately, so their pages were written afte
 | [25. Provider capabilities and inference provenance](25-provider-capabilities-and-inference-provenance.md) | `c9c0825`, schema 6 | Ollama and oMLX do not work the same, and the declarations say so. Schema 6 records *where* each analysis was computed — the gate's own verdict, stamped by the gate, with the host beside it — so the local-only guarantee is auditable rather than merely enforced. Unknown is a third state, never False. |
 | [28. `control`](28-pausing-a-long-run.md) | `128a3a8` | Pause and resume from another terminal. A file, not the daemon that was asked for — this needs one bit of state, and a daemon carries a lifecycle for the same bit. Says the thing most likely to disappoint: pausing frees the GPU, not its memory. |
 
-Two are **partly delivered**. [Feature 7](07-externalise-prompts-and-templates.md) got its
+Three are **partly delivered**. [Feature 14](14-scale-sqlite-state-and-sharding.md) is the
+newest: its read index shipped and its write-path half — state store, sharding, `reorganize` —
+deliberately did not, because only the first is a prerequisite for anything and only the second
+migrates an archive holding real correspondence. [Feature 7](07-externalise-prompts-and-templates.md) got its
 prompt half from [21](21-prompts-as-files.md) — files, `string.Template`, a prompt hash, an
 override directory — while its output-template half is untouched. Its page recorded one divergence
 that was a real gap rather than a preference: the fingerprint it specified covers the JSON schema
@@ -168,7 +172,7 @@ page because it made decisions of its own.
     burst (not day) is the unit, and the threshold is computed adaptively per conversation on
     first import, then frozen in the state store — later imports reuse it rather than
     re-segmenting and invalidating history already analysed.
-14. [Prepare for a large dataset: SQLite state, day sharding, `reorganize`](14-scale-sqlite-state-and-sharding.md) —
+14. **[PARTLY DELIVERED]** [Prepare for a large dataset: SQLite state, day sharding, `reorganize`](14-scale-sqlite-state-and-sharding.md) —
     state in a stdlib `sqlite3` database, content in files. Not urgent: the corpus is a few
     hundred messages and nothing is breaking. Sequenced deliberately after 9. **Decided:** the
     database is derived, not authoritative — verified feasible from `export_metadata.json`'s
@@ -178,7 +182,12 @@ page because it made decisions of its own.
     if a real need appears, never a replacement — the database is derived and the files are the
     source of truth, so making the primary deliverable a view over a rebuildable cache inverts
     that. Now carries a forward reference to [17](17-query-and-navigation-ui.md), whose schema
-    needs should shape 14's tables while they are still on paper.
+    needs should shape 14's tables while they are still on paper. **Now split in two, and the
+    first half is built:** `index` is the derived read index 17 runs on, and it answers the
+    separate-the-sources question with two columns rather than by moving anything — every
+    acquisition stage already recorded which account or which import root a unit came from.
+    Timeline shards are decided (month, keyed on the *event* date, undated events keep their
+    own file) and not yet built.
 15. **[BUILT]** [A `report` command over the stored analyses](15-report-command.md) — no LLM calls;
     reports the *distribution* of the verification drop rate rather than one number, and separates
     run errors from quality failures. **Decided:** a separate command, not a flag on `render` —
@@ -288,8 +297,11 @@ of the database and the UI it was drawn for. Nothing below had to move for eithe
 4. **Multiple accounts** ([10](10-multiple-accounts-and-folders.md)). Mostly falls out of 9;
    decide it together with [feature 5](05-content-addressed-message-identity.md), which it asks
    the same identity question as.
-5. **Scale** ([14](14-scale-sqlite-state-and-sharding.md)). After 9, because 9 changes what
-   state has to record — schema-first means schema twice.
+5. ~~**Scale** ([14](14-scale-sqlite-state-and-sharding.md)).~~ **Split, and half built.** The
+   read index (14a) shipped and unblocks [17](17-query-and-navigation-ui.md); the write-path
+   migration (14b) is deliberately last, because nothing is breaking at a few hundred messages
+   and it is the only part that touches a live archive. The original reasoning — after 9,
+   because 9 changes what state has to record — still applies to 14b.
 6. **Chats** ([13](13-chat-exports-as-a-source.md)). A `Source` implementation plus a
    segmentation policy, now decided (burst, adaptive-then-frozen threshold) — the remaining work
    is per-format parsers.

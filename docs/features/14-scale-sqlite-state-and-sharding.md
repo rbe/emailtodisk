@@ -96,3 +96,83 @@ mentions, events and event-participants, plus an FTS index over quotes and descr
 needs a `person` entity that is distinct from the strings that mention one. Designing the state
 store knowing that is coming is much cheaper than retrofitting it, and costs nothing if the UI is
 never built — those are the same tables a `reorganize` rebuild has to populate anyway.
+
+---
+
+## What shipped: 14a, the read index — and why this page is two features
+
+The page above is written as *scale* work: state store, sharding, `reorganize`. Building it in
+that order was wrong, and the reason surfaced the moment
+[feature 17](17-query-and-navigation-ui.md) was sequenced against it. **This page is two features
+that share a database and nothing else:**
+
+- **14a, the derived read index.** A SQLite view *of* the archive, built by reading it. Nothing on
+  the write path changes, nothing in the mailbox moves, and the whole thing is disposable.
+- **14b, the write-path migration.** `ExportState` into SQLite, day-sharded folders, timeline
+  shards, `reorganize`. This is the half that migrates a live archive of real correspondence.
+
+Everything feature 17 needs is in 14a. Everything that carries risk is in 14b. Doing 14b first
+means drawing the schema against a corpus that then has to be migrated when the schema turns out
+to be wrong — and it will, because the person model is the part nobody has got right on the first
+attempt. Doing 14a first means a schema mistake costs `email-pipeline index` again, in seconds.
+
+**Shipped: `email-pipeline index`** (`src/email_to_disk/index/`). Tables for units, documents,
+events, event actors, participants, action items and reply edges, plus an FTS5 index over
+subjects, gists, descriptions and quotes. Stdlib `sqlite3`, so no new dependency and nothing
+resident in memory competing with a 12B model for a 16 GB machine.
+
+Four decisions worth carrying:
+
+- **Read-only is enforced, not intended.** The ordinary read path (`store.load_quietly`) upgrades
+  an older `analysis.json` in place as a side effect. That is correct for a stage that then writes
+  to the same folder and wrong for one whose whole contract is that it only reads, so the index
+  reads with `upgrade_in_place=False` and a test asserts the mailbox is byte-identical afterwards.
+- **A missing join is a finding.** `events.document_id` is nullable, and null means the model
+  cited a file that is not in the unit. The cited name is stored regardless, so the failure stays
+  queryable instead of the row being dropped.
+- **Unknown stays a third state.** `units.inference_local` is NULL when nothing was recorded,
+  never 0 — schema 6 draws that line deliberately, and an index that collapsed it would answer
+  "did any of this leave the machine" with a False derived from silence. Same for a sidecar's
+  `used_ocr` when no manifest exists.
+- **Rebuild wholesale, replace atomically.** Built into a temporary file and moved into place, so
+  an interrupted build cannot leave a half-populated database behind the name everything queries.
+  Incremental update was not built and is not wanted: the archive is the source of truth, a full
+  rebuild is seconds, and an incremental path is a second way to be wrong.
+
+## Answered here, by columns rather than by moving anything
+
+**"Should imported documents and chats live outside the tree that holds exported mail, so several
+import sources stay separable?"** They already are separable, and nothing needs to move.
+`import`/`import-chat` **copy** into a pipeline-owned unit folder and never write back to the
+source directory ([feature 11](11-directory-as-input-source.md) decided that), and every
+acquisition stage already records where a unit came from — `account` for mail, `source_path` for a
+directory or a chat export. 14a turns those into `units.source_kind` and `units.source_id`, so
+"only this account" or "only this import root" is a `WHERE` clause over an archive already on
+disk, with no re-export and no migration.
+
+What that does **not** answer is the owner's actual objection: derived artifacts
+(`analysis.json`, `email_summary.md`, translations) are written *inside* the unit folders, beside
+the documents the user brought in. Separating inputs from outputs on disk is a real layout
+question and is deliberately deferred — but `documents.role` (`input` | `sidecar` | `generated`)
+is the record that would make the split mechanical rather than another filename heuristic, which
+is the same argument [feature 2](02-sidecar-provenance-tracking.md) makes one stage earlier.
+
+## Decided, not yet built: timeline shards
+
+`MASTER_TIMELINE.md` has become too large to open, which is this page's prediction arriving. The
+shape was decided above; three details were settled since, and none is built yet:
+
+- **Month, not day or week.** Shards line up with the `%Y-%m` folders the archive already uses,
+  and at ~1000 events across several years a per-day shard is mostly empty files. Day becomes
+  right when one month stops being openable, and the shard key is one function, so changing it
+  later is a re-render rather than a migration.
+- **Keyed on the *event* date, not the message date.** The timeline is event-ordered, and a
+  message sent in August routinely carries an event dated March. Keying on the containing folder
+  would file that event under August and quietly break the chronology the timeline exists for —
+  so one message contributes to several shards.
+- **Undated events keep their own shard.** `render` already separates events with no date from
+  events whose date could not be read, and prints the unreadable one anyway. That survives
+  sharding rather than being tidied away.
+
+Cheapest and safest part of this page: shards are derived, `render` rebuilds them with no model
+calls, so adopting them is "delete the old file, re-render".

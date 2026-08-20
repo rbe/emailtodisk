@@ -1,0 +1,192 @@
+"""The derived query index: its tables, and the rules they encode.
+
+Nothing here is authoritative. Every row is reconstructed from the archive on
+disk - `unit_metadata.json`, `.sidecars.json`, `analysis.json` and the stored
+`email.eml` - so the database can be deleted at any time and rebuilt by
+`email-pipeline index`. That is the property
+[feature 14](../../../docs/features/14-scale-sqlite-state-and-sharding.md)
+makes a hard requirement, and building the read index *before* the state store
+is what keeps it true: a schema mistake here costs a rebuild in seconds, not a
+re-run of local inference over the corpus.
+
+Three decisions are worth reading before the DDL:
+
+**A unit records where it came from.** `source_kind` plus `source_id` - the
+account for mail, the import root for a directory or a chat. Both were already
+being written by the acquisition stages (`mail_exporter.write_export_metadata`
+records `account`, both importers record `source_path`), so an archive already
+on disk indexes with its sources separable and needs no re-export. That is what
+makes "show me only this source" a WHERE clause rather than a directory move.
+
+**A missing join is a finding, not an error.** `events.document_id` is nullable
+and null means the model cited a file that is not in the unit - the shape
+`verify.py` calls `missing-source`. Storing the cited name in `source_file`
+regardless keeps the failure queryable instead of dropping the row.
+
+**Unknown stays a third state.** `units.inference_local` is NULL when nothing
+was recorded, never 0 - schema 6 draws that distinction deliberately and an
+index that collapsed it would answer "did any of this leave the machine" with a
+confident False derived from silence.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+#: Bumped when the DDL below changes. A database built under an older version is
+#: rebuilt rather than migrated: it is derived, so migration would be work done
+#: to preserve something that costs seconds to recreate.
+INDEX_VERSION = 1
+
+#: A dotfile, for the same reason `.sidecars.json` is one: `is_pipeline_output`
+#: excludes every name starting with a dot, so the index cannot be mistaken for
+#: an attachment by the stage that would otherwise try to convert it.
+INDEX_FILENAME = ".index.sqlite3"
+
+SCHEMA = """
+CREATE TABLE meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE units (
+    id               INTEGER PRIMARY KEY,
+    path             TEXT NOT NULL UNIQUE,   -- archive-relative, never absolute
+    source_kind      TEXT NOT NULL,          -- mail | document | chat | unknown
+    source_id        TEXT NOT NULL DEFAULT '',
+    subject          TEXT NOT NULL DEFAULT '',
+    date             TEXT,
+    date_synthesised INTEGER NOT NULL DEFAULT 0,
+    identity         TEXT NOT NULL DEFAULT '',
+    message_id       TEXT NOT NULL DEFAULT '',
+    language         TEXT NOT NULL DEFAULT '',
+    gist             TEXT NOT NULL DEFAULT '',
+    analysis_state   TEXT NOT NULL,          -- analysed | none | unreadable
+    model            TEXT NOT NULL DEFAULT '',
+    prompt_hash      TEXT NOT NULL DEFAULT '',
+    strategy         TEXT NOT NULL DEFAULT '',
+    generated_at     TEXT NOT NULL DEFAULT '',
+    inference_local  INTEGER                 -- NULL = unrecorded, not False
+);
+CREATE INDEX units_date ON units (date);
+CREATE INDEX units_source ON units (source_kind, source_id);
+
+CREATE TABLE documents (
+    id          INTEGER PRIMARY KEY,
+    unit_id     INTEGER NOT NULL REFERENCES units (id),
+    filename    TEXT NOT NULL,
+    role        TEXT NOT NULL,               -- input | sidecar | generated
+    extractor   TEXT NOT NULL DEFAULT '',
+    source_file TEXT NOT NULL DEFAULT '',    -- a sidecar's own input
+    used_ocr    INTEGER,                     -- NULL = nothing recorded
+    UNIQUE (unit_id, filename)
+);
+CREATE INDEX documents_role ON documents (role);
+
+CREATE TABLE events (
+    id                  INTEGER PRIMARY KEY,
+    unit_id             INTEGER NOT NULL REFERENCES units (id),
+    ordinal             INTEGER NOT NULL,    -- position in analysis.json
+    date                TEXT,
+    date_precision      TEXT NOT NULL DEFAULT '',
+    kind                TEXT NOT NULL,
+    subtype             TEXT NOT NULL DEFAULT '',
+    description         TEXT NOT NULL DEFAULT '',
+    amount              REAL,
+    currency            TEXT NOT NULL DEFAULT '',
+    confidence          REAL NOT NULL DEFAULT 0,
+    verified            INTEGER NOT NULL DEFAULT 0,
+    verification_reason TEXT NOT NULL DEFAULT '',
+    overlap             REAL NOT NULL DEFAULT 0,
+    source_file         TEXT NOT NULL DEFAULT '',
+    document_id         INTEGER REFERENCES documents (id),
+    quote               TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX events_kind ON events (kind);
+CREATE INDEX events_date ON events (date);
+CREATE INDEX events_unit ON events (unit_id);
+
+-- One row per actor string, not a JSON blob on the event: these strings are
+-- what feature 17's entity resolution has to resolve, and a person query is a
+-- join over them. Model-authored free text, deliberately not rewritten.
+CREATE TABLE event_actors (
+    event_id INTEGER NOT NULL REFERENCES events (id),
+    actor    TEXT NOT NULL
+);
+CREATE INDEX event_actors_actor ON event_actors (actor);
+
+CREATE TABLE participants (
+    id          INTEGER PRIMARY KEY,
+    unit_id     INTEGER NOT NULL REFERENCES units (id),
+    name        TEXT NOT NULL DEFAULT '',
+    address     TEXT NOT NULL DEFAULT '',
+    role        TEXT NOT NULL DEFAULT '',    -- sender | recipient | mentioned
+    provenance  TEXT NOT NULL DEFAULT '',    -- headers | document | unrecorded
+    verified    INTEGER NOT NULL DEFAULT 1,
+    source_file TEXT NOT NULL DEFAULT '',
+    quote       TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX participants_address ON participants (address);
+CREATE INDEX participants_name ON participants (name);
+
+CREATE TABLE action_items (
+    id          INTEGER PRIMARY KEY,
+    unit_id     INTEGER NOT NULL REFERENCES units (id),
+    description TEXT NOT NULL DEFAULT '',
+    owner       TEXT NOT NULL DEFAULT '',
+    due         TEXT,
+    verified    INTEGER NOT NULL DEFAULT 1,
+    source_file TEXT NOT NULL DEFAULT '',
+    quote       TEXT NOT NULL DEFAULT ''
+);
+
+-- feature 18's reply graph, materialised. `parent_unit_id` is NULL when the
+-- parent is not in this corpus; `parent_id` keeps the identifier that was
+-- pointed at, so a dangling edge stays visible rather than becoming a root.
+CREATE TABLE threads (
+    unit_id        INTEGER PRIMARY KEY REFERENCES units (id),
+    parent_unit_id INTEGER REFERENCES units (id),
+    parent_id      TEXT NOT NULL DEFAULT '',
+    reason         TEXT NOT NULL DEFAULT '',
+    parent_present INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX threads_parent ON threads (parent_unit_id);
+"""
+
+#: Built separately: FTS5 is a compile-time option, and a stdlib `sqlite3`
+#: without it is unusual but not impossible. The rest of the index is worth
+#: having without it, so its absence degrades one capability rather than
+#: failing the build.
+FTS_SCHEMA = """
+CREATE VIRTUAL TABLE fts USING fts5(
+    text,
+    field   UNINDEXED,
+    unit_id UNINDEXED,
+    ref_id  UNINDEXED
+);
+"""
+
+
+def has_fts5(conn: sqlite3.Connection) -> bool:
+    """Whether this SQLite was built with FTS5, asked rather than assumed."""
+    try:
+        conn.execute("CREATE VIRTUAL TABLE temp.fts5_probe USING fts5(x)")
+    except sqlite3.OperationalError:
+        return False
+    conn.execute("DROP TABLE temp.fts5_probe")
+    return True
+
+
+def index_path(archive_root: Path) -> Path:
+    return Path(archive_root) / INDEX_FILENAME
+
+
+def create_schema(conn: sqlite3.Connection) -> bool:
+    """Create every table. Returns whether the full-text table was created."""
+    conn.executescript(SCHEMA)
+    fts = has_fts5(conn)
+    if fts:
+        conn.executescript(FTS_SCHEMA)
+    conn.execute(f"PRAGMA user_version = {INDEX_VERSION}")
+    return fts

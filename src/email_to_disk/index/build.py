@@ -1,0 +1,492 @@
+"""Build the derived query index by reading the archive - and only reading it.
+
+`index` is the first command that produces a database rather than a document,
+and the discipline that makes it safe is that it is a pure function of the tree:
+it opens every artifact read-only, writes nothing back into any unit folder, and
+replaces the database atomically at the end. A build that fails leaves the
+previous index exactly where it was.
+
+**Read-only is enforced, not merely intended.** `store.load_quietly` upgrades an
+older `analysis.json` in place as a side effect of reading it, which is right for
+the stages that then write to the same folder and wrong here - indexing an
+archive must not modify it. `_load_read_only` below is the same read with the
+upgrade turned off, so pointing `index` at a mailbox never changes a byte of it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sqlite3
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+from email_to_disk.analysis import store
+from email_to_disk.analysis.schema import EmailAnalysis
+from email_to_disk.index.schema import (
+    INDEX_VERSION,
+    create_schema,
+    index_path,
+)
+from email_to_disk.provenance import SIDECAR_MANIFEST_NAME, read_manifest
+from email_to_disk.settings import PipelineSettings
+from email_to_disk.storage import (
+    ANALYSIS_OUTPUT_NAMES,
+    ANALYSIS_OUTPUT_PREFIXES,
+    LEGACY_UNIT_METADATA_FILENAME,
+    UNIT_METADATA_FILENAME,
+    ArchiveStorage,
+    UnitKind,
+    _read_unit_kind,
+    is_generated_markdown,
+)
+from email_to_disk.threads import build_thread_graph, load_thread_messages
+
+#: Files this pipeline writes for its own bookkeeping. They are not evidence and
+#: not model input, so they are `generated` even though they carry no `.md`.
+_BOOKKEEPING = frozenset(
+    {UNIT_METADATA_FILENAME, LEGACY_UNIT_METADATA_FILENAME, SIDECAR_MANIFEST_NAME}
+)
+
+ROLE_INPUT = "input"
+ROLE_SIDECAR = "sidecar"
+ROLE_GENERATED = "generated"
+
+STATE_ANALYSED = "analysed"
+STATE_NONE = "none"
+STATE_UNREADABLE = "unreadable"
+
+
+@dataclass
+class IndexStats:
+    """What one build put in the database."""
+
+    units: int = 0
+    documents: int = 0
+    events: int = 0
+    actors: int = 0
+    participants: int = 0
+    action_items: int = 0
+    threads: int = 0
+    fts_rows: int = 0
+    fts_available: bool = True
+    unanalysed: int = 0
+    unreadable: int = 0
+    by_source: dict[str, int] = field(default_factory=dict)
+
+
+def _load_read_only(unit_dir: Path) -> tuple[EmailAnalysis | None, bool]:
+    """``(analysis, readable)`` without upgrading anything on disk.
+
+    ``readable`` distinguishes "no analysis here" from "an analysis is here and
+    could not be read" - the same distinction `report` draws, and for the same
+    reason: they are different findings and only one of them is a defect.
+    """
+    if not store.analysis_path(unit_dir).exists():
+        return None, True
+    try:
+        return store.load(unit_dir, upgrade_in_place=False), True
+    except store.AnalysisStoreError:
+        return None, False
+
+
+def _document_role(
+    name: str,
+    *,
+    recorded_sidecars: frozenset[str],
+    declared_inputs: frozenset[str],
+    sibling_names: list[str],
+    translation_languages: tuple[str, ...],
+) -> str:
+    """Which of the three roles a file in a unit folder plays.
+
+    The order matters and is the order the rest of the pipeline already uses: a
+    *record* beats a heuristic, in both directions. A name the sidecar manifest
+    claims is a sidecar even if its attachment has since been deleted, and a
+    name acquisition recorded as a document it brought in is an input however
+    much it looks like something we wrote - which is
+    [feature 12](../../../docs/features/12-text-and-markdown-as-input.md)'s
+    whole argument, applied to the index.
+    """
+    if name in recorded_sidecars:
+        return ROLE_SIDECAR
+    if name in declared_inputs:
+        return ROLE_INPUT
+    if name.startswith(".") or name in _BOOKKEEPING:
+        return ROLE_GENERATED
+    if name in ANALYSIS_OUTPUT_NAMES or name.startswith(ANALYSIS_OUTPUT_PREFIXES):
+        return ROLE_GENERATED
+    if name.lower().endswith(".md"):
+        generated = is_generated_markdown(
+            name,
+            sibling_names=sibling_names,
+            translation_languages=translation_languages,
+            recorded_names=recorded_sidecars,
+            input_names=declared_inputs,
+        )
+        return ROLE_GENERATED if generated else ROLE_SIDECAR
+    return ROLE_INPUT
+
+
+def _source_of(metadata: dict | None, kind: UnitKind) -> tuple[str, str]:
+    """``(source_kind, source_id)`` - which acquisition produced this unit, and from where.
+
+    Every acquisition stage already writes this, which is why an archive
+    exported months ago indexes with its sources separable: mail records the
+    account it came from, both importers record the root they copied from.
+    """
+    data = metadata or {}
+    if kind is UnitKind.MAIL:
+        return kind.value, str(data.get("account") or "")
+    return kind.value, str(data.get("source_path") or "")
+
+
+def _insert_unit(
+    conn: sqlite3.Connection,
+    *,
+    relative: str,
+    metadata: dict | None,
+    analysis: EmailAnalysis | None,
+    state: str,
+) -> int:
+    data = metadata or {}
+    kind = _read_unit_kind(metadata)
+    source_kind, source_id = _source_of(metadata, kind)
+    cursor = conn.execute(
+        """
+        INSERT INTO units (
+            path, source_kind, source_id, subject, date, date_synthesised,
+            identity, message_id, language, gist, analysis_state, model,
+            prompt_hash, strategy, generated_at, inference_local
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            relative,
+            source_kind,
+            source_id,
+            str(data.get("subject") or (analysis.subject if analysis else "")),
+            str(data.get("date") or "") or None,
+            1 if data.get("date_synthesised") else 0,
+            str(data.get("message_identity") or ""),
+            str(data.get("message_id") or ""),
+            analysis.language if analysis else "",
+            analysis.gist if analysis else "",
+            state,
+            analysis.model if analysis else "",
+            analysis.prompt_hash if analysis else "",
+            analysis.strategy if analysis else "",
+            analysis.generated_at if analysis else "",
+            None if analysis is None else _tri_state(analysis.inference_local),
+        ),
+    )
+    return int(cursor.lastrowid)
+
+
+def _tri_state(value: bool | None) -> int | None:
+    """True/False/None kept as 1/0/NULL. None is not False; see schema.py."""
+    return None if value is None else int(value)
+
+
+def _insert_documents(
+    conn: sqlite3.Connection,
+    unit_dir: Path,
+    unit_id: int,
+    metadata: dict | None,
+    translation_languages: tuple[str, ...],
+) -> dict[str, int]:
+    """Every file in the unit folder, with its role. Returns filename -> id."""
+    manifest = read_manifest(unit_dir)
+    recorded = frozenset(manifest)
+    declared = frozenset(str(n) for n in (metadata or {}).get("documents", []) or [])
+    names = sorted(p.name for p in unit_dir.iterdir() if p.is_file())
+
+    ids: dict[str, int] = {}
+    for name in names:
+        role = _document_role(
+            name,
+            recorded_sidecars=recorded,
+            declared_inputs=declared,
+            sibling_names=names,
+            translation_languages=translation_languages,
+        )
+        record = manifest.get(name)
+        cursor = conn.execute(
+            """
+            INSERT INTO documents (unit_id, filename, role, extractor, source_file, used_ocr)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                unit_id,
+                name,
+                role,
+                record.extractor if record else "",
+                record.source_file if record else "",
+                # NULL rather than 0 for a sidecar written before the manifest
+                # existed: `report` can still derive it from the OCR markers,
+                # and a stored 0 would look like a recorded negative.
+                (1 if record.used_ocr else 0) if record else None,
+            ),
+        )
+        ids[name] = int(cursor.lastrowid)
+    return ids
+
+
+def _insert_analysis(
+    conn: sqlite3.Connection,
+    unit_id: int,
+    analysis: EmailAnalysis,
+    document_ids: dict[str, int],
+    stats: IndexStats,
+    fts: bool,
+) -> None:
+    for ordinal, event in enumerate(analysis.events):
+        cursor = conn.execute(
+            """
+            INSERT INTO events (
+                unit_id, ordinal, date, date_precision, kind, subtype, description,
+                amount, currency, confidence, verified, verification_reason,
+                overlap, source_file, document_id, quote
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                unit_id,
+                ordinal,
+                event.date,
+                event.precision,
+                event.kind.value,
+                event.subtype,
+                event.description,
+                event.amount,
+                event.currency,
+                event.confidence,
+                int(event.verified),
+                event.verification_reason,
+                event.overlap,
+                event.source.file,
+                document_ids.get(event.source.file),
+                event.source.quote,
+            ),
+        )
+        event_id = int(cursor.lastrowid)
+        stats.events += 1
+        for actor in event.actors:
+            conn.execute(
+                "INSERT INTO event_actors (event_id, actor) VALUES (?, ?)",
+                (event_id, actor),
+            )
+            stats.actors += 1
+        if fts:
+            stats.fts_rows += _index_text(conn, unit_id, event_id, "description", event.description)
+            stats.fts_rows += _index_text(conn, unit_id, event_id, "quote", event.source.quote)
+
+    for participant in analysis.participants:
+        ref = participant.source
+        conn.execute(
+            """
+            INSERT INTO participants (
+                unit_id, name, address, role, provenance, verified, source_file, quote
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                unit_id,
+                participant.name,
+                participant.address,
+                participant.role,
+                participant.provenance,
+                int(participant.verified),
+                ref.file if ref else "",
+                ref.quote if ref else "",
+            ),
+        )
+        stats.participants += 1
+
+    for item in analysis.action_items:
+        conn.execute(
+            """
+            INSERT INTO action_items (
+                unit_id, description, owner, due, verified, source_file, quote
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                unit_id,
+                item.description,
+                item.owner,
+                item.due,
+                int(item.verified),
+                item.source.file,
+                item.source.quote,
+            ),
+        )
+        stats.action_items += 1
+
+    if fts:
+        stats.fts_rows += _index_text(conn, unit_id, None, "subject", analysis.subject)
+        stats.fts_rows += _index_text(conn, unit_id, None, "gist", analysis.gist)
+
+
+def _index_text(
+    conn: sqlite3.Connection, unit_id: int, ref_id: int | None, field_name: str, text: str
+) -> int:
+    """One searchable row, or none at all when there is nothing to search."""
+    if not text.strip():
+        return 0
+    conn.execute(
+        "INSERT INTO fts (text, field, unit_id, ref_id) VALUES (?, ?, ?, ?)",
+        (text, field_name, unit_id, ref_id),
+    )
+    return 1
+
+
+def _insert_threads(
+    conn: sqlite3.Connection, storage: ArchiveStorage, unit_ids: dict[str, int]
+) -> int:
+    """Materialise feature 18's reply graph, recomputed from the same headers.
+
+    Recomputed rather than read from anywhere: `threads` has no store of its
+    own, and duplicating its resolution here would be a second implementation
+    to keep in step. The index is where the edges become joinable, not where
+    they are decided.
+    """
+    graph = build_thread_graph(load_thread_messages(storage))
+    written = 0
+    for key, link in graph.parents.items():
+        unit_id = unit_ids.get(key)
+        if unit_id is None:
+            continue
+        conn.execute(
+            """
+            INSERT INTO threads (unit_id, parent_unit_id, parent_id, reason, parent_present)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                unit_id,
+                unit_ids.get(link.parent_key) if link.parent_key else None,
+                link.parent_id,
+                link.reason,
+                int(link.present),
+            ),
+        )
+        written += 1
+    return written
+
+
+def build_index(
+    storage: ArchiveStorage,
+    *,
+    translation_languages: tuple[str, ...] = (),
+    destination: Path | None = None,
+) -> IndexStats:
+    """Rebuild the whole index from the tree, atomically.
+
+    Built into a temporary file and moved into place with ``os.replace`` at the
+    end, so an interrupted build cannot leave a half-populated database behind
+    the name everything queries. Wholesale rather than incremental on purpose:
+    the archive is the source of truth and a full rebuild is seconds, so there
+    is no stale-row problem to solve and no second code path to get wrong.
+    """
+    destination = destination or index_path(storage.base_path)
+    building = destination.with_name(destination.name + ".building")
+    building.unlink(missing_ok=True)
+
+    stats = IndexStats()
+    conn = sqlite3.connect(building)
+    try:
+        stats.fts_available = create_schema(conn)
+        unit_ids: dict[str, int] = {}
+
+        for unit_dir in storage.list_unit_dirs():
+            metadata = ArchiveStorage.load_unit_metadata(unit_dir)
+            analysis, readable = _load_read_only(unit_dir)
+            if not readable:
+                state = STATE_UNREADABLE
+                stats.unreadable += 1
+            elif analysis is None:
+                state = STATE_NONE
+                stats.unanalysed += 1
+            else:
+                state = STATE_ANALYSED
+
+            relative = storage.relative_dir(unit_dir)
+            unit_id = _insert_unit(
+                conn,
+                relative=relative,
+                metadata=metadata,
+                analysis=analysis,
+                state=state,
+            )
+            unit_ids[relative] = unit_id
+            stats.units += 1
+            kind = _read_unit_kind(metadata).value
+            stats.by_source[kind] = stats.by_source.get(kind, 0) + 1
+
+            document_ids = _insert_documents(
+                conn, unit_dir, unit_id, metadata, translation_languages
+            )
+            stats.documents += len(document_ids)
+            if analysis is not None:
+                _insert_analysis(
+                    conn, unit_id, analysis, document_ids, stats, stats.fts_available
+                )
+
+        stats.threads = _insert_threads(conn, storage, unit_ids)
+
+        conn.executemany(
+            "INSERT INTO meta (key, value) VALUES (?, ?)",
+            [
+                ("index_version", str(INDEX_VERSION)),
+                ("built_at", datetime.now().isoformat(timespec="seconds")),
+                ("archive", str(storage.base_path)),
+                ("units", str(stats.units)),
+                ("events", str(stats.events)),
+                ("fts", "yes" if stats.fts_available else "no"),
+            ],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    os.replace(building, destination)
+    return stats
+
+
+def format_stats(stats: IndexStats, destination: Path) -> str:
+    lines = [
+        f"Index written to {destination}",
+        "",
+        f"  units            {stats.units:>6}",
+    ]
+    for kind, count in sorted(stats.by_source.items()):
+        lines.append(f"    {kind:<13}{count:>6}")
+    lines += [
+        f"  documents        {stats.documents:>6}",
+        f"  events           {stats.events:>6}",
+        f"  actor mentions   {stats.actors:>6}",
+        f"  participants     {stats.participants:>6}",
+        f"  action items     {stats.action_items:>6}",
+        f"  reply edges      {stats.threads:>6}",
+    ]
+    if stats.fts_available:
+        lines.append(f"  searchable text  {stats.fts_rows:>6}")
+    else:
+        lines.append("  searchable text       - (this SQLite has no FTS5; the rest is indexed)")
+    if stats.unanalysed or stats.unreadable:
+        lines.append("")
+        lines.append(
+            f"  {stats.unanalysed} unit(s) carry no analysis, "
+            f"{stats.unreadable} carry one that could not be read - "
+            "both are indexed, with analysis_state saying which."
+        )
+    return "\n".join(lines)
+
+
+def run_index(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """``email-pipeline index``. Reads the archive, writes one database, no model calls."""
+    storage = ArchiveStorage(settings.output_dir)
+    destination = index_path(storage.base_path)
+    stats = build_index(
+        storage,
+        translation_languages=(settings.translation.target_language,),
+        destination=destination,
+    )
+    print(format_stats(stats, destination))

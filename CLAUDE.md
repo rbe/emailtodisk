@@ -72,6 +72,16 @@ uv run email-pipeline control --pause / --resume / --stop     # from another ter
 uv run email-pipeline dedupe        # messages exported twice under different UIDs (dry run)
 ```
 
+`index` builds a derived SQLite view of the archive — units, documents, events, actors,
+participants, reply edges, plus FTS5 over subjects, gists, descriptions and quotes. It reads and
+never writes into the mailbox (asserted, not merely intended), and it is disposable: delete it and
+rebuild. See [feature 14](docs/features/14-scale-sqlite-state-and-sharding.md) for why the read
+index shipped ahead of the state store it was proposed with.
+
+```bash
+uv run email-pipeline index         # rebuild .index.sqlite3 from the tree (no model calls)
+```
+
 Prompt work is measured, not eyeballed: `scripts/bench_prompt.py` runs the fact corpus,
 reports the *distribution* of `kind` rather than pass/fail, and stamps every record with the
 prompt id, schema id and the settings that move a result — so two records under an identical
