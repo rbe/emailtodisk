@@ -157,10 +157,10 @@ question and is deliberately deferred — but `documents.role` (`input` | `sidec
 is the record that would make the split mechanical rather than another filename heuristic, which
 is the same argument [feature 2](02-sidecar-provenance-tracking.md) makes one stage earlier.
 
-## Decided, not yet built: timeline shards
+## Built: timeline shards
 
-`MASTER_TIMELINE.md` has become too large to open, which is this page's prediction arriving. The
-shape was decided above; three details were settled since, and none is built yet:
+`MASTER_TIMELINE.md` became too large to open, which is this page's prediction arriving. The shape
+was decided above; three details were settled while building it (`analysis/shards.py`):
 
 - **Month, not day or week.** Shards line up with the `%Y-%m` folders the archive already uses,
   and at ~1000 events across several years a per-day shard is mostly empty files. Day becomes
@@ -175,4 +175,24 @@ shape was decided above; three details were settled since, and none is built yet
   sharding rather than being tidied away.
 
 Cheapest and safest part of this page: shards are derived, `render` rebuilds them with no model
-calls, so adopting them is "delete the old file, re-render".
+calls, so adopting them was "re-render".
+
+Three more decisions came out of building it:
+
+- **`MASTER_TIMELINE.md` keeps its name and becomes the index.** A new root filename would have to
+  be registered in `ANALYSIS_OUTPUT_NAMES`, excluded by the translator, and changed in the README
+  and a dozen doc pages — a rename with no reader-visible benefit. It is still the file you open
+  first; it now links rather than repeats.
+- **A shard that empties is removed.** A re-render after messages were removed must not leave a
+  stale month behind still claiming events that are gone: a derived artifact that outlives its
+  source is a lie with a timestamp. Only files matching `YYYY-MM.md` or `undated.md` are removed, so
+  anything a user drops in the directory survives.
+- **A shard's two counts say what each is keyed on** — *events dated 2021-03* and *messages sent
+  2021-03*. They are selected by different dates, and the whole-corpus document's "Messages
+  analyzed / Events" pairing would read as though one produced the other. A month with a message but
+  no events still gets a shard, because a message the model found nothing in is exactly what a
+  reader should see.
+
+The single-document renderer is kept and unchanged, because a small corpus wants one file and every
+test of how an entry is rendered runs through it. A shard is that same renderer over a subset, so a
+shard cannot drift from the document it was split out of.

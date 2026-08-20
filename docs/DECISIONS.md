@@ -22,7 +22,7 @@ here.
 | Rename the CLI entry point | **Yes** — the console script only. The `email_to_disk` package keeps its name for now; renaming it rewrites every path in `docs/waves/` and `docs/bugs/`, which is the project's record of itself |
 | `export` → | **`import-imap`**. All three acquisition commands do the same thing — copy from a source we do not own into a tree we do — so they read as one family |
 | `import` → | **`import-files`**. Not `import-mail`: it imports a directory of anything the extractor registry can read |
-| Timeline sharding | **Build it.** Month shards keyed on the *event* date, undated events in their own file, `TIMELINE_INDEX.md` above them. Decided in [feature 14](features/14-scale-sqlite-state-and-sharding.md) |
+| Timeline sharding | **Built.** Month shards under `timeline/`, keyed on the *event* date, undated events in their own file, and `MASTER_TIMELINE.md` kept as the index above them — a new root filename would have been a rename with no reader-visible benefit. See [feature 14](features/14-scale-sqlite-state-and-sharding.md) |
 | Chase the OCR provenance collapse | **Done** — it was [bug 53](bugs/extraction.md), fixed |
 
 ## Open

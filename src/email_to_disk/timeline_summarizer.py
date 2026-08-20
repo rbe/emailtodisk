@@ -12,7 +12,7 @@ import argparse
 
 from email_to_disk.analysis.analyzers.prose import build_analysis_prompt, get_system_prompt
 from email_to_disk.analysis.pipeline import process_mailbox_timeline, render_mailbox
-from email_to_disk.analysis.render import render_master_timeline
+from email_to_disk.analysis.shards import write_timeline
 from email_to_disk.analysis.schema import EmailAnalysis
 from email_to_disk.settings import PipelineSettings, build_overrides
 from email_to_disk.storage import AnalysisUnit, ArchiveStorage
@@ -39,7 +39,7 @@ def generate_master_timeline(
     ``target_language`` is accepted and ignored: the timeline is rendered in
     the source language of each message, and translation is a separate pass.
     """
-    storage.write_master_timeline(render_master_timeline(analyses))
+    write_timeline(storage, analyses)
 
 
 def main() -> None:

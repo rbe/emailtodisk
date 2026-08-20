@@ -1,4 +1,4 @@
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from enum import Enum
@@ -219,6 +219,10 @@ LEGACY_HISTORY_FILENAME = "pdf_conversion_history.json"
 ANALYSIS_FILENAME = "analysis.json"
 EMAIL_SUMMARY_FILENAME = "email_summary.md"
 MASTER_TIMELINE_FILENAME = "MASTER_TIMELINE.md"
+# Where the per-month timeline shards live, under the archive root. No
+# underscore in the name on purpose: `list_unit_dirs` matches any directory
+# with one, so `timeline_shards` would be walked as though it were a unit.
+TIMELINE_DIRNAME = "timeline"
 # Written by `summarize --explain`, at the mailbox root and never inside an
 # email folder: a .md file next to the sources becomes a source on the next run,
 # which is the "summarized its own summary" failure recorded below.
@@ -1171,6 +1175,36 @@ class ArchiveStorage:
     def write_master_timeline(self, content: str) -> Path:
         timeline_file = self.base_path / MASTER_TIMELINE_FILENAME
         return atomic_write_text(timeline_file, content)
+
+    @property
+    def timeline_dir(self) -> Path:
+        return self.base_path / TIMELINE_DIRNAME
+
+    def write_timeline_shard(self, filename: str, content: str) -> Path:
+        directory = self.timeline_dir
+        directory.mkdir(parents=True, exist_ok=True)
+        return atomic_write_text(directory / filename, content)
+
+    def prune_timeline_shards(
+        self, keep: set[str], owned: Callable[[str], bool]
+    ) -> list[Path]:
+        """Remove shards that no longer have content, and only those.
+
+        A re-render after messages were removed must not leave a stale month
+        behind claiming events that are gone - the timeline is derived, and a
+        derived artifact that outlives its source is a lie with a timestamp.
+        ``owned`` decides what this module wrote: anything else a user put in
+        the directory is left exactly where it is.
+        """
+        directory = self.timeline_dir
+        if not directory.exists():
+            return []
+        removed: list[Path] = []
+        for path in sorted(directory.iterdir()):
+            if path.is_file() and path.name not in keep and owned(path.name):
+                path.unlink()
+                removed.append(path)
+        return removed
 
     @staticmethod
     def write_email_summary(unit_dir: Path, content: str) -> Path:

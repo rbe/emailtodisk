@@ -27,7 +27,8 @@ from email_to_disk.analysis import store
 from email_to_disk.analysis.analyzers import get_analyzer
 from email_to_disk.analysis.analyzers.structured import system_prompt_for
 from email_to_disk.analysis.prompts import prompt_id
-from email_to_disk.analysis.render import render_email_summary, render_master_timeline
+from email_to_disk.analysis.render import render_email_summary
+from email_to_disk.analysis.shards import write_timeline
 from email_to_disk.analysis.schema import (
     MAX_ACTION_ITEMS,
     MAX_EVENTS,
@@ -339,9 +340,7 @@ def process_mailbox_timeline(
 
     # Written even when stopped early, so the artifact matches what is on disk
     # rather than describing a run that was interrupted before it could say so.
-    storage.write_master_timeline(
-        render_master_timeline(analyses, include_unverified=_include_unverified(settings))
-    )
+    write_timeline(storage, analyses, include_unverified=_include_unverified(settings))
     skipped_note = f", {skipped} skipped (unreadable analysis.json)" if skipped else ""
     changed_note = f", {resummarised} redone because their sources changed" if resummarised else ""
     prompt_note = f", {reprompted} redone under a changed prompt" if reprompted else ""
@@ -479,11 +478,13 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
         return 0
 
     wanted: list[EventKind] | None = [EventKind.coerce(k) for k in kinds] if kinds else None
-    timeline = storage.write_master_timeline(
-        render_master_timeline(analyses, kinds=wanted, include_unverified=include_unverified)
+    written = write_timeline(
+        storage, analyses, kinds=wanted, include_unverified=include_unverified
     )
+    removed = f", removed {len(written.removed)} empty" if written.removed else ""
     print(
-        f"Rendered {len(analyses)} email summary file(s) and {timeline.name}"
-        f" from stored analyses, without calling the model."
+        f"Rendered {len(analyses)} email summary file(s), {len(written.shards)} timeline"
+        f" shard(s){removed} and {written.index.name} from stored analyses,"
+        f" without calling the model."
     )
     return len(analyses)

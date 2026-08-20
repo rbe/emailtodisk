@@ -41,7 +41,9 @@ It is proposed for retirement rather than repair.
 
 | file | stage | what it is | derived? |
 |---|---|---|---|
-| `MASTER_TIMELINE.md` | render | every event across every unit, date-ordered | yes |
+| `MASTER_TIMELINE.md` | render | the timeline **index**: how many events each period holds, and a link to it. Short by construction | yes |
+| `timeline/YYYY-MM.md` | render | one month's events, keyed on each **event's own date**, plus the messages sent that month. A shard that empties is removed | yes |
+| `timeline/undated.md` | render | events whose date the model could not produce or write readably — a file of their own rather than an invented position in the chronology | yes |
 | `export_state.json` | acquisition | what has already been downloaded, per account and folder, so an export resumes instead of starting over | reconstructible from `unit_metadata.json`, which is what makes [feature 14](features/14-scale-sqlite-state-and-sharding.md)'s "derived, not authoritative" claim testable |
 | `conversion_history.json` | conversion | the outcome of the **latest** conversion run only | yes, and see [bug 52](bugs/extraction.md) |
 | `pdf_conversion_history.json` | conversion | the former name of the above. Migrated on read | — |

@@ -78,7 +78,7 @@ convert     extract attachments to Markdown                     [expensive]
 summarize   analyze emails into analysis.json and build the timeline  [expensive]
 translate   translate Markdown exports                          [expensive]
 
-render      rebuild summaries and MASTER_TIMELINE.md from analysis.json
+render      rebuild summaries and the timeline from analysis.json
 report      coverage, verification and event mix over stored analyses
 reverify    re-check stored records against their sources, and repair them
 threads     reconstruct conversations from the threading headers
@@ -148,6 +148,19 @@ confirmed (`--grade` defaults to `verified`; lowering it trades precision for
 recall), and a thread the archive knows is incomplete produces findings marked
 *uncertain* and counted separately rather than dropped or asserted. `--as-of DATE`
 additionally counts the ones already past their own date.
+
+**The timeline is sharded.** `MASTER_TIMELINE.md` is an index — how many events
+each month holds and a link to it — and the events themselves live in
+`timeline/YYYY-MM.md`. Shards are keyed on each **event's own date**, not on the
+message's, because a message sent in August routinely carries an event dated
+March and filing it under August breaks the chronology the timeline exists for.
+One message therefore appears in as many months as its events fall in; its own
+entry in *Messages* appears once, under the month it was sent. Events with no
+readable date get `timeline/undated.md` rather than an invented position.
+
+All of it is derived: `render` rebuilds every shard with no model calls, and a
+shard that no longer has content is removed rather than left behind claiming
+events that are gone.
 
 **Asking the archive questions.** `index` builds `.index.sqlite3` from the tree —
 units, documents, events, actors, participants, reply edges, and FTS5 over

@@ -12,6 +12,7 @@ so keeping this module to the data-level pieces keeps the import graph acyclic
 and makes ``render``/``store`` usable without touching the provider stack.
 """
 
+from email_to_disk.analysis.shards import write_timeline
 from email_to_disk.analysis.render import (
     render_email_summary,
     render_master_timeline,
@@ -72,6 +73,7 @@ __all__ = [
     "summary_line",
     "render_email_summary",
     "render_master_timeline",
+    "write_timeline",
     "validate_against_schema",
     "verify_analysis",
 ]

@@ -323,25 +323,27 @@ def render_email_summary(
     return "\n".join(lines)
 
 
-def render_master_timeline(
+TimelineEntry = tuple[EmailAnalysis, Event]
+
+
+def collect_timeline_entries(
     analyses: Sequence[EmailAnalysis],
     kinds: Iterable[EventKind | str] | None = None,
     *,
     include_unverified: bool = False,
     near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
-) -> str:
-    """``MASTER_TIMELINE.md``: every event across every message, date-ordered.
+) -> tuple[list[TimelineEntry], list[TimelineEntry]]:
+    """Every event worth showing, split into (dated, undated) and sorted.
 
-    ``kinds`` optionally filters to a subset of the event vocabulary. Events
-    with no date, and events whose date could not be read, get their own
-    section rather than being wedged into an invented position in the
-    chronology - but an unread date is still printed, so the user can see what
-    the model wrote and judge it.
+    Split out of ``render_master_timeline`` so the shard writer can partition
+    the same entries by month instead of re-deriving which events count - the
+    grade filter, the kind filter and the "is this date readable" test are all
+    decisions that must not exist in two places.
     """
     wanted = _normalise_kinds(kinds)
 
-    dated: list[tuple[EmailAnalysis, Event]] = []
-    undated: list[tuple[EmailAnalysis, Event]] = []
+    dated: list[TimelineEntry] = []
+    undated: list[TimelineEntry] = []
     for analysis in analyses:
         for event in analysis.events:
             if not include_unverified and grade_for(
@@ -355,10 +357,36 @@ def render_master_timeline(
 
     dated.sort(key=_event_sort_key)
     undated.sort(key=_event_sort_key)
+    return dated, undated
 
-    lines: list[str] = [f"# {MASTER_TIMELINE_TITLE}", ""]
-    lines.append(f"- **Messages analyzed:** {len(analyses)}")
-    lines.append(f"- **Events:** {len(dated) + len(undated)}")
+
+def render_timeline_document(
+    analyses: Sequence[EmailAnalysis],
+    dated: Sequence[TimelineEntry],
+    undated: Sequence[TimelineEntry],
+    *,
+    title: str = MASTER_TIMELINE_TITLE,
+    kinds: Iterable[EventKind | str] | None = None,
+    summary_lines: Sequence[str] | None = None,
+) -> str:
+    """One timeline document over the entries it is handed.
+
+    The whole corpus produces ``MASTER_TIMELINE.md``; one month's entries
+    produce ``timeline/YYYY-MM.md``. Same renderer either way, so a shard cannot
+    drift from the document it was split out of.
+
+    ``summary_lines`` replaces the two count lines at the top. A shard needs it
+    because its two counts are keyed differently - events by their own date,
+    messages by when they were sent - and a bare "Messages analyzed" beside
+    "Events" invites the reader to think one produced the other.
+    """
+    wanted = _normalise_kinds(kinds)
+    lines: list[str] = [f"# {title}", ""]
+    if summary_lines is None:
+        lines.append(f"- **Messages analyzed:** {len(analyses)}")
+        lines.append(f"- **Events:** {len(dated) + len(undated)}")
+    else:
+        lines.extend(summary_lines)
     if wanted is not None:
         lines.append(f"- **Filtered to kinds:** {', '.join(sorted(k.value for k in wanted))}")
     lines.append("")
@@ -389,6 +417,9 @@ def render_master_timeline(
             lines.append(_timeline_entry(analysis, event))
         lines.append("")
 
+    if not analyses:
+        return "\n".join(lines)
+
     lines.append("## Messages")
     lines.append("")
     for analysis in sorted(analyses, key=lambda a: (a.sent_at, a.folder, a.subject)):
@@ -402,6 +433,35 @@ def render_master_timeline(
         lines.append("")
 
     return "\n".join(lines)
+
+
+def render_master_timeline(
+    analyses: Sequence[EmailAnalysis],
+    kinds: Iterable[EventKind | str] | None = None,
+    *,
+    include_unverified: bool = False,
+    near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
+) -> str:
+    """``MASTER_TIMELINE.md`` as one document: every event, date-ordered.
+
+    Still here, and still byte-for-byte what it always produced, because a
+    single document is the right answer for a small corpus and for every test
+    that checks how an entry is rendered. What changed is that the pipeline no
+    longer writes it at archive scale - see ``analysis/shards.py``.
+
+    ``kinds`` optionally filters to a subset of the event vocabulary. Events
+    with no date, and events whose date could not be read, get their own
+    section rather than being wedged into an invented position in the
+    chronology - but an unread date is still printed, so the user can see what
+    the model wrote and judge it.
+    """
+    dated, undated = collect_timeline_entries(
+        analyses,
+        kinds,
+        include_unverified=include_unverified,
+        near_miss_threshold=near_miss_threshold,
+    )
+    return render_timeline_document(analyses, dated, undated, kinds=kinds)
 
 
 def _timeline_entry(analysis: EmailAnalysis, event: Event, *, show_date: bool = True) -> str:
