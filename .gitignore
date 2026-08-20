@@ -23,6 +23,9 @@ to_analyze/
 # and it holds a copy of every quote and description in the archive - so it is
 # ignored for the same reason the artifacts above are.
 **/.index.sqlite3
+# Hand-written identity merges. User-authored, lives in the archive, and holds
+# real names and addresses by definition.
+**/people.json
 
 # Python
 *.egg-info/

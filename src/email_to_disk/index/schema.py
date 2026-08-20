@@ -37,7 +37,7 @@ from pathlib import Path
 #: Bumped when the DDL below changes. A database built under an older version is
 #: rebuilt rather than migrated: it is derived, so migration would be work done
 #: to preserve something that costs seconds to recreate.
-INDEX_VERSION = 1
+INDEX_VERSION = 2
 
 #: A dotfile, for the same reason `.sidecars.json` is one: `is_pipeline_output`
 #: excludes every name starting with a dot, so the index cannot be mistaken for
@@ -152,6 +152,45 @@ CREATE TABLE threads (
     parent_present INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX threads_parent ON threads (parent_unit_id);
+
+-- A person is a row; the strings that name one are references to it. Nothing
+-- on disk is rewritten to match: `participants` and `event_actors` keep exactly
+-- what the headers and the model said, and resolution happens here.
+CREATE TABLE people (
+    id           INTEGER PRIMARY KEY,
+    key          TEXT NOT NULL UNIQUE,   -- an address, or manual:<slug>; stable across rebuilds
+    display_name TEXT NOT NULL DEFAULT '',
+    address      TEXT NOT NULL DEFAULT '',
+    origin       TEXT NOT NULL           -- headers | manual
+);
+
+CREATE TABLE aliases (
+    id         INTEGER PRIMARY KEY,
+    person_id  INTEGER NOT NULL REFERENCES people (id),
+    value      TEXT NOT NULL,            -- as it was written
+    normalised TEXT NOT NULL,            -- the join key: casefolded, whitespace collapsed
+    kind       TEXT NOT NULL,            -- address | name
+    evidence   TEXT NOT NULL,            -- headers | manual
+    UNIQUE (person_id, normalised, kind)
+);
+CREATE INDEX aliases_normalised ON aliases (normalised);
+
+-- Every string that names someone, resolved or not. `person_id` NULL is a
+-- legitimate, visible state - it is how a person query can say how much of the
+-- corpus it cannot reach, instead of returning part of the truth silently.
+CREATE TABLE mentions (
+    id             INTEGER PRIMARY KEY,
+    unit_id        INTEGER NOT NULL REFERENCES units (id),
+    event_id       INTEGER REFERENCES events (id),
+    participant_id INTEGER REFERENCES participants (id),
+    value          TEXT NOT NULL,
+    normalised     TEXT NOT NULL,
+    origin         TEXT NOT NULL,        -- participant | actor
+    person_id      INTEGER REFERENCES people (id),
+    resolution     TEXT NOT NULL         -- address | name | manual | ambiguous | unknown
+);
+CREATE INDEX mentions_person ON mentions (person_id);
+CREATE INDEX mentions_normalised ON mentions (normalised);
 """
 
 #: Built separately: FTS5 is a compile-time option, and a stdlib `sqlite3`

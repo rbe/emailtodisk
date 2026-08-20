@@ -377,6 +377,43 @@ What that requires:
 Address-bearing participants resolve nearly for free. Free-text actors are the work, and they are
 where the honest reporting has to live.
 
+### What shipped: the person model, and what it declines to do
+
+**Built** as phase B of [feature 14a](14-scale-sqlite-state-and-sharding.md)'s index
+(`src/email_to_disk/index/people.py`): `people`, `aliases` and `mentions`, exactly the three
+tables this section asked for. Every requirement above is met, including the one that is easiest
+to skip — dangling is a visible, counted state rather than a silent drop.
+
+The design is a list of refusals, and they are the point:
+
+- **An address is the anchor, compared casefolded and nothing else.** No plus-address stripping,
+  no provider-specific dot folding: those are true of some hosts and false of others, and a wrong
+  merge destroys a distinction that cannot be recovered from the merged result.
+- **Any other string resolves only by exact normalised match, and only when that match is
+  unique.** A name two people answer to is recorded as `ambiguous` with a NULL `person_id` — a
+  different finding from "no match", and counted separately.
+- **No fuzzy matching at all.** "Mueller" is not matched to "A. Mueller", initials are not
+  expanded, honorifics are not stripped. Each would be right most of the time and silent when it
+  was not, which is this project's recurring failure mode with a friendlier face.
+- **Nothing on disk is rewritten.** `participants` keeps what the headers said and `event_actors`
+  keeps what the model wrote; resolution is a layer above them, so getting it wrong costs a
+  rebuild and never an archive.
+
+**`people.json` at the archive root** is the manual merge path, and it is the one thing in the
+index that is *not* derived: a rebuild reads it back rather than regenerating it. A hand-written
+entry can join two addresses into one person, or name a person who has no address at all — which
+is how a user says that two free-text actor strings are the same human. A broken or unreadable
+file is ignored with a warning rather than failing the build: the index is still worth having
+without the merges.
+
+**The number that decides whether any of this can be trusted is printed**: `index` reports
+resolved, ambiguous and unresolved mentions as counts and a share, and never prints a name or an
+address — the same discretion `report` is tested for.
+
+What is still open here is what this section predicted: free-text actors are the work. On a real
+corpus the unresolved share is the measurement that says how much of a person query's answer is
+missing, and it is now a query rather than a guess.
+
 ## Shape: relational tables plus an FTS index. Do not reach for a graph database
 
 In the SQLite database already agreed in [feature 14](14-scale-sqlite-state-and-sharding.md):

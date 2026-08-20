@@ -1,0 +1,402 @@
+"""Resolving the strings that name someone into people - and refusing to guess.
+
+[Feature 17](../../../docs/features/17-query-and-navigation-ui.md) calls this the
+hard part, and it is: three of the owner's four example queries are
+person-centric, and a person query that returns 6 of 11 documents *without
+saying so* is worse than no person query, because it will be believed. So this
+module is built around what it will not do.
+
+**Two unrelated sources of person-like strings, and only one is an anchor.**
+Participants come from headers, which the pipeline treats as ground truth and
+never asks the model for; an address is the same mailbox every time it appears.
+`Event.actors` is model-authored free text, where one human is "A. Mueller",
+"Herr Mueller", "Andrea Mueller" and "die Sachbearbeiterin" across five events
+with no address attached to any of them.
+
+**The rules, and they are deliberately shallow:**
+
+1. An address is a person. Addresses are compared casefolded and nothing else -
+   no plus-address stripping, no provider-specific dot folding, because those
+   are true of some hosts and false of others.
+2. A name seen in the same header as an address becomes an alias of that
+   address's person, with `evidence = headers`.
+3. Any other string resolves only by **exact** normalised match against a known
+   alias, and only when that match is **unique**. A name that names two people
+   is recorded as `ambiguous` and left unresolved.
+4. Nothing else. "Mueller" is not matched to "A. Mueller", initials are not
+   expanded, honorifics are not stripped. Every one of those is a guess that
+   would be right most of the time, and this project's recurring failure is
+   exactly the thing that is right most of the time and silent when it is not.
+5. A human can override all of it - see `people.json` below - because automatic
+   resolution will not close the last gap and the user is the one who knows
+   that two names are the same person.
+
+What is left over is not swept anywhere: an unresolved mention is a row with a
+NULL `person_id` and a reason, so "how much of this corpus can a person query
+not reach" is a query rather than a guess.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+
+#: User-authored, and the one thing in the index that is *not* derived: a
+#: rebuild must read it back rather than regenerate it. Plain JSON at the
+#: archive root, so it is editable by hand and diffable; `.json` is already a
+#: suffix the extraction stage refuses to treat as an attachment.
+MANUAL_PEOPLE_FILENAME = "people.json"
+
+_WHITESPACE = re.compile(r"\s+")
+
+
+def normalise(value: str) -> str:
+    """The join key: casefolded, whitespace collapsed, trimmed. Nothing more."""
+    return _WHITESPACE.sub(" ", (value or "").strip()).casefold()
+
+
+def is_address(value: str) -> bool:
+    return "@" in value
+
+
+@dataclass(frozen=True)
+class ManualPerson:
+    """One hand-written identity: a display name and the strings that mean it."""
+
+    name: str
+    aliases: tuple[str, ...]
+
+
+@dataclass
+class PeopleStats:
+    people: int = 0
+    aliases: int = 0
+    mentions: int = 0
+    resolved: int = 0
+    ambiguous: int = 0
+    unresolved: int = 0
+    manual: int = 0
+
+
+def read_manual_people(archive_root: Path) -> list[ManualPerson]:
+    """Read ``people.json``, or return nothing when it says nothing usable.
+
+    Unreadable, not JSON, or not the expected shape all return empty rather than
+    failing the build: the index is still worth having without the merges, and a
+    broken merge file is a thing to fix, not a reason to have no index. An entry
+    that is not a mapping is dropped individually - the same rule the sidecar
+    manifest uses, for the same reason.
+    """
+    path = Path(archive_root) / MANUAL_PEOPLE_FILENAME
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        print(f"⚠️  Ignoring {MANUAL_PEOPLE_FILENAME}: {e}")
+        return []
+    entries = data.get("people") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        print(f"⚠️  Ignoring {MANUAL_PEOPLE_FILENAME}: no 'people' list in it.")
+        return []
+
+    people: list[ManualPerson] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        aliases = entry.get("aliases")
+        aliases = [str(a) for a in aliases if str(a).strip()] if isinstance(aliases, list) else []
+        name = str(entry.get("name") or "").strip()
+        if not name and not aliases:
+            continue
+        people.append(ManualPerson(name=name, aliases=tuple(aliases)))
+    return people
+
+
+class _Groups:
+    """Union-find over the nodes an identity can be built from.
+
+    A node is a normalised address, or ``manual:<n>`` for a hand-written entry
+    that names nobody with an address. Union-find rather than a dict of merges
+    because a manual entry can join two identities that were already separate,
+    and a second entry can join the result to a third.
+    """
+
+    def __init__(self) -> None:
+        self._parent: dict[str, str] = {}
+
+    def add(self, node: str) -> None:
+        self._parent.setdefault(node, node)
+
+    def find(self, node: str) -> str:
+        self.add(node)
+        root = node
+        while self._parent[root] != root:
+            root = self._parent[root]
+        while self._parent[node] != root:
+            self._parent[node], node = root, self._parent[node]
+        return root
+
+    def union(self, a: str, b: str) -> None:
+        ra, rb = self.find(a), self.find(b)
+        if ra != rb:
+            # Smallest wins, so a group's root - and therefore the key derived
+            # from it - does not depend on the order rows came out of SQLite.
+            low, high = sorted((ra, rb))
+            self._parent[high] = low
+
+    def members(self) -> dict[str, list[str]]:
+        grouped: dict[str, list[str]] = {}
+        for node in self._parent:
+            grouped.setdefault(self.find(node), []).append(node)
+        return {root: sorted(nodes) for root, nodes in grouped.items()}
+
+
+@dataclass
+class _Identity:
+    """One group of nodes on its way to becoming a `people` row."""
+
+    addresses: list[str] = field(default_factory=list)
+    header_names: Counter = field(default_factory=Counter)
+    manual_names: list[str] = field(default_factory=list)
+    manual_aliases: list[str] = field(default_factory=list)
+
+    @property
+    def is_manual(self) -> bool:
+        return bool(self.manual_names or self.manual_aliases)
+
+
+def _build_identities(
+    participants: list[sqlite3.Row], manual: list[ManualPerson]
+) -> dict[str, _Identity]:
+    """Group every address into identities, applying the hand-written merges."""
+    groups = _Groups()
+    names_for_address: dict[str, Counter] = {}
+
+    for row in participants:
+        address = normalise(row["address"])
+        if not address:
+            continue
+        groups.add(address)
+        name = (row["name"] or "").strip()
+        if name:
+            names_for_address.setdefault(address, Counter())[name] += 1
+
+    manual_by_node: dict[str, list[ManualPerson]] = {}
+    for position, person in enumerate(manual):
+        addresses = [normalise(a) for a in person.aliases if is_address(a)]
+        # An entry naming no address still deserves an identity: it is how a
+        # user says "these two free-text actor strings are one person".
+        anchor = addresses[0] if addresses else f"manual:{position}"
+        groups.add(anchor)
+        for address in addresses[1:]:
+            groups.union(anchor, address)
+        manual_by_node.setdefault(anchor, []).append(person)
+
+    identities: dict[str, _Identity] = {}
+    for root, nodes in groups.members().items():
+        identity = _Identity()
+        for node in nodes:
+            if node.startswith("manual:"):
+                continue
+            identity.addresses.append(node)
+            identity.header_names.update(names_for_address.get(node, Counter()))
+        for node in nodes:
+            for person in manual_by_node.get(node, []):
+                if person.name:
+                    identity.manual_names.append(person.name)
+                identity.manual_aliases.extend(
+                    a for a in person.aliases if not is_address(a)
+                )
+        identities[root] = identity
+    return identities
+
+
+def _display_name(identity: _Identity) -> str:
+    """The manual name if a human wrote one, else the commonest header spelling.
+
+    Ties broken alphabetically rather than by insertion order, so two rebuilds
+    of the same archive produce the same name.
+    """
+    if identity.manual_names:
+        return identity.manual_names[0]
+    if identity.header_names:
+        best = max(identity.header_names.values())
+        return sorted(n for n, c in identity.header_names.items() if c == best)[0]
+    return identity.addresses[0] if identity.addresses else ""
+
+
+def _insert_people(
+    conn: sqlite3.Connection, identities: dict[str, _Identity], stats: PeopleStats
+) -> dict[str, int]:
+    """Write people and aliases. Returns normalised alias -> person id, when unambiguous."""
+    alias_owners: dict[str, set[int]] = {}
+
+    for root in sorted(identities):
+        identity = identities[root]
+        origin = "manual" if identity.is_manual else "headers"
+        cursor = conn.execute(
+            "INSERT INTO people (key, display_name, address, origin) VALUES (?, ?, ?, ?)",
+            (
+                root,
+                _display_name(identity),
+                identity.addresses[0] if identity.addresses else "",
+                origin,
+            ),
+        )
+        person_id = int(cursor.lastrowid)
+        stats.people += 1
+        if identity.is_manual:
+            stats.manual += 1
+
+        written: set[tuple[str, str]] = set()
+        for value, kind, evidence in _alias_rows(identity):
+            key = normalise(value)
+            if not key or (key, kind) in written:
+                continue
+            written.add((key, kind))
+            conn.execute(
+                """
+                INSERT INTO aliases (person_id, value, normalised, kind, evidence)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (person_id, value, key, kind, evidence),
+            )
+            stats.aliases += 1
+            alias_owners.setdefault(key, set()).add(person_id)
+
+    # Only a string that names exactly one person is usable as a key. One that
+    # names two is not a weaker signal, it is a different finding - see the
+    # `ambiguous` resolution below.
+    return {key: next(iter(owners)) for key, owners in alias_owners.items() if len(owners) == 1}
+
+
+def _alias_rows(identity: _Identity):
+    for address in identity.addresses:
+        yield address, "address", "manual" if identity.is_manual else "headers"
+    for name in identity.header_names:
+        yield name, "name", "headers"
+    for name in identity.manual_names:
+        yield name, "name", "manual"
+    for alias in identity.manual_aliases:
+        yield alias, "name", "manual"
+
+
+def _ambiguous_keys(conn: sqlite3.Connection) -> set[str]:
+    """Alias strings claimed by more than one person."""
+    rows = conn.execute(
+        "SELECT normalised FROM aliases GROUP BY normalised HAVING count(DISTINCT person_id) > 1"
+    ).fetchall()
+    return {row[0] for row in rows}
+
+
+def _record_mention(
+    conn: sqlite3.Connection,
+    stats: PeopleStats,
+    *,
+    unit_id: int,
+    event_id: int | None,
+    participant_id: int | None,
+    value: str,
+    origin: str,
+    owners: dict[str, int],
+    ambiguous: set[str],
+    address: str = "",
+) -> None:
+    key = normalise(value)
+    address_key = normalise(address)
+
+    if address_key and address_key in owners:
+        person_id, resolution = owners[address_key], "address"
+    elif not key:
+        person_id, resolution = None, "unknown"
+    elif key in owners:
+        person_id = owners[key]
+        resolution = "manual" if _is_manual_alias(conn, person_id, key) else "name"
+    elif key in ambiguous:
+        person_id, resolution = None, "ambiguous"
+    else:
+        person_id, resolution = None, "unknown"
+
+    conn.execute(
+        """
+        INSERT INTO mentions (
+            unit_id, event_id, participant_id, value, normalised, origin, person_id, resolution
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (unit_id, event_id, participant_id, value, key, origin, person_id, resolution),
+    )
+    stats.mentions += 1
+    if person_id is not None:
+        stats.resolved += 1
+    elif resolution == "ambiguous":
+        stats.ambiguous += 1
+    else:
+        stats.unresolved += 1
+
+
+def _is_manual_alias(conn: sqlite3.Connection, person_id: int, key: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM aliases WHERE person_id = ? AND normalised = ? AND evidence = 'manual'",
+        (person_id, key),
+    ).fetchone()
+    return row is not None
+
+
+def resolve_people(conn: sqlite3.Connection, manual: list[ManualPerson]) -> PeopleStats:
+    """Build the person model from rows already in the index.
+
+    Runs after the unit walk rather than during it, and reads back out of SQLite
+    rather than out of Python state: identity is a property of the *whole*
+    corpus - an address seen in the last message names the same person as one
+    seen in the first - so it cannot be decided one unit at a time.
+    """
+    conn.row_factory = sqlite3.Row
+    stats = PeopleStats()
+
+    participants = conn.execute(
+        "SELECT id, unit_id, name, address FROM participants"
+    ).fetchall()
+    identities = _build_identities(participants, manual)
+    owners = _insert_people(conn, identities, stats)
+    ambiguous = _ambiguous_keys(conn)
+
+    for row in participants:
+        _record_mention(
+            conn,
+            stats,
+            unit_id=row["unit_id"],
+            event_id=None,
+            participant_id=row["id"],
+            value=row["name"] or row["address"],
+            origin="participant",
+            owners=owners,
+            ambiguous=ambiguous,
+            address=row["address"],
+        )
+
+    actors = conn.execute(
+        """
+        SELECT a.actor AS actor, a.event_id AS event_id, e.unit_id AS unit_id
+        FROM event_actors a JOIN events e ON e.id = a.event_id
+        """
+    ).fetchall()
+    for row in actors:
+        _record_mention(
+            conn,
+            stats,
+            unit_id=row["unit_id"],
+            event_id=row["event_id"],
+            participant_id=None,
+            value=row["actor"],
+            origin="actor",
+            owners=owners,
+            ambiguous=ambiguous,
+            address=row["actor"] if is_address(row["actor"]) else "",
+        )
+
+    return stats

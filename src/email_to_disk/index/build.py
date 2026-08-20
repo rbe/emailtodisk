@@ -24,6 +24,7 @@ from pathlib import Path
 
 from email_to_disk.analysis import store
 from email_to_disk.analysis.schema import EmailAnalysis
+from email_to_disk.index.people import PeopleStats, read_manual_people, resolve_people
 from email_to_disk.index.schema import (
     INDEX_VERSION,
     create_schema,
@@ -69,6 +70,7 @@ class IndexStats:
     participants: int = 0
     action_items: int = 0
     threads: int = 0
+    people: PeopleStats = field(default_factory=PeopleStats)
     fts_rows: int = 0
     fts_available: bool = True
     unanalysed: int = 0
@@ -430,6 +432,7 @@ def build_index(
                 )
 
         stats.threads = _insert_threads(conn, storage, unit_ids)
+        stats.people = resolve_people(conn, read_manual_people(storage.base_path))
 
         conn.executemany(
             "INSERT INTO meta (key, value) VALUES (?, ?)",
@@ -439,6 +442,7 @@ def build_index(
                 ("archive", str(storage.base_path)),
                 ("units", str(stats.units)),
                 ("events", str(stats.events)),
+                ("people", str(stats.people.people)),
                 ("fts", "yes" if stats.fts_available else "no"),
             ],
         )
@@ -465,7 +469,21 @@ def format_stats(stats: IndexStats, destination: Path) -> str:
         f"  participants     {stats.participants:>6}",
         f"  action items     {stats.action_items:>6}",
         f"  reply edges      {stats.threads:>6}",
+        f"  people           {stats.people.people:>6}",
+        f"  name mentions    {stats.people.mentions:>6}",
     ]
+    people = stats.people
+    if people.mentions:
+        # Printed as a share, and never as "resolution is fine": how much of
+        # the corpus a person query cannot reach is the number that decides
+        # whether its answers can be trusted.
+        share = 100.0 * people.resolved / people.mentions
+        lines.append(
+            f"    resolved     {people.resolved:>6}  ({share:.1f}%), "
+            f"{people.ambiguous} ambiguous, {people.unresolved} unresolved"
+        )
+    if people.manual:
+        lines.append(f"    from people.json {people.manual:>2}")
     if stats.fts_available:
         lines.append(f"  searchable text  {stats.fts_rows:>6}")
     else:

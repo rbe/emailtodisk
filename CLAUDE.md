@@ -75,8 +75,13 @@ uv run email-pipeline dedupe        # messages exported twice under different UI
 `index` builds a derived SQLite view of the archive — units, documents, events, actors,
 participants, reply edges, plus FTS5 over subjects, gists, descriptions and quotes. It reads and
 never writes into the mailbox (asserted, not merely intended), and it is disposable: delete it and
-rebuild. See [feature 14](docs/features/14-scale-sqlite-state-and-sharding.md) for why the read
-index shipped ahead of the state store it was proposed with.
+rebuild. It also resolves people: an address is an anchor, a name resolves only on a unique exact
+match, and anything else stays an unresolved row that gets counted rather than dropped.
+`people.json` at the archive root is the hand-written merge path and the one thing a rebuild
+reads back instead of regenerating. See
+[feature 14](docs/features/14-scale-sqlite-state-and-sharding.md) for why the read index shipped
+ahead of the state store it was proposed with, and
+[feature 17](docs/features/17-query-and-navigation-ui.md) for what the person model refuses to do.
 
 ```bash
 uv run email-pipeline index         # rebuild .index.sqlite3 from the tree (no model calls)
