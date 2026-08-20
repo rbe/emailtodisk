@@ -505,6 +505,38 @@ which is the useful pattern: the schema work this page identified is worth doing
 UI is ever built. Gap 4 is the feature, and it is now open at its cheap end rather than shut at
 every end.
 
+### Measured on the real archive: 45% of name mentions resolve
+
+The first index over the owner's full corpus — 1,384 units (422 mail, 962 chat), 3,727 events,
+9,915 name mentions:
+
+| | mentions | share |
+|---|---:|---:|
+| resolved | 4,466 | **45.0%** |
+| ambiguous | 3,597 | 36.3% |
+| unresolved | 1,852 | 18.7% |
+
+So a person query reaches under half the corpus, and now says so instead of implying otherwise.
+Three things the breakdown shows that the headline does not:
+
+- **Chat resolves well and mail does not.** Chat mentions are overwhelmingly `name`-resolved
+  (1,590 of ~1,800); the ambiguity is almost entirely mail actor strings — 2,827 of the 3,597.
+- **2,116 of 3,959 participants carry no address.** Those are schema 7's document-derived
+  participants and chat's display names, and the current rule builds a person only from an address,
+  so none of them can anchor anything.
+- **A handful of strings poison the rest.** One display name is claimed by **26** different
+  addresses, another by 19, another by 14. Every mention of those becomes `ambiguous`.
+
+That last one is the actionable finding, and it points at a rule rather than a tweak: **a display
+name shared by twenty-six addresses is evidence that it is not a personal name.** It is an
+organisation, a role, or a mailbox label. Treating it as an alias is what makes it ambiguous, and
+resolving it to any one person would be worse. The fix is to stop admitting it as an alias at all —
+demote a name above a threshold of owners, and say *"this string names an organisation or a role"*
+rather than *"this string is ambiguous between 26 people"*, which is technically true and useless.
+
+Worth noting the design held under this: none of these mentions was lost, mis-merged, or silently
+attributed. The corpus is 45% reachable and every one of the remaining 55% is a row with a reason.
+
 ## What shipped: a command, and therefore no socket at all
 
 **Built** as phase C of [feature 14a](14-scale-sqlite-state-and-sharding.md)'s index

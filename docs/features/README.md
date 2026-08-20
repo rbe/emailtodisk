@@ -298,6 +298,27 @@ page because it made decisions of its own.
     benchmark either side. Two refusals carry it: a time is recorded only when the text names one,
     and the migration never scrapes one out of an older record's prose.
 
+31. [A citation should be a link you can follow](31-linked-citations-in-the-timeline.md) — the
+    timeline prints the cited filename as code, so the audit trail this pipeline exists to build
+    stops one step short of being walkable. Cheap, and it needs no schema change: `render` already
+    enumerates every unit, so it can resolve folder names to archive-relative paths at render time.
+    Records the obstacle it found — `EmailAnalysis.folder` holds only the directory name, despite a
+    docstring promising a mailbox-relative one — and the rule for the ambiguous case: two units
+    sharing a folder name get no link rather than a guessed one.
+32. [Read OpenDocument without a new dependency](32-opendocument-extraction.md) — an `.odt` is
+    invisible to analysis, and *quietly*: with no extractor registered it is not even a failure to
+    report. An OpenDocument file is a ZIP holding `content.xml`, so `zipfile` plus
+    `xml.etree.ElementTree` covers it with nothing new installed. Argues against waiting for
+    MarkItDown to grow the format, because that makes a silent capability depend on an upstream
+    release.
+33. [Chat has a reply structure, and one of the two formats records it](33-chat-replies-and-repeated-messages.md)
+    — Telegram exports carry `reply_to`, which is the same class of fact as `In-Reply-To` and joins
+    the same graph; WhatsApp's `_chat.txt` flattens a quoted reply into an ordinary line and records
+    nothing. So: capture Telegram's edges, and refuse to reconstruct WhatsApp's, because "this line
+    repeats an earlier one, therefore it quotes it" is right in the motivating example and wrong
+    every time someone agrees by repeating a phrase. Repeated messages are reported, never removed —
+    the rule [26](26-dedupe-exported-duplicates.md) already set.
+
 ## Suggested sequencing
 
 A recommendation, with the reasoning, not a decided plan.
