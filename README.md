@@ -82,6 +82,8 @@ render      rebuild summaries and MASTER_TIMELINE.md from analysis.json
 report      coverage, verification and event mix over stored analyses
 reverify    re-check stored records against their sources, and repair them
 threads     reconstruct conversations from the threading headers
+index       build the derived SQLite index over the archive
+query       ask that index about people, facts, dates and text
 stats       attachment extraction statistics
 config      write a config.json with every setting at its default
 secrets     manage the Keychain-stored IMAP password
@@ -89,8 +91,9 @@ secrets     manage the Keychain-stored IMAP password
 
 The four marked `[expensive]` hit IMAP, the filesystem or a local model, and
 `all` chains three of them. The rest read what is already on disk: `render`,
-`report`, `reverify` and `threads` make **no LLM calls**, and of those only
-`render` writes anything.
+`report`, `reverify`, `threads`, `index` and `query` make **no LLM calls**, and
+of those only `render` and `index` write anything — `index` into a database of
+its own, never into the mailbox.
 
 Adding a command means one entry in `cli.COMMANDS` — the argparse subparsers and
 the interactive menu are both generated from that single registry.
@@ -145,6 +148,39 @@ confirmed (`--grade` defaults to `verified`; lowering it trades precision for
 recall), and a thread the archive knows is incomplete produces findings marked
 *uncertain* and counted separately rather than dropped or asserted. `--as-of DATE`
 additionally counts the ones already past their own date.
+
+**Asking the archive questions.** `index` builds `.index.sqlite3` from the tree —
+units, documents, events, actors, participants, reply edges, and FTS5 over
+subjects, gists, descriptions and quotes. It is *derived*: delete it and rebuild,
+and a schema mistake costs seconds rather than a re-run of local inference. It
+only ever reads the mailbox, which is asserted by a test rather than intended.
+
+```bash
+uv run email-pipeline index
+uv run email-pipeline query --from anna@example.test --text "Rechnung 4711"
+uv run email-pipeline query --person "Andrea Müller" --kind payment --since 2021-01
+uv run email-pipeline query --to bob@example.test --source-kind chat
+```
+
+`query` **opens no socket** — this project still has no network-facing surface,
+and that is deliberate: most of what people ask a corpus is a structured join,
+not a search, so a command answers it without a server. Filters intersect, so
+each term narrows.
+
+Person queries go through a resolution layer that is built out of refusals. An
+address is an anchor; a name resolves only on a *unique* exact match; nothing is
+matched fuzzily, so "Mueller" is never silently taken to mean "A. Mueller". A
+name two people answer to returns both and says so. Everything else stays an
+unresolved mention — a visible, counted row — and every person query prints how
+many of those it could not reach, because an incomplete answer that does not
+admit it is worse than none. `people.json` at the archive root is the
+hand-written merge path, and the one thing a rebuild reads back instead of
+regenerating.
+
+Unverified records are shown and marked (`~`) rather than hidden, the opposite
+of `threads --absence`: that one makes claims about what is *missing*, where an
+unconfirmed quote can invent a silence, while a search reports what is present.
+`--verified-only` is one flag away.
 
 ## Design notes
 
