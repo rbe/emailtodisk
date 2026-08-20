@@ -49,6 +49,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import re
 from pathlib import Path
 
 #: Hidden on purpose. `storage.is_pipeline_output` already refuses every
@@ -61,6 +62,28 @@ SIDECAR_MANIFEST_NAME = ".sidecars.json"
 GENERATOR = "email-to-disk.convert"
 
 MANIFEST_VERSION = 1
+
+
+#: The marker the OCR fallback writes into a sidecar it produced, matching both
+#: the plain form and the one recording a corrected rotation ("(OCR, rotated
+#: 90deg)"). It lives in the sidecar's own bytes, which makes it the one piece of
+#: OCR evidence that survives everything else being rebuilt.
+OCR_MARKER = re.compile(r"<!--\s*Page\s+\d+\s+\(OCR[^)]*\)\s*-->")
+
+
+def sidecar_shows_ocr(path: Path) -> bool:
+    """Whether this sidecar's own text says it came from OCR.
+
+    Used when an extraction is *skipped* - the sidecar is already there, so the
+    extractor produced no result to read ``used_ocr`` from, and the only honest
+    answer is the one the file itself carries. Reading it is what stops a
+    backfill recording a negative it never measured; see
+    [bug 53](../../docs/bugs/extraction.md).
+    """
+    try:
+        return bool(OCR_MARKER.search(path.read_text(encoding="utf-8", errors="ignore")))
+    except OSError:
+        return False
 
 
 @dataclass(frozen=True)

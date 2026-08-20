@@ -42,7 +42,7 @@ from email_to_disk.analysis.schema import VerificationGrade, grade_for
 from email_to_disk.settings import AnalysisSettings
 from email_to_disk.analysis.schema import EmailAnalysis, EventKind, ParticipantSource
 from email_to_disk.settings import PipelineSettings
-from email_to_disk.provenance import read_manifest
+from email_to_disk.provenance import read_manifest, sidecar_shows_ocr
 from email_to_disk.storage import (
     BODY_FILENAME,
     ArchiveStorage,
@@ -288,14 +288,7 @@ def build_report(
     return data
 
 
-# A sidecar produced by the OCR fallback carries these markers; one produced
-# from a real text layer does not. The marker lives in the sidecar itself, which
-# makes it durable - `conversion_history.json` is rebuilt from scratch on every
-# run and so cannot answer this question about a past extraction.
-# Matches both the plain marker and the one that records a corrected rotation
-# ("(OCR, rotated 90deg)"), so a sidecar written before or after
-# `extractors/orientation.py` is recognised the same way.
-_OCR_MARKER = re.compile(r"<!--\s*Page\s+\d+\s+\(OCR[^)]*\)\s*-->")
+
 
 
 def _ocr_derived_sources(unit_dir: Path) -> set[str]:
@@ -324,7 +317,7 @@ def _ocr_derived_sources(unit_dir: Path) -> set[str]:
         if path.suffix.lower() != ".md" or path.name in recorded:
             continue
         try:
-            if _OCR_MARKER.search(path.read_text(encoding="utf-8", errors="ignore")):
+            if sidecar_shows_ocr(path):
                 ocr.add(path.name)
         except OSError:
             continue

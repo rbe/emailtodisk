@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 1 · Fixed: 5 · **Total: 6**
+**In this file:** Open: 1 · Fixed: 6 · **Total: 7**
 
 ---
 
@@ -62,6 +62,44 @@ writes to. A relative path there would be relative to nothing.
 ## Fixed
 
 ### High
+
+#### 53. A backfill `convert` stamped every OCR'd sidecar as text-layer, and hid the evidence
+
+**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/extractors/driver.py`, `src/email_to_disk/analysis/report.py` — found by chasing a `records_from_ocr` count that fell from 34 to 0 between two `report` runs on the owner's archive
+
+Recording *skipped* conversions in the sidecar manifest is a deliberate feature: it lets one
+`convert` backfill an existing archive without re-extracting a single document
+([feature 2](../features/02-sidecar-provenance-tracking.md)). But a skip runs no extractor, so the
+`ExtractionResult` it carries is `ExtractionResult.skipped(...)` — whose `used_ocr` is the
+dataclass default, `False`. That default means **"not measured"**, and the driver wrote it into
+the manifest as though it meant "measured, and it was not OCR".
+
+**The second half is what makes it destructive.** `_ocr_derived_sources` in `report.py` asks the
+manifest first and then scans only the sidecars the manifest does *not* mention — on the sound
+principle that a recorded value beats a heuristic. So a fabricated `used_ocr: false` did not merely
+add a wrong row: it **suppressed the `<!-- Page N (OCR) -->` markers in the sidecar's own text**,
+which were sitting there saying the opposite.
+
+**Measured on the owner's 2021-08 folder**: 11 sidecars, all recorded `used_ocr: false`, and **7 of
+them carry OCR markers**. 49 of 84 stored records rest on those sidecars. `report` had been
+answering "how many of these facts come from OCR?" with a confident zero.
+
+This is the project's recurring shape — an unknown written down as a negative — in the one place it
+had just been engineered out. Feature 25 got the same question right for `inference_local` (None is
+not False); the sidecar manifest got it wrong for `used_ocr` in the same pass.
+
+**The fix.** A skip now derives `used_ocr` from the sidecar's own markers via
+`provenance.sidecar_shows_ocr`, which is the only honest source available when no extractor ran —
+and is exactly what the suppressed fallback was reading. The regex moves to `provenance.py`, so the
+extractor and the reporter share one definition instead of two. A conversion that actually ran is
+unaffected and still records what the extractor knew.
+
+**It repairs itself.** Because the value is now derived on the skip path, an ordinary
+`email-pipeline convert` over an affected archive rewrites the manifests correctly — no `--force`,
+no re-OCR, no model calls. Regression test: convert a scanned PDF, delete the manifest to simulate
+an archive converted before manifests existed, convert again, and assert the skip records `True`.
+It fails without the fix.
+
 
 #### 50. A page scanned sideways is OCR'd into fluent nonsense, and nothing downstream can tell
 

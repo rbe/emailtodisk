@@ -192,14 +192,18 @@ def test_a_turned_page_says_so_in_the_sidecar():
     assert page_marker(3, 90) == "<!-- Page 3 (OCR, rotated 90deg) -->"
 
 
-def test_report_still_recognises_both_markers_as_ocr_derived():
-    """`report` finds OCR provenance by scanning sidecars for this marker. A
-    new suffix that its regex did not match would quietly reclassify every
-    rotated page as text-layer output."""
-    from email_to_disk.analysis.report import _OCR_MARKER
+def test_both_markers_are_recognised_as_ocr_derived():
+    """OCR provenance is recovered by scanning a sidecar for this marker. A new
+    suffix the regex did not match would quietly reclassify every rotated page
+    as text-layer output.
 
-    assert _OCR_MARKER.search(page_marker(1, 0))
-    assert _OCR_MARKER.search(page_marker(1, 270))
+    The pattern now lives in `provenance.py`, which is what `report` reads it
+    from and what a *skipped* conversion consults instead of asserting a
+    negative it never measured (bug 53)."""
+    from email_to_disk.provenance import OCR_MARKER
+
+    assert OCR_MARKER.search(page_marker(1, 0))
+    assert OCR_MARKER.search(page_marker(1, 270))
 
 
 # ---------------------------------------------------------------------------

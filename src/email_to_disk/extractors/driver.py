@@ -28,6 +28,7 @@ from email_to_disk.provenance import (
     SidecarRecord,
     merged_manifest,
     render_manifest,
+    sidecar_shows_ocr,
 )
 from email_to_disk.settings import PipelineSettings, build_overrides
 from email_to_disk.storage import (
@@ -305,10 +306,19 @@ def run_extraction(
         # feature end up with a complete record, without re-extracting a
         # single document.
         if status in ("converted", "skipped") and sidecar.exists():
+            # A skip ran no extractor, so `result.used_ocr` is the dataclass
+            # default and means "not measured" - writing it as False recorded a
+            # negative nothing had checked, and because a recorded value
+            # suppresses the marker scan downstream, it *hid* the evidence that
+            # said otherwise (bug 53). The sidecar's own markers are what the
+            # skip path has to go on, and they are exactly what it should use.
+            used_ocr = (
+                sidecar_shows_ocr(sidecar) if status == "skipped" else result.used_ocr
+            )
             manifest_records.setdefault(sidecar.parent, {})[sidecar.name] = SidecarRecord(
                 source_file=path.name,
                 extractor=result.extractor or "",
-                used_ocr=result.used_ocr,
+                used_ocr=used_ocr,
                 generated_at=datetime.now().isoformat(),
             )
 

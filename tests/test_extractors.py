@@ -1239,6 +1239,38 @@ def test_ocr_provenance_is_recorded_rather_than_re_derived(tmp_path, mock_pdf_oc
     assert read_manifest(tmp_path)["scan.pdf.md"].used_ocr is True
 
 
+def test_a_backfill_run_does_not_stamp_an_ocr_sidecar_as_text_layer(tmp_path, mock_pdf_ocr):
+    """Bug 53. Recording skips is what lets one `convert` backfill an existing
+    archive - but a skip runs no extractor, so `result.used_ocr` is the
+    dataclass default and means "not measured". Writing it as False asserted a
+    negative nothing had checked, and because a recorded value suppresses the
+    marker scan downstream, it *hid* the evidence that said otherwise. Measured
+    on the owner's archive: 7 of 11 sidecars carried OCR markers and all 11 were
+    recorded as text-layer.
+    """
+    mock_pdf_ocr(["Scanned MARKER-0001"])
+    (tmp_path / "scan.pdf").write_bytes(make_scanned_pdf("Scanned MARKER-0001"))
+    run_extraction(make_settings(tmp_path))
+    # As if the sidecar had been converted before manifests existed: the file is
+    # there, nothing records why, and the next run can only skip it.
+    (tmp_path / provenance.SIDECAR_MANIFEST_NAME).unlink()
+
+    run_extraction(make_settings(tmp_path))
+
+    assert read_manifest(tmp_path)["scan.pdf.md"].used_ocr is True
+
+
+def test_a_skipped_text_layer_sidecar_is_still_recorded_as_text_layer(tmp_path):
+    """The other half: deriving from the sidecar must not invent OCR either."""
+    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
+    run_extraction(make_settings(tmp_path))
+    (tmp_path / provenance.SIDECAR_MANIFEST_NAME).unlink()
+
+    run_extraction(make_settings(tmp_path))
+
+    assert read_manifest(tmp_path)["report.pdf.md"].used_ocr is False
+
+
 def test_a_sidecar_whose_attachment_is_gone_is_still_known_to_be_ours(tmp_path):
     """The case no name rule can reach: with the attachment deleted, nothing in
     the folder shows that `report.pdf.md` holds extracted text. It stays an
