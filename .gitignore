@@ -1,9 +1,12 @@
 # App
 Mailbox_v*/
-to_analyze/
 config.json
-.testdata/
 *.log
+
+# Prompt benchmark records and their fixture corpora (scripts/bench_prompt.py)
+.bench/
+
+to_analyze/
 
 # Real correspondence, wherever it is put. These filenames are what the export
 # stage writes, so any directory holding them is a mailbox rather than source -
@@ -17,6 +20,7 @@ config.json
 **/export_metadata.json
 **/unit_metadata.json
 
+# Python
 *.egg-info/
 __pycache__
 
@@ -26,6 +30,3 @@ __pycache__
 # IntellIJ
 .idea/
 *.iml
-
-# Prompt benchmark records and their fixture corpora (scripts/bench_prompt.py)
-.bench/
