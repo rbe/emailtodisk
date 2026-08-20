@@ -505,6 +505,45 @@ which is the useful pattern: the schema work this page identified is worth doing
 UI is ever built. Gap 4 is the feature, and it is now open at its cheap end rather than shut at
 every end.
 
+## What shipped: a command, and therefore no socket at all
+
+**Built** as phase C of [feature 14a](14-scale-sqlite-state-and-sharding.md)'s index
+(`src/email_to_disk/index/query.py`): `email-pipeline query`, answering all four of the example
+queries above.
+
+```bash
+email-pipeline query --from anna@example.test --text "Rechnung 4711"
+email-pipeline query --person "Andrea Müller" --kind payment --since 2021-01
+email-pipeline query --to bob@example.test --source-kind chat
+```
+
+**This page argued for a UI and then spent four sections proving the search is the small part.**
+Taking its own finding seriously produces a command rather than a server: three of the four
+queries are structured joins, one has a lexical clause, and none of that needs a browser. The
+consequence is the section immediately below — **the project still has no network-facing surface**.
+No bind address, no fail-closed gate to get wrong, no process listening while a 12B model has the
+GPU. A UI over the same tables stays possible and is now a convenience rather than the only way to
+ask a question, which is a much better position to design one from.
+
+Three decisions worth carrying:
+
+- **Every person query prints its own blind spot.** This page's warning is that an answer
+  returning 6 of 11 documents *without saying so* is worse than none, so a query that goes
+  through the person model reports how many mentions in the corpus are unresolved and therefore
+  unreachable. The answer is incomplete either way; the difference is whether the reader knows.
+- **Unverified records are shown and marked, not hidden** — the opposite of
+  [19](19-absence-queries.md), and deliberately. That one makes claims about what is *absent*,
+  where an unconfirmed quote can invent a silence. A search reports what is present, and dropping
+  records the model produced would make the corpus look emptier than it is.
+- **`query` never builds an index behind your back.** A missing or out-of-date index prints the
+  command to run. Silently spending an archive-wide scan would make a one-second question
+  occasionally take a minute with no way to tell which.
+
+Also settled by shipping: filters **intersect**, so adding a term always narrows; an unmerged
+string still matches literally and says that is what happened, so an actor nobody has merged is
+findable; a name two people answer to returns both and says so rather than picking one; and a date
+filter reports how many records carry no readable date and therefore cannot match it.
+
 ## Security: this is the project's first network-facing surface, and it must fail closed
 
 A UI means a process listening on a socket. Every other part of this pipeline is a batch command

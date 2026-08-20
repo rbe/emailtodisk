@@ -36,6 +36,7 @@ the shape: they were never proposed separately, so their pages were written afte
 | [4. Per-document extraction coverage](04-extraction-coverage-reporting.md) | this pass | Half (a): five outcomes rather than one count, because "no body" is four findings and only one is a defect — an HTML body that yields no text has a floor of zero, so it can be stated as a fault. `report` derives the same verdict for mail exported before the field existed, so the archive already on disk is auditable without re-exporting it. Half (b), per-chunk counters, is still open. |
 | [5. Content-addressed message identity](05-content-addressed-message-identity.md) | this pass | Identity recorded and consulted, folder names untouched. Closes bugs 7 and 26 at the root — a re-export finds the folder it already has instead of forking the mailbox. Two signals, because a `Message-ID` alone is forgeable; the fallback digest nearly shipped over the body alone, which merged every message sharing one. |
 | [14a. The derived read index](14-scale-sqlite-state-and-sharding.md) | this pass | `index`: a SQLite view *of* the archive, built by reading it. Splits 14 in two — everything [17](17-query-and-navigation-ui.md) needs is the read index, everything that risks a live archive is the write-path migration, so a wrong schema costs a rebuild in seconds rather than a migration. Read-only is enforced rather than intended: the ordinary read path upgrades an older `analysis.json` in place, and a test asserts the mailbox is byte-identical after an index run. Phase B adds [17](17-query-and-navigation-ui.md)'s person model — `people`, `aliases`, `mentions`, with `people.json` as the hand-written merge path — designed as a list of refusals: no fuzzy matching, a shared name is `ambiguous` rather than a guess, and what cannot be resolved stays a counted row. |
+| [17. Query and navigation](17-query-and-navigation-ui.md) | this pass | `query`: all four example queries, from the index, **with no socket**. The page argued for a UI and then proved the search is the small part — three of four queries are structured joins — so taking its own finding seriously produced a command, and the project still has no network-facing surface. Every person query prints how much of the corpus it cannot reach; unverified records are shown and marked rather than hidden, the opposite of [19](19-absence-queries.md) and for the stated reason. |
 | [15. A `report` command](15-report-command.md) | `75ef5fb`, `0ba9373` | Terminal-only plus `--json`; distribution rather than one number, aggregate-only by test, and which facts rest on OCR text. |
 | [16. PDF review comments](16-pdf-comment-annotations-not-extracted.md) | `b3015db` | Recovered via `pdfplumber` (already present transitively) under a provenance heading; the separate-section shape won over inline placement. |
 | [18. A conversation graph from threading headers](18-conversation-graph-from-threading-headers.md) | `422ad17` | A `threads` command: grouping that survives subject drift, reply latency, and who went quiet — all deterministic. Backfills from the stored `.eml`, so no re-export. |
@@ -48,7 +49,10 @@ the shape: they were never proposed separately, so their pages were written afte
 | [25. Provider capabilities and inference provenance](25-provider-capabilities-and-inference-provenance.md) | `c9c0825`, schema 6 | Ollama and oMLX do not work the same, and the declarations say so. Schema 6 records *where* each analysis was computed — the gate's own verdict, stamped by the gate, with the host beside it — so the local-only guarantee is auditable rather than merely enforced. Unknown is a third state, never False. |
 | [28. `control`](28-pausing-a-long-run.md) | `128a3a8` | Pause and resume from another terminal. A file, not the daemon that was asked for — this needs one bit of state, and a daemon carries a lifecycle for the same bit. Says the thing most likely to disappoint: pausing frees the GPU, not its memory. |
 
-Three are **partly delivered**. [Feature 14](14-scale-sqlite-state-and-sharding.md) is the
+Four are **partly delivered**. [Feature 17](17-query-and-navigation-ui.md) has its store, its
+person model and its query surface, and deliberately not its UI — nor the typed relations, which
+remain the largest gap on its page.
+ [Feature 14](14-scale-sqlite-state-and-sharding.md) is the
 newest: its read index shipped and its write-path half — state store, sharding, `reorganize` —
 deliberately did not, because only the first is a prerequisite for anything and only the second
 migrates an archive holding real correspondence. [Feature 7](07-externalise-prompts-and-templates.md) got its
@@ -200,7 +204,7 @@ page because it made decisions of its own.
     can ever see it. **Decided, by shipping:** a separate section under a provenance heading, not
     inline at position — the coordinate mapping inline would need is a larger problem than the
     text recovery it was blocking.
-17. [A UI to query and navigate content, facts, links and people](17-query-and-navigation-ui.md) —
+17. **[PARTLY DELIVERED]** [A UI to query and navigate content, facts, links and people](17-query-and-navigation-ui.md) —
     three of the owner's four example queries are structured joins, not semantic search. SQLite
     FTS5 first (stdlib, and lexically *better* for names, reference numbers and amounts than
     embeddings competing for memory with a 12B model); embeddings only if a real query defeats

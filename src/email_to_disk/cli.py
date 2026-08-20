@@ -7,6 +7,7 @@ from typing import Callable
 
 from email_to_disk.analysis.report import run_report
 from email_to_disk.index.build import run_index
+from email_to_disk.index.query import run_query
 from email_to_disk.mail_exporter import export_emails
 from email_to_disk.extractors import print_stats_summary, run_extraction
 from email_to_disk.secrets import KeychainSecretProvider, SERVICE_NAME, migrate_plaintext_password
@@ -569,6 +570,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("render", "Rebuild summaries and MASTER_TIMELINE.md from analysis.json (no LLM calls)", run_render),
     Command("report", "Report on stored analysis.json files: coverage, verification, event mix (no LLM calls, writes nothing)", run_report),
     Command("index", "Build the derived SQLite query index from the archive (no LLM calls, changes nothing in the mailbox)", run_index),
+    Command("query", "Ask the index about people, facts, dates and text (no LLM calls, writes nothing)", run_query),
     Command("reverify", "Re-check stored records against their sources (no LLM calls)", run_reverify),
     Command("threads", "Reconstruct conversations from threading headers (no LLM calls, writes nothing)", run_threads),
     Command("control", "Pause, resume or stop a running summarize from another terminal", run_control),
@@ -603,9 +605,9 @@ def build_parser() -> argparse.ArgumentParser:
             "Run 'email-pipeline <command> --help' for a command's own options.\n"
             "\n"
             "export, convert, summarize and translate cost network, disk or local\n"
-            "inference. render, report, reverify, threads, index, dedupe, control,\n"
-            "stats and config read what is already there and make no model calls.\n"
-            "budget makes exactly one short call, to measure how fast this machine is."
+            "inference. render, report, reverify, threads, index, query, dedupe,\n"
+            "control, stats and config read what is already there and make no model\n"
+            "calls. budget makes exactly one short call, to measure this machine's speed."
         ),
     )
     subparsers = parser.add_subparsers(dest="command", metavar="<command>")
@@ -697,6 +699,79 @@ def build_parser() -> argparse.ArgumentParser:
             f"minutes for one short message, so start with 1"
         ),
     )
+
+    sub["query"].add_argument(
+        "--person",
+        action="append",
+        metavar="NAME|ADDRESS",
+        help=(
+            "Units where this person is mentioned, as sender, recipient or as an "
+            "actor the model named. Resolves through people.json and the alias "
+            "table; repeat to require several people in the same unit"
+        ),
+    )
+    sub["query"].add_argument(
+        "--from",
+        dest="sender",
+        action="append",
+        metavar="NAME|ADDRESS",
+        help="Units sent by this person (header ground truth). Repeatable",
+    )
+    sub["query"].add_argument(
+        "--to",
+        dest="recipient",
+        action="append",
+        metavar="NAME|ADDRESS",
+        help="Units sent to this person (header ground truth). Repeatable",
+    )
+    sub["query"].add_argument(
+        "--text",
+        type=str,
+        default=None,
+        metavar="PHRASE",
+        help=(
+            "Units whose subject, gist, a record's description or a verified "
+            "quote contains this phrase. Matched literally, not semantically - "
+            "a lexical hit can be shown and checked, which is the standard the "
+            "rest of this pipeline holds itself to"
+        ),
+    )
+    sub["query"].add_argument(
+        "--kind",
+        dest="kinds",
+        nargs="+",
+        default=None,
+        metavar="KIND",
+        help="Only records of these kinds (deadline, request, payment, ...)",
+    )
+    sub["query"].add_argument(
+        "--since", type=str, default=None, metavar="ISO", help="Records dated on or after this"
+    )
+    sub["query"].add_argument(
+        "--until", type=str, default=None, metavar="ISO", help="Records dated on or before this"
+    )
+    sub["query"].add_argument(
+        "--source-kind",
+        dest="source_kinds",
+        nargs="+",
+        default=None,
+        choices=["mail", "document", "chat"],
+        help="Only units acquired this way",
+    )
+    sub["query"].add_argument(
+        "--verified-only",
+        action="store_true",
+        default=False,
+        help=(
+            "Exclude records whose quote did not verify. Off by default: a "
+            "search reports what is present, and hiding records makes the "
+            "corpus look emptier than it is"
+        ),
+    )
+    sub["query"].add_argument(
+        "--limit", type=int, default=25, metavar="N", help="Show at most N units (default 25)"
+    )
+    _add_json(sub["query"])
 
     sub["render"].add_argument(
         "--kinds",

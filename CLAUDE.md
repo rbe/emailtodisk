@@ -85,7 +85,13 @@ ahead of the state store it was proposed with, and
 
 ```bash
 uv run email-pipeline index         # rebuild .index.sqlite3 from the tree (no model calls)
+uv run email-pipeline query --person "..." --kind payment --since 2021-01
 ```
+
+`query` answers feature 17's four example queries from that index and opens **no socket** — the
+project still has no network-facing surface. Filters intersect, unverified records are shown and
+marked rather than hidden (a search reports what is present; only absence claims may be strict),
+and any query going through the person model prints how many mentions it cannot reach.
 
 Prompt work is measured, not eyeballed: `scripts/bench_prompt.py` runs the fact corpus,
 reports the *distribution* of `kind` rather than pass/fail, and stamps every record with the

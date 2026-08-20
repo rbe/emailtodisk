@@ -1,0 +1,293 @@
+"""``query`` answers feature 17's four example queries from the index.
+
+Three of the four are structured joins and one has a lexical clause, which is
+why this is a command and not a search box. The tests that matter are not "does
+it find the row" but the two honesty properties: a person query says how much of
+the corpus it cannot reach, and an unverified record is shown and marked rather
+than quietly dropped.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from email_to_disk.analysis import store
+from email_to_disk.analysis.schema import (
+    SCHEMA_VERSION,
+    EmailAnalysis,
+    Event,
+    EventKind,
+    Participant,
+    SourceRef,
+)
+from email_to_disk.index.build import build_index
+from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
+from email_to_disk.index.query import (
+    QuerySpec,
+    open_index,
+    render_json,
+    render_text,
+    run_query,
+    search,
+)
+from email_to_disk.index.schema import index_path
+from email_to_disk.storage import ArchiveStorage
+
+BODY = "message_body.txt"
+
+
+def event(**kwargs) -> Event:
+    return Event(
+        date=kwargs.pop("date", "2024-03-01"),
+        precision="day",
+        kind=kwargs.pop("kind", EventKind.STATEMENT),
+        subtype=kwargs.pop("subtype", ""),
+        description=kwargs.pop("description", "something was stated"),
+        actors=tuple(kwargs.pop("actors", ())),
+        source=SourceRef(file=BODY, quote=kwargs.pop("quote", "the quoted span")),
+        confidence=0.9,
+        amount=kwargs.pop("amount", None),
+        currency=kwargs.pop("currency", ""),
+        verified=kwargs.pop("verified", True),
+    )
+
+
+def unit(base: Path, name: str, participants=(), events=(), subject="a subject", date="2024-01-15T09:30:00") -> Path:
+    d = base / name
+    d.mkdir(parents=True, exist_ok=True)
+    (d / BODY).write_text("the quoted span", encoding="utf-8")
+    (d / "unit_metadata.json").write_text(
+        json.dumps({"kind": "mail", "subject": subject, "date": date}), encoding="utf-8"
+    )
+    store.save(
+        d,
+        EmailAnalysis(
+            schema_version=SCHEMA_VERSION,
+            message_uid=name[-4:],
+            sent_at=date,
+            subject=subject,
+            language="German",
+            participants=tuple(participants),
+            gist="a gist",
+            events=tuple(events),
+            action_items=(),
+            model="gemma4:12b",
+            generated_at="2024-02-01T00:00:00+00:00",
+        ),
+    )
+    return d
+
+
+ANNA = Participant("Anna Beispiel", "anna@example.test", "sender")
+BOB = Participant("Bob Muster", "bob@example.test", "recipient")
+
+
+def corpus(tmp_path: Path) -> Path:
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [ANNA, BOB],
+        [event(description="Rechnung 4711 ist strittig", kind=EventKind.PAYMENT, amount=250.0, currency="EUR")],
+        subject="Rueckfrage",
+    )
+    unit(
+        tmp_path,
+        "2024-02-15_0930_b_1002",
+        [BOB, Participant("Anna Beispiel", "anna@example.test", "recipient")],
+        [event(description="Termin am Freitag", kind=EventKind.APPOINTMENT, date="2024-02-20")],
+        subject="Termin",
+        date="2024-02-15T09:30:00",
+    )
+    build_index(ArchiveStorage(tmp_path))
+    return tmp_path
+
+
+def ask(root: Path, **kwargs):
+    conn = open_index(root)
+    try:
+        return search(conn, QuerySpec(**kwargs))
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# The four example queries
+# ---------------------------------------------------------------------------
+
+
+def test_from_a_sender_mentioning_something(tmp_path):
+    root = corpus(tmp_path)
+
+    result = ask(root, sender=("anna@example.test",), text="Rechnung 4711")
+
+    assert [u.path for u in result.units] == ["2024-01-15_0930_a_1001"]
+
+
+def test_sent_to_a_recipient(tmp_path):
+    root = corpus(tmp_path)
+
+    result = ask(root, recipient=("bob@example.test",))
+
+    assert result.matched_units == 2
+
+
+def test_what_a_person_talked_about_and_when(tmp_path):
+    root = corpus(tmp_path)
+
+    result = ask(root, person=("Anna Beispiel",))
+
+    # Newest first, so "and when" reads off the top.
+    assert [u.path for u in result.units] == [
+        "2024-02-15_0930_b_1002",
+        "2024-01-15_0930_a_1001",
+    ]
+
+
+def test_several_people_in_the_same_unit(tmp_path):
+    root = corpus(tmp_path)
+
+    both = ask(root, person=("Anna Beispiel", "Bob Muster"))
+    only_one = ask(root, person=("Anna Beispiel", "Nobody At All"))
+
+    assert both.matched_units == 2
+    # Filters intersect: adding a term narrows, never widens.
+    assert only_one.matched_units == 0
+
+
+# ---------------------------------------------------------------------------
+# Filters
+# ---------------------------------------------------------------------------
+
+
+def test_kind_and_date_filters_narrow_to_the_records_that_match(tmp_path):
+    root = corpus(tmp_path)
+
+    result = ask(root, kinds=("appointment",), since="2024-02-01")
+
+    assert result.matched_units == 1
+    assert [e.kind for u in result.units for e in u.events] == ["appointment"]
+
+
+def test_a_date_filter_says_how_many_records_it_cannot_reach(tmp_path):
+    unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event(date=None), event(date="2024-03-01")])
+    build_index(ArchiveStorage(tmp_path))
+
+    result = ask(tmp_path, since="2024-01-01")
+
+    # An event the model could not date is not "before" or "after" anything, and
+    # a query that silently omitted it would understate the archive.
+    assert any("no readable date" in note for note in result.notes)
+
+
+def test_unverified_records_are_shown_and_marked_unless_excluded(tmp_path):
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [ANNA],
+        [event(description="unsupported claim", verified=False), event(description="supported claim")],
+    )
+    build_index(ArchiveStorage(tmp_path))
+
+    shown = ask(tmp_path)
+    strict = ask(tmp_path, verified_only=True)
+
+    assert sorted(e.description for u in shown.units for e in u.events) == [
+        "supported claim",
+        "unsupported claim",
+    ]
+    assert [e.description for u in strict.units for e in u.events] == ["supported claim"]
+    assert "~" in render_text(shown, QuerySpec())
+
+
+# ---------------------------------------------------------------------------
+# Honesty
+# ---------------------------------------------------------------------------
+
+
+def test_a_person_query_reports_what_it_cannot_reach(tmp_path):
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [ANNA],
+        [event(actors=("die Sachbearbeiterin",))],
+    )
+    build_index(ArchiveStorage(tmp_path))
+
+    result = ask(tmp_path, person=("Anna Beispiel",))
+    printed = render_text(result, QuerySpec(person=("Anna Beispiel",)))
+
+    assert result.coverage.unresolved == 1
+    # Feature 17's whole warning: an incomplete person answer that does not say
+    # it is incomplete will be believed.
+    assert "unresolved and unreachable" in printed
+
+
+def test_an_unmerged_string_matches_literally_and_says_so(tmp_path):
+    unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event(actors=("die Sachbearbeiterin",))])
+    build_index(ArchiveStorage(tmp_path))
+
+    result = ask(tmp_path, person=("die Sachbearbeiterin",))
+
+    assert result.matched_units == 1
+    assert any("not a resolved person" in note for note in result.notes)
+
+
+def test_an_ambiguous_name_includes_everyone_and_says_so(tmp_path):
+    unit(tmp_path, "2024-01-15_0930_a_1001", [Participant("Anna", "one@example.test", "sender")])
+    unit(tmp_path, "2024-02-15_0930_b_1002", [Participant("Anna", "two@example.test", "sender")])
+    build_index(ArchiveStorage(tmp_path))
+
+    result = ask(tmp_path, person=("Anna",))
+
+    assert result.matched_units == 2
+    assert any("names 2 people" in note for note in result.notes)
+
+
+def test_a_manual_merge_makes_two_addresses_one_person(tmp_path):
+    unit(tmp_path, "2024-01-15_0930_a_1001", [Participant("Andrea", "work@example.test", "sender")])
+    unit(tmp_path, "2024-02-15_0930_b_1002", [Participant("Andrea", "private@example.test", "sender")])
+    (tmp_path / MANUAL_PEOPLE_FILENAME).write_text(
+        json.dumps({"people": [{"name": "Andrea Müller", "aliases": ["work@example.test", "private@example.test"]}]}),
+        encoding="utf-8",
+    )
+    build_index(ArchiveStorage(tmp_path))
+
+    result = ask(tmp_path, person=("work@example.test",))
+
+    assert result.matched_units == 2
+    assert not any("names 2 people" in note for note in result.notes)
+
+
+# ---------------------------------------------------------------------------
+# The command
+# ---------------------------------------------------------------------------
+
+
+def test_query_refuses_rather_than_building_an_index_behind_your_back(tmp_path, capsys, settings_for):
+    unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA])
+
+    run_query(settings_for(tmp_path), None)
+
+    out = capsys.readouterr().out
+    assert "No index" in out and "email-pipeline index" in out
+    assert not index_path(tmp_path).exists()
+
+
+def test_query_json_carries_the_coverage_numbers(tmp_path):
+    root = corpus(tmp_path)
+    spec = QuerySpec(person=("Anna Beispiel",))
+
+    payload = render_json(ask(root, person=("Anna Beispiel",)), spec)
+
+    assert payload["matched_units"] == 2
+    assert set(payload["people_coverage"]) == {"mentions", "resolved", "ambiguous", "unresolved"}
+    assert payload["units"][0]["records"][0]["kind"]
+
+
+def test_nothing_matched_is_a_sentence_not_an_empty_screen(tmp_path):
+    root = corpus(tmp_path)
+
+    printed = render_text(ask(root, text="nothing like this exists"), QuerySpec(text="x"))
+
+    assert printed.startswith("Nothing matched.")
