@@ -71,6 +71,25 @@ class ManualPerson:
     aliases: tuple[str, ...]
 
 
+#: A display name answering to this many distinct people is not a personal
+#: name. Measured rather than guessed: on the owner's archive one string is the
+#: display name on **26** different addresses, another on 19, another on 14 -
+#: firm names, role mailboxes and department labels that headers carry in the
+#: same field a person's name goes in. Below the threshold a name is genuinely
+#: ambiguous and a human could settle it in `people.json`; at or above it, there
+#: is nothing to settle.
+#:
+#: It is a threshold, so it is declared here and its effect is reported by
+#: `index` - how many strings crossed it - rather than being silently applied.
+SHARED_NAME_THRESHOLD = 5
+
+#: The second signal, and the cheaper one to trust: a name shared by three or
+#: more addresses that all sit on **one domain** is an organisation almost by
+#: construction. Two people called Anna use two providers; a firm's name appears
+#: on every mailbox at the firm.
+SHARED_NAME_DOMAIN_THRESHOLD = 3
+
+
 @dataclass
 class PeopleStats:
     people: int = 0
@@ -79,6 +98,8 @@ class PeopleStats:
     resolved: int = 0
     ambiguous: int = 0
     unresolved: int = 0
+    shared: int = 0
+    shared_names: int = 0
     manual: int = 0
 
 
@@ -230,11 +251,52 @@ def _display_name(identity: _Identity) -> str:
     return identity.addresses[0] if identity.addresses else ""
 
 
+def _domain(address: str) -> str:
+    _, _, domain = address.partition("@")
+    return domain
+
+
+def _demoted(
+    candidates: list[tuple[int, str, str, str, str]], addresses: dict[int, list[str]]
+) -> dict[str, tuple[str, int, str]]:
+    """Which name strings are not personal names, and the evidence for each.
+
+    Returns ``normalised -> (as written, owner count, shared domain or "")``.
+    Addresses are never demoted: an address is the anchor, and one that appeared
+    under two identities would be a merge bug rather than a shared label.
+    """
+    owners: dict[str, set[int]] = {}
+    written_as: dict[str, str] = {}
+    for person_id, value, key, kind, _evidence in candidates:
+        if kind != "name":
+            continue
+        owners.setdefault(key, set()).add(person_id)
+        written_as.setdefault(key, value)
+
+    demoted: dict[str, tuple[str, int, str]] = {}
+    for key, people in owners.items():
+        if len(people) < SHARED_NAME_DOMAIN_THRESHOLD:
+            continue
+        domains = {_domain(a) for pid in people for a in addresses.get(pid, [])}
+        domains.discard("")
+        one_domain = domains.pop() if len(domains) == 1 else ""
+        if len(people) >= SHARED_NAME_THRESHOLD or one_domain:
+            demoted[key] = (written_as[key], len(people), one_domain)
+    return demoted
+
+
 def _insert_people(
     conn: sqlite3.Connection, identities: dict[str, _Identity], stats: PeopleStats
-) -> dict[str, int]:
-    """Write people and aliases. Returns normalised alias -> person id, when unambiguous."""
-    alias_owners: dict[str, set[int]] = {}
+) -> tuple[dict[str, int], set[str]]:
+    """Write people, aliases and shared names.
+
+    Returns ``(normalised alias -> person id when unambiguous, demoted names)``.
+    People and their addresses are written first, because whether a *name* is
+    admitted as an alias depends on how many people end up answering to it -
+    which is a property of the whole corpus, not of the identity being written.
+    """
+    candidates: list[tuple[int, str, str, str, str]] = []
+    addresses: dict[int, list[str]] = {}
 
     for root in sorted(identities):
         identity = identities[root]
@@ -252,27 +314,45 @@ def _insert_people(
         stats.people += 1
         if identity.is_manual:
             stats.manual += 1
+        addresses[person_id] = list(identity.addresses)
 
-        written: set[tuple[str, str]] = set()
+        seen: set[tuple[str, str]] = set()
         for value, kind, evidence in _alias_rows(identity):
             key = normalise(value)
-            if not key or (key, kind) in written:
+            if not key or (key, kind) in seen:
                 continue
-            written.add((key, kind))
-            conn.execute(
-                """
-                INSERT INTO aliases (person_id, value, normalised, kind, evidence)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                (person_id, value, key, kind, evidence),
-            )
-            stats.aliases += 1
-            alias_owners.setdefault(key, set()).add(person_id)
+            seen.add((key, kind))
+            candidates.append((person_id, value, key, kind, evidence))
+
+    demoted = _demoted(candidates, addresses)
+    for key, (value, count, domain) in sorted(demoted.items()):
+        conn.execute(
+            "INSERT INTO shared_names (normalised, value, owners, domain) VALUES (?, ?, ?, ?)",
+            (key, value, count, domain),
+        )
+    stats.shared_names = len(demoted)
+
+    alias_owners: dict[str, set[int]] = {}
+    for person_id, value, key, kind, evidence in candidates:
+        # A demoted name is not written as an alias at all. Keeping it and
+        # ignoring it would leave a table saying this string names a person.
+        if kind == "name" and key in demoted:
+            continue
+        conn.execute(
+            """
+            INSERT INTO aliases (person_id, value, normalised, kind, evidence)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (person_id, value, key, kind, evidence),
+        )
+        stats.aliases += 1
+        alias_owners.setdefault(key, set()).add(person_id)
 
     # Only a string that names exactly one person is usable as a key. One that
     # names two is not a weaker signal, it is a different finding - see the
     # `ambiguous` resolution below.
-    return {key: next(iter(owners)) for key, owners in alias_owners.items() if len(owners) == 1}
+    unique = {key: next(iter(owners)) for key, owners in alias_owners.items() if len(owners) == 1}
+    return unique, set(demoted)
 
 
 def _alias_rows(identity: _Identity):
@@ -305,6 +385,7 @@ def _record_mention(
     origin: str,
     owners: dict[str, int],
     ambiguous: set[str],
+    shared: set[str],
     address: str = "",
 ) -> None:
     key = normalise(value)
@@ -317,6 +398,9 @@ def _record_mention(
     elif key in owners:
         person_id = owners[key]
         resolution = "manual" if _is_manual_alias(conn, person_id, key) else "name"
+    elif key in shared:
+        # Not ambiguous between people - not a personal name at all.
+        person_id, resolution = None, "shared"
     elif key in ambiguous:
         person_id, resolution = None, "ambiguous"
     else:
@@ -335,6 +419,8 @@ def _record_mention(
         stats.resolved += 1
     elif resolution == "ambiguous":
         stats.ambiguous += 1
+    elif resolution == "shared":
+        stats.shared += 1
     else:
         stats.unresolved += 1
 
@@ -362,7 +448,7 @@ def resolve_people(conn: sqlite3.Connection, manual: list[ManualPerson]) -> Peop
         "SELECT id, unit_id, name, address FROM participants"
     ).fetchall()
     identities = _build_identities(participants, manual)
-    owners = _insert_people(conn, identities, stats)
+    owners, shared = _insert_people(conn, identities, stats)
     ambiguous = _ambiguous_keys(conn)
 
     for row in participants:
@@ -376,6 +462,7 @@ def resolve_people(conn: sqlite3.Connection, manual: list[ManualPerson]) -> Peop
             origin="participant",
             owners=owners,
             ambiguous=ambiguous,
+            shared=shared,
             address=row["address"],
         )
 
@@ -396,6 +483,7 @@ def resolve_people(conn: sqlite3.Connection, manual: list[ManualPerson]) -> Peop
             origin="actor",
             owners=owners,
             ambiguous=ambiguous,
+            shared=shared,
             address=row["actor"] if is_address(row["actor"]) else "",
         )
 

@@ -537,6 +537,34 @@ rather than *"this string is ambiguous between 26 people"*, which is technically
 Worth noting the design held under this: none of these mentions was lost, mis-merged, or silently
 attributed. The corpus is 45% reachable and every one of the remaining 55% is a row with a reason.
 
+### Acted on: a name twenty-six people answer to is not a name
+
+The finding above became a rule (`people.py`, `SHARED_NAME_THRESHOLD`). A display name is **not
+admitted as an alias at all** when it answers to five or more people, or to three or more whose
+addresses all sit on **one domain** — two people called Anna use two providers, while a firm's name
+appears on every mailbox at the firm, which makes the domain the cheaper signal of the two. Demoted
+names go into a `shared_names` table with their owner count, so a mention of one resolves to
+`shared` — *"this names an organisation or a role"* — instead of *"ambiguous between 26 people"*.
+
+Measured on the same archive, before and after:
+
+| | before | after |
+|---|---:|---:|
+| resolved | 4,488 (45.1%) | **4,644 (46.4%)** |
+| ambiguous | 3,597 | **1,005** |
+| naming an organisation or role | — | 2,464 |
+| unresolved | 1,871 | 1,897 |
+
+**The resolution rate is not the point** — it moved 1.3 points, and only because removing a shared
+name from the alias table lets a *different* name resolve uniquely. The point is the 2,464 mentions
+that stopped carrying a verdict nobody could act on. What is left in `ambiguous` is 1,005 mentions
+that are genuinely ambiguous between a handful of people, which is exactly the set a human can
+settle in `people.json` — and it is now small enough to be worth an afternoon.
+
+Fourteen display names were demoted, from 26 addresses down to 3. The threshold is declared rather
+than tuned in silence, and `index` prints how many strings crossed it, because a threshold applied
+silently is a threshold nobody can check.
+
 ## What shipped: a command, and therefore no socket at all
 
 **Built** as phase C of [feature 14a](14-scale-sqlite-state-and-sharding.md)'s index

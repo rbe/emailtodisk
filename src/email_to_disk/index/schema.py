@@ -37,7 +37,7 @@ from pathlib import Path
 #: Bumped when the DDL below changes. A database built under an older version is
 #: rebuilt rather than migrated: it is derived, so migration would be work done
 #: to preserve something that costs seconds to recreate.
-INDEX_VERSION = 3
+INDEX_VERSION = 4
 
 #: A dotfile, for the same reason `.sidecars.json` is one: `is_pipeline_output`
 #: excludes every name starting with a dot, so the index cannot be mistaken for
@@ -174,6 +174,18 @@ CREATE TABLE aliases (
     UNIQUE (person_id, normalised, kind)
 );
 CREATE INDEX aliases_normalised ON aliases (normalised);
+
+-- Display names that turned out not to name a person: one string in the owner's
+-- archive is the display name on 26 different addresses. Recorded rather than
+-- admitted as an alias, so a mention of one resolves to `shared` - "this names
+-- an organisation or a role" - instead of "ambiguous between 26 people", which
+-- is true and useless.
+CREATE TABLE shared_names (
+    normalised TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    owners     INTEGER NOT NULL,
+    domain     TEXT NOT NULL DEFAULT ''   -- set when every address shares one
+);
 
 -- Every string that names someone, resolved or not. `person_id` NULL is a
 -- legitimate, visible state - it is how a person query can say how much of the

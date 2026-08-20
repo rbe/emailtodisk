@@ -281,7 +281,13 @@ def test_query_json_carries_the_coverage_numbers(tmp_path):
     payload = render_json(ask(root, person=("Anna Beispiel",)), spec)
 
     assert payload["matched_units"] == 2
-    assert set(payload["people_coverage"]) == {"mentions", "resolved", "ambiguous", "unresolved"}
+    assert set(payload["people_coverage"]) == {
+        "mentions",
+        "resolved",
+        "ambiguous",
+        "shared",
+        "unresolved",
+    }
     assert payload["units"][0]["records"][0]["kind"]
 
 

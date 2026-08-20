@@ -484,7 +484,15 @@ def format_stats(stats: IndexStats, destination: Path) -> str:
         share = 100.0 * people.resolved / people.mentions
         lines.append(
             f"    resolved     {people.resolved:>6}  ({share:.1f}%), "
-            f"{people.ambiguous} ambiguous, {people.unresolved} unresolved"
+            f"{people.ambiguous} ambiguous, {people.shared} shared, "
+            f"{people.unresolved} unresolved"
+        )
+    if people.shared_names:
+        # Reported, not silently applied: this is a threshold, and the count is
+        # how you tell whether it is set right for your archive.
+        lines.append(
+            f"    {people.shared_names} display name(s) name an organisation or role, "
+            "not a person"
         )
     if people.manual:
         lines.append(f"    from people.json {people.manual:>2}")

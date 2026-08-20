@@ -45,10 +45,10 @@ here.
 
 | # | item | recommendation |
 |---|---|---|
-| 12 | [Linked citations in the timeline](features/31-linked-citations-in-the-timeline.md) | **Do it soon** — small, no schema change, and it finishes the audit trail the rest of the pipeline exists to build |
+| 12 | [Linked citations in the timeline](features/31-linked-citations-in-the-timeline.md) | **Done.** Resolved at render time, so an existing archive gains links on the next `render` |
 | 13 | [OpenDocument extraction](features/32-opendocument-extraction.md) | **Do it** when an `.odt` actually appears in the archive. Stdlib only, so it costs nothing structurally |
 | 14 | [Telegram reply edges](features/33-chat-replies-and-repeated-messages.md) | **Capture them** — they are a stated fact, not inference, and they join the graph feature 18 already built. Explicitly **do not** reconstruct WhatsApp's |
-| 15 | Demote a display name shared by many addresses | **Do it with phase B's next pass.** One name in the owner's archive is claimed by 26 addresses and turns every mention of it ambiguous; a name that common is an organisation, not a person. See [feature 17](features/17-query-and-navigation-ui.md) |
+| 15 | Demote a display name shared by many addresses | **Done.** Ambiguous mentions fell from 3,597 to 1,005 and 2,464 moved to `shared` — a verdict a reader can act on. What remains ambiguous is small enough to settle by hand in `people.json`. See [feature 17](features/17-query-and-navigation-ui.md) |
 | 16 | Show the relative path, not the bare filename, while OCR runs | **Do it** — a one-line change in the extractor's progress output. A filename alone does not say which message a slow scan belongs to |
 
 ## How to read the recommendations

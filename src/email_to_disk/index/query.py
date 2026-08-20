@@ -94,6 +94,7 @@ class Coverage:
     mentions: int = 0
     resolved: int = 0
     ambiguous: int = 0
+    shared: int = 0
     unresolved: int = 0
 
 
@@ -118,6 +119,16 @@ def _units_for_person(
     conn: sqlite3.Connection, value: str, notes: list[str]
 ) -> set[int]:
     """Units where this person is mentioned, resolved if possible, literally if not."""
+    row = conn.execute(
+        "SELECT value, owners, domain FROM shared_names WHERE normalised = ?", (normalise(value),)
+    ).fetchone()
+    if row is not None:
+        where = f" all on {row[2]}" if row[2] else ""
+        notes.append(
+            f"'{value}' is a display name on {row[1]} different addresses{where}, so it names "
+            "an organisation or a role rather than a person. Query one of its addresses instead."
+        )
+
     people = _people_for(conn, value)
     if people:
         placeholders = ",".join("?" * len(people))
@@ -243,6 +254,7 @@ def coverage(conn: sqlite3.Connection) -> Coverage:
         mentions=sum(rows.values()),
         resolved=resolved,
         ambiguous=rows.get("ambiguous", 0),
+        shared=rows.get("shared", 0),
         unresolved=rows.get("unknown", 0),
     )
 
@@ -414,7 +426,8 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
         share = 100.0 * c.resolved / c.mentions if c.mentions else 0.0
         lines.append(
             f"People: {c.resolved} of {c.mentions} name mentions resolved ({share:.1f}%); "
-            f"{c.ambiguous} ambiguous, {c.unresolved} unresolved and unreachable by this query."
+            f"{c.ambiguous} ambiguous, {c.shared} naming an organisation or role, "
+            f"{c.unresolved} unresolved and unreachable by this query."
         )
     for note in result.notes:
         lines.append(f"note: {note}")
@@ -430,6 +443,7 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
             "mentions": result.coverage.mentions,
             "resolved": result.coverage.resolved,
             "ambiguous": result.coverage.ambiguous,
+            "shared": result.coverage.shared,
             "unresolved": result.coverage.unresolved,
         },
         "notes": list(result.notes),

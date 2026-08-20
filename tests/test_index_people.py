@@ -284,3 +284,100 @@ def test_normalise_collapses_case_and_whitespace_and_nothing_else(tmp_path):
     # Not stripped: an honorific is part of the string, and removing it is the
     # kind of guess this module exists to refuse.
     assert normalise("Herr Mueller") == "herr mueller"
+
+
+# ---------------------------------------------------------------------------
+# A name twenty-six people answer to is not a name
+# ---------------------------------------------------------------------------
+
+
+def shared_corpus(tmp_path: Path, label: str, count: int, domain_each: bool = False) -> None:
+    """`count` distinct addresses all carrying the same display name."""
+    for i in range(count):
+        host = f"host{i}.test" if domain_each else "firma.test"
+        unit(
+            tmp_path,
+            f"2024-01-{i + 10:02d}_0930_x_10{i:02d}",
+            [Participant(label, f"person{i}@{host}", "sender")],
+        )
+
+
+def test_a_display_name_on_many_addresses_names_an_organisation(tmp_path):
+    shared_corpus(tmp_path, "Kanzlei Beispiel", 6, domain_each=True)
+    unit(
+        tmp_path,
+        "2024-02-01_0930_z_2001",
+        [Participant("Anna", "anna@example.test", "sender")],
+        [event(actors=("Kanzlei Beispiel",))],
+    )
+
+    conn = indexed(tmp_path)
+    row = conn.execute("SELECT value, owners, domain FROM shared_names").fetchone()
+
+    assert (row["value"], row["owners"]) == ("Kanzlei Beispiel", 6)
+    # Not admitted as an alias at all: keeping it and ignoring it would leave a
+    # table saying this string names a person.
+    assert conn.execute(
+        "SELECT count(*) FROM aliases WHERE normalised = 'kanzlei beispiel'"
+    ).fetchone()[0] == 0
+    assert mentions(conn)["Kanzlei Beispiel"] == ("shared", None)
+
+
+def test_three_addresses_on_one_domain_are_enough(tmp_path):
+    shared_corpus(tmp_path, "Buchhaltung", 3)
+
+    conn = indexed(tmp_path)
+
+    # Two people called Anna use two providers; a firm's name appears on every
+    # mailbox at the firm, which is the cheaper signal of the two.
+    row = conn.execute("SELECT owners, domain FROM shared_names").fetchone()
+    assert (row["owners"], row["domain"]) == (3, "firma.test")
+
+
+def test_three_addresses_across_domains_stay_merely_ambiguous(tmp_path):
+    shared_corpus(tmp_path, "Anna", 3, domain_each=True)
+    unit(
+        tmp_path,
+        "2024-02-01_0930_z_2001",
+        [Participant("Bob", "bob@example.test", "sender")],
+        [event(actors=("Anna",))],
+    )
+
+    conn = indexed(tmp_path)
+
+    # Three people genuinely called Anna. A human can settle that in
+    # people.json; demoting it would remove the thing they would settle.
+    assert conn.execute("SELECT count(*) FROM shared_names").fetchone()[0] == 0
+    assert mentions(conn)["Anna"] == ("ambiguous", None)
+
+
+def test_an_address_is_never_demoted(tmp_path):
+    shared_corpus(tmp_path, "Kanzlei Beispiel", 6, domain_each=True)
+
+    conn = indexed(tmp_path)
+
+    assert conn.execute("SELECT count(*) FROM aliases WHERE kind = 'address'").fetchone()[0] == 6
+
+
+def test_a_manual_merge_still_wins_over_demotion(tmp_path):
+    shared_corpus(tmp_path, "Kanzlei Beispiel", 6, domain_each=True)
+    manual(
+        tmp_path,
+        [{"name": "Kanzlei Beispiel", "aliases": [f"person{i}@host{i}.test" for i in range(6)]}],
+    )
+
+    conn = indexed(tmp_path)
+
+    # One person now, so the name answers to one person and is not shared at all.
+    assert conn.execute("SELECT count(*) FROM people").fetchone()[0] == 1
+    assert conn.execute("SELECT count(*) FROM shared_names").fetchone()[0] == 0
+
+
+def test_the_command_reports_how_many_names_were_demoted(tmp_path):
+    shared_corpus(tmp_path, "Kanzlei Beispiel", 6, domain_each=True)
+
+    printed = format_stats(build_index(ArchiveStorage(tmp_path)), index_path(tmp_path))
+
+    # A threshold that is applied silently is a threshold nobody can check.
+    assert "name an organisation or role" in printed
+    assert "Kanzlei" not in printed
