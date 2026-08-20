@@ -224,12 +224,29 @@ def _model_changed_since_analysis(settings: PipelineSettings, analysis: EmailAna
     return (analysis.model or "") != settings.llm.model
 
 
+def _holds_kind(analysis: EmailAnalysis | None, kinds: tuple[str, ...]) -> bool:
+    """Whether a stored analysis already holds a record of one of these kinds.
+
+    Reads what is stored rather than what a re-run might produce, which is the
+    whole point and also the limitation worth stating: a selection made from
+    prior kinds can show ``statement -> something else`` and can never show
+    ``something else -> statement``. That direction is exactly the collateral
+    damage the fixture corpus catches, so the two instruments are complements
+    and neither alone should bless a prompt change.
+    """
+    if analysis is None:
+        return False
+    wanted = {k.strip().lower() for k in kinds if k.strip()}
+    return any(event.kind.value in wanted for event in analysis.events)
+
+
 def process_mailbox_timeline(
     settings: PipelineSettings,
     redo_before: str | None = None,
     redo_changed_sources: bool = False,
     redo_changed_prompt: bool = False,
     redo_changed_model: bool = False,
+    only_kinds: tuple[str, ...] = (),
 ) -> None:
     """Analyze every exported email, then write the master timeline once."""
     storage = ArchiveStorage(settings.output_dir)
@@ -266,7 +283,7 @@ def process_mailbox_timeline(
 
     analyses: list[EmailAnalysis] = []
     analyzed = reused = failed = skipped = resummarised = reprompted = 0
-    remodelled = 0
+    remodelled = restricted = 0
 
     stopped_early = False
     for idx, unit_dir in enumerate(unit_dirs, 1):
@@ -288,6 +305,18 @@ def process_mailbox_timeline(
         if not writable:
             print(f"⏭️  Leaving {ctx.unit_name[:60]} untouched: its analysis.json could not be read.")
             skipped += 1
+            continue
+
+        # A *restriction*, not a fifth staleness axis, and therefore checked
+        # before --force rather than after it: it says which units may be
+        # re-analysed at all. Everything else keeps the analysis it has and is
+        # still counted into the timeline - if unselected units were skipped
+        # instead of reused, the timeline would be rewritten missing them.
+        if only_kinds and not _holds_kind(existing, only_kinds):
+            if existing is not None:
+                analyses.append(existing)
+                reused += 1
+            restricted += 1
             continue
 
         if existing is not None and _is_stale(existing, redo_before):
@@ -342,6 +371,9 @@ def process_mailbox_timeline(
     # rather than describing a run that was interrupted before it could say so.
     write_timeline(storage, analyses, include_unverified=_include_unverified(settings))
     skipped_note = f", {skipped} skipped (unreadable analysis.json)" if skipped else ""
+    restricted_note = (
+        f", {restricted} left alone by --only-kind" if restricted else ""
+    )
     changed_note = f", {resummarised} redone because their sources changed" if resummarised else ""
     prompt_note = f", {reprompted} redone under a changed prompt" if reprompted else ""
     model_note = f", {remodelled} redone under a changed model" if remodelled else ""
@@ -354,8 +386,8 @@ def process_mailbox_timeline(
     print(stopped_note) if stopped_note else None
     print(
         f"\nFinished. {analyzed} analyzed, {reused} reused from analysis.json,"
-        f" {failed} failed{skipped_note}{changed_note}{prompt_note}{model_note}."
-        f" MASTER_TIMELINE.md written with {len(analyses)} message(s)."
+        f" {failed} failed{skipped_note}{restricted_note}{changed_note}{prompt_note}{model_note}."
+        f" Timeline written with {len(analyses)} message(s)."
     )
 
 

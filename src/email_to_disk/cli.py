@@ -120,12 +120,19 @@ def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = 
     # otherwise, so choosing a different quantisation after a long run would
     # otherwise mean --force over the whole archive again.
     redo_model = bool(getattr(args, "redo_changed_model", False)) if args is not None else False
+    # --only-kind is not a fifth staleness axis. The four above ask "is this
+    # analysis out of date"; this one asks "may this unit be touched at all",
+    # so it narrows what --force applies to instead of widening what counts as
+    # stale. A prompt change aimed at one kind then costs the units that hold
+    # that kind rather than the whole archive.
+    only_kinds = tuple(getattr(args, "only_kinds", None) or ()) if args is not None else ()
     process_mailbox_timeline(
         settings,
         redo_before=redo_before,
         redo_changed_sources=redo_changed,
         redo_changed_prompt=redo_prompt,
         redo_changed_model=redo_model,
+        only_kinds=only_kinds,
     )
 
 
@@ -683,6 +690,21 @@ def build_parser() -> argparse.ArgumentParser:
             "Re-analyse messages whose stored model name is not the model now "
             "configured, and reuse the rest. Compares the name, so a re-pull under "
             "the same tag is not noticed"
+        ),
+    )
+    sub["summarize"].add_argument(
+        "--only-kind",
+        dest="only_kinds",
+        nargs="+",
+        default=None,
+        metavar="KIND",
+        help=(
+            "Re-analyse only units whose STORED analysis already holds a record "
+            "of one of these kinds, and reuse every other analysis untouched. "
+            "Narrows what --force applies to, so a prompt change aimed at one "
+            "kind costs those units instead of the whole archive. Note the blind "
+            "spot: selecting on prior kinds can show a kind turning into "
+            "something else and can never show something else turning into it"
         ),
     )
     sub["summarize"].add_argument(

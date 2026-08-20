@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from email_to_disk.extractors.base import Extractor, ExtractionResult
+from email_to_disk.extractors.base import Extractor, ExtractionResult, display_path
 from email_to_disk.extractors.orientation import page_marker, read_page
 from PIL import Image
 
@@ -27,7 +27,7 @@ class ImageExtractor(Extractor):
         lang = settings.extraction.ocr_lang
 
         try:
-            print(f" 🔍 Running OCR on image: {path.name}...")
+            print(f" 🔍 Running OCR on image: {display_path(path)}...")
             pages, frame_count = self._ocr_frames(
                 path, lang, settings.extraction.ocr_auto_rotate
             )

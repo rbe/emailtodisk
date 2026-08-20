@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from email_to_disk.extractors.orientation import page_marker, read_page
-from email_to_disk.extractors.base import Extractor, ExtractionResult, emit
+from email_to_disk.extractors.base import Extractor, ExtractionResult, display_path, emit
 from email_to_disk.extractors.engine import markitdown_engine
 from pdf2image import convert_from_path, pdfinfo_from_path
 
@@ -198,7 +198,7 @@ class PdfExtractor(Extractor):
 
         # Attempt 2: OCR Fallback for scanned/image PDFs
         try:
-            emit(f" 🔍 Running OCR on scanned PDF: {path.name}...")
+            emit(f" 🔍 Running OCR on scanned PDF: {display_path(path)}...")
             pages, page_count = _ocr_pdf_pages(
                 path, lang=ocr_lang, auto_rotate=settings.extraction.ocr_auto_rotate
             )

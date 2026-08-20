@@ -1295,3 +1295,19 @@ def test_an_archive_with_no_manifest_is_classified_exactly_as_before(tmp_path):
 
     assert is_generated_markdown("report.pdf.md", siblings, (), {}) is False
     assert is_generated_markdown("email_summary.md", siblings, (), {}) is True
+
+
+def test_the_ocr_line_names_the_unit_as_well_as_the_file():
+    """Bug-adjacent, and the owner's own observation: OCR is the slowest thing
+    here, and `Scan.pdf` does not say which of three messages is being scanned.
+
+    The parent folder identifies the unit without needing the archive root in
+    the extractor, and without putting the user's home directory into output
+    that gets pasted into a terminal log.
+    """
+    from email_to_disk.extractors.base import display_path
+
+    assert display_path(Path("/x/2021-08-11_1258_Auftrag_11/Scan.pdf")) == (
+        "2021-08-11_1258_Auftrag_11/Scan.pdf"
+    )
+    assert display_path(Path("Scan.pdf")) == "Scan.pdf"

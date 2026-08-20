@@ -34,6 +34,23 @@ STATUS_FAILED = "failed"
 _OUTPUT_LOCK = threading.Lock()
 
 
+def display_path(path) -> str:
+    """A file named with the folder holding it: ``<unit>/<file>``.
+
+    OCR on a scanned page is the slowest thing this pipeline does, and the
+    progress line named the file alone - which does not say *which message* the
+    scan belongs to when three attachments across the archive are called
+    `Scan.pdf`. The parent folder is the unit, and it identifies the message
+    without needing the archive root here or putting an absolute path (and the
+    user's home directory) into output that gets pasted into a terminal log.
+    """
+    from pathlib import Path as _Path
+
+    path = _Path(path)
+    parent = path.parent.name
+    return f"{parent}/{path.name}" if parent else path.name
+
+
 def emit(message: str) -> None:
     """Print one whole line, atomically.
 
