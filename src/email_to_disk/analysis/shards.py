@@ -32,6 +32,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Iterable, Sequence
 
+from email_to_disk.analysis.links import UnitLinks, build_unit_paths
 from email_to_disk.analysis.render import (
     TimelineEntry,
     collect_timeline_entries,
@@ -162,7 +163,11 @@ def _descending(key: str) -> str:
     return "".join(chr(0x10FFFF - ord(c)) if c.isdigit() else c for c in key)
 
 
-def render_shard(shard: Shard, kinds: Iterable[EventKind | str] | None = None) -> str:
+def render_shard(
+    shard: Shard,
+    kinds: Iterable[EventKind | str] | None = None,
+    links: UnitLinks | None = None,
+) -> str:
     return render_timeline_document(
         shard.messages,
         shard.dated,
@@ -170,6 +175,7 @@ def render_shard(shard: Shard, kinds: Iterable[EventKind | str] | None = None) -
         title=shard.title,
         kinds=kinds,
         summary_lines=shard.summary_lines,
+        links=links,
     )
 
 
@@ -249,9 +255,14 @@ def write_timeline(
         include_unverified=include_unverified,
         near_miss_threshold=near_miss_threshold,
     )
+    # One directory below the archive root, so every link out of a shard needs
+    # a `../` the root index does not.
+    links = UnitLinks(build_unit_paths(storage), prefix="../")
     written = []
     for shard in built:
-        written.append(storage.write_timeline_shard(shard.filename, render_shard(shard, kinds)))
+        written.append(
+            storage.write_timeline_shard(shard.filename, render_shard(shard, kinds, links))
+        )
     removed = storage.prune_timeline_shards({s.filename for s in built}, owns)
     index = storage.write_master_timeline(render_index(built, analyses))
     return TimelineWrite(

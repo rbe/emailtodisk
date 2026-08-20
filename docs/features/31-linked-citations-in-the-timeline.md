@@ -52,3 +52,25 @@ two people answer to.
 - **The unit summary is a better landing place than the folder** for a human — `unit_summary.md`
   (see [feature 29](29-naming-what-this-became.md)) renders the whole message. Link the *message*
   to the summary and the *source* to the document.
+
+---
+
+## What shipped
+
+Option 1, as recommended: resolved at render time from `analysis/links.py`, no schema change, and
+existing archives gain links on the next `render`.
+
+- **Both lines link.** `source:` points at the cited document, `message:` at the unit folder, and
+  the *Messages* section's **Folder:** line as well.
+- **The unit summary links too**, and more cheaply: it is written *inside* the unit folder, so the
+  cited document is one relative hop away and needs no path resolution at all - only encoding.
+- **Paths are percent-encoded.** Real archives hold `Rechnung_Übersicht_März.pdf.md`, and a `(`
+  in a filename would otherwise close the Markdown link early. Separators are left readable.
+- **Ambiguity is refused, twice over.** A folder name claimed by two units is dropped from the map
+  rather than resolved to whichever was found first - that would make the link depend on directory
+  iteration order. A unit that is in the analyses but not on disk is printed as code, as before.
+
+The docstring on `EmailAnalysis.folder` still says "mailbox-relative", and still is not. Left as
+found: correcting it means either changing the field (a schema version for something derivable) or
+editing a comment to describe a weaker guarantee, and the resolver above makes the distinction moot
+for every reader that matters.

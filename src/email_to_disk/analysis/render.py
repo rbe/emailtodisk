@@ -24,6 +24,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Sequence
 
+from email_to_disk.analysis.links import UnitLinks, encode_path as _encode_path
 from email_to_disk.analysis.schema import (
     ParticipantSource,
     ActionItem,
@@ -185,8 +186,20 @@ def _grade_caveat(verified: bool, overlap: float, near_miss_threshold: float) ->
     return " — ⚠️ unverified"
 
 
+def _source_line(ref, link: str | None) -> str:
+    """The citation, as a link when one could be resolved and as code when not."""
+    shown = _code_span(ref.file)
+    if link:
+        shown = f"[{shown}]({link})"
+    return f'\n  - source: {shown} — "{_truncate(ref.quote)}"'
+
+
 def format_event(
-    event: Event, *, show_date: bool = True, near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD
+    event: Event,
+    *,
+    show_date: bool = True,
+    near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
+    source_link: str | None = None,
 ) -> str:
     """One event as a Markdown bullet."""
     label = event.kind.value
@@ -201,11 +214,22 @@ def format_event(
     if event.actors:
         line += f" — {', '.join(_escaped(actor) for actor in event.actors)}"
     line += _grade_caveat(event.verified, event.overlap, near_miss_threshold)
-    line += f"\n  - source: {_code_span(event.source.file)} — \"{_truncate(event.source.quote)}\""
+    line += _source_line(event.source, source_link)
     return line
 
 
-def format_action_item(item: ActionItem) -> str:
+def _beside(filename: str) -> str | None:
+    """A link to a file in the same folder as the document being written.
+
+    `unit_summary`/`email_summary.md` is written *inside* the unit folder, so
+    the cited document is one relative hop away and needs no path resolution at
+    all - only encoding, because real attachments are called things like
+    `Rechnung_Übersicht_März.pdf`.
+    """
+    return _encode_path(filename) if filename else None
+
+
+def format_action_item(item: ActionItem, *, source_link: str | None = None) -> str:
     line = f"- {_escaped(item.description) or '(no description)'}"
     if item.owner:
         line += f" — owner: {_escaped(item.owner)}"
@@ -214,7 +238,7 @@ def format_action_item(item: ActionItem) -> str:
         line += f" — due: {' '.join(due_bits)}"
     if not item.verified:
         line += " — ⚠️ unverified"
-    line += f"\n  - source: {_code_span(item.source.file)} — \"{_truncate(item.source.quote)}\""
+    line += _source_line(item.source, source_link)
     return line
 
 
@@ -291,7 +315,7 @@ def render_email_summary(
     lines.append("")
     if events:
         for event in sorted(events, key=lambda e: (_date_sort_key(e.date), e.description)):
-            lines.append(format_event(event))
+            lines.append(format_event(event, source_link=_beside(event.source.file)))
     else:
         lines.append("_None recorded._")
     lines.append("")
@@ -300,7 +324,7 @@ def render_email_summary(
     lines.append("")
     if items:
         for item in sorted(items, key=_action_item_sort_key):
-            lines.append(format_action_item(item))
+            lines.append(format_action_item(item, source_link=_beside(item.source.file)))
     else:
         lines.append("_None recorded._")
     lines.append("")
@@ -368,6 +392,7 @@ def render_timeline_document(
     title: str = MASTER_TIMELINE_TITLE,
     kinds: Iterable[EventKind | str] | None = None,
     summary_lines: Sequence[str] | None = None,
+    links: UnitLinks | None = None,
 ) -> str:
     """One timeline document over the entries it is handed.
 
@@ -402,7 +427,7 @@ def render_timeline_document(
                 current_date = event.date
                 lines.append(f"### {_escaped(current_date)}")
                 lines.append("")
-            lines.append(_timeline_entry(analysis, event))
+            lines.append(_timeline_entry(analysis, event, links=links))
         lines.append("")
     else:
         lines.append("_No dated events._")
@@ -414,7 +439,7 @@ def render_timeline_document(
         lines.append(UNDATED_SECTION_NOTE)
         lines.append("")
         for analysis, event in undated:
-            lines.append(_timeline_entry(analysis, event))
+            lines.append(_timeline_entry(analysis, event, links=links))
         lines.append("")
 
     if not analyses:
@@ -427,7 +452,11 @@ def render_timeline_document(
         lines.append(f"### [{sent}] {_escaped(analysis.subject) or '(no subject)'}")
         lines.append("")
         if analysis.folder:
-            lines.append(f"**Folder:** {_code_span(analysis.folder)}")
+            shown = _code_span(analysis.folder)
+            unit_link = links.unit(analysis.folder) if links is not None else None
+            if unit_link:
+                shown = f"[{shown}]({unit_link})"
+            lines.append(f"**Folder:** {shown}")
             lines.append("")
         lines.append(_escaped(analysis.gist) or "_No summary produced._")
         lines.append("")
@@ -464,11 +493,26 @@ def render_master_timeline(
     return render_timeline_document(analyses, dated, undated, kinds=kinds)
 
 
-def _timeline_entry(analysis: EmailAnalysis, event: Event, *, show_date: bool = True) -> str:
-    entry = format_event(event, show_date=show_date)
+def _timeline_entry(
+    analysis: EmailAnalysis,
+    event: Event,
+    *,
+    show_date: bool = True,
+    links: "UnitLinks | None" = None,
+) -> str:
+    source_link = (
+        links.document(analysis.folder, event.source.file)
+        if links is not None and analysis.folder
+        else None
+    )
+    entry = format_event(event, show_date=show_date, source_link=source_link)
     location = analysis.folder or analysis.subject or analysis.message_uid
     if location:
-        entry += f"\n  - message: {_code_span(location)}"
+        shown = _code_span(location)
+        unit_link = links.unit(analysis.folder) if links is not None and analysis.folder else None
+        if unit_link:
+            shown = f"[{shown}]({unit_link})"
+        entry += f"\n  - message: {shown}"
     return entry
 
 
