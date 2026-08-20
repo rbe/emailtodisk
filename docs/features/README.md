@@ -290,6 +290,14 @@ page because it made decisions of its own.
     of the eight artifact names are already right — the drift is where the pipeline grew past mail,
     not everywhere.
 
+30. [A record should be able to say *when* on the day it happened](30-time-of-day-on-records.md) —
+    `DatePrecision` stops at `day`, so every fact extracted from a minute-stamped WhatsApp burst is
+    rounded to its date and several bursts from one afternoon become simultaneous. The envelope has
+    had the exact time all along; only the records do not. Cheap in code, and its real cost is a
+    schema version plus a prompt change — so it should ride with the next prompt change and take a
+    benchmark either side. Two refusals carry it: a time is recorded only when the text names one,
+    and the migration never scrapes one out of an older record's prose.
+
 ## Suggested sequencing
 
 A recommendation, with the reasoning, not a decided plan.

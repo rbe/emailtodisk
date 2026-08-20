@@ -1,0 +1,74 @@
+# Every file the pipeline reads or writes
+
+One table, because the naming grew with the pipeline and it is no longer obvious which file belongs
+to which stage. Raised by the project owner, who could not tell `conversion_history.json`,
+`export_metadata.json` and `unit_metadata.json` apart — reasonably, since the names describe three
+different things by three different conventions.
+
+**Two questions this answers first**, because they are the ones that get asked:
+
+**Why is the sidecar manifest a dotfile?** Because `storage.is_pipeline_output` returns True for any
+name beginning with `.`, and extraction consults that before deciding what is an attachment. A
+manifest called `sidecars.json` would sit in the folder extraction walks, and the stage would try to
+convert its own bookkeeping. `.index.sqlite3` and `.run-control.json` are dotfiles for the same
+reason. The rule is: **anything this pipeline writes into a folder it also scans is a dotfile unless
+a human is meant to open it.**
+
+**Why is it per folder, and `conversion_history.json` per archive?** Because the manifest was
+designed after the history and learnt from it. A per-folder record names its files relatively, is
+merged rather than rewritten, and describes every conversion that ever happened there. The archive-
+wide history does none of those: it records absolute paths ([bug 52](bugs/extraction.md)), and
+`convert_attachments` clears and rebuilds it on every run, so it only ever describes the latest one.
+It is proposed for retirement rather than repair.
+
+## Inside a unit folder
+
+| file | stage | what it is | derived? |
+|---|---|---|---|
+| `email.eml` | acquisition | the message exactly as received, mail only. Every threading header can be recovered from it, which is why [feature 18](features/18-conversation-graph-from-threading-headers.md) needed no re-export | no — this is the original |
+| `message_body.txt` | acquisition | the body as plain text; the model's main input for a mail unit | from `email.eml` |
+| `message_body.html` | acquisition | the HTML part when there was one. Its *presence* answers "was there HTML?" for a folder whose metadata is gone | from `email.eml` |
+| *the attachments* | acquisition | as received, or as copied in by `import` | no |
+| `<name>.<ext>.md` | conversion | a **sidecar**: text extracted from one attachment. Model input, not output | yes — rebuild with `convert --force` |
+| `<name>_<Language>.md` | translation | a translation of a sidecar or summary. Never an input | yes |
+| `unit_metadata.json` | acquisition | what this unit *is*: kind, subject, date, identity, the account or source path it came from, threading headers, and the documents acquisition brought in | no — records facts only acquisition knew |
+| `export_metadata.json` | acquisition | the former name of the above. **Read, never written** | — |
+| `.sidecars.json` | conversion | which `.md` files this folder's conversions wrote, from what, with which extractor, and whether OCR was used | yes, but see [bug 53](bugs/extraction.md) |
+| `analysis.json` | analysis | the typed records: events, participants, action items, verification, and the model/prompt/provider stamps | yes — rebuild costs local inference |
+| `email_summary.md` | render | the per-unit summary a human reads | yes — `render` rebuilds it with no model calls |
+
+## At the archive root
+
+| file | stage | what it is | derived? |
+|---|---|---|---|
+| `MASTER_TIMELINE.md` | render | every event across every unit, date-ordered | yes |
+| `export_state.json` | acquisition | what has already been downloaded, per account and folder, so an export resumes instead of starting over | reconstructible from `unit_metadata.json`, which is what makes [feature 14](features/14-scale-sqlite-state-and-sharding.md)'s "derived, not authoritative" claim testable |
+| `conversion_history.json` | conversion | the outcome of the **latest** conversion run only | yes, and see [bug 52](bugs/extraction.md) |
+| `pdf_conversion_history.json` | conversion | the former name of the above. Migrated on read | — |
+| `EXPLAIN.md` | analysis | `summarize --explain`'s trace of the model's own reasoning. At the root deliberately: a `.md` beside the sources becomes a source on the next run | yes |
+| `.index.sqlite3` | index | the derived query index — units, documents, events, people, reply edges, FTS5 | yes, entirely |
+| `people.json` | index | hand-written identity merges. **The one file a rebuild reads back rather than regenerating** | no — user-authored |
+| `.run-control.json` | control | pause/resume/stop, written by `control` and read between messages by a running `summarize` | transient |
+
+## What "derived" costs
+
+The column matters because it says what losing a file means, and the answers are three orders of
+magnitude apart:
+
+- **Free to rebuild:** `MASTER_TIMELINE.md`, `email_summary.md`, `.index.sqlite3` — `render` or
+  `index`, seconds, no model calls.
+- **Cheap:** sidecars and `.sidecars.json` — a `convert`, minutes, no model calls, and OCR is only
+  redone where a sidecar is actually missing.
+- **Expensive:** `analysis.json` — local inference over the corpus. Hours. This is why the four
+  `--redo-*` staleness axes exist, and why the index was built as a *read* layer that can be thrown
+  away without touching it.
+- **Irreplaceable:** `email.eml`, the attachments, `unit_metadata.json` and `people.json`. Two are
+  the original evidence and two record something no later run can reconstruct.
+
+## The naming, and where it is going
+
+Three of these names are mail-shaped for a pipeline that now also ingests directories and chats.
+[Feature 29](features/29-naming-what-this-became.md) proposes the rename and
+[`docs/DECISIONS.md`](DECISIONS.md) tracks what is still undecided:
+`email_summary.md` → `unit_summary.md` or `summary.md`, `export_state.json` →
+`acquisition_state.json`, and `conversion_history.json` retired rather than renamed.

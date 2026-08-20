@@ -128,6 +128,32 @@ is the summary of all of the above. What exists now, and where it should land:
 Three of the eight are already right, which is the useful finding: the naming drifted where the
 pipeline grew past mail, not everywhere.
 
+## Decided
+
+The owner settled four of these on reading the page: the tool becomes **`corpus`**, the **CLI entry
+point** is renamed while the Python package keeps its name, `export` becomes **`import-imap`**, and
+`import` becomes **`import-files`**. What remains open is tracked in
+[`docs/DECISIONS.md`](../DECISIONS.md).
+
+### Not recommended: rewriting git history
+
+The repo has no remote, so rewriting history to erase the old names is *possible*. It should still
+not be done, for three reasons:
+
+1. **It invalidates the project's own citations.** [`docs/features/README.md`](README.md) and
+   [`docs/bugs/`](../bugs/README.md) cite roughly two dozen commit SHAs — `75ef5fb`, `422ad17`,
+   `b197c17`, `c9c0825`, `b3015db` and the rest — as the record of when each thing shipped. A
+   rewrite turns every one of them into a dead reference.
+2. **This history has already been surgically edited once.** The reflog was expired and the
+   objects garbage-collected to purge a real message folder that a `git add -A` had swept in. A
+   second full-tree rewrite over that same history is the operation most likely to move blobs
+   around unexpectedly, in the one repository where that matters.
+3. **The old name is true.** The tool *was* called `email-pipeline`, and it stopped being a mail
+   pipeline for reasons this project documents at length. A history that shows it always had the
+   right name is a worse record than one that shows it earning the name.
+
+A rename is a commit. It does not need to be a lie.
+
 ## Sequencing
 
 **Do the free half now, the breaking half in one pass.** The `--dir` help text costs nothing and

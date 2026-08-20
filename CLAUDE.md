@@ -34,6 +34,8 @@ agreements that are not derivable from the code:
 what it deliberately left alone. Read it before proposing structural work.
 `docs/bugs/README.md` and `docs/features/README.md` hold audit findings and ideas under
 discussion, split by area/idea; start at those indexes.
+`docs/DECISIONS.md` is the open decisions register — what has not been settled, and the
+recommendation for each. `docs/artifacts.md` names every file the pipeline reads or writes.
 `docs/backends.md` is the one document written for running the pipeline rather than changing
 it — what constrained decoding is and why `llm.enable_thinking` silently defeats it on oMLX.
 
