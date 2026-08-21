@@ -63,6 +63,26 @@ can, and it was not built for that case.
 - 37 tests, and the one that matters is a negative: with the stated edge removed from the same
   fixture, the graph has no edge at all.
 
+## And then it was run, which changed the reading
+
+The refresh over the one Telegram conversation: 6,873 messages, **59 stated reply edges**, and
+**3** of them crossing a burst boundary. 36 of 692 bursts changed.
+
+The wave's own argument was about tier 1, and 3 edges do not move a relation count — so on this
+corpus the feature did not fix what it was built to fix. The reason is not a defect: a burst averages
+9.9 messages inside a 14.5h silence window, so a reply almost always lands in the same burst as the
+message it answers, and an internal edge produces no graph row because the unit already contains both
+ends. Segmentation was doing its job, and doing its job is what made the edge redundant to the graph.
+
+What the other 56 edges bought is the half of the observation the feature page opened with and the
+wave then stopped talking about: the model now sees which line "Ich auch nicht" answers. That is an
+extraction change on 36 units, not a graph change on 3 — and it is checkable, because nothing else
+about those 36 units moved.
+
+The pattern is [wave 18](18-the-batch-and-the-judge.md)'s again, one turn milder: a number was
+predicted from the shape of the data and came out small for a reason nobody had modelled. The
+difference is that this time it was measured before anything was spent on it.
+
 ## What this wave deliberately did not do
 
 It did not re-import the owner's archive, and it did not spend a single model call. Both are the

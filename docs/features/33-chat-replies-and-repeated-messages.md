@@ -110,3 +110,35 @@ in place, and leaves `analysis.json` alone — which moves the body's mtime and 
 This is worth knowing about beyond this feature: `segments_total` is part of the rendered body, so
 *any* append to a conversation already re-imports the whole conversation as new units. `--refresh` is
 the first thing in the codebase that can repair that.
+
+### What it actually yielded, measured on the owner's archive
+
+The refresh, run once over the one Telegram conversation (6,873 messages, 692 bursts at a 14.5h
+frozen threshold):
+
+| | |
+|---|---|
+| stated reply edges | **59** — 0.86% of messages |
+| of those, crossing a burst boundary | **3** (5%) |
+| bursts whose body changed | 36 (5.2%) |
+| repeated lines reported | 19 |
+
+**The value landed somewhere other than where this page predicted.** The argument for the feature
+was tier 1: chat has no reply edges, so every obligation raised in a conversation can only be closed
+by a guess. That argument survives — 3 unit-level edges will not move a relation count.
+
+The reason is structural and is the segmentation working correctly. A burst averages 9.9 messages
+over a 14.5h silence window, so a reply almost always lands in the **same** burst as the message it
+answers: 56 of 59 edges are internal. An internal edge produces no `threads` row, because a chat unit
+is the granularity — the graph already has both ends inside one node.
+
+So what those 56 edges bought is the *other* half of the observation this page opened with: the model
+reading burst 0386 now sees `(reply to 2018-11-21 16:14 R)` on the line that says "Ich auch nicht",
+instead of four apparently unrelated messages three of which say the same words. That is an
+extraction-quality change on 36 units, and it is measurable the ordinary way — re-summarise those 36
+and compare, since nothing else about them moved.
+
+**What this does not license.** A shorter threshold would convert internal edges into
+cross-boundary ones and raise the tier-1 count. That would be optimising the boundary rule to make a
+number go up, and it would move every unit identity in the conversation to do it. The number is not
+the goal.
