@@ -1007,3 +1007,44 @@ def test_a_kind_written_by_a_later_version_does_not_make_the_folder_unreadable(t
 
     assert unit is not None
     assert unit.kind is UnitKind.MAIL
+
+
+def test_every_pipeline_timestamp_is_written_the_same_way():
+    """Decision 24: one shape, seconds, never microseconds.
+
+    The archive held four renderings of the same idea - `isoformat()` with
+    microseconds in eight places, `timespec="seconds"` in two, a `strftime` in
+    `control.py`, and a display path that dropped seconds entirely. Microseconds
+    are noise nobody reads and diff churn in files that are otherwise stable.
+    """
+    import re
+    from datetime import datetime
+
+    from email_to_disk import timestamps
+
+    pattern = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
+    assert pattern.match(timestamps.now())
+    assert timestamps.stamp(datetime(2024, 1, 15, 9, 30, 0, 123456)) == "2024-01-15T09:30:00"
+    assert timestamps.readable(datetime(2024, 1, 15, 9, 30, 5)) == "2024-01-15 09:30:05"
+
+
+def test_no_module_writes_a_timestamp_its_own_way():
+    """The rule is enforced by absence, because the drift was the whole problem.
+
+    A new stage reaching for `datetime.now().isoformat()` re-introduces
+    microseconds into one artifact and nothing would notice until two files
+    disagreed. Extracted *dates* are not covered here: those get the precision
+    their text supports, which is `DatePrecision`'s job.
+    """
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent / "src" / "email_to_disk"
+    offenders = []
+    for path in sorted(root.rglob("*.py")):
+        if path.name == "timestamps.py":
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "datetime.now().isoformat()" in text:
+            offenders.append(path.name)
+
+    assert offenders == []

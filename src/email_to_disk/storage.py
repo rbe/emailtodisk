@@ -11,6 +11,7 @@ from pathlib import Path
 
 from email_to_disk.email_tools import EmailTools
 from email_to_disk.provenance import read_manifest
+from email_to_disk import timestamps
 
 BODY_FILENAME = "message_body.txt"
 
@@ -483,7 +484,7 @@ def _parse_folder_name(folder_name: str) -> tuple[str, str, str, str]:
 
 def _display_date(sent_at: str) -> str:
     try:
-        return datetime.fromisoformat(sent_at).strftime("%Y-%m-%d %H:%M")
+        return timestamps.readable(datetime.fromisoformat(sent_at))
     except ValueError:
         return sent_at
 
@@ -715,7 +716,7 @@ class ArchiveStorage:
     def save_export_state(self, state: ExportState) -> Path:
         """Write the export state atomically so an interrupt cannot truncate it."""
         state.schema_version = EXPORT_STATE_SCHEMA_VERSION
-        state.last_run = datetime.now().isoformat()
+        state.last_run = timestamps.now()
         return atomic_write_text(self.export_state_file, json.dumps(asdict(state), indent=2))
 
     def clear_export_state(self) -> None:
@@ -1164,7 +1165,7 @@ class ArchiveStorage:
 
     def save_history(self, history: ConversionHistory) -> None:
         history.schema_version = CONVERSION_HISTORY_SCHEMA_VERSION
-        history.last_run = datetime.now().isoformat()
+        history.last_run = timestamps.now()
         data = asdict(history)
         atomic_write_text(self.history_file, json.dumps(data, indent=2))
 

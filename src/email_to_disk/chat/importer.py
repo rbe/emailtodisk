@@ -35,6 +35,7 @@ from email_to_disk.chat import telegram, whatsapp
 from email_to_disk.chat.messages import ChatMessage, Conversation
 from email_to_disk.chat.segmentation import Segment, adaptive_threshold, segment
 from email_to_disk.identity import digest_text, identity_for_documents
+from email_to_disk import timestamps
 from email_to_disk.storage import (
     BODY_FILENAME,
     UNIT_METADATA_FILENAME,
@@ -123,7 +124,7 @@ def freeze_threshold(
         # Kept for a reader wondering why a conversation segments the way it
         # does. Nothing reads them back: the threshold is the decision, and
         # re-deriving it from these would be the recomputation this avoids.
-        "frozen_at": datetime.now().isoformat(),
+        "frozen_at": timestamps.now(),
         "messages_at_freeze": messages,
     }
     storage.base_path.mkdir(parents=True, exist_ok=True)
@@ -218,9 +219,9 @@ def import_segment(
         "subject": f"{conversation.name} {part.started_at:%Y-%m-%d}",
         # The export states when each line was sent, so this is a real
         # timestamp - unlike an imported file's mtime, which is not.
-        "date": part.started_at.isoformat(),
+        "date": timestamps.stamp(part.started_at),
         "date_synthesised": False,
-        "ended_at": part.ended_at.isoformat(),
+        "ended_at": timestamps.stamp(part.ended_at),
         # Ground truth in the same sense mail headers are: the export says who
         # spoke, so it is never left to the model (schema 7's ParticipantSource).
         "participants": list(part.participants),

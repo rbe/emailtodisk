@@ -30,6 +30,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from email_to_disk import timestamps
 
 #: Hidden, so ``list_unit_dirs`` and every other scan skip it.
 CONTROL_FILENAME = ".run-control.json"
@@ -86,7 +87,7 @@ def write_state(output_dir, state: str, note: str = "") -> ControlState:
         raise ValueError(f"Unknown run state {state!r}. Use one of: {', '.join(VALID_STATES)}")
     path = control_path(output_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"state": state, "note": note, "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    payload = {"state": state, "note": note, "updated_at": timestamps.now()}
     # Not atomic_write_text: this file is written from one terminal and read by
     # one loop, a torn read fails open to `running`, and pulling storage into
     # this module would make it importable from fewer places than it needs to be.

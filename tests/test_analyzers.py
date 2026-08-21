@@ -567,7 +567,10 @@ def test_load_unit_prefers_export_metadata_over_the_folder_name(tmp_path: Path):
     assert ctx.subject == "Re: Rechnung_Nr_4711"
     assert ctx.uid == "4711"
     assert ctx.sent_at == "2024-01-15T09:30:00+01:00"
-    assert ctx.date_str == "2024-01-15 09:30"
+    # Seconds kept: two events in the same minute were indistinguishable in a
+    # rendered summary, which is information loss the pipeline elsewhere makes
+    # visible rather than silent.
+    assert ctx.date_str == "2024-01-15 09:30:00"
 
 
 def test_folder_name_parsing_is_still_the_fallback_without_metadata(tmp_path: Path):

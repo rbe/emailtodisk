@@ -31,6 +31,7 @@ from email_to_disk.provenance import (
     sidecar_shows_ocr,
 )
 from email_to_disk.settings import PipelineSettings, build_overrides
+from email_to_disk import timestamps
 from email_to_disk.storage import (
     ConversionHistory,
     ConversionRecord,
@@ -292,7 +293,7 @@ def run_extraction(
                 source_path=str(path),
                 sidecar_path=str(sidecar),
                 status=status,
-                timestamp=datetime.now().isoformat(),
+                timestamp=timestamps.now(),
                 error_message=result.error_message,
                 extractor=result.extractor or None,
                 used_ocr=result.used_ocr,
@@ -319,7 +320,7 @@ def run_extraction(
                 source_file=path.name,
                 extractor=result.extractor or "",
                 used_ocr=used_ocr,
-                generated_at=datetime.now().isoformat(),
+                generated_at=timestamps.now(),
             )
 
         if status == "converted":

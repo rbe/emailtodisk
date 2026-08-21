@@ -44,6 +44,7 @@ from email_to_disk.storage import (
     is_generated_markdown,
 )
 from email_to_disk.threads import build_thread_graph, load_thread_messages
+from email_to_disk import timestamps
 
 #: Files this pipeline writes for its own bookkeeping. They are not evidence and
 #: not model input, so they are `generated` even though they carry no `.md`.
@@ -441,7 +442,7 @@ def build_index(
             "INSERT INTO meta (key, value) VALUES (?, ?)",
             [
                 ("index_version", str(INDEX_VERSION)),
-                ("built_at", datetime.now().isoformat(timespec="seconds")),
+                ("built_at", timestamps.now()),
                 ("archive", str(storage.base_path)),
                 ("units", str(stats.units)),
                 ("events", str(stats.events)),

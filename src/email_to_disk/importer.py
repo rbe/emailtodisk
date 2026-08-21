@@ -50,6 +50,7 @@ from pathlib import Path
 from email_to_disk.email_tools import EmailTools
 from email_to_disk.identity import digest_file, identity_for_documents
 from email_to_disk.provenance import SIDECAR_MANIFEST_NAME, read_manifest
+from email_to_disk import timestamps
 from email_to_disk.storage import (
     LEGACY_UNIT_METADATA_FILENAME,
     PIPELINE_OUTPUT_NAMES,
@@ -302,13 +303,13 @@ def write_unit_metadata(
     metadata = {
         "kind": UnitKind.DOCUMENT.value,
         "title": unit.title,
-        "date": unit.newest_mtime.isoformat(),
+        "date": timestamps.stamp(unit.newest_mtime),
         "date_synthesised": True,
         "subject": unit.title,
         # Where it came from, so derived output can be traced back to a document
         # on the user's own disk that this pipeline does not own and never writes to.
         "source_path": str(unit.source),
-        "imported_at": datetime.now().isoformat(),
+        "imported_at": timestamps.now(),
         "documents": copied,
         "document_digests": {name: digests.get(name, "") for name in digests},
         "message_identity": identity,

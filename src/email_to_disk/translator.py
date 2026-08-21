@@ -34,6 +34,7 @@ from pathlib import Path
 
 from email_to_disk.llm import BaseLLMProvider, compute_chunk_budget, create_provider, split_text
 from email_to_disk.settings import PipelineSettings, build_overrides
+from email_to_disk import timestamps
 from email_to_disk.storage import (
     ANALYSIS_OUTPUT_NAMES,
     ANALYSIS_OUTPUT_PREFIXES,
@@ -551,7 +552,7 @@ def write_translation(
         source_file=Path(source).name,
         source_language=settings.translation.source_language,
         target_language=settings.translation.target_language,
-        generated_at=datetime.now().isoformat(timespec="seconds"),
+        generated_at=timestamps.now(),
     )
     Path(output).write_text(
         format_front_matter(provenance) + translated.lstrip("\n"), encoding="utf-8"
