@@ -162,15 +162,17 @@ def _insert_unit(
     cursor = conn.execute(
         """
         INSERT INTO units (
-            path, source_kind, source_id, subject, date, date_synthesised,
-            identity, message_id, language, gist, analysis_state, model,
-            prompt_hash, strategy, generated_at, inference_local
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            path, source_kind, source_id, conversation, subject, date,
+            date_synthesised, identity, message_id, language, gist,
+            analysis_state, model, prompt_hash, strategy, generated_at,
+            inference_local
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             relative,
             source_kind,
             source_id,
+            str(data.get("conversation") or ""),
             str(data.get("subject") or (analysis.subject if analysis else "")),
             str(data.get("date") or "") or None,
             1 if data.get("date_synthesised") else 0,

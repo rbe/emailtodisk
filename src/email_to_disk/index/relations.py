@@ -45,15 +45,43 @@ OBLIGATION_KINDS: dict[str, str] = {
     "payment": "fulfilment",
 }
 
-#: What can answer what. Deliberately narrow: an `appointment` does not answer a
-#: `payment`, and a `statement` answers nothing - it is the kind the model
-#: reaches for when it is unsure, so admitting it would let noise close
-#: obligations.
+#: What can answer what. Deliberately narrow, and narrowed further by
+#: measurement: a `statement` answers nothing - it is the kind the model reaches
+#: for when it is unsure, so admitting it would let noise close obligations -
+#: and **an `appointment` answers nothing either**.
+#:
+#: That second one was a judgement until tier 3 measured it. `appointment` sat
+#: in three of the four sets on the reasoning that "please schedule a call" is
+#: fairly answered by a meeting. On the owner's archive it produced **2,449 of
+#: 3,793 candidates - 65%** - and of the 133 the model was asked about, it
+#: confirmed **none**: 87 `commitment -> appointment`, 46 `request ->
+#: appointment`. A scheduled meeting is a thing that was arranged, not a thing
+#: that discharged an obligation, and the corpus says so.
+#:
+#: The principled case is not disproved, only unobserved: a request that
+#: explicitly asks for a meeting *is* answered by one. Re-add it if a
+#: measurement supports it, not because it sounds right.
 ANSWERING_KINDS: dict[str, frozenset[str]] = {
-    "request": frozenset({"decision", "commitment", "payment", "appointment"}),
-    "commitment": frozenset({"payment", "decision", "appointment"}),
-    "deadline": frozenset({"payment", "decision", "commitment", "appointment"}),
+    "request": frozenset({"decision", "commitment", "payment"}),
+    "commitment": frozenset({"payment", "decision"}),
+    "deadline": frozenset({"payment", "decision", "commitment"}),
     "payment": frozenset({"payment", "decision"}),
+}
+
+#: Tier 1 may pair more loosely than tier 2, because it has more behind it.
+#:
+#: A reply edge is a header fact: this message came after that one, in the same
+#: conversation, as an answer to it. Against that, "the reply scheduled a
+#: meeting" is a reasonable answer to "can we talk?". Tier 2 has no such fact -
+#: only a shared person and a date window - so it cannot afford the same
+#: latitude, and the measurement that cut `appointment` was taken entirely on
+#: tier-2 candidates. Applying it to tier 1 as well would have thrown away 33
+#: deterministic edges on evidence that never looked at them.
+#:
+#: The principle, stated once: the stronger the evidence for the link, the
+#: looser the kind rule may be.
+REPLY_ANSWERING_KINDS: dict[str, frozenset[str]] = {
+    kind: answers | {"appointment"} for kind, answers in ANSWERING_KINDS.items()
 }
 
 DERIVATION_REPLY = "reply-edge"
@@ -161,6 +189,13 @@ def _events_by_unit(conn: sqlite3.Connection) -> dict[int, list[sqlite3.Row]]:
     return grouped
 
 
+def _chat_units(conn: sqlite3.Connection) -> set[int]:
+    return {
+        int(row[0])
+        for row in conn.execute("SELECT id FROM units WHERE source_kind = 'chat'")
+    }
+
+
 def _people_by_unit(conn: sqlite3.Connection) -> dict[int, set[int]]:
     """Resolved people per unit. Unresolved mentions cannot join anything.
 
@@ -176,8 +211,10 @@ def _people_by_unit(conn: sqlite3.Connection) -> dict[int, set[int]]:
     return people
 
 
-def _answering(kind: str, candidates: list[sqlite3.Row]) -> list[sqlite3.Row]:
-    wanted = ANSWERING_KINDS.get(kind, frozenset())
+def _answering(
+    kind: str, candidates: list[sqlite3.Row], vocabulary: dict | None = None
+) -> list[sqlite3.Row]:
+    wanted = (vocabulary or ANSWERING_KINDS).get(kind, frozenset())
     return [row for row in candidates if row["kind"] in wanted]
 
 
@@ -304,7 +341,9 @@ def derive_relations(conn: sqlite3.Connection, verdicts: dict | None = None) -> 
     for obligation in obligations:
         best: tuple | None = None
         for unit_id, depth in _descendants(children, int(obligation["unit_id"])):
-            for row in _answering(obligation["kind"], events.get(unit_id, [])):
+            for row in _answering(
+                obligation["kind"], events.get(unit_id, []), REPLY_ANSWERING_KINDS
+            ):
                 key = (depth, row["date"] or "9999", int(row["id"]))
                 if best is None or key < best[0]:
                     best = (key, row)
@@ -325,6 +364,7 @@ def derive_relations(conn: sqlite3.Connection, verdicts: dict | None = None) -> 
     # inside a bounded window afterwards - and capped, because an obligation in
     # a busy month otherwise pairs with everything that follows it.
     people = _people_by_unit(conn)
+    chat_units = _chat_units(conn)
     dated_units = sorted(events)
     for obligation in obligations:
         if int(obligation["id"]) in answered:
@@ -337,9 +377,21 @@ def derive_relations(conn: sqlite3.Connection, verdicts: dict | None = None) -> 
         shared_with = people.get(int(obligation["unit_id"]), set())
         if not shared_with:
             continue
+        from_chat = int(obligation["unit_id"]) in chat_units
         found = 0
         for unit_id in dated_units:
             if unit_id == int(obligation["unit_id"]) or not (people.get(unit_id, set()) & shared_with):
+                continue
+            # Inside a chat, "a shared person" is true of every pair by
+            # construction - a conversation's units all have the same
+            # participants - so the predicate carries no information and this
+            # tier has nothing to go on. It produced 2,516 of 3,793 candidates
+            # on the owner's archive and the model confirmed none of the 142 it
+            # was asked about. Chat's real answer is a reply edge from the
+            # export itself, which Telegram records and
+            # [feature 33](../../../docs/features/33-chat-replies-and-repeated-messages.md)
+            # is about; guessing is not a substitute for it.
+            if from_chat and unit_id in chat_units:
                 continue
             for row in _answering(obligation["kind"], events.get(unit_id, [])):
                 when = _date_of(row["date"])

@@ -37,7 +37,7 @@ from pathlib import Path
 #: Bumped when the DDL below changes. A database built under an older version is
 #: rebuilt rather than migrated: it is derived, so migration would be work done
 #: to preserve something that costs seconds to recreate.
-INDEX_VERSION = 4
+INDEX_VERSION = 5
 
 #: A dotfile, for the same reason `.sidecars.json` is one: `is_pipeline_output`
 #: excludes every name starting with a dot, so the index cannot be mistaken for
@@ -55,6 +55,11 @@ CREATE TABLE units (
     path             TEXT NOT NULL UNIQUE,   -- archive-relative, never absolute
     source_kind      TEXT NOT NULL,          -- mail | document | chat | unknown
     source_id        TEXT NOT NULL DEFAULT '',
+    -- Which conversation a chat unit belongs to. Recorded by the importer since
+    -- feature 13 and not indexed until now, which mattered: `source_id` for a
+    -- chat is the *export root*, and one export can hold hundreds of separate
+    -- conversations. Scoping an identity to the export merges everyone in it.
+    conversation     TEXT NOT NULL DEFAULT '',
     subject          TEXT NOT NULL DEFAULT '',
     date             TEXT,
     date_synthesised INTEGER NOT NULL DEFAULT 0,
@@ -161,7 +166,11 @@ CREATE TABLE people (
     key          TEXT NOT NULL UNIQUE,   -- an address, or manual:<slug>; stable across rebuilds
     display_name TEXT NOT NULL DEFAULT '',
     address      TEXT NOT NULL DEFAULT '',
-    origin       TEXT NOT NULL           -- headers | manual
+    origin       TEXT NOT NULL,          -- headers | conversation | manual
+    -- Non-empty when this identity is scoped to one conversation, which is what
+    -- a chat display name is: 'Nancy' in one export names one person, and says
+    -- nothing about a 'Nancy' in another.
+    conversation TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE aliases (

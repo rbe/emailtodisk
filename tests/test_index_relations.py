@@ -308,3 +308,96 @@ def test_a_candidate_closing_an_obligation_is_declared_as_a_guess(tmp_path):
     assert any("They are guesses" in note for note in result.notes)
     # And it names the way to stop them being guesses.
     assert any("`relate` asks the model" in note for note in result.notes)
+
+
+# ---------------------------------------------------------------------------
+# Tightened by measurement
+# ---------------------------------------------------------------------------
+
+
+def test_a_reply_may_still_answer_with_an_appointment(tmp_path):
+    """Tier 1 may pair more loosely than tier 2, because it has more behind it.
+
+    A reply edge is a header fact; against that, "the reply scheduled a meeting"
+    is a reasonable answer to "can we talk?". The measurement that cut
+    `appointment` was taken entirely on tier-2 candidates, and applying it to
+    tier 1 as well threw away 33 deterministic edges on evidence that never
+    looked at them.
+    """
+    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST)], message_id="<one@x>")
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [event(EventKind.APPOINTMENT, date="2024-01-16")],
+        message_id="<two@x>",
+        in_reply_to=["<one@x>"],
+        date="2024-01-16T09:30:00",
+    )
+
+    assert relations(indexed(tmp_path)) == [("request", "response", DERIVATION_REPLY)]
+
+
+def test_an_appointment_answers_nothing_on_a_guess(tmp_path):
+    """Measured, not assumed. `appointment` sat in three answering sets on the
+    reasoning that "please schedule a call" is answered by a meeting. It
+    produced 65% of all candidates on the owner's archive and tier 3 confirmed
+    none of the 133 it was asked about - a scheduled meeting is a thing that was
+    arranged, not a thing that discharged an obligation.
+    """
+    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date="2024-01-15")])
+    unit(
+        tmp_path,
+        "2024-02-01_0930_b_1002",
+        [event(EventKind.APPOINTMENT, date="2024-02-01")],
+        date="2024-02-01T09:30:00",
+    )
+
+    assert relations(indexed(tmp_path)) == []
+
+
+def test_tier_two_does_not_guess_inside_a_chat(tmp_path):
+    """"A shared person" is true of every pair in a conversation, so the
+    predicate carries no information and this tier has nothing to go on."""
+    for name, kind, date in (
+        ("2018-11-21_1614_chat_c111", EventKind.COMMITMENT, "2018-11-21"),
+        ("2018-11-28_1614_chat_c222", EventKind.PAYMENT, "2018-11-28"),
+    ):
+        d = tmp_path / name
+        d.mkdir(parents=True, exist_ok=True)
+        (d / BODY).write_text("the quoted span", encoding="utf-8")
+        (d / "unit_metadata.json").write_text(
+            json.dumps({"kind": "chat", "conversation": "N", "subject": "N", "date": f"{date}T16:14:00"}),
+            encoding="utf-8",
+        )
+        store.save(
+            d,
+            EmailAnalysis(
+                schema_version=SCHEMA_VERSION,
+                message_uid=name[-4:],
+                sent_at=f"{date}T16:14:00",
+                subject="N",
+                language="German",
+                participants=(ANNA, BOB),
+                gist="a gist",
+                events=(event(kind, date=date),),
+                action_items=(),
+                model="m",
+                generated_at="2024-06-01T00:00:00+00:00",
+                folder=name,
+            ),
+        )
+
+    assert relations(indexed(tmp_path)) == []
+
+
+def test_mail_still_gets_its_candidates(tmp_path):
+    """The chat rule must not switch the tier off everywhere."""
+    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date="2024-01-15")])
+    unit(
+        tmp_path,
+        "2024-02-01_0930_b_1002",
+        [event(EventKind.PAYMENT, date="2024-02-01")],
+        date="2024-02-01T09:30:00",
+    )
+
+    assert relations(indexed(tmp_path)) == [("commitment", "fulfilment", DERIVATION_HEURISTIC)]

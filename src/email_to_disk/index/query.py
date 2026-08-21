@@ -252,7 +252,9 @@ def coverage(conn: sqlite3.Connection) -> Coverage:
     rows = dict(
         conn.execute("SELECT resolution, count(*) FROM mentions GROUP BY resolution").fetchall()
     )
-    resolved = sum(v for k, v in rows.items() if k in {"address", "name", "manual"})
+    resolved = sum(
+        v for k, v in rows.items() if k in {"address", "name", "manual", "conversation"}
+    )
     return Coverage(
         mentions=sum(rows.values()),
         resolved=resolved,

@@ -23,13 +23,24 @@ with no address attached to any of them.
 3. Any other string resolves only by **exact** normalised match against a known
    alias, and only when that match is **unique**. A name that names two people
    is recorded as `ambiguous` and left unresolved.
-4. Nothing else. "Mueller" is not matched to "A. Mueller", initials are not
+4. **In a chat, a display name is an anchor within its conversation.** Not a
+   fuzzy match and not an exception to rule 3: an export states who spoke, the
+   same way a header does, and inside one conversation "Nancy" names one person
+   for the same reason `a.mueller@example.test` does. Across conversations it
+   names nothing - which is exactly why the scope is the conversation and not
+   the export root. Measured before it was built: 2,074 of 2,157 chat
+   participants in the owner's archive carry **no address at all**, so rule 1
+   reaches none of them, and one of the two exports holds 220 distinct display
+   names.
+5. Nothing else. "Mueller" is not matched to "A. Mueller", initials are not
    expanded, honorifics are not stripped. Every one of those is a guess that
    would be right most of the time, and this project's recurring failure is
    exactly the thing that is right most of the time and silent when it is not.
-5. A human can override all of it - see `people.json` below - because automatic
+6. A human can override all of it - see `people.json` below - because automatic
    resolution will not close the last gap and the user is the one who knows
-   that two names are the same person.
+   that two names are the same person. That includes saying two chat identities
+   in different conversations are one human, which nothing here will conclude
+   on its own.
 
 What is left over is not swept anywhere: an unresolved mention is a row with a
 NULL `person_id` and a reason, so "how much of this corpus can a person query
@@ -185,10 +196,17 @@ class _Identity:
     header_names: Counter = field(default_factory=Counter)
     manual_names: list[str] = field(default_factory=list)
     manual_aliases: list[str] = field(default_factory=list)
+    #: Set when this identity is a chat display name rather than an address.
+    conversation: str = ""
+    display: str = ""
 
     @property
     def is_manual(self) -> bool:
         return bool(self.manual_names or self.manual_aliases)
+
+    @property
+    def is_scoped(self) -> bool:
+        return bool(self.conversation)
 
 
 def _build_identities(
@@ -219,6 +237,23 @@ def _build_identities(
         manual_by_node.setdefault(anchor, []).append(person)
 
     identities: dict[str, _Identity] = {}
+    # A chat participant with no address gets an identity scoped to its
+    # conversation. Keyed on the conversation because the export root is not one:
+    # a single export can hold hundreds of separate conversations, and scoping to
+    # it would merge everyone in the file into one namespace.
+    for row in participants:
+        if row["source_kind"] != "chat" or normalise(row["address"]):
+            continue
+        name = (row["name"] or "").strip()
+        conversation = (row["conversation"] or "").strip()
+        if not name or not conversation:
+            continue
+        key = f"chat:{normalise(conversation)}|{normalise(name)}"
+        identity = identities.setdefault(
+            key, _Identity(conversation=conversation, display=name)
+        )
+        identity.header_names[name] += 1
+
     for root, nodes in groups.members().items():
         identity = _Identity()
         for node in nodes:
@@ -287,27 +322,37 @@ def _demoted(
 
 def _insert_people(
     conn: sqlite3.Connection, identities: dict[str, _Identity], stats: PeopleStats
-) -> tuple[dict[str, int], set[str]]:
+) -> tuple[dict[str, int], set[str], dict[tuple[str, str], int]]:
     """Write people, aliases and shared names.
 
-    Returns ``(normalised alias -> person id when unambiguous, demoted names)``.
+    Returns ``(corpus-wide alias -> person id when unambiguous, demoted names,
+    (conversation, name) -> person id)``.
     People and their addresses are written first, because whether a *name* is
     admitted as an alias depends on how many people end up answering to it -
     which is a property of the whole corpus, not of the identity being written.
     """
     candidates: list[tuple[int, str, str, str, str]] = []
     addresses: dict[int, list[str]] = {}
+    scopes: dict[int, str] = {}
 
     for root in sorted(identities):
         identity = identities[root]
-        origin = "manual" if identity.is_manual else "headers"
+        origin = (
+            "manual"
+            if identity.is_manual
+            else ("conversation" if identity.is_scoped else "headers")
+        )
         cursor = conn.execute(
-            "INSERT INTO people (key, display_name, address, origin) VALUES (?, ?, ?, ?)",
+            """
+            INSERT INTO people (key, display_name, address, origin, conversation)
+            VALUES (?, ?, ?, ?, ?)
+            """,
             (
                 root,
                 _display_name(identity),
                 identity.addresses[0] if identity.addresses else "",
                 origin,
+                identity.conversation,
             ),
         )
         person_id = int(cursor.lastrowid)
@@ -315,6 +360,7 @@ def _insert_people(
         if identity.is_manual:
             stats.manual += 1
         addresses[person_id] = list(identity.addresses)
+        scopes[person_id] = identity.conversation
 
         seen: set[tuple[str, str]] = set()
         for value, kind, evidence in _alias_rows(identity):
@@ -324,7 +370,17 @@ def _insert_people(
             seen.add((key, kind))
             candidates.append((person_id, value, key, kind, evidence))
 
-    demoted = _demoted(candidates, addresses)
+    scoped_owners: dict[tuple[str, str], int] = {}
+    for person_id, value, key, kind, _evidence in candidates:
+        conversation = scopes.get(person_id, "")
+        if conversation and kind == "name":
+            scoped_owners[(normalise(conversation), key)] = person_id
+
+    # Only corpus-wide names can be shared between people: a scoped one names
+    # exactly one person inside its conversation by construction.
+    demoted = _demoted(
+        [c for c in candidates if not scopes.get(c[0])], addresses
+    )
     for key, (value, count, domain) in sorted(demoted.items()):
         conn.execute(
             "INSERT INTO shared_names (normalised, value, owners, domain) VALUES (?, ?, ?, ?)",
@@ -337,6 +393,18 @@ def _insert_people(
         # A demoted name is not written as an alias at all. Keeping it and
         # ignoring it would leave a table saying this string names a person.
         if kind == "name" and key in demoted:
+            continue
+        if scopes.get(person_id) and kind == "name":
+            # Written so it is visible, but kept out of the corpus-wide map: a
+            # display name resolves inside its conversation and nowhere else.
+            conn.execute(
+                """
+                INSERT INTO aliases (person_id, value, normalised, kind, evidence)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (person_id, value, key, kind, "conversation"),
+            )
+            stats.aliases += 1
             continue
         conn.execute(
             """
@@ -352,7 +420,7 @@ def _insert_people(
     # names two is not a weaker signal, it is a different finding - see the
     # `ambiguous` resolution below.
     unique = {key: next(iter(owners)) for key, owners in alias_owners.items() if len(owners) == 1}
-    return unique, set(demoted)
+    return unique, set(demoted), scoped_owners
 
 
 def _alias_rows(identity: _Identity):
@@ -386,15 +454,24 @@ def _record_mention(
     owners: dict[str, int],
     ambiguous: set[str],
     shared: set[str],
+    scoped: dict[tuple[str, str], int] | None = None,
+    conversation: str = "",
     address: str = "",
 ) -> None:
     key = normalise(value)
     address_key = normalise(address)
+    in_conversation = (scoped or {}).get((normalise(conversation), key))
 
     if address_key and address_key in owners:
         person_id, resolution = owners[address_key], "address"
     elif not key:
         person_id, resolution = None, "unknown"
+    elif in_conversation is not None:
+        # An export states who spoke, the same way a header does. Inside one
+        # conversation the display name names one person; across conversations
+        # it names nothing, which is why the scope is checked before the
+        # corpus-wide map and never instead of an address.
+        person_id, resolution = in_conversation, "conversation"
     elif key in owners:
         person_id = owners[key]
         resolution = "manual" if _is_manual_alias(conn, person_id, key) else "name"
@@ -445,10 +522,14 @@ def resolve_people(conn: sqlite3.Connection, manual: list[ManualPerson]) -> Peop
     stats = PeopleStats()
 
     participants = conn.execute(
-        "SELECT id, unit_id, name, address FROM participants"
+        """
+        SELECT p.id AS id, p.unit_id AS unit_id, p.name AS name, p.address AS address,
+               u.source_kind AS source_kind, u.conversation AS conversation
+        FROM participants p JOIN units u ON u.id = p.unit_id
+        """
     ).fetchall()
     identities = _build_identities(participants, manual)
-    owners, shared = _insert_people(conn, identities, stats)
+    owners, shared, scoped = _insert_people(conn, identities, stats)
     ambiguous = _ambiguous_keys(conn)
 
     for row in participants:
@@ -463,13 +544,18 @@ def resolve_people(conn: sqlite3.Connection, manual: list[ManualPerson]) -> Peop
             owners=owners,
             ambiguous=ambiguous,
             shared=shared,
+            scoped=scoped,
+            conversation=row["conversation"] or "",
             address=row["address"],
         )
 
     actors = conn.execute(
         """
-        SELECT a.actor AS actor, a.event_id AS event_id, e.unit_id AS unit_id
-        FROM event_actors a JOIN events e ON e.id = a.event_id
+        SELECT a.actor AS actor, a.event_id AS event_id, e.unit_id AS unit_id,
+               u.conversation AS conversation
+        FROM event_actors a
+        JOIN events e ON e.id = a.event_id
+        JOIN units u ON u.id = e.unit_id
         """
     ).fetchall()
     for row in actors:
@@ -484,6 +570,8 @@ def resolve_people(conn: sqlite3.Connection, manual: list[ManualPerson]) -> Peop
             owners=owners,
             ambiguous=ambiguous,
             shared=shared,
+            scoped=scoped,
+            conversation=row["conversation"] or "",
             address=row["actor"] if is_address(row["actor"]) else "",
         )
 

@@ -381,3 +381,93 @@ def test_the_command_reports_how_many_names_were_demoted(tmp_path):
     # A threshold that is applied silently is a threshold nobody can check.
     assert "name an organisation or role" in printed
     assert "Kanzlei" not in printed
+
+
+# ---------------------------------------------------------------------------
+# A chat display name anchors inside its conversation
+# ---------------------------------------------------------------------------
+
+
+def chat_unit(base: Path, name: str, conversation: str, speakers, events=()) -> Path:
+    d = base / name
+    d.mkdir(parents=True, exist_ok=True)
+    (d / BODY).write_text("the quoted span", encoding="utf-8")
+    (d / "unit_metadata.json").write_text(
+        json.dumps({"kind": "chat", "conversation": conversation, "subject": conversation}),
+        encoding="utf-8",
+    )
+    store.save(
+        d,
+        EmailAnalysis(
+            schema_version=SCHEMA_VERSION,
+            message_uid=name[-4:],
+            sent_at="2018-11-21T16:17:00",
+            subject=conversation,
+            language="German",
+            participants=tuple(Participant(s, "", "sender") for s in speakers),
+            gist="a gist",
+            events=tuple(events),
+            action_items=(),
+            model="m",
+            generated_at="2024-06-01T00:00:00+00:00",
+        ),
+    )
+    return d
+
+
+def test_a_display_name_resolves_inside_its_conversation(tmp_path):
+    chat_unit(tmp_path, "2018-11-21_1617_a_c111", "WhatsApp mit N", ["Nancy"],
+              [event(actors=("Nancy",))])
+
+    conn = indexed(tmp_path)
+    row = conn.execute("SELECT origin, conversation FROM people").fetchone()
+
+    # An export states who spoke, the same way a header does. 2,074 of 2,157
+    # chat participants in the owner's archive carry no address at all, so the
+    # address anchor reaches none of them.
+    assert (row["origin"], row["conversation"]) == ("conversation", "WhatsApp mit N")
+    assert mentions(conn)["Nancy"][0] == "conversation"
+    assert mentions(conn)["Nancy"][1] is not None
+
+
+def test_the_same_name_in_two_conversations_is_two_people(tmp_path):
+    chat_unit(tmp_path, "2018-11-21_1617_a_c111", "WhatsApp mit N", ["Nancy"])
+    chat_unit(tmp_path, "2019-03-04_1000_b_c222", "Telegram Gruppe", ["Nancy"])
+
+    conn = indexed(tmp_path)
+
+    # Across conversations a display name names nothing, which is exactly why
+    # the scope is the conversation and not the export root - one export in the
+    # owner's archive holds 220 distinct display names.
+    assert conn.execute("SELECT count(*) FROM people").fetchone()[0] == 2
+    # And neither becomes ambiguous, because neither is a corpus-wide alias.
+    assert conn.execute(
+        "SELECT count(*) FROM mentions WHERE resolution = 'ambiguous'"
+    ).fetchone()[0] == 0
+
+
+def test_an_address_still_wins_over_a_display_name(tmp_path):
+    chat_unit(tmp_path, "2018-11-21_1617_a_c111", "WhatsApp mit N", ["Nancy"])
+    unit(tmp_path, "2024-01-15_0930_m_1001", [Participant("Nancy", "nancy@example.test", "sender")])
+
+    conn = indexed(tmp_path)
+    found = dict(
+        (r["origin"], r["resolution"])
+        for r in conn.execute("SELECT origin, resolution FROM mentions")
+    )
+
+    # The scope is checked before the corpus-wide map and never instead of an
+    # address: an address is the anchor and stays the anchor.
+    assert "address" in found.values()
+
+
+def test_a_scoped_name_is_not_demoted_as_a_shared_one(tmp_path):
+    for i in range(6):
+        chat_unit(tmp_path, f"2018-11-2{i}_1617_a_c11{i}", f"Gruppe {i}", ["Support"])
+
+    conn = indexed(tmp_path)
+
+    # Six people called "Support", one per conversation - and none of them a
+    # corpus-wide alias, so the shared-name rule has nothing to demote.
+    assert conn.execute("SELECT count(*) FROM shared_names").fetchone()[0] == 0
+    assert conn.execute("SELECT count(*) FROM people").fetchone()[0] == 6
