@@ -25,7 +25,7 @@ severity govern order, not the number.
 |---|---|---|---|---|---|---|
 | Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 0 | 0 | 11 | 0 | **11** |
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 1 | 0 | 6 | 0 | **7** |
-| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 1 | 13 | 2 | **16** |
+| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 1 | 1 | 13 | 2 | **17** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 8 | 1 | **9** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 7 | 0 | **7** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 3 | 0 | **3** |
@@ -34,15 +34,18 @@ severity govern order, not the number.
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 0 | 1 | 0 | **1** |
+| **Open** | 0 | 1 | 1 | 0 | **2** |
 | **Partially fixed** | 0 | 0 | 1 | 0 | **1** |
 | **Fixed** | 10 | 17 | 15 | 6 | **48** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
-| **Total** | 10 | 17 | 20 | 6 | **53** |
+| **Total** | 10 | 18 | 20 | 6 | **54** |
 
-One entry is Open: [52](extraction.md) — `conversion_history.json` records absolute paths, so
-moving the archive silently invalidates every record in it. One entry is Partially fixed: the `kind` vocabulary's catch-all is closed as a
+Two entries are Open. [54](analysis.md) — the extraction schema bounds how many records may come
+back and not how long any of them may be, so constrained decoding cannot stop a model repeating
+itself inside one string; it cost two units in a 1,384-unit run. [52](extraction.md) —
+`conversion_history.json` records absolute paths, so moving the archive silently invalidates every
+record in it. One entry is Partially fixed: the `kind` vocabulary's catch-all is closed as a
 *mechanism* ([39](analysis.md), [42](analysis.md)) but its numbers still come from a corpus of
 seven synthetic messages.
 

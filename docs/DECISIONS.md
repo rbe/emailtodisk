@@ -53,6 +53,7 @@ benchmark runs and four archive re-runs; batched it is one of each. They should 
 | [Feature 13](13-chat-exports-as-a-source.md)'s overlap gap | move the burst's carried-over context *outside* the BEGIN/END markers, so a record cannot be extracted from both sides of a boundary |
 | The `statement` subtype question | still unmeasured on real data; the fixture corpus holds one `statement` event against ~1,500 in the archive |
 | Relations tier 3 | asking the model "does B answer A?" over the pairs tiers 1 and 2 could not resolve |
+| [Bug 54](bugs/analysis.md) — `maxLength` on the string fields | the schema bounds how many records come back and not how long any may be, so constrained decoding cannot stop a runaway. Cost two units in the 1,384-unit run, at 436s and 535s |
 
 **`--only-kind` is built.** A `summarize` restriction flag - re-analyse only units whose stored
 analysis already holds a given kind, reuse the rest - is what makes the archive half of the
@@ -75,6 +76,12 @@ which is exactly the collateral damage the fixtures catch. The two instruments a
 | 19 | Link the *message* to its summary rather than its folder | **Worth doing** with the `unit_summary.md` rename — a human wants the rendered summary, not a directory listing. See [feature 31](features/31-linked-citations-in-the-timeline.md) |
 | 20 | A wave entry for this episode | **Written** — [wave 17](waves/17-a-read-layer-and-the-numbers-it-made-askable.md) |
 | 21 | Incremental indexing | **No, and here is the baseline:** the full index over 1,384 units, 3,778 events and 10,010 mentions rebuilds in **1.2 seconds**. Revisit only if that number changes by two orders of magnitude |
+
+| 22 | One root for generated test data | **Yes, with one caveat.** `.bench/` and `.testdata/` are two gitignored roots written by the same fixture generator — the naming drift [feature 29](features/29-naming-what-this-became.md) is about. Unify under one root *with distinct subdirectories*, because `make testdata` does `rm -rf .testdata` and benchmark records must never be inside the blast radius of a clean |
+| 23 | Rename `tests/` to `test/` | **No.** `tests/` is pytest's convention, `scripts/bench_prompt.py` imports `tests.fixtures`, and the directory is referenced across `docs/`. The change buys consistency with a convention nobody uses |
+| 24 | Every pipeline timestamp to the second | **Yes, and it is a real inconsistency**, not a preference: eight places write `isoformat()` (microseconds), two write `timespec="seconds"`, `control.py` uses `strftime`, and `storage.py:486` renders a display timestamp that **drops seconds entirely**. One helper, `timespec="seconds"` everywhere. **Explicitly not** extracted event dates — inventing `00:00:00` for a day the text names without a time is the fabrication [feature 30](features/30-time-of-day-on-records.md) refuses |
+| 25 | [PDF comment anchoring](features/34-pdf-comment-anchoring.md) | **Do it.** No new dependency, and recovering the anchor for an existing archive is `convert --force --only pdf` — no model calls |
+| 26 | [Remote models on request](features/35-remote-models-on-explicit-request.md) | **The owner's call, and made.** Build it as five refusals rather than a flag; `CLAUDE.md`'s hard rule gets replaced *with* the implementation, not before, and the proposed wording is on the page |
 
 ## How to read the recommendations
 

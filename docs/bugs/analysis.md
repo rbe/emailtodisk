@@ -6,7 +6,56 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 13 · Partially fixed: 1 · Closed: 2 · **Total: 16**
+**In this file:** Open: 1 · Fixed: 13 · Partially fixed: 1 · Closed: 2 · **Total: 17**
+
+---
+
+## Open
+
+### High
+
+#### 54. The extraction schema bounds how many records may come back, and not how long any of them may be
+
+**Severity:** High · **Status:** Open · **Location:** `src/email_to_disk/analysis/schema.py` — found in the owner's 1,384-unit run, two units lost at 436s and 535s
+
+Two units failed with `finish_reason='length'` after 8,192 generated tokens and ~17,000 characters
+of partial JSON. The truncation message says there are two causes with opposite remedies — a model
+repeating itself, or a genuinely long response — and leaves the reader to work out which. **Here it
+is measurably the first, and the numbers say so without another run:**
+
+| | tokens |
+|---|---:|
+| a response filling *every* schema limit (25 events, 15 action items, 20 participants, each with a quote) | **5,450** |
+| `llm.num_predict` in force | **8,192** |
+
+The cap is **1.5x the largest response the schema can legitimately contain**. A run that reaches it
+has produced more than the schema permits — which is only possible in one way.
+
+**Constrained decoding was on and did not prevent it.** `llm.enable_thinking` is `False`, so
+xgrammar was active (this is *not* [bug 49](llm.md) again). The grammar enforces `maxItems` —
+`MAX_EVENTS`, `MAX_ACTION_ITEMS`, `MAX_PARTICIPANTS` — and **there is not one `maxLength` in the
+entire schema**. So the structure is bounded and every string inside it is not: a model repeating
+itself inside a single `quote` or `description` stays grammar-valid for as long as it is allowed to
+generate. The only thing that stops it is `num_predict`, which is a budget, not a rule.
+
+That is the gap worth naming. Constrained decoding is trusted here to make a class of failure
+impossible rather than merely detectable — that is the whole argument of
+[`docs/backends.md`](../backends.md) — and it does, for structure. For content it never had
+anything to enforce.
+
+**The fix is `maxLength` on the string fields**, chosen from what a real record needs rather than
+from what feels safe: a `quote` is a verbatim span, a `description` is a sentence or two, a `gist`
+is one or two sentences. The grammar then *cannot* run away, and truncation stops being a thing to
+diagnose after paying 500 seconds for it.
+
+**It changes `EXTRACTION_JSON_SCHEMA`, and therefore `prompt_id`**, so it marks every stored
+analysis stale — which puts it in the batch described in [`docs/DECISIONS.md`](../DECISIONS.md)
+rather than on its own. Note the interaction with `--only-kind`: the two units that failed have no
+stored analysis at all, so a kind-restricted re-run will not reach them. They need
+`--redo-changed-prompt` or a targeted `--dir`.
+
+**Not the fix:** lowering `num_predict`. It caps the waste and loses the same two units slightly
+sooner. Nor is raising it — 8,192 is already 1.5x what the schema can hold.
 
 ---
 

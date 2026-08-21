@@ -319,6 +319,23 @@ page because it made decisions of its own.
     every time someone agrees by repeating a phrase. Repeated messages are reported, never removed —
     the rule [26](26-dedupe-exported-duplicates.md) already set.
 
+34. [A PDF comment needs the text it was written about](34-pdf-comment-anchoring.md) —
+    [16](16-pdf-comment-annotations-not-extracted.md) recovered the comment text and deferred
+    placement, correctly. But a page number is not enough: a comment saying "das ist so nicht
+    vereinbart" is meaningless without the sentence it points at. Naming the *marked* text is a much
+    smaller problem than inline placement — text-markup annotations carry `QuadPoints`, `pdfplumber`
+    already gives per-word boxes, and the anchor is their intersection. Records what it cannot do:
+    a sticky note has a point and no span, and an annotation over a scanned page has no words to
+    intersect with.
+35. [Remote models, when the user asks for one](35-remote-models-on-explicit-request.md) — the owner
+    amends the local-only hard rule. Most of the machinery is already there and not by accident:
+    `allow_remote_providers` exists and fails closed, and schema 6 already records where each
+    analysis was computed, which [25](25-provider-capabilities-and-inference-provenance.md) built
+    for exactly this moment. The design is five refusals — never a default, **never a fallback**,
+    loud and naming the host, scoped in practice, and a test suite that stays hermetic
+    unconditionally. Also records the cost nobody expects: `--redo-changed-model` compares a model
+    *name*, and a hosted model's name outlives its weights.
+
 ## Suggested sequencing
 
 A recommendation, with the reasoning, not a decided plan.
