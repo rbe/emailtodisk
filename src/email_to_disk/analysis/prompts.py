@@ -160,7 +160,33 @@ def extraction_schema_id() -> str:
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()[:12]
 
 
-def prompt_id(text: str) -> str:
+#: Templates that shape the question beyond the system prompt. The extraction
+#: template is the one that carries the *body*, the BEGIN/END markers rule 1
+#: restricts extraction to, and any instruction attached to them - so editing it
+#: changes what is asked as surely as editing a rule does.
+_QUESTION_TEMPLATES = ("structured_extraction",)
+
+
+def template_id(prompt_dir: str | None = None) -> str:
+    """A digest of the templates that shape the question, before substitution.
+
+    Feature 7 specified a fingerprint over "the template *before* substitution,
+    the variable names, and the JSON schema". The schema half was missed and
+    became [bug 46](../../../docs/bugs/analysis.md); the template half was
+    missed too and became [bug 55](../../../docs/bugs/analysis.md), found when
+    moving a chat's carried context outside the extraction markers changed what
+    the model is asked and the benchmark reported "nothing in the stamp
+    differs".
+
+    Before substitution on purpose: the resolved prompt differs per message and
+    so answers nothing, and hashing the file's bytes would make a whitespace
+    edit invalidate an archive.
+    """
+    parts = [load_template(name, prompt_dir)[0].strip() for name in _QUESTION_TEMPLATES]
+    return hashlib.sha256("\n\x00\n".join(parts).encode("utf-8")).hexdigest()[:12]
+
+
+def prompt_id(text: str, prompt_dir: str | None = None) -> str:
     """A short, stable digest of the whole question a message is asked.
 
     Stored in ``analysis.json`` so a run can tell which messages were analysed
@@ -176,10 +202,17 @@ def prompt_id(text: str) -> str:
 
     Folding the schema in here rather than asking each caller to combine the
     two is deliberate: the bug was a forgotten ingredient, and an ingredient
-    that must be remembered at three call sites will be forgotten again.
+    that must be remembered at three call sites will be forgotten again. It was
+    forgotten again anyway, one file over - see ``template_id`` - so the
+    extraction template is folded in here too rather than at any call site.
+
+    Deliberately over-broad: a strategy that does not use the extraction
+    template still has its analyses marked stale when that template changes.
+    Over-broad costs a re-run; under-broad tells the archive a stale analysis is
+    current, and this codebase has already paid for that twice.
     """
     return hashlib.sha256(
-        f"{extraction_schema_id()}\n{text}".encode("utf-8")
+        f"{extraction_schema_id()}\n{template_id(prompt_dir)}\n{text}".encode("utf-8")
     ).hexdigest()[:12]
 
 

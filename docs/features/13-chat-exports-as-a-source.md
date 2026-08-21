@@ -97,7 +97,7 @@ sent.
 Telegram is parsed with the standard library's `HTMLParser`, not `lxml` or BeautifulSoup, for the
 reason [bug 18](../bugs/export.md) records about `html_text.py`.
 
-## Open: overlap can duplicate a record
+## Closed: overlap can duplicate a record
 
 This page proposed overlap to rescue the backward reference — "wie besprochen", answering a
 question asked yesterday — and that is what shipped: the previous burst's tail is carried into the
@@ -114,3 +114,35 @@ The fix is to put the context **outside** those markers, which means changing
 wants its own benchmark run. It was deliberately not done on the way past, mid-run on the owner's
 archive. Until it is, `--overlap 0` turns the behaviour off and trades the backward reference for
 certainty.
+
+### Fixed: the context is now outside the extraction boundary
+
+`context_block.py` gives the convention a home — two exact marker strings and a `split_context`
+that lifts a leading marked block out of a document. It lives there rather than in `chat/` because
+it is a property of a **document**, not of chat: any acquisition stage can hand the model background
+it must not extract from, and the analyzer honours it without knowing where it came from.
+
+The block **stays in the file**. Only its position in the prompt changes. Removing it would break
+the quote check for anything that legitimately cites it and throw away readable history for a human
+opening the folder; what had to change is which text the model is told it may extract from.
+
+Two things the fix had to get right beyond the obvious:
+
+- **Split before chunking.** `split_text` would otherwise cut the block in two, and a later chunk
+  would arrive holding the tail of the context with no marker on it — unextractable text promoted to
+  extractable by a chunk boundary. `chunk_prompts` splits first and hands the context to *every*
+  chunk, because dropping it for later chunks reintroduces the unreadable backward reference the
+  overlap exists to resolve.
+- **An unclosed marker is left entirely alone.** Treating everything after an unmatched marker as
+  unextractable would silently drop real records, which is worse than the duplicate it prevents.
+
+**Measured: no collateral damage.** The eight-fixture corpus produced byte-identical results —
+21 events, the same distribution, no failing fixtures. The chat side is not measurable here (the
+corpus has no chat fixture), so what this run establishes is the thing worth establishing: a prompt
+change aimed at chat cost mail nothing.
+
+**And it found [bug 55](../bugs/analysis.md).** The benchmark reported "nothing in the stamp
+differs" for a change that plainly differed — because `prompt_id` covered the system prompt and the
+JSON schema and not the template between them. So this change would have marked no analysis stale.
+Fixed centrally, and the reason it is worth recording here: the instrument said "no change" about a
+change, which is the only way a missing ingredient in a fingerprint can ever be noticed.

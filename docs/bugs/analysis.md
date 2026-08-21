@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 1 · Fixed: 13 · Partially fixed: 1 · Closed: 2 · **Total: 17**
+**In this file:** Open: 1 · Fixed: 14 · Partially fixed: 1 · Closed: 2 · **Total: 18**
 
 ---
 
@@ -86,6 +86,46 @@ realistic full response rather than these ceilings.
 A test enforces the rule by walking the schema: every string property without an `enum` must carry a
 `maxLength`. The gap it immediately found was the participant `quote`, which is a flat string on the
 participant object rather than a nested `SourceRef` and so was missed by hand.
+
+---
+
+## Fixed
+
+### High
+
+#### 55. The prompt fingerprint covered the system prompt and the schema, and not the template between them
+
+**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/analysis/prompts.py` — found while measuring [feature 13](../features/13-chat-exports-as-a-source.md)'s overlap fix
+
+Moving a chat's carried-over context *outside* the BEGIN/END markers that rule 1 restricts
+extraction to is a change in what the model may extract from. The benchmark measured it and
+reported:
+
+> *Nothing in the stamp differs: same prompt, same schema, same settings.*
+
+It was right, and that was the bug. `prompt_id` digests `extraction_schema_id()` plus **the system
+prompt** — and `structured_extraction.md`, the template carrying the body, the markers and any
+instruction attached to them, was in neither half. So the change asked the model something
+materially different while every stored analysis kept looking current, and
+`--redo-changed-prompt` had nothing to offer.
+
+**This is [bug 46](#) one file over**, and the docstring that fixed 46 predicted it in the general
+case: *"the bug was a forgotten ingredient, and an ingredient that must be remembered at three call
+sites will be forgotten again."* It was forgotten again — not at a call site, but as a second
+ingredient nobody had listed. [Feature 7](../features/07-externalise-prompts-and-templates.md)
+specified the fingerprint as covering "the template *before* substitution, the variable names, and
+the JSON schema"; two of the three were built.
+
+**Fixed** with `template_id()`, folded into `prompt_id` centrally for the same reason the schema is
+— before substitution, so a resolved prompt (which differs per message and answers nothing) and a
+whitespace edit (which would invalidate an archive for nothing) both stay out of it. Deliberately
+over-broad: a strategy that does not use the extraction template still has its analyses marked stale
+when that template changes. Over-broad costs a re-run; under-broad tells the archive a stale
+analysis is current, and this codebase has now paid for that twice.
+
+**Why no run caught it.** Nothing can observe a re-run that fails to happen. Both this and bug 46
+were found by reading a specification against the code — 46 deliberately, 55 by accident, because an
+instrument said "no change" about a change that was staring at it.
 
 ---
 

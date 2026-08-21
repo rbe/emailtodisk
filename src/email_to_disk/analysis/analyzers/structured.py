@@ -39,6 +39,7 @@ import json
 from typing import TYPE_CHECKING
 
 from email_to_disk.analysis.analyzers.base import utc_timestamp
+from email_to_disk.context_block import split_context
 from email_to_disk.analysis.prompts import load_prompt, prompt_id, render_prompt
 from email_to_disk.analysis.schema import (
     EXTRACTION_JSON_SCHEMA,
@@ -104,8 +105,27 @@ def build_extraction_prompt(
     chunk: str,
     part: str = "",
     prompt_dir: str | None = None,
+    context: str = "",
 ) -> str:
-    """Prompt for one chunk of one source file. Body lives in prompts/."""
+    """Prompt for one chunk of one source file. Body lives in prompts/.
+
+    A document may open with a marked reference-only block - a chat burst
+    carries the previous burst's tail so "wie besprochen" is readable. That
+    block is lifted *out* of the BEGIN/END region here rather than left inside
+    it: rule 1 restricts extraction to what sits between those markers, so
+    anything inside them is fair game, and a record taken from carried context
+    appears in two units with nothing to dedupe it across them.
+
+    ``context`` is passed in by ``chunk_prompts``, which splits it off *before*
+    chunking and hands it to every chunk. Doing it there rather than here is not
+    tidiness: `split_text` would otherwise cut the block in two, so a later
+    chunk would arrive holding the tail of the context with no marker on it -
+    unextractable text promoted to extractable by a chunk boundary. The chunk is
+    still split here as well, so a caller handing over a whole document gets the
+    same treatment without having to know the convention.
+    """
+    found, body = split_context(chunk)
+    context = context or found
     return render_prompt(
         "structured_extraction",
         prompt_dir,
@@ -113,7 +133,22 @@ def build_extraction_prompt(
         timestamp=ctx.sent_at or ctx.date_str,
         filename=filename,
         part=part,
-        chunk=chunk,
+        chunk=body,
+        context=_context_section(context),
+    )
+
+
+def _context_section(context: str) -> str:
+    """Background, stated as background. Empty when the document carries none."""
+    if not context.strip():
+        return ""
+    return (
+        "\n--- EARLIER CONTEXT (background only) ---\n"
+        f"{context}\n"
+        "--- END EARLIER CONTEXT ---\n"
+        "The block above is for resolving references such as 'wie besprochen'. "
+        "Extract NOTHING from it: no events, no action items, no participants, "
+        "no quotes. It has already been recorded elsewhere.\n"
     )
 
 
@@ -138,6 +173,8 @@ def chunk_prompts(
 
     built: list[tuple[str, list[str]]] = []
     for filename, text in ctx.source_documents().items():
+        # Before chunking, so the block cannot be cut in half by a boundary.
+        context, text = split_context(text)
         chunks = split_text(text, budget_tokens, overlap_tokens=overlap)
         if not chunks:
             continue
@@ -151,6 +188,7 @@ def chunk_prompts(
                         chunk,
                         part=f" (part {i} of {len(chunks)})" if len(chunks) > 1 else "",
                         prompt_dir=settings.analysis.prompt_dir or None,
+                        context=context,
                     )
                     for i, chunk in enumerate(chunks, 1)
                 ],
@@ -496,7 +534,7 @@ class StructuredAnalyzer:
             # Which prompt produced this. Lets a later run tell the messages
             # analysed under the current prompt from the ones that are stale,
             # instead of re-running all 434 because one rule changed.
-            prompt_hash=prompt_id(system_prompt),
+            prompt_hash=prompt_id(system_prompt, settings.analysis.prompt_dir or None),
             # Where this ran, as the gate judged it when the provider was
             # built. Read off the provider rather than off settings, so a
             # config edited between the run and the question cannot change the

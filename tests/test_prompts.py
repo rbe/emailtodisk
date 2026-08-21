@@ -572,3 +572,50 @@ def test_the_language_rule_is_the_last_critical_rule_and_that_was_measured():
 
     assert block.index("ZERO INFERENCE") < block.index("LANGUAGE:")
     assert block.rstrip().endswith('a short code such as "de".')
+
+
+# ---------------------------------------------------------------------------
+# Bug 55: the fingerprint must cover the template, not only the system prompt
+# ---------------------------------------------------------------------------
+
+
+def test_editing_the_extraction_template_changes_the_prompt_id(tmp_path, monkeypatch):
+    """Bug 46 one file over.
+
+    `prompt_id` folded in the JSON schema after bug 46 and still hashed only the
+    *system* prompt beside it, so moving a chat's carried context outside the
+    BEGIN/END markers - a change to what the model may extract from - left every
+    stored analysis looking current. Found because the benchmark reported
+    "nothing in the stamp differs" for a change that plainly differed.
+    """
+    from email_to_disk.analysis import prompts
+
+    before = prompts.prompt_id("a system prompt")
+
+    override = tmp_path / "prompts"
+    override.mkdir()
+    source = Path(prompts.prompt_path("structured_extraction", None))
+    (override / "structured_extraction.md").write_text(
+        source.read_text(encoding="utf-8") + "\nOne more instruction.\n", encoding="utf-8"
+    )
+    prompts.reload()
+
+    after = prompts.prompt_id("a system prompt", str(override))
+
+    assert before != after
+
+
+def test_whitespace_alone_does_not_invalidate_an_archive(tmp_path):
+    """The reason the fingerprint covers the template and not the file's bytes:
+    a trailing newline must not mark 1,384 analyses stale."""
+    from email_to_disk.analysis import prompts
+
+    override = tmp_path / "prompts"
+    override.mkdir()
+    source = Path(prompts.prompt_path("structured_extraction", None))
+    (override / "structured_extraction.md").write_text(
+        source.read_text(encoding="utf-8") + "\n\n\n", encoding="utf-8"
+    )
+    prompts.reload()
+
+    assert prompts.template_id(str(override)) == prompts.template_id(None)

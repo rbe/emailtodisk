@@ -36,6 +36,7 @@ from email_to_disk.chat.messages import ChatMessage, Conversation
 from email_to_disk.chat.segmentation import Segment, adaptive_threshold, segment
 from email_to_disk.identity import digest_text, identity_for_documents
 from email_to_disk import timestamps
+from email_to_disk.context_block import CONTEXT_BEGIN, CONTEXT_END
 from email_to_disk.storage import (
     BODY_FILENAME,
     UNIT_METADATA_FILENAME,
@@ -146,12 +147,12 @@ def render_segment(conversation: str, part: Segment, index: int, total: int) -> 
 
     Context from the previous segment is included and **marked**, because the
     reference it exists to resolve - "wie besprochen" - is unreadable without
-    it. The marking is currently advisory: the extraction prompt wraps a whole
-    document in its BEGIN/END markers, so a model can still take a record from
-    the context block and produce a row that also appears in the previous unit.
-    Excluding it properly means putting the context outside those markers, which
-    is a prompt change and wants its own measurement - recorded on the feature
-    page rather than done on the way past.
+    it. The marking is no longer advisory: ``context_block.split_context``
+    lifts the marked block out of the extraction region when the prompt is
+    built, so the model is given it as background and told it may not extract
+    from it. The block stays in the file either way - removing it would break
+    the quote check for anything that legitimately cites it, and throw away
+    readable history for a human opening the folder.
     """
     head = [
         f"# {conversation}",
@@ -161,9 +162,9 @@ def render_segment(conversation: str, part: Segment, index: int, total: int) -> 
     ]
     if part.context:
         head += [
-            "--- earlier context, for reference only ---",
+            CONTEXT_BEGIN,
             *(_line(m) for m in part.context),
-            "--- this segment begins here ---",
+            CONTEXT_END,
         ]
     return "\n".join([*head, *(_line(m) for m in part.messages), ""])
 

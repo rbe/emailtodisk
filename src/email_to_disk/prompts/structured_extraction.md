@@ -6,7 +6,7 @@ Source file: ${filename}${part}
 
 Quotes must be copied verbatim from the text below, and 'file' must be exactly
 "${filename}".
-
+${context}
 --- BEGIN ${filename} ---
 ${chunk}
 --- END ${filename} ---
