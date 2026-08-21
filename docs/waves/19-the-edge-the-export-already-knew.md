@@ -113,6 +113,22 @@ The honest summary of the wave is therefore: **the feature is right, both bugs i
 and tested, and what it yields on this archive is still unmeasured.** The next refresh is free and
 will say.
 
+## What it said
+
+3 chat edges in the graph, 0 dangling, and **5 obligations moved from "nothing after" to answered by
+a stated edge** — 163 → 168, with the tier-2 guess count unchanged at 386, so the five came out of
+the unanswered pile rather than out of the guesses. Five in 1,673.
+
+That is the number this wave was worth. It is small enough that nobody would have built the feature
+for it, and it is the only kind of answer a conversation can produce without inference — which is
+the argument that was made for it before any of it was measured, and it survived being measured. The
+prediction that was wrong was the *size*, twice, in both directions: "chat is two thirds of the
+corpus, so this is where the obligations are" was too generous, and "3 edges, therefore nothing" was
+too harsh, because one edge can answer more than one obligation.
+
+The repeated-line count moved 19 → 274 in the same run. Not a finding: the counters used to run only
+for bursts that were written, so they described the run rather than the export. 274 in 6,873 is 4%.
+
 ## What this wave deliberately did not do
 
 It did not re-import the owner's archive, and it did not spend a single model call. Both are the

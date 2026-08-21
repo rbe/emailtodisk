@@ -178,3 +178,26 @@ Three of the 40 were mail units, re-analysed because their own sidecars had move
 chat. One of them verified 13 of 30 records — a 57% drop rate, the worst in the run. That is worth
 its own look and is **not** bug 54: the longest quote in that unit is 665 characters against a 2,000
 cap, so nothing was clipped by the new bound.
+
+### The measured result, after both bugs were fixed
+
+The second refresh wrote metadata for 656 bursts and no bodies, so it cost nothing, and all 692
+bursts of the Telegram conversation now carry a unit id. The index, verified against the database
+rather than read off the report:
+
+| | before | after |
+|---|---|---|
+| reply edges in the graph | 146 (all mail) | **149** — 3 of them chat |
+| chat edges dangling | 3 | **0** |
+| obligations answered by a stated edge | 163 | **168** |
+| obligations with nothing after them | 1,124 | **1,119** |
+| answers by guess (tier 2) | 386 | 386 — unchanged |
+
+**Three edges answered five obligations, and the five came out of "nothing after" rather than out of
+the guesses.** That is the whole of what this feature yields on this archive: five obligations in
+1,673 that are now closed by something the export stated, where before they were closed by nothing
+at all. It is small, and it is the only kind of answer chat could ever have without inference.
+
+**The repeated-line count moved 19 → 274** in the same run, and that is a fix rather than a finding:
+the counters used to run only for bursts that were written, so they described the *run*. They now run
+before the write decision and describe the *export* — 274 repeated lines in 6,873 messages, 4%.

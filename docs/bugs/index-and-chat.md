@@ -49,6 +49,11 @@ over an already-current archive from rewriting 962 identical files and calling i
 metadata-only path keeps the stored `documents` list rather than regenerating it from a segment that
 copied no media — which would have dropped every attachment the first import brought in.
 
+**Confirmed fixed against the owner's archive.** The second refresh: 0 bodies rewritten, 656
+metadata-only, and all 692 bursts of the conversation now carry a unit id. `threads` went from 3
+dangling chat rows and 0 chat edges to 3 chat `in-reply-to` edges and 0 dangling — and 5 obligations
+moved from "nothing after" to answered by a stated edge.
+
 **What it cost to find.** The run that exposed it was read as a *result*: 3 cross-segment edges,
 therefore 3 graph edges, therefore a tiny but real gain. The graph had none. Entry 56 below is why
 that was not visible.
@@ -81,6 +86,9 @@ a number that is structurally incapable of changing.
 report now reads `reply edges 146 (of 1384 unit(s))` with the dangling count on its own line, so a
 stated reply whose parent this archive does not hold is neither counted as an edge nor silently
 folded into the roots.
+
+**Confirmed fixed against the owner's archive:** `reply edges 149 (of 1384 unit(s))` with
+`dangling 33` on its own line — numbers that moved when edges were added, which is the entire point.
 
 **The pattern.** [Wave 18](../waves/18-the-batch-and-the-judge.md) is a wave-long argument about
 instruments that measure something other than what they appear to. This is one more, and the
