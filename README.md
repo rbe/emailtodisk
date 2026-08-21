@@ -143,6 +143,14 @@ replied to. Real mail is not a clean tree, so a reply whose parent was never
 exported is marked *dangling* rather than promoted to a thread root, and every
 edge records which header it came from.
 
+A **Telegram** chat segment is an ordinary node in that same graph. The export
+states which message a reply answers, so `import-chat` records it as a fact and
+`threads` joins it exactly as it joins a mail header — no inference, and no
+change to the module. **WhatsApp** `_chat.txt` flattens a quoted reply into an
+ordinary line, so there is nothing to read and nothing is reconstructed. An
+archive imported before this has no such edges; `import-chat --refresh` rewrites
+the affected bursts in place instead of making second copies of them.
+
 ```bash
 uv run email-pipeline threads              # add --json for the machine-readable form
 uv run email-pipeline threads --absence    # also join the graph to analysis.json
@@ -211,7 +219,7 @@ afternoon's messages simultaneous.
 
 **Which records answered which.** `index` links every obligation — a request,
 commitment, deadline or payment — to what came after it, in two tiers that cost
-nothing: a reply edge from the threading headers, and, only for what that leaves
+nothing: a reply edge from the threading headers or a chat export, and, only for what that leaves
 undecided, a structural heuristic (a shared resolved person, complementary
 kinds, a bounded window). The second tier *generates candidates and does not
 decide them*, so its edges are reported as guesses.

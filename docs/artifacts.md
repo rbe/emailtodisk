@@ -31,7 +31,7 @@ It is proposed for retirement rather than repair.
 | *the attachments* | acquisition | as received, or as copied in by `import` | no |
 | `<name>.<ext>.md` | conversion | a **sidecar**: text extracted from one attachment. Model input, not output | yes — rebuild with `convert --force` |
 | `<name>_<Language>.md` | translation | a translation of a sidecar or summary. Never an input | yes |
-| `unit_metadata.json` | acquisition | what this unit *is*: kind, subject, date, identity, the account or source path it came from, threading headers, and the documents acquisition brought in | no — records facts only acquisition knew |
+| `unit_metadata.json` | acquisition | what this unit *is*: kind, subject, date, identity, the account or source path it came from, threading headers, and the documents acquisition brought in. For a chat segment the threading fields are the export's own reply edges ([feature 33](features/33-chat-replies-and-repeated-messages.md)): `message_id`/`in_reply_to` namespaced `chat:`, plus `reply_edges` keeping the message-level evidence | no — records facts only acquisition knew |
 | `export_metadata.json` | acquisition | the former name of the above. **Read, never written** | — |
 | `.sidecars.json` | conversion | which `.md` files this folder's conversions wrote, from what, with which extractor, and whether OCR was used | yes, but see [bug 53](bugs/extraction.md) |
 | `analysis.json` | analysis | the typed records: events, participants, action items, verification, and the model/prompt/provider stamps | yes — rebuild costs local inference |

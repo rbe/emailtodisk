@@ -30,6 +30,17 @@ class ChatMessage:
     #: to paths here - whether the file was included in the export at all is the
     #: importer's question, not the parser's.
     attachments: tuple[str, ...] = ()
+    #: The export's own identifier for this message, verbatim. Telegram states
+    #: one; WhatsApp's `_chat.txt` has none, and one is never invented - the
+    #: same rule `threads.py` applies to a missing `Message-ID`, and for the
+    #: same reason: a synthesised id would create a second, incompatible notion
+    #: of "the same message".
+    message_id: str = ""
+    #: The `message_id` this message was a reply to, when the export says so.
+    #: A *stated* fact, never inferred: see
+    #: [feature 33](../../../docs/features/33-chat-replies-and-repeated-messages.md)
+    #: for why the identical-looking WhatsApp case is deliberately left empty.
+    reply_to: str = ""
 
     @property
     def is_system_note(self) -> bool:
@@ -56,3 +67,14 @@ class Conversation:
             if message.sender and message.sender not in seen:
                 seen.append(message.sender)
         return tuple(seen)
+
+    @property
+    def states_replies(self) -> bool:
+        """Does this export record reply structure at all?
+
+        The honest split of feature 33: Telegram says which message a reply
+        answers, WhatsApp flattens the quote into ordinary text with nothing
+        marking it. A caller reporting on reply coverage needs to tell "no
+        replies in this conversation" from "this format cannot express one".
+        """
+        return any(m.reply_to for m in self.messages)

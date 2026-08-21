@@ -110,6 +110,17 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     known verdict finally separates "the machinery cannot see answers" from "there are few here",
     catching a bug in a fix made an hour earlier on the way.
 
+20. [`19-the-edge-the-export-already-knew.md`](19-the-edge-the-export-already-knew.md) — one feature,
+    and the first response to wave 18's finding that the *candidates* rather than the judge were the
+    problem. The response is not a better heuristic: it is reading a fact that was already on disk.
+    Telegram states which message a reply answers; the importer had been dropping it, so two thirds
+    of the corpus had no reply edge and every obligation raised in a conversation could only be
+    closed by a guess. The theme is what a stated fact lets you refuse — WhatsApp's flattened quotes
+    are left unreconstructed, no boundary moves, and no id is invented. `threads.py` did not change
+    at all. Also records a cost it could not avoid, and an older one it found on the way: the body
+    *is* the unit identity, and `segments_total` lives in the body, so every append to a conversation
+    has always re-imported the whole thing.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves

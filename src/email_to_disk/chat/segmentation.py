@@ -55,6 +55,13 @@ MAX_SEGMENT_CHARS = 12_000
 #: slow trickle never accumulates into a single unit spanning three weeks.
 MAX_SEGMENT_SPAN = timedelta(days=3)
 
+#: At most this many messages are pulled in because a reply points at them.
+#: Context is background the model is told it may not extract from, so every
+#: line of it costs budget and returns nothing directly; a burst answering
+#: twenty old messages is better served by the nearest few than by a digest of
+#: the whole conversation. The nearest are kept, being the likeliest referents.
+MAX_REPLY_CONTEXT = 6
+
 
 @dataclass(frozen=True)
 class Segment:
@@ -68,6 +75,16 @@ class Segment:
 
     messages: tuple[ChatMessage, ...]
     context: tuple[ChatMessage, ...] = ()
+
+    @property
+    def message_ids(self) -> frozenset[str]:
+        """Ids of the messages this segment *owns* - context excluded.
+
+        Context is quotable but not owned: the message belongs to the burst it
+        was sent in, and an edge must land on one segment rather than on every
+        segment that happens to show the line.
+        """
+        return frozenset(m.message_id for m in self.messages if m.message_id)
 
     @property
     def started_at(self) -> datetime:
@@ -84,6 +101,38 @@ class Segment:
             if message.sender and message.sender not in seen:
                 seen.append(message.sender)
         return tuple(seen)
+
+
+def _widen_context(
+    segments: list[Segment], by_id: dict[str, ChatMessage]
+) -> list[Segment]:
+    """Show a burst the messages its replies answer, when they fall outside it.
+
+    Feature 33's stated consequence, and the reason it is *not* a reason to
+    re-segment: a reply edge crossing a boundary is exactly the backward
+    reference overlap already exists to rescue, and it is better evidence than
+    the gap because the export states it rather than the clock implying it.
+    Widening the window leaves every boundary - and so every unit identity -
+    where the silence put it.
+    """
+    if not by_id:
+        return segments
+
+    widened: list[Segment] = []
+    for part in segments:
+        present = {id(m) for m in part.messages} | {id(m) for m in part.context}
+        pulled: dict[int, ChatMessage] = {}
+        for message in part.messages:
+            target = by_id.get(message.reply_to) if message.reply_to else None
+            if target is not None and id(target) not in present:
+                pulled[id(target)] = target
+        if not pulled:
+            widened.append(part)
+            continue
+        extra = sorted(pulled.values(), key=lambda m: m.sent_at)[-MAX_REPLY_CONTEXT:]
+        context = sorted([*part.context, *extra], key=lambda m: m.sent_at)
+        widened.append(Segment(messages=part.messages, context=tuple(context)))
+    return widened
 
 
 def gaps_between(messages: list[ChatMessage]) -> list[timedelta]:
@@ -151,4 +200,4 @@ def segment(
         size += len(message.text)
 
     close()
-    return segments
+    return _widen_context(segments, {m.message_id: m for m in messages if m.message_id})

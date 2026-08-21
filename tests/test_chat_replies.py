@@ -1,0 +1,490 @@
+"""Chat has a reply structure, and one of the two formats records it (feature 33).
+
+The whole point of this file is the split the feature page insists on. Telegram
+**states** which message a reply answers, so the edge is read and carried
+through as a fact. WhatsApp's `_chat.txt` flattens the quote into ordinary text,
+so there is nothing to read - and the shape that tempts you to reconstruct one
+(a line repeated verbatim) is exactly the shape a genuine agreement takes, which
+is why nothing here guesses.
+
+The consequence tested at the bottom is the one that matters: with the edge
+captured, a chat segment enters the *same* reply graph mail has had since
+feature 18, and `threads.py` needs no idea that a chat exists.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+import json
+
+import pytest
+
+from email_to_disk.chat.importer import (
+    count_repeats,
+    owners_by_message_id,
+    read_conversation,
+    render_segment,
+    run_chat_import,
+    unit_message_id,
+    unit_parents,
+)
+from email_to_disk.chat.messages import ChatMessage
+from email_to_disk.chat.segmentation import MAX_REPLY_CONTEXT, Segment, segment
+from email_to_disk.chat.telegram import parse_html
+from email_to_disk.context_block import CONTEXT_BEGIN, CONTEXT_END
+from email_to_disk.storage import BODY_FILENAME, UNIT_METADATA_FILENAME, ArchiveStorage
+from email_to_disk.threads import build_thread_graph, load_thread_messages
+
+START = datetime(2024, 3, 12, 9, 0)
+
+
+def page(*bodies: str) -> str:
+    return "<html><body>" + "".join(bodies) + "</body></html>"
+
+
+def message(
+    stamp: str,
+    sender: str | None,
+    text: str,
+    *,
+    ident: str = "",
+    reply_to: str = "",
+    media: str = "",
+) -> str:
+    name = f'<div class="from_name">{sender}</div>' if sender else ""
+    reply = (
+        f'<div class="reply_to details">In reply to '
+        f'<a href="#go_to_{reply_to}" onclick="return GoToMessage(1)">this message</a></div>'
+        if reply_to
+        else ""
+    )
+    link = f'<a class="photo_wrap" href="{media}">Photo</a>' if media else ""
+    ident_attr = f' id="{ident}"' if ident else ""
+    return (
+        f'<div class="message default clearfix"{ident_attr}><div class="body">'
+        f'<div class="pull_right date details" title="{stamp} UTC+01:00">x</div>'
+        f'{name}{reply}<div class="text">{text}</div>{link}'
+        f"</div></div>"
+    )
+
+
+def chat(minute: int, sender: str, text: str, *, ident: str = "", reply_to: str = "") -> ChatMessage:
+    return ChatMessage(
+        sent_at=START + timedelta(minutes=minute),
+        sender=sender,
+        text=text,
+        message_id=ident,
+        reply_to=reply_to,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Reading the edge
+# ---------------------------------------------------------------------------
+
+
+class TestTelegramStatesTheEdge:
+    def test_a_message_keeps_its_own_id(self):
+        [m] = parse_html(page(message("12.03.2024 14:32:11", "Anna", "hallo", ident="message42")))
+
+        assert m.message_id == "message42"
+
+    def test_a_reply_names_the_message_it_answers(self):
+        first, second = parse_html(
+            page(
+                message("12.03.2024 14:32:11", "Anna", "Hab ich nicht bestellt", ident="message42"),
+                message(
+                    "12.03.2024 14:33:02", "Ralf", "Ich auch nicht", ident="message43", reply_to="message42"
+                ),
+            )
+        )
+
+        assert first.reply_to == ""
+        assert second.reply_to == first.message_id == "message42"
+
+    def test_the_two_spellings_normalise_to_one_token(self):
+        """`id="message42"` and `href="#go_to_message42"` must compare equal;
+        comparing equal is the only job this data has."""
+        _, second = parse_html(
+            page(
+                message("12.03.2024 14:32:11", "Anna", "eins", ident="message42"),
+                message("12.03.2024 14:33:02", "Ralf", "zwei", ident="message43", reply_to="message42"),
+            )
+        )
+
+        assert second.reply_to == "message42"
+
+    def test_the_reply_link_is_not_read_as_an_attachment(self):
+        [m] = parse_html(
+            page(
+                message(
+                    "12.03.2024 14:32:11", "Anna", "hallo", ident="message43", reply_to="message42"
+                )
+            )
+        )
+
+        assert m.attachments == ()
+
+    def test_media_beside_a_reply_is_still_an_attachment(self):
+        [m] = parse_html(
+            page(
+                message(
+                    "12.03.2024 14:32:11",
+                    "Anna",
+                    "hallo",
+                    ident="message43",
+                    reply_to="message42",
+                    media="photos/one.jpg",
+                )
+            )
+        )
+
+        assert m.attachments == ("photos/one.jpg",)
+
+    def test_the_reply_label_does_not_leak_into_the_text(self):
+        [m] = parse_html(
+            page(message("12.03.2024 14:32:11", "Anna", "Ich auch nicht", ident="m2", reply_to="m1"))
+        )
+
+        assert m.text == "Ich auch nicht"
+
+    def test_a_message_replying_to_itself_is_a_malformed_export_not_an_edge(self):
+        [m] = parse_html(
+            page(message("12.03.2024 14:32:11", "Anna", "hallo", ident="message42", reply_to="message42"))
+        )
+
+        assert m.reply_to == ""
+
+    def test_an_export_without_ids_still_parses(self):
+        [m] = parse_html(page(message("12.03.2024 14:32:11", "Anna", "hallo")))
+
+        assert m.message_id == "" and m.reply_to == ""
+
+
+class TestWhatsAppStatesNothing:
+    def test_a_repeated_line_is_not_turned_into_a_reply(self, tmp_path):
+        """The observed block that raised feature 33. Three identical lines and
+        a "me neither": readable only against the quote, and the export does not
+        have the quote. Inventing the edge would be right here and wrong every
+        time someone genuinely agrees by repeating a phrase."""
+        directory = tmp_path / "wa"
+        directory.mkdir()
+        (directory / "_chat.txt").write_text(
+            "\n".join(
+                [
+                    "[21.11.2018, 16:14:00] R: Hab ich nicht bestellt",
+                    "[21.11.2018, 16:17:00] N: Hab ich nicht bestellt",
+                    "[21.11.2018, 16:17:30] N: Hab ich nicht bestellt",
+                    "[21.11.2018, 16:18:00] N: Ich auch nicht",
+                ]
+            ),
+            encoding="utf-8",
+        )
+
+        conversation = read_conversation(directory)
+
+        assert conversation is not None
+        assert [m.reply_to for m in conversation.messages] == ["", "", "", ""]
+        assert conversation.states_replies is False
+
+    def test_a_telegram_conversation_says_it_states_replies(self):
+        from email_to_disk.chat.messages import Conversation
+
+        conversation = Conversation(
+            name="x", messages=[chat(0, "Anna", "eins", ident="m1"), chat(1, "Ralf", "zwei", ident="m2", reply_to="m1")]
+        )
+
+        assert conversation.states_replies is True
+
+
+# ---------------------------------------------------------------------------
+# The burst widens rather than re-segments
+# ---------------------------------------------------------------------------
+
+
+class TestWideningTheBurst:
+    def test_a_reply_across_a_silence_pulls_its_target_into_context(self):
+        messages = [
+            chat(0, "Anna", "Kannst du die Rechnung schicken?", ident="m1"),
+            chat(1, "Anna", "Danke", ident="m2"),
+            *[chat(600 + i, "Ralf", f"fuellen {i}", ident=f"f{i}") for i in range(4)],
+            chat(640, "Ralf", "Ist raus", ident="m9", reply_to="m1"),
+        ]
+
+        parts = segment(messages, timedelta(hours=2), overlap_messages=0)
+
+        assert len(parts) == 2
+        assert "m1" in {m.message_id for m in parts[1].context}
+
+    def test_the_boundary_itself_does_not_move(self):
+        """A stated edge is a reason to widen the window, never to re-segment:
+        moving a boundary would move every unit identity after it."""
+        messages = [
+            chat(0, "Anna", "eins", ident="m1"),
+            *[chat(600 + i, "Ralf", f"fuellen {i}", ident=f"f{i}") for i in range(4)],
+            chat(640, "Ralf", "Ist raus", ident="m9", reply_to="m1"),
+        ]
+
+        widened = segment(messages, timedelta(hours=2), overlap_messages=0)
+        plain = segment([m for m in messages], timedelta(hours=2), overlap_messages=0)
+
+        assert [len(p.messages) for p in widened] == [len(p.messages) for p in plain]
+        assert widened[1].message_ids == plain[1].message_ids
+
+    def test_a_target_already_in_the_burst_is_not_duplicated(self):
+        messages = [
+            chat(0, "Anna", "eins", ident="m1"),
+            chat(1, "Ralf", "zwei", ident="m2", reply_to="m1"),
+        ]
+
+        [part] = segment(messages, timedelta(hours=2), overlap_messages=0)
+
+        assert part.context == ()
+
+    def test_pulled_context_is_capped(self):
+        older = [chat(i, "Anna", f"alt {i}", ident=f"a{i}") for i in range(MAX_REPLY_CONTEXT + 4)]
+        answers = [
+            chat(600 + i, "Ralf", f"antwort {i}", ident=f"r{i}", reply_to=f"a{i}")
+            for i in range(MAX_REPLY_CONTEXT + 4)
+        ]
+
+        parts = segment([*older, *answers], timedelta(hours=2), overlap_messages=0)
+
+        assert len(parts[-1].context) <= MAX_REPLY_CONTEXT
+
+    def test_a_target_outside_the_export_widens_nothing(self):
+        messages = [chat(0, "Anna", "eins", ident="m1", reply_to="gone")]
+
+        [part] = segment(messages, timedelta(hours=2), overlap_messages=0)
+
+        assert part.context == ()
+
+
+# ---------------------------------------------------------------------------
+# What the document says
+# ---------------------------------------------------------------------------
+
+
+class TestRendering:
+    def test_a_reply_is_marked_with_the_line_it_answers(self):
+        messages = (chat(0, "Anna", "Hab ich nicht bestellt", ident="m1"),
+                    chat(4, "Ralf", "Ich auch nicht", ident="m2", reply_to="m1"))
+        by_id = {m.message_id: m for m in messages}
+
+        body = render_segment("Anna", Segment(messages=messages), 1, 1, by_id)
+
+        assert "(reply to 2024-03-12 09:00 Anna)" in body
+
+    def test_the_message_text_stays_a_literal_substring(self):
+        """`verify_analysis` checks a quote against this text. Marking the reply
+        inside the message would make every quote from a reply unverifiable."""
+        messages = (chat(0, "Anna", "eins", ident="m1"),
+                    chat(4, "Ralf", "Ich auch nicht", ident="m2", reply_to="m1"))
+
+        body = render_segment("Anna", Segment(messages=messages), 1, 1, {m.message_id: m for m in messages})
+
+        assert "Ich auch nicht" in body
+
+    def test_a_target_outside_the_export_is_marked_rather_than_dropped(self):
+        messages = (chat(0, "Ralf", "Ich auch nicht", ident="m2", reply_to="gone"),)
+
+        body = render_segment("Anna", Segment(messages=messages), 1, 1, {})
+
+        assert "reply to a message not in this export" in body
+
+    def test_pulled_context_is_inside_the_marked_block(self):
+        target = chat(0, "Anna", "Kannst du die Rechnung schicken?", ident="m1")
+        answer = chat(600, "Ralf", "Ist raus", ident="m2", reply_to="m1")
+        part = Segment(messages=(answer,), context=(target,))
+
+        body = render_segment("Anna", part, 2, 2, {"m1": target, "m2": answer})
+        block = body.split(CONTEXT_BEGIN)[1].split(CONTEXT_END)[0]
+
+        assert "Rechnung" in block
+
+    def test_a_conversation_without_ids_renders_exactly_as_before(self):
+        """WhatsApp bodies must not move: every one of them would otherwise be
+        re-imported as a second unit for no gain."""
+        messages = (
+            ChatMessage(sent_at=START, sender="Anna", text="eins"),
+            ChatMessage(sent_at=START + timedelta(minutes=1), sender="Ralf", text="zwei"),
+        )
+
+        body = render_segment("Anna", Segment(messages=messages), 1, 1, {})
+
+        assert body.splitlines()[3] == "[2024-03-12 09:00] Anna: eins"
+
+
+# ---------------------------------------------------------------------------
+# Lifting the edge to the unit
+# ---------------------------------------------------------------------------
+
+
+class TestUnitLevelEdges:
+    def test_a_unit_id_is_namespaced_and_anchored_on_a_stated_id(self):
+        part = Segment(messages=(chat(0, "Anna", "eins", ident="m1"), chat(1, "Ralf", "zwei", ident="m2")))
+
+        assert unit_message_id("Anna", part).startswith("chat:")
+        assert unit_message_id("Anna", part).endswith(":m1")
+
+    def test_a_segment_with_no_stated_id_gets_no_unit_id(self):
+        part = Segment(messages=(ChatMessage(sent_at=START, sender="Anna", text="eins"),))
+
+        assert unit_message_id("Anna", part) == ""
+
+    def test_two_conversations_do_not_share_a_unit_id(self):
+        part = Segment(messages=(chat(0, "Anna", "eins", ident="m1"),))
+
+        assert unit_message_id("Anna", part) != unit_message_id("Ralf", part)
+
+    def test_a_reply_inside_one_burst_does_not_make_it_its_own_parent(self):
+        part = Segment(messages=(chat(0, "Anna", "eins", ident="m1"),
+                                 chat(1, "Ralf", "zwei", ident="m2", reply_to="m1")))
+        owners = owners_by_message_id("Anna", [part])
+        unit_id = unit_message_id("Anna", part)
+        edges = [{"from": "m2", "to": "m1", "to_unit": owners["m1"]}]
+
+        assert unit_parents(unit_id, edges) == []
+
+    def test_an_edge_between_bursts_becomes_a_parent(self):
+        first = Segment(messages=(chat(0, "Anna", "eins", ident="m1"),))
+        second = Segment(messages=(chat(600, "Ralf", "zwei", ident="m2", reply_to="m1"),))
+        owners = owners_by_message_id("Anna", [first, second])
+        edges = [{"from": "m2", "to": "m1", "to_unit": owners["m1"]}]
+
+        assert unit_parents(unit_message_id("Anna", second), edges) == [unit_message_id("Anna", first)]
+
+
+class TestRepeatedLines:
+    def test_a_double_send_is_counted(self):
+        part = Segment(messages=(chat(0, "N", "Hab ich nicht bestellt", ident="m1"),
+                                 chat(0, "N", "Hab ich nicht bestellt", ident="m2")))
+
+        assert count_repeats(part) == 1
+
+    def test_the_same_words_from_two_people_is_agreement_not_a_repeat(self):
+        part = Segment(messages=(chat(0, "R", "Hab ich nicht bestellt", ident="m1"),
+                                 chat(3, "N", "Hab ich nicht bestellt", ident="m2")))
+
+        assert count_repeats(part) == 0
+
+    def test_the_same_words_much_later_is_not_a_repeat(self):
+        part = Segment(messages=(chat(0, "N", "ok", ident="m1"), chat(90, "N", "ok", ident="m2")))
+
+        assert count_repeats(part) == 0
+
+
+# ---------------------------------------------------------------------------
+# End to end: the edge reaches the reply graph mail already uses
+# ---------------------------------------------------------------------------
+
+
+def telegram_export(directory, *, reply=True):
+    directory.mkdir(parents=True, exist_ok=True)
+    bodies = [
+        message("12.03.2024 09:00:00", "Anna", "Kannst du die Rechnung schicken?", ident="message1"),
+        message("12.03.2024 09:02:00", "Anna", "Danke", ident="message2"),
+        message(
+            "14.03.2024 11:00:00",
+            "Ralf",
+            "Ist raus",
+            ident="message3",
+            reply_to="message1" if reply else "",
+        ),
+    ]
+    (directory / "messages.html").write_text(page(*bodies), encoding="utf-8")
+    return directory
+
+
+@pytest.fixture
+def settings(tmp_path, settings_for):
+    return settings_for(tmp_path / "box")
+
+
+class TestImport:
+    def test_the_metadata_carries_both_shapes_of_the_edge(self, tmp_path, settings):
+        run_chat_import(settings, telegram_export(tmp_path / "tg"))
+        storage = ArchiveStorage(tmp_path / "box")
+        units = sorted(storage.list_unit_dirs())
+        second = json.loads((units[-1] / UNIT_METADATA_FILENAME).read_text())
+
+        assert second["reply_edges"] == [
+            {"from": "message3", "to": "message1", "to_unit": second["in_reply_to"][0]}
+        ]
+        assert second["message_id"].startswith("chat:")
+
+    def test_the_answer_becomes_a_child_of_the_burst_it_answers(self, tmp_path, settings):
+        """The point of the whole feature: chat joins feature 18's reply graph
+        with no change to `threads.py` at all."""
+        run_chat_import(settings, telegram_export(tmp_path / "tg"))
+        storage = ArchiveStorage(tmp_path / "box")
+
+        graph = build_thread_graph(load_thread_messages(storage))
+        edges = [k for k, link in graph.parents.items() if link.parent_key]
+
+        assert len(edges) == 1
+        assert graph.parents[edges[0]].present is True
+
+    def test_without_a_stated_edge_there_is_no_edge(self, tmp_path, settings):
+        run_chat_import(settings, telegram_export(tmp_path / "tg", reply=False))
+        storage = ArchiveStorage(tmp_path / "box")
+
+        graph = build_thread_graph(load_thread_messages(storage))
+
+        assert [k for k, link in graph.parents.items() if link.parent_key] == []
+
+    def test_the_report_says_what_the_format_could_state(self, tmp_path, settings, capsys):
+        report = run_chat_import(settings, telegram_export(tmp_path / "tg"))
+
+        assert report.reply_edges == 1
+        assert report.reply_edges_across_segments == 1
+        assert "stated reply edge" in capsys.readouterr().out
+
+    def test_a_format_that_cannot_state_replies_says_so(self, tmp_path, settings, capsys):
+        directory = tmp_path / "wa"
+        directory.mkdir()
+        (directory / "_chat.txt").write_text(
+            "[21.11.2018, 16:14:00] R: eins\n[21.11.2018, 16:15:00] N: zwei\n", encoding="utf-8"
+        )
+
+        run_chat_import(settings, directory)
+
+        assert "does not record which message a reply answers" in capsys.readouterr().out
+
+
+class TestRefresh:
+    def test_by_default_a_changed_rendering_makes_a_second_unit(self, tmp_path, settings):
+        """Stated plainly rather than hidden: the body is the identity, so an
+        archive imported before the edge was captured gains duplicates unless
+        --refresh is asked for."""
+        run_chat_import(settings, telegram_export(tmp_path / "tg", reply=False))
+        run_chat_import(settings, telegram_export(tmp_path / "tg", reply=True))
+
+        assert len(ArchiveStorage(tmp_path / "box").list_unit_dirs()) == 3
+
+    def test_refresh_rewrites_the_burst_in_place(self, tmp_path, settings):
+        run_chat_import(settings, telegram_export(tmp_path / "tg", reply=False))
+        before = sorted(ArchiveStorage(tmp_path / "box").list_unit_dirs())
+
+        report = run_chat_import(settings, telegram_export(tmp_path / "tg", reply=True), refresh=True)
+        after = sorted(ArchiveStorage(tmp_path / "box").list_unit_dirs())
+
+        assert before == after
+        assert report.refreshed == 1 and report.imported == 0
+        assert "(reply to" in (after[-1] / BODY_FILENAME).read_text()
+
+    def test_refresh_leaves_an_unchanged_burst_alone(self, tmp_path, settings):
+        run_chat_import(settings, telegram_export(tmp_path / "tg"))
+
+        report = run_chat_import(settings, telegram_export(tmp_path / "tg"), refresh=True)
+
+        assert report.refreshed == 0 and report.already_present == 2
+
+    def test_refresh_does_not_delete_an_analysis(self, tmp_path, settings):
+        run_chat_import(settings, telegram_export(tmp_path / "tg", reply=False))
+        unit = sorted(ArchiveStorage(tmp_path / "box").list_unit_dirs())[-1]
+        (unit / "analysis.json").write_text('{"kept": true}', encoding="utf-8")
+
+        run_chat_import(settings, telegram_export(tmp_path / "tg", reply=True), refresh=True)
+
+        assert json.loads((unit / "analysis.json").read_text()) == {"kept": True}

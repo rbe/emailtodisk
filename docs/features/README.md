@@ -313,13 +313,17 @@ page because it made decisions of its own.
     `xml.etree.ElementTree` covers it with nothing new installed. Argues against waiting for
     MarkItDown to grow the format, because that makes a silent capability depend on an upstream
     release.
-33. [Chat has a reply structure, and one of the two formats records it](33-chat-replies-and-repeated-messages.md)
+33. **[BUILT]** [Chat has a reply structure, and one of the two formats records it](33-chat-replies-and-repeated-messages.md)
     — Telegram exports carry `reply_to`, which is the same class of fact as `In-Reply-To` and joins
     the same graph; WhatsApp's `_chat.txt` flattens a quoted reply into an ordinary line and records
     nothing. So: capture Telegram's edges, and refuse to reconstruct WhatsApp's, because "this line
     repeats an earlier one, therefore it quotes it" is right in the motivating example and wrong
     every time someone agrees by repeating a phrase. Repeated messages are reported, never removed —
-    the rule [26](26-dedupe-exported-duplicates.md) already set.
+    the rule [26](26-dedupe-exported-duplicates.md) already set. Built as stated, and `threads.py`
+    did not change: a chat segment gets a namespaced `chat:<conversation>:<stated id>` unit id and
+    an `in_reply_to`, so it enters feature 18's reply graph as an ordinary node. Records the cost it
+    could not avoid — the body *is* the unit identity, so an archive imported before this gains
+    duplicates unless `import-chat --refresh` is used.
 
 34. [A PDF comment needs the text it was written about](34-pdf-comment-anchoring.md) —
     [16](16-pdf-comment-annotations-not-extracted.md) recovered the comment text and deferred

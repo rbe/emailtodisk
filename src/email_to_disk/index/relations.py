@@ -443,7 +443,8 @@ def derive_relations(conn: sqlite3.Connection, verdicts: dict | None = None) -> 
             # says about the 2,516 candidates it produced. Chat's real answer is
             # a reply edge from the export itself, which Telegram records and
             # [feature 33](../../../docs/features/33-chat-replies-and-repeated-messages.md)
-            # is about; guessing is not a substitute for it.
+            # now captures - so tier 1 above applies to conversations, and this
+            # tier is the guess it was always a substitute for.
             if from_chat and unit_id in chat_units:
                 continue
             for row in _answering(obligation["kind"], events.get(unit_id, [])):

@@ -153,7 +153,7 @@ def _classify_date(date: str | None) -> str:
     "2024-07-15T14:30", so a perfectly readable timestamped date was counted as
     **unparseable** — a quality regression that would really have been an
     instrument failure, and precisely the risk
-    [feature 30](../../docs/features/30-time-of-day-on-records.md) named before
+    [feature 30](../../../docs/features/30-time-of-day-on-records.md) named before
     it was built.
     """
     if not date or not date.strip():
@@ -294,7 +294,7 @@ def _ocr_derived_sources(unit_dir: Path) -> set[str]:
 
     The manifest is asked first, because it is the extractor's own answer
     recorded at the time; the marker scan below is how this was derived before
-    [feature 2](../../docs/features/02-sidecar-provenance-tracking.md) and stays
+    [feature 2](../../../docs/features/02-sidecar-provenance-tracking.md) and stays
     as the fallback for every sidecar written before there was a manifest.
 
     The two cannot contradict each other in a way that matters: a recorded

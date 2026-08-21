@@ -1,0 +1,70 @@
+# The edge the export already knew
+
+One feature, and the reason it was worth doing before anything that costs inference: two thirds of
+this archive is chat, and until now **not one chat unit had a reply edge** — so every obligation
+raised in a conversation could only ever be closed by a guess. Telegram had been stating the answer
+in every export all along, and the importer was dropping it. Part of the development log split
+described in [`docs/waves/README.md`](README.md).
+
+---
+
+## The thread worth carrying out of this one
+
+[Wave 18](18-the-batch-and-the-judge.md) ended by separating "the machinery cannot see answers" from
+"there are few answers here", and concluded the candidates were the problem rather than the judge.
+This wave is the first response to that finding, and it is not a better heuristic — it is **reading
+a fact that was already on disk**.
+
+That framing decided every question in it:
+
+| question | answer, and why |
+|---|---|
+| Reconstruct WhatsApp's flattened quotes? | **No.** "This line repeats an earlier one, therefore it quotes it" is right in the block that raised [feature 33](../features/33-chat-replies-and-repeated-messages.md) and wrong every time someone agrees by repeating a phrase — and the export cannot tell you which happened |
+| Re-segment around a reply edge? | **No — widen.** A boundary that moves moves every unit identity after it. The target message is pulled into the marked context block instead, capped at six |
+| Invent an id for a message that has none? | **No.** The rule `threads.py` already applies to a missing `Message-ID`: a burst with no stated id gets no unit id and therefore no edges |
+| Report the duplicated line? | **Count it, change nothing** — the rule [feature 26](../features/26-dedupe-exported-duplicates.md) set for mail |
+
+## The part that needed no new code
+
+The unit-level edge is written into `unit_metadata.json` as `message_id` and `in_reply_to`, which is
+what mail has carried since [feature 18](../features/18-conversation-graph-from-threading-headers.md).
+`threads.py` reads those two fields generically and has no idea what a chat is — so a chat segment
+became an ordinary node in the reply graph, and relations **tier 1** started applying to
+conversations, with *zero* lines changed in either module. The id is namespaced
+`chat:<conversation digest>:<first stated message id>`, anchored on a stated id rather than a segment
+number because appending to a conversation changes `segments_total` and would otherwise slide an edge
+onto a different unit.
+
+Beside it, `reply_edges` keeps the message-level evidence verbatim, including an edge whose target
+was never exported — a marked gap, exactly as a dangling `In-Reply-To` is kept rather than dropped.
+
+## The cost it could not avoid, and the thing that found it
+
+A chat unit's identity is the digest of its rendered body, and marking a reply changes that body. So
+a re-import against an existing archive makes **second copies** of every burst containing a reply.
+That is stated in a test rather than discovered later
+(`test_by_default_a_changed_rendering_makes_a_second_unit`), and `import-chat --refresh` is the way
+out: match an already-imported burst on `(conversation, segment)` instead of on the digest, rewrite
+body and metadata in place, leave `analysis.json` alone — which moves the body's mtime, which is
+precisely what `summarize --redo-changed-sources` reads.
+
+Writing that flag surfaced something older and larger: **`segments_total` is part of the rendered
+body**, so *any* append to a conversation has always re-imported the entire conversation as new
+units. Nothing in the codebase could repair that before this. `--refresh` is the first thing that
+can, and it was not built for that case.
+
+## What is now true that was not
+
+- Telegram reply structure is captured, normalised across the two spellings the export uses, and a
+  self-reply is dropped as malformed rather than becoming a one-node cycle downstream.
+- `import-chat` reports how many edges the format *stated*, and says so explicitly when the format
+  cannot express one at all — a different claim from "nobody replied".
+- Repeated lines from one sender within 90 seconds are counted and printed. Nothing is merged.
+- 37 tests, and the one that matters is a negative: with the stated edge removed from the same
+  fixture, the graph has no edge at all.
+
+## What this wave deliberately did not do
+
+It did not re-import the owner's archive, and it did not spend a single model call. Both are the
+owner's to schedule: the refresh costs a re-summarise of the bursts it touches, and the archive is
+already stale under `--redo-changed-prompt` from wave 18's batch.

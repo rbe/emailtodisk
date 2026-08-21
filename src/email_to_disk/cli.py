@@ -84,6 +84,7 @@ def run_import_chat(settings: PipelineSettings, args: argparse.Namespace | None 
         source,
         dry_run=bool(getattr(args, "dry_run", False)),
         overlap=int(getattr(args, "overlap", None) or DEFAULT_OVERLAP),
+        refresh=bool(getattr(args, "refresh", False)),
     )
 
 
@@ -877,6 +878,18 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Messages of the previous segment to carry in as context, so a "
             "reference backwards stays readable (default 3; 0 disables)"
+        ),
+    )
+    sub["import-chat"].add_argument(
+        "--refresh",
+        action="store_true",
+        default=False,
+        help=(
+            "Rewrite the body and metadata of bursts already imported from this "
+            "conversation instead of creating second copies of them. For picking "
+            "up reply edges in an archive imported before they were captured; "
+            "analyses are kept, and 'summarize --redo-changed-sources' re-runs "
+            "the ones whose body actually moved"
         ),
     )
 

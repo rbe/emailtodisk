@@ -64,3 +64,49 @@ worth removing.
 The timestamps are **minutes**, and everything extracted from them is rounded to a day. Four
 messages spanning four minutes produce records the timeline cannot order at all. That is
 [feature 30](30-time-of-day-on-records.md), and this conversation is the argument for it.
+
+---
+
+## What was built
+
+**The edge is read where it is stated and nowhere else.** `telegram.py` now keeps each message's
+own `id` and, for a reply, the message it points at — normalising the two spellings the export uses
+(`id="message42"` and `href="#go_to_message42"`) to one token, because comparing equal is the only
+job this data has. `whatsapp.py` is unchanged and `ChatMessage.reply_to` stays empty for it;
+`Conversation.states_replies` exists so a report can tell *"nobody replied"* from *"this format
+cannot express a reply"*, and `import-chat` prints the difference.
+
+**The edge leaves the importer in two shapes.** `reply_edges` in `unit_metadata.json` keeps every
+message-level edge verbatim, including one whose target was never exported — a gap, marked, in the
+same way `threads.py` keeps a dangling `In-Reply-To`. Beside it, `message_id` and `in_reply_to`
+lift the edge to the *unit*, which is what makes the rest work: `threads.py` reads those two fields
+generically, so a chat segment joined feature 18's reply graph — and with it relations tier 1 —
+**without that module learning what a chat is**.
+
+**The unit id is namespaced, never fabricated**: `chat:<conversation digest>:<first stated message
+id>`. Anchored on a stated id rather than on the segment number, because appending to a conversation
+changes `segments_total` and would otherwise move an edge onto a different unit; and a burst whose
+messages carry no stated id gets no unit id at all rather than an invented one — the rule
+`threads.py` applies to a missing `Message-ID`.
+
+**Segmentation widens, and does not re-segment.** A reply whose target falls outside the burst pulls
+that message into the marked context block, capped at `MAX_REPLY_CONTEXT`. Boundaries do not move:
+moving one would move every unit identity after it, which is the cost the frozen threshold exists to
+avoid. A self-reply inside one burst is dropped at the unit level — it is real, it is already visible
+in the body, and as a unit edge it would make a segment its own parent.
+
+**Repeated lines are counted and printed.** Same sender, identical text, within 90 seconds. Nothing
+is removed and nothing is merged, exactly as [26](26-dedupe-exported-duplicates.md) settled.
+
+### The cost that could not be avoided, stated plainly
+
+A chat unit's identity is the digest of its rendered body, and marking a reply changes that body. So
+re-importing a Telegram export against an archive imported before this **creates second copies** of
+every burst that contains a reply. `import-chat --refresh` is the answer: it matches an already
+imported burst on `(conversation, segment)` instead of on the digest, rewrites the body and metadata
+in place, and leaves `analysis.json` alone — which moves the body's mtime and is precisely the signal
+`summarize --redo-changed-sources` exists to read. Without `--refresh` the default is unchanged.
+
+This is worth knowing about beyond this feature: `segments_total` is part of the rendered body, so
+*any* append to a conversation already re-imports the whole conversation as new units. `--refresh` is
+the first thing in the codebase that can repair that.

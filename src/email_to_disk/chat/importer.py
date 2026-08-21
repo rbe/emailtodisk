@@ -14,6 +14,23 @@ memory is unverifiable by construction - every quote in a chat analysis would
 fail for the wrong reason. The segment is therefore written as the unit's body
 before anything reads it.
 
+**A reply edge is a stated fact, and is carried through as one.** Telegram
+records which message a reply answers; WhatsApp's `_chat.txt` flattens the
+quote into ordinary text and records nothing. So the edge is read where it
+exists and never reconstructed where it does not
+([feature 33](../../../docs/features/33-chat-replies-and-repeated-messages.md)).
+It leaves here in two shapes: `reply_edges` keeps every message-level edge
+verbatim, and `message_id`/`in_reply_to` lift the edge to the *unit*, which is
+what `threads.py` joins on - so a chat segment enters the same reply graph mail
+has had since feature 18, with no change to that module at all.
+
+**The unit-level id is namespaced, not fabricated.** It is
+`chat:<conversation digest>:<first stated message id>` - derived entirely from
+what the export said, unique across the archive, and impossible to confuse with
+an RFC 5322 `Message-ID`. A segment whose messages carry no stated id gets no
+unit id and therefore no edges, rather than an invented one; that is the same
+rule `threads.py` applies to a missing `Message-ID`.
+
 **The threshold is frozen on first import.** Re-computing it against a larger
 gap distribution when new messages arrive would move boundaries in history and
 invalidate `analysis.json` files already paid for, so the value derived the
@@ -50,6 +67,13 @@ CHAT_STATE_FILENAME = "chat_state.json"
 #: Messages of the previous segment carried into the next one for context.
 DEFAULT_OVERLAP = 3
 
+#: Two identical messages this close together, from the same sender, are
+#: *reported* as a probable double-send and changed in no way - the rule
+#: `dedupe` already settled for mail: an identifier alone is not enough to act
+#: on. What it costs is a count, since the model has no way to know the two
+#: lines are one event.
+REPEAT_WINDOW = timedelta(seconds=90)
+
 
 @dataclass
 class ImportReport:
@@ -61,6 +85,16 @@ class ImportReport:
     threshold_was_frozen: bool = False
     media_copied: int = 0
     media_missing: list[str] = field(default_factory=list)
+    refreshed: int = 0
+    #: Reply edges the export stated, and how many of them cross a segment
+    #: boundary - the ones overlap alone would have lost.
+    reply_edges: int = 0
+    reply_edges_across_segments: int = 0
+    #: Repeated lines: reported, never removed.
+    repeated_messages: int = 0
+    #: False when the format cannot express a reply at all, which is a
+    #: different statement from "nobody replied".
+    format_states_replies: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -137,12 +171,123 @@ def freeze_threshold(
 # ---------------------------------------------------------------------------
 
 
-def _line(message: ChatMessage) -> str:
+def _line(message: ChatMessage, by_id: dict[str, ChatMessage] | None = None) -> str:
+    """One rendered message. A stated reply says so, in the line itself.
+
+    The marker goes in the *prefix* rather than around the text, so a quote
+    taken from the message is still a literal substring of this line and
+    `verify_analysis` keeps working unchanged. "Ich auch nicht" is unreadable
+    without knowing which line it answers, and that is the whole point of
+    capturing the edge.
+    """
     who = message.sender or "(system)"
-    return f"[{message.sent_at:%Y-%m-%d %H:%M}] {who}: {message.text}".rstrip()
+    marker = ""
+    if message.reply_to:
+        target = (by_id or {}).get(message.reply_to)
+        if target is not None:
+            answered = target.sender or "(system)"
+            marker = f" (reply to {target.sent_at:%Y-%m-%d %H:%M} {answered})"
+        else:
+            # The export names a message it did not include. Kept and marked,
+            # never dropped: the same treatment `threads.py` gives a dangling
+            # In-Reply-To, and for the same reason - the gap is data.
+            marker = " (reply to a message not in this export)"
+    return f"[{message.sent_at:%Y-%m-%d %H:%M}] {who}{marker}: {message.text}".rstrip()
 
 
-def render_segment(conversation: str, part: Segment, index: int, total: int) -> str:
+def conversation_key(conversation: str) -> str:
+    """The short digest a chat unit id is namespaced under."""
+    return digest_text(conversation)[7:15]
+
+
+def unit_message_id(conversation: str, part: Segment) -> str:
+    """This segment's identifier for the reply graph, or "" when it has none.
+
+    Anchored on the first *stated* message id in the burst rather than on the
+    segment number, so appending to a conversation - which renumbers nothing
+    before the last segment, but does change `segments_total` - cannot move an
+    edge onto a different unit.
+    """
+    anchor = next((m.message_id for m in part.messages if m.message_id), "")
+    return f"chat:{conversation_key(conversation)}:{anchor}" if anchor else ""
+
+
+def owners_by_message_id(conversation: str, parts: list[Segment]) -> dict[str, str]:
+    """message id -> the unit id of the segment that owns that message."""
+    owners: dict[str, str] = {}
+    for part in parts:
+        unit_id = unit_message_id(conversation, part)
+        if not unit_id:
+            continue
+        for message_id in part.message_ids:
+            owners.setdefault(message_id, unit_id)
+    return owners
+
+
+def reply_edges(part: Segment, owners: dict[str, str]) -> list[dict[str, str]]:
+    """Every stated edge leaving this segment's own messages, verbatim.
+
+    Message level, and kept even when the target is absent from the export -
+    an edge pointing at nothing is a visible gap rather than a reason to drop
+    the fact that a reply was made.
+    """
+    edges = []
+    for message in part.messages:
+        if not message.reply_to:
+            continue
+        edges.append(
+            {
+                "from": message.message_id,
+                "to": message.reply_to,
+                "to_unit": owners.get(message.reply_to, ""),
+            }
+        )
+    return edges
+
+
+def unit_parents(unit_id: str, edges: list[dict[str, str]]) -> list[str]:
+    """The other units this one replies to, in first-seen order.
+
+    A self-edge - a reply inside the same burst - is dropped: it is real, and
+    it is already visible in the body, but as a unit-level edge it would make
+    the segment its own parent and the graph would have to break the cycle it
+    just created.
+    """
+    parents: list[str] = []
+    for edge in edges:
+        target = edge["to_unit"]
+        if target and target != unit_id and target not in parents:
+            parents.append(target)
+    return parents
+
+
+def count_repeats(part: Segment) -> int:
+    """Identical consecutive lines from one sender, close together.
+
+    Reported, never removed. Whether it is a double-send, a client retry or an
+    export artefact cannot be told from the export, and `dedupe` already
+    settled what to do when you cannot tell.
+    """
+    repeats = 0
+    for previous, message in zip(part.messages, part.messages[1:]):
+        if (
+            message.text
+            and message.sender
+            and message.text == previous.text
+            and message.sender == previous.sender
+            and message.sent_at - previous.sent_at <= REPEAT_WINDOW
+        ):
+            repeats += 1
+    return repeats
+
+
+def render_segment(
+    conversation: str,
+    part: Segment,
+    index: int,
+    total: int,
+    by_id: dict[str, ChatMessage] | None = None,
+) -> str:
     """The unit's body text: what a quote will be checked against.
 
     Context from the previous segment is included and **marked**, because the
@@ -163,10 +308,10 @@ def render_segment(conversation: str, part: Segment, index: int, total: int) -> 
     if part.context:
         head += [
             CONTEXT_BEGIN,
-            *(_line(m) for m in part.context),
+            *(_line(m, by_id) for m in part.context),
             CONTEXT_END,
         ]
-    return "\n".join([*head, *(_line(m) for m in part.messages), ""])
+    return "\n".join([*head, *(_line(m, by_id) for m in part.messages), ""])
 
 
 def segment_identity(conversation: str, body: str) -> str:
@@ -199,15 +344,38 @@ def import_segment(
     source_root: Path,
     known: dict[str, str],
     report: ImportReport,
+    *,
+    by_id: dict[str, ChatMessage] | None = None,
+    owners: dict[str, str] | None = None,
+    existing: dict[tuple[str, int], Path] | None = None,
 ) -> str:
-    body = render_segment(conversation.name, part, index, total)
+    body = render_segment(conversation.name, part, index, total, by_id)
     identity = segment_identity(conversation.name, body)
     if identity in known:
         return "already_present"
 
-    unit_dir = storage.create_unit_dir(
-        part.started_at, f"{conversation.name} {index:04d}", f"c{identity[7:15]}"
+    edges = reply_edges(part, owners or {})
+    unit_id = unit_message_id(conversation.name, part)
+    parents = unit_parents(unit_id, edges)
+    report.reply_edges += len(edges)
+    report.reply_edges_across_segments += sum(
+        1 for e in edges if e["to_unit"] and e["to_unit"] != unit_id
     )
+    report.repeated_messages += count_repeats(part)
+
+    # --refresh: this burst already has a folder, and only its rendering
+    # changed. Rewriting in place keeps the analysis, the media and the
+    # folder name, and moves the body's mtime - which is exactly the signal
+    # `summarize --redo-changed-sources` exists to read.
+    reused = (existing or {}).get((conversation.name, index))
+    status = "imported"
+    if reused is not None:
+        unit_dir = reused
+        status = "refreshed"
+    else:
+        unit_dir = storage.create_unit_dir(
+            part.started_at, f"{conversation.name} {index:04d}", f"c{identity[7:15]}"
+        )
     (unit_dir / BODY_FILENAME).write_text(body, encoding="utf-8")
     media = _copy_media(part, source_root, unit_dir, report)
 
@@ -230,12 +398,20 @@ def import_segment(
         "documents": [BODY_FILENAME, *media],
         "message_identity": identity,
         "content_digest": identity[7:] if identity.startswith("sha256:") else "",
+        # Read by `threads.py` exactly as a mail unit's are, which is why a
+        # chat segment joins feature 18's reply graph without that module
+        # learning what a chat is. Empty when the export stated no ids.
+        "message_id": unit_id,
+        "in_reply_to": parents,
+        # Message level, kept verbatim beside the unit-level edge: the lifted
+        # one answers "which burst answered which", this one is the evidence.
+        "reply_edges": edges,
     }
     (unit_dir / UNIT_METADATA_FILENAME).write_text(
         json.dumps(metadata, indent=2), encoding="utf-8"
     )
     known[identity] = storage.relative_dir(unit_dir)
-    return "imported"
+    return status
 
 
 # ---------------------------------------------------------------------------
@@ -253,12 +429,32 @@ def existing_identities(storage: ArchiveStorage) -> dict[str, str]:
     return found
 
 
+def existing_segment_dirs(storage: ArchiveStorage, conversation: str) -> dict[tuple[str, int], Path]:
+    """Where each already-imported burst of one conversation lives.
+
+    Keyed on ``(conversation, segment)`` rather than on the content digest,
+    because the digest is precisely what changes when the rendering does -
+    which is the case ``--refresh`` exists for.
+    """
+    found: dict[tuple[str, int], Path] = {}
+    for unit_dir in storage.list_unit_dirs():
+        metadata = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+        if metadata.get("kind") != UnitKind.CHAT.value:
+            continue
+        name = str(metadata.get("conversation") or "")
+        segment_index = metadata.get("segment")
+        if name == conversation and isinstance(segment_index, int):
+            found.setdefault((name, segment_index), unit_dir)
+    return found
+
+
 def run_chat_import(
     settings,
     source: str | Path,
     *,
     dry_run: bool = False,
     overlap: int = DEFAULT_OVERLAP,
+    refresh: bool = False,
 ) -> ImportReport:
     """`email-pipeline import-chat --from DIR`. Writes only inside the archive."""
     source_root = Path(source).expanduser()
@@ -285,6 +481,7 @@ def run_chat_import(
     report.conversation = conversation.name
     report.segments = len(parts)
     report.threshold = threshold
+    report.format_states_replies = conversation.states_replies
 
     hours = threshold.total_seconds() / 3600
     origin = "frozen on an earlier import" if report.threshold_was_frozen else "derived from this conversation"
@@ -303,13 +500,28 @@ def run_chat_import(
         return report
 
     known = existing_identities(storage)
+    existing = existing_segment_dirs(storage, conversation.name) if refresh else {}
+    by_id = {m.message_id: m for m in conversation.messages if m.message_id}
+    owners = owners_by_message_id(conversation.name, parts)
     root_for_media = source_root if source_root.is_dir() else source_root.parent
     for index, part in enumerate(parts, 1):
         status = import_segment(
-            storage, conversation, part, index, len(parts), root_for_media, known, report
+            storage,
+            conversation,
+            part,
+            index,
+            len(parts),
+            root_for_media,
+            known,
+            report,
+            by_id=by_id,
+            owners=owners,
+            existing=existing,
         )
         if status == "imported":
             report.imported += 1
+        elif status == "refreshed":
+            report.refreshed += 1
         else:
             report.already_present += 1
 
@@ -317,9 +529,31 @@ def run_chat_import(
         freeze_threshold(storage, state, conversation.name, threshold, len(conversation.messages))
 
     print(
-        f"\nFinished. Imported {report.imported}, skipped {report.already_present} "
-        f"already present, copied {report.media_copied} media file(s)."
+        f"\nFinished. Imported {report.imported}, "
+        + (f"refreshed {report.refreshed}, " if refresh else "")
+        + f"skipped {report.already_present} already present, "
+        f"copied {report.media_copied} media file(s)."
     )
+    if report.format_states_replies:
+        print(
+            f"  {report.reply_edges} stated reply edge(s), "
+            f"{report.reply_edges_across_segments} of them between segments."
+        )
+    else:
+        print(
+            "  No reply edges: this export format does not record which message "
+            "a reply answers, and one is never inferred."
+        )
+    if report.repeated_messages:
+        print(
+            f"  {report.repeated_messages} repeated line(s) from the same sender "
+            f"within {int(REPEAT_WINDOW.total_seconds())}s - reported, not removed."
+        )
+    if report.refreshed:
+        print(
+            "  Refreshed units keep their analysis; "
+            "'summarize --redo-changed-sources' re-runs the ones whose body moved."
+        )
     if report.media_missing:
         print(
             f"  {len(report.media_missing)} referenced file(s) were not in the export "
@@ -337,8 +571,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dir")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--overlap", type=int, default=DEFAULT_OVERLAP)
+    parser.add_argument("--refresh", action="store_true")
     args = parser.parse_args(argv)
 
     settings = PipelineSettings.resolve(overrides=build_overrides(args))
-    run_chat_import(settings, args.source, dry_run=args.dry_run, overlap=args.overlap)
+    run_chat_import(
+        settings,
+        args.source,
+        dry_run=args.dry_run,
+        overlap=args.overlap,
+        refresh=args.refresh,
+    )
     return 0

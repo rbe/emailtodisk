@@ -23,6 +23,20 @@ The shape it walks:
 when the same person speaks twice in a row. Reading that as an anonymous message
 would drop the sender from every line of a monologue, so the last sender is
 carried forward.
+
+**Reply structure is stated here, and is read rather than inferred**
+([feature 33](../../../docs/features/33-chat-replies-and-repeated-messages.md)).
+The message div carries its own id, and a reply carries a block naming the
+message it answers:
+
+    <div class="message default clearfix" id="message12345">
+      <div class="body">
+        <div class="reply_to details">In reply to
+          <a href="#go_to_message12340">this message</a></div>
+
+Both spellings are normalised to the same token - the ``id`` attribute
+verbatim, the link with its ``#go_to_`` prefix removed - because comparing
+equal is the only job this data has.
 """
 
 from __future__ import annotations
@@ -43,6 +57,10 @@ _TITLE_STAMP = re.compile(r"(\d{2}\.\d{2}\.\d{4})\s+(\d{2}:\d{2}:\d{2})")
 
 _MEDIA_HREF = re.compile(r"^(?:photos|files|video_files|voice_messages|stickers|round_video_messages)/")
 
+#: "#go_to_message12340" -> "message12340", so a reply's target is spelled the
+#: same way as the ``id`` of the message it points at.
+_REPLY_HREF = re.compile(r"^#go_to_(message[-\w]+)$")
+
 
 def _classes(attrs: list[tuple[str, str | None]]) -> set[str]:
     for name, value in attrs:
@@ -61,7 +79,7 @@ class _MessageParser(HTMLParser):
         self._reset_message()
         # Depth counters rather than a tag stack: the only question at any point
         # is "am I inside the text div", and divs nest inside it (links, spans).
-        self._depth = {"message": 0, "text": 0, "from_name": 0}
+        self._depth = {"message": 0, "text": 0, "from_name": 0, "reply_to": 0}
         self._buffer: list[str] = []
         self._name: list[str] = []
 
@@ -71,12 +89,23 @@ class _MessageParser(HTMLParser):
         self._joined = False
         self._service = False
         self._attachments: list[str] = []
+        self._id = ""
+        self._reply_to = ""
 
     def handle_starttag(self, tag: str, attrs) -> None:
         classes = _classes(attrs)
         if tag == "a":
             for name, value in attrs:
-                if name == "href" and value and _MEDIA_HREF.match(value):
+                if name != "href" or not value:
+                    continue
+                # Inside the reply block the link is the edge, not an
+                # attachment; outside it, the media prefixes are the only
+                # hrefs worth keeping.
+                if self._depth["reply_to"]:
+                    found = _REPLY_HREF.match(value)
+                    if found:
+                        self._reply_to = found.group(1)
+                elif _MEDIA_HREF.match(value):
                     self._attachments.append(value)
         if tag != "div":
             return
@@ -87,10 +116,15 @@ class _MessageParser(HTMLParser):
             self._joined = "joined" in classes
             self._service = "service" in classes
             self._depth["message"] = 1
+            for name, value in attrs:
+                if name == "id" and value:
+                    self._id = value
             return
 
         if self._depth["message"]:
-            if "date" in classes:
+            if "reply_to" in classes:
+                self._depth["reply_to"] = 1
+            elif "date" in classes:
                 for name, value in attrs:
                     if name == "title" and value:
                         self._stamp = self._parse_title(value)
@@ -106,7 +140,9 @@ class _MessageParser(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag != "div":
             return
-        if self._depth["from_name"]:
+        if self._depth["reply_to"]:
+            self._depth["reply_to"] = 0
+        elif self._depth["from_name"]:
             self._sender = "".join(self._name).strip()
             self._depth["from_name"] = 0
         elif self._depth["text"] > 1:
@@ -149,6 +185,11 @@ class _MessageParser(HTMLParser):
                 sender="" if self._service else sender,
                 text=text,
                 attachments=tuple(self._attachments),
+                message_id=self._id,
+                # A reply pointing at itself is a malformed export, not an
+                # edge; dropping it here keeps every later stage from having
+                # to defend against a one-node cycle.
+                reply_to="" if self._reply_to == self._id else self._reply_to,
             )
         )
 
