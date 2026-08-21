@@ -99,6 +99,17 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     obligations of which 166 rest on a header fact and 574 on a guess. It also records a green
     suite through a change that should have broken it, for the second wave running.
 
+19. [`18-the-batch-and-the-judge.md`](18-the-batch-and-the-judge.md) — fourteen commits that spend
+    the local model deliberately: four queued prompt and schema changes landed together, a third
+    relation tier built on them, and a long argument with an instrument. Its theme is what happens
+    when you act on counts — **three conclusions were drawn, published and withdrawn**, each because
+    the instrument was pointed at something other than what it appeared to measure. Bug 54 finds
+    that constrained decoding bounded structure and never bounded a string; bug 55 finds the prompt
+    fingerprint missing the template between the system prompt and the schema, one file over from
+    bug 46; feature 30's *wording* makes every fixture pass for the first time; and a fixture with a
+    known verdict finally separates "the machinery cannot see answers" from "there are few here",
+    catching a bug in a fix made an hour earlier on the way.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves

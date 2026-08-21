@@ -74,7 +74,7 @@ uv run email-pipeline all
 ```
 all         export -> convert -> summarize (translate excluded: it doubles LLM cost)
 export      download mail via IMAP                              [expensive]
-convert     extract attachments to Markdown                     [expensive]
+convert     extract attachments to Markdown (PDF/Office/ODF/images) [expensive]
 summarize   analyze emails into analysis.json and build the timeline  [expensive]
 translate   translate Markdown exports                          [expensive]
 
@@ -203,6 +203,12 @@ of `threads --absence`: that one makes claims about what is *missing*, where an
 unconfirmed quote can invent a silence, while a search reports what is present.
 `--verified-only` is one flag away.
 
+**Dates carry a time when the text names one.** `DatePrecision` runs
+`minute | day | month | year | unknown`, and a time is recorded only when the
+text states one — a day named without a time never becomes 00:00. Chat is why:
+a burst is minutes long, and rounding every fact in it to a date made an
+afternoon's messages simultaneous.
+
 **Which records answered which.** `index` links every obligation — a request,
 commitment, deadline or payment — to what came after it, in two tiers that cost
 nothing: a reply edge from the threading headers, and, only for what that leaves
@@ -220,7 +226,13 @@ uv run email-pipeline query --unanswered
 ```
 
 Unsure is a no — anything that is not an explicit yes is recorded as a
-rejection, so a malformed answer cannot close an obligation. A rejected
+rejection, so a malformed answer cannot close an obligation.
+
+Worth knowing before spending inference on it: on the owner's archive `relate`
+confirmed **none** of 260 candidate pairs, and a fixture with a known correct
+verdict shows the adjudicator *does* say yes when an answer is genuinely there.
+So the candidates, not the judge, are what need work — see
+[feature 17](docs/features/17-query-and-navigation-ui.md). A rejected
 candidate is kept as a row rather than deleted, and the obligation it had closed
 goes back on the `--unanswered` list, because "we asked and the answer was no"
 is worth more than the absence of a row. Verdicts live in `relations.json` and

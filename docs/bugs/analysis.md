@@ -6,126 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 1 · Fixed: 14 · Partially fixed: 1 · Closed: 2 · **Total: 18**
-
----
-
-## Open
-
-### High
-
-#### 54. The extraction schema bounds how many records may come back, and not how long any of them may be
-
-**Severity:** High · **Status:** Open · **Location:** `src/email_to_disk/analysis/schema.py` — found in the owner's 1,384-unit run, two units lost at 436s and 535s
-
-Two units failed with `finish_reason='length'` after 8,192 generated tokens and ~17,000 characters
-of partial JSON. The truncation message says there are two causes with opposite remedies — a model
-repeating itself, or a genuinely long response — and leaves the reader to work out which. **Here it
-is measurably the first, and the numbers say so without another run:**
-
-| | tokens |
-|---|---:|
-| a response filling *every* schema limit (25 events, 15 action items, 20 participants, each with a quote) | **5,450** |
-| `llm.num_predict` in force | **8,192** |
-
-The cap is **1.5x the largest response the schema can legitimately contain**. A run that reaches it
-has produced more than the schema permits — which is only possible in one way.
-
-**Constrained decoding was on and did not prevent it.** `llm.enable_thinking` is `False`, so
-xgrammar was active (this is *not* [bug 49](llm.md) again). The grammar enforces `maxItems` —
-`MAX_EVENTS`, `MAX_ACTION_ITEMS`, `MAX_PARTICIPANTS` — and **there is not one `maxLength` in the
-entire schema**. So the structure is bounded and every string inside it is not: a model repeating
-itself inside a single `quote` or `description` stays grammar-valid for as long as it is allowed to
-generate. The only thing that stops it is `num_predict`, which is a budget, not a rule.
-
-That is the gap worth naming. Constrained decoding is trusted here to make a class of failure
-impossible rather than merely detectable — that is the whole argument of
-[`docs/backends.md`](../backends.md) — and it does, for structure. For content it never had
-anything to enforce.
-
-**The fix is `maxLength` on the string fields**, chosen from what a real record needs rather than
-from what feels safe: a `quote` is a verbatim span, a `description` is a sentence or two, a `gist`
-is one or two sentences. The grammar then *cannot* run away, and truncation stops being a thing to
-diagnose after paying 500 seconds for it.
-
-**It changes `EXTRACTION_JSON_SCHEMA`, and therefore `prompt_id`**, so it marks every stored
-analysis stale — which puts it in the batch described in [`docs/DECISIONS.md`](../DECISIONS.md)
-rather than on its own. Note the interaction with `--only-kind`: the two units that failed have no
-stored analysis at all, so a kind-restricted re-run will not reach them. They need
-`--redo-changed-prompt` or a targeted `--dir`.
-
-**Not the fix:** lowering `num_predict`. It caps the waste and loses the same two units slightly
-sooner. Nor is raising it — 8,192 is already 1.5x what the schema can hold.
-
-### Fixed: every model-authored string is bounded
-
-Seventeen `maxLength` constraints across the extraction schema, **chosen from measurement**. These
-are the lengths real records actually reach across 3,778 events in the owner's archive, and each
-bound sits roughly 2–4x above the observed maximum:
-
-| field | median | p99 | observed max | bound |
-|---|---:|---:|---:|---:|
-| `quote` | 86 | 433 | 1,160 | 2,000 |
-| `description` | 78 | 190 | 274 | 1,000 |
-| `gist` | 158 | 369 | 479 | 2,000 |
-| `subtype` | 11 | 34 | 51 | 120 |
-| `actor` | 11 | 33 | 60 | 150 |
-| participant `name` | 12 | 39 | 97 | 200 |
-| `address` | 27 | 75 | 175 | 320 |
-
-Deliberately generous: the bound exists to make a runaway impossible, not to shape a record, and one
-that clipped a legitimate quote would trade a rare loud failure for a frequent silent one.
-
-**What it does not do**, stated so nobody reads more into it: `maxLength` does not by itself
-guarantee a response fits `llm.num_predict` — 25 maximal events still would not. What it removes is
-the *unbounded* case, where one field grows without limit. A response that reaches the cap now has
-to do it with many individually plausible records, which is a different and far rarer failure.
-`worst_case_response_tokens()` remains the check for the other half and deliberately still models a
-realistic full response rather than these ceilings.
-
-A test enforces the rule by walking the schema: every string property without an `enum` must carry a
-`maxLength`. The gap it immediately found was the participant `quote`, which is a flat string on the
-participant object rather than a nested `SourceRef` and so was missed by hand.
-
----
-
-## Fixed
-
-### High
-
-#### 55. The prompt fingerprint covered the system prompt and the schema, and not the template between them
-
-**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/analysis/prompts.py` — found while measuring [feature 13](../features/13-chat-exports-as-a-source.md)'s overlap fix
-
-Moving a chat's carried-over context *outside* the BEGIN/END markers that rule 1 restricts
-extraction to is a change in what the model may extract from. The benchmark measured it and
-reported:
-
-> *Nothing in the stamp differs: same prompt, same schema, same settings.*
-
-It was right, and that was the bug. `prompt_id` digests `extraction_schema_id()` plus **the system
-prompt** — and `structured_extraction.md`, the template carrying the body, the markers and any
-instruction attached to them, was in neither half. So the change asked the model something
-materially different while every stored analysis kept looking current, and
-`--redo-changed-prompt` had nothing to offer.
-
-**This is [bug 46](#) one file over**, and the docstring that fixed 46 predicted it in the general
-case: *"the bug was a forgotten ingredient, and an ingredient that must be remembered at three call
-sites will be forgotten again."* It was forgotten again — not at a call site, but as a second
-ingredient nobody had listed. [Feature 7](../features/07-externalise-prompts-and-templates.md)
-specified the fingerprint as covering "the template *before* substitution, the variable names, and
-the JSON schema"; two of the three were built.
-
-**Fixed** with `template_id()`, folded into `prompt_id` centrally for the same reason the schema is
-— before substitution, so a resolved prompt (which differs per message and answers nothing) and a
-whitespace edit (which would invalidate an archive for nothing) both stay out of it. Deliberately
-over-broad: a strategy that does not use the extraction template still has its analyses marked stale
-when that template changes. Over-broad costs a re-run; under-broad tells the archive a stale
-analysis is current, and this codebase has now paid for that twice.
-
-**Why no run caught it.** Nothing can observe a re-run that fails to happen. Both this and bug 46
-were found by reading a specification against the code — 46 deliberately, 55 by accident, because an
-instrument said "no change" about a change that was staring at it.
+**In this file:** Fixed: 15 · Partially fixed: 1 · Closed: 2 · **Total: 18**
 
 ---
 
@@ -192,6 +73,115 @@ comparable size — and record the sample size this time.
 ## Fixed
 
 ### High
+
+#### 54. The extraction schema bounds how many records may come back, and not how long any of them may be
+
+**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/analysis/schema.py` — found in the owner's 1,384-unit run, two units lost at 436s and 535s
+
+Two units failed with `finish_reason='length'` after 8,192 generated tokens and ~17,000 characters
+of partial JSON. The truncation message says there are two causes with opposite remedies — a model
+repeating itself, or a genuinely long response — and leaves the reader to work out which. **Here it
+is measurably the first, and the numbers say so without another run:**
+
+| | tokens |
+|---|---:|
+| a response filling *every* schema limit (25 events, 15 action items, 20 participants, each with a quote) | **5,450** |
+| `llm.num_predict` in force | **8,192** |
+
+The cap is **1.5x the largest response the schema can legitimately contain**. A run that reaches it
+has produced more than the schema permits — which is only possible in one way.
+
+**Constrained decoding was on and did not prevent it.** `llm.enable_thinking` is `False`, so
+xgrammar was active (this is *not* [bug 49](llm.md) again). The grammar enforces `maxItems` —
+`MAX_EVENTS`, `MAX_ACTION_ITEMS`, `MAX_PARTICIPANTS` — and **there is not one `maxLength` in the
+entire schema**. So the structure is bounded and every string inside it is not: a model repeating
+itself inside a single `quote` or `description` stays grammar-valid for as long as it is allowed to
+generate. The only thing that stops it is `num_predict`, which is a budget, not a rule.
+
+That is the gap worth naming. Constrained decoding is trusted here to make a class of failure
+impossible rather than merely detectable — that is the whole argument of
+[`docs/backends.md`](../backends.md) — and it does, for structure. For content it never had
+anything to enforce.
+
+**The fix is `maxLength` on the string fields**, chosen from what a real record needs rather than
+from what feels safe: a `quote` is a verbatim span, a `description` is a sentence or two, a `gist`
+is one or two sentences. The grammar then *cannot* run away, and truncation stops being a thing to
+diagnose after paying 500 seconds for it.
+
+**It changes `EXTRACTION_JSON_SCHEMA`, and therefore `prompt_id`**, so it marks every stored
+analysis stale — which puts it in the batch described in [`docs/DECISIONS.md`](../DECISIONS.md)
+rather than on its own. Note the interaction with `--only-kind`: the two units that failed have no
+stored analysis at all, so a kind-restricted re-run will not reach them. They need
+`--redo-changed-prompt` or a targeted `--dir`.
+
+**Not the fix:** lowering `num_predict`. It caps the waste and loses the same two units slightly
+sooner. Nor is raising it — 8,192 is already 1.5x what the schema can hold.
+
+**Fixed: every model-authored string is bounded.**
+
+Seventeen `maxLength` constraints across the extraction schema, **chosen from measurement**. These
+are the lengths real records actually reach across 3,778 events in the owner's archive, and each
+bound sits roughly 2–4x above the observed maximum:
+
+| field | median | p99 | observed max | bound |
+|---|---:|---:|---:|---:|
+| `quote` | 86 | 433 | 1,160 | 2,000 |
+| `description` | 78 | 190 | 274 | 1,000 |
+| `gist` | 158 | 369 | 479 | 2,000 |
+| `subtype` | 11 | 34 | 51 | 120 |
+| `actor` | 11 | 33 | 60 | 150 |
+| participant `name` | 12 | 39 | 97 | 200 |
+| `address` | 27 | 75 | 175 | 320 |
+
+Deliberately generous: the bound exists to make a runaway impossible, not to shape a record, and one
+that clipped a legitimate quote would trade a rare loud failure for a frequent silent one.
+
+**What it does not do**, stated so nobody reads more into it: `maxLength` does not by itself
+guarantee a response fits `llm.num_predict` — 25 maximal events still would not. What it removes is
+the *unbounded* case, where one field grows without limit. A response that reaches the cap now has
+to do it with many individually plausible records, which is a different and far rarer failure.
+`worst_case_response_tokens()` remains the check for the other half and deliberately still models a
+realistic full response rather than these ceilings.
+
+A test enforces the rule by walking the schema: every string property without an `enum` must carry a
+`maxLength`. The gap it immediately found was the participant `quote`, which is a flat string on the
+participant object rather than a nested `SourceRef` and so was missed by hand.
+
+#### 55. The prompt fingerprint covered the system prompt and the schema, and not the template between them
+
+**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/analysis/prompts.py` — found while measuring [feature 13](../features/13-chat-exports-as-a-source.md)'s overlap fix
+
+Moving a chat's carried-over context *outside* the BEGIN/END markers that rule 1 restricts
+extraction to is a change in what the model may extract from. The benchmark measured it and
+reported:
+
+> *Nothing in the stamp differs: same prompt, same schema, same settings.*
+
+It was right, and that was the bug. `prompt_id` digests `extraction_schema_id()` plus **the system
+prompt** — and `structured_extraction.md`, the template carrying the body, the markers and any
+instruction attached to them, was in neither half. So the change asked the model something
+materially different while every stored analysis kept looking current, and
+`--redo-changed-prompt` had nothing to offer.
+
+**This is [bug 46](#) one file over**, and the docstring that fixed 46 predicted it in the general
+case: *"the bug was a forgotten ingredient, and an ingredient that must be remembered at three call
+sites will be forgotten again."* It was forgotten again — not at a call site, but as a second
+ingredient nobody had listed. [Feature 7](../features/07-externalise-prompts-and-templates.md)
+specified the fingerprint as covering "the template *before* substitution, the variable names, and
+the JSON schema"; two of the three were built.
+
+**Fixed** with `template_id()`, folded into `prompt_id` centrally for the same reason the schema is
+— before substitution, so a resolved prompt (which differs per message and answers nothing) and a
+whitespace edit (which would invalidate an archive for nothing) both stay out of it. Deliberately
+over-broad: a strategy that does not use the extraction template still has its analyses marked stale
+when that template changes. Over-broad costs a re-run; under-broad tells the archive a stale
+analysis is current, and this codebase has now paid for that twice.
+
+**Why no run caught it.** Nothing can observe a re-run that fails to happen. Both this and bug 46
+were found by reading a specification against the code — 46 deliberately, 55 by accident, because an
+instrument said "no change" about a change that was staring at it.
+
+---
 
 #### 51. A repeated record is never deduped in a single-chunk message, and the repetition crowds out the rest
 

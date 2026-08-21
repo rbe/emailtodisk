@@ -68,6 +68,10 @@ uv run pytest -m ocr --run-ocr -q                  # real Tesseract over a rende
 
 Three commands exist for operating a long run rather than for producing artifacts:
 
+`summarize --only-kind statement` is a *restriction* rather than a fifth staleness axis: it narrows
+what `--force` applies to, so a prompt change aimed at one kind costs those units instead of the
+archive. It reuses rather than skips, so the timeline is not rewritten missing what it left alone.
+
 ```bash
 uv run email-pipeline budget        # do the schema, context, token cap, timeout and machine agree?
 uv run email-pipeline control --pause / --resume / --stop     # from another terminal, mid-run

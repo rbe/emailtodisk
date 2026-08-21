@@ -14,7 +14,7 @@ and its file rather than being removed.
 
 ## Built
 
-Twenty ideas have shipped, and three more in part. Each page keeps its original proposal untouched and carries a **What
+Twenty-three ideas have shipped, and three more in part. Each page keeps its original proposal untouched and carries a **What
 shipped** section at the end recording what was actually built, where it diverges from the
 proposal, and how the page's open questions were answered — including the places the proposal was
 wrong. They stay in the lists below at their own numbers, marked, because everything that
@@ -27,7 +27,7 @@ the shape: they were never proposed separately, so their pages were written afte
 | [3. Verification as a graded outcome](03-graded-verification-outcome.md) | `8e8f351` (schema 3), `79f886f` | A measured `overlap` per record, a grade *derived* from it at render time, and a `reverify` command that re-measures with no model calls. Offsets were not built. |
 | Schema 7: participants say where they came from | this pass | A directory has no envelope, but its documents name people. The model may name a participant only by quoting the text that does, enforced by the extraction schema and verified like any event. Headers stay ground truth; `unrecorded` is the third state. |
 | [10. Multiple accounts and folders](10-multiple-accounts-and-folders.md) | this pass | `imap.accounts` and `imap.folders`, each stream in its own tree with its own export state — so two accounts cannot collide on UID 4711 without `ExportState` learning about accounts. One account, one folder keeps today's layout exactly. The merged-timeline question answered itself: `output_dir` was always above the per-account trees. |
-| [13. Chat exports](13-chat-exports-as-a-source.md) | this pass | `import-chat` for WhatsApp and Telegram, recognised by structure. Bursts, not days; the threshold is frozen on first import — measured, re-deriving would have collapsed it 3h → 20min and re-cut every earlier segment. Overlap ships with a recorded gap: it can duplicate a record until the prompt excludes it. |
+| [13. Chat exports](13-chat-exports-as-a-source.md) | this pass | `import-chat` for WhatsApp and Telegram, recognised by structure. Bursts, not days; the threshold is frozen on first import — measured, re-deriving would have collapsed it 3h → 20min and re-cut every earlier segment. Its one open gap is **closed**: carried context now sits outside the extraction markers, split before chunking so a boundary cannot promote it. |
 | [9. A `Source` abstraction](09-source-abstraction.md) | this pass | The unit record, the vocabulary and three acquisition stages. The analysis stage never sees a `Source` — `list_unit_dirs` + `load_unit` already was the universal reader — so what had to generalise is the record the page does not name. The formal interface is deliberately still open: with three implementations built, enumeration turns out to have nothing in common between them. |
 | [11. A directory as input](11-directory-as-input-source.md) | this pass | `import --from DIR`, with the unit rules exactly as decided and the size guard refusing rather than reinterpreting. Re-import identity is feature 5's mechanism, as the page predicted. Found two write-on-top-of-something bugs. |
 | [12. `.txt` and `.md` as input](12-text-and-markdown-as-input.md) | this pass | `import` records the files it brought in, so a `.md` is an input whatever its name looks like — including `Angebot_final.md` beside `Angebot.md`, bug 19's exact shape. No `report.md.md`: an imported `.md` needs no conversion. |
@@ -37,6 +37,8 @@ the shape: they were never proposed separately, so their pages were written afte
 | [5. Content-addressed message identity](05-content-addressed-message-identity.md) | this pass | Identity recorded and consulted, folder names untouched. Closes bugs 7 and 26 at the root — a re-export finds the folder it already has instead of forking the mailbox. Two signals, because a `Message-ID` alone is forgeable; the fallback digest nearly shipped over the body alone, which merged every message sharing one. |
 | [14a. The derived read index](14-scale-sqlite-state-and-sharding.md) | this pass | `index`: a SQLite view *of* the archive, built by reading it. Splits 14 in two — everything [17](17-query-and-navigation-ui.md) needs is the read index, everything that risks a live archive is the write-path migration, so a wrong schema costs a rebuild in seconds rather than a migration. Read-only is enforced rather than intended: the ordinary read path upgrades an older `analysis.json` in place, and a test asserts the mailbox is byte-identical after an index run. Phase B adds [17](17-query-and-navigation-ui.md)'s person model — `people`, `aliases`, `mentions`, with `people.json` as the hand-written merge path — designed as a list of refusals: no fuzzy matching, a shared name is `ambiguous` rather than a guess, and what cannot be resolved stays a counted row. |
 | [17. Query and navigation](17-query-and-navigation-ui.md) | this pass | `query`: all four example queries, from the index, **with no socket**. The page argued for a UI and then proved the search is the small part — three of four queries are structured joins — so taking its own finding seriously produced a command, and the project still has no network-facing surface. Every person query prints how much of the corpus it cannot reach; unverified records are shown and marked rather than hidden, the opposite of [19](19-absence-queries.md) and for the stated reason. Phase D adds the `relations` table — gap 4, open at two of its three tiers — and `query --unanswered`: 911 obligations on the owner's archive, 166 answered by a header fact and 574 only by a guess, printed as separate numbers because totalling them would hide which is which. |
+| [30. Time of day on a record](30-time-of-day-on-records.md) | this pass | `DatePrecision.MINUTE`, so a chat burst's minute-stamped facts stop collapsing to a date. Most of the parsing already existed; what was missing was a precision able to describe it, and an instrument repair — `report` re-derived date rules with `date.fromisoformat`, which rejects `2024-07-15T14:30` outright. The wording turned out to be the whole feature: phrased permissively the model ignored it, phrased imperatively it made **every fixture pass for the first time** and took `other` from 6.2% to 4.8%. |
+| [32. OpenDocument extraction](32-opendocument-extraction.md) | this pass | `.odt`/`.ods`/`.odp` and the flat variants, `zipfile` + `ElementTree`, nothing installed. An unregistered format failed *invisibly* — not converted, not reported, not even a failure — which is the argument against waiting for MarkItDown to grow it. |
 | [15. A `report` command](15-report-command.md) | `75ef5fb`, `0ba9373` | Terminal-only plus `--json`; distribution rather than one number, aggregate-only by test, and which facts rest on OCR text. |
 | [16. PDF review comments](16-pdf-comment-annotations-not-extracted.md) | `b3015db` | Recovered via `pdfplumber` (already present transitively) under a provenance heading; the separate-section shape won over inline placement. |
 | [18. A conversation graph from threading headers](18-conversation-graph-from-threading-headers.md) | `422ad17` | A `threads` command: grouping that survives subject drift, reply latency, and who went quiet — all deterministic. Backfills from the stored `.eml`, so no re-export. |
@@ -290,7 +292,7 @@ page because it made decisions of its own.
     of the eight artifact names are already right — the drift is where the pipeline grew past mail,
     not everywhere.
 
-30. [A record should be able to say *when* on the day it happened](30-time-of-day-on-records.md) —
+30. **[BUILT]** [A record should be able to say *when* on the day it happened](30-time-of-day-on-records.md) —
     `DatePrecision` stops at `day`, so every fact extracted from a minute-stamped WhatsApp burst is
     rounded to its date and several bursts from one afternoon become simultaneous. The envelope has
     had the exact time all along; only the records do not. Cheap in code, and its real cost is a
@@ -298,14 +300,14 @@ page because it made decisions of its own.
     benchmark either side. Two refusals carry it: a time is recorded only when the text names one,
     and the migration never scrapes one out of an older record's prose.
 
-31. [A citation should be a link you can follow](31-linked-citations-in-the-timeline.md) — the
+31. **[BUILT]** [A citation should be a link you can follow](31-linked-citations-in-the-timeline.md) — the
     timeline prints the cited filename as code, so the audit trail this pipeline exists to build
     stops one step short of being walkable. Cheap, and it needs no schema change: `render` already
     enumerates every unit, so it can resolve folder names to archive-relative paths at render time.
     Records the obstacle it found — `EmailAnalysis.folder` holds only the directory name, despite a
     docstring promising a mailbox-relative one — and the rule for the ambiguous case: two units
     sharing a folder name get no link rather than a guessed one.
-32. [Read OpenDocument without a new dependency](32-opendocument-extraction.md) — an `.odt` is
+32. **[BUILT]** [Read OpenDocument without a new dependency](32-opendocument-extraction.md) — an `.odt` is
     invisible to analysis, and *quietly*: with no extractor registered it is not even a failure to
     report. An OpenDocument file is a ZIP holding `content.xml`, so `zipfile` plus
     `xml.etree.ElementTree` covers it with nothing new installed. Argues against waiting for
