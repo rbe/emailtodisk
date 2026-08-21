@@ -33,6 +33,7 @@ through [feature 19](../../../docs/features/19-absence-queries.md).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from dataclasses import dataclass, field
@@ -173,19 +174,33 @@ CANDIDATE_SQL = """
     JOIN units  fu ON fu.id = fe.unit_id
     JOIN units  tu ON tu.id = te.unit_id
     WHERE r.derivation = 'heuristic'
-    ORDER BY fu.path, fe.ordinal, tu.path, te.ordinal
 """
 
 
 def candidates(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    """The pairs tiers 1 and 2 surfaced and could not decide, in a stable order.
+    """The pairs tiers 1 and 2 surfaced and could not decide, in sampling order.
 
     Only `heuristic` rows: a reply edge is a header fact and there is nothing
-    for a model to adjudicate about it. Ordering by path rather than by row id
-    keeps a `--limit` run resumable in the same order after a rebuild.
+    for a model to adjudicate about it.
+
+    **Ordered by a digest of the pair, not by path.** Path order looks stable and
+    tidy and makes ``--limit`` sample the *beginning of the archive* rather than
+    the archive: the first hundred candidates on the owner's corpus were 100
+    chat-to-chat pairs, because the chat imports start in 2018 and the mail does
+    not, so a result that read as "tier 2 produces noise" was really "tier 2
+    produces noise **in chat**", with the mail half unmeasured. A digest order is
+    just as stable - the same pairs come back in the same order on any machine,
+    so a resumed run is not re-asking anything - and it makes a limited run a
+    sample instead of a prefix.
     """
     conn.row_factory = sqlite3.Row
-    return list(conn.execute(CANDIDATE_SQL))
+    rows = list(conn.execute(CANDIDATE_SQL))
+    return sorted(rows, key=_sampling_key)
+
+
+def _sampling_key(row) -> bytes:
+    pair = f"{row['from_path']}#{row['from_ordinal']}|{row['to_path']}#{row['to_ordinal']}"
+    return hashlib.blake2b(pair.encode("utf-8"), digest_size=8).digest()
 
 
 def _gap_days(first: str | None, second: str | None) -> str:

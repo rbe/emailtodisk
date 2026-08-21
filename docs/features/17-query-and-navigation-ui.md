@@ -694,12 +694,44 @@ Three synthetic probes against the local model, covering the two confusions the 
 | request → an invoice about the same reference | does not answer |
 | request → a reminder of the same request | does not answer |
 
-Then five real candidate pairs from the owner's archive: **five asked, five rejected, ~6 s each.**
-That is not a broken prompt — the probes show it discriminates — it is a fact about *tier 2*, whose
-heuristic (a shared resolved person, complementary kinds, a 90-day window) is deliberately loose
-because its job is to generate candidates rather than decide them. The full candidate set is 1,709
-pairs, so roughly 2.8 hours at that rate, which is exactly why `--limit` exists and why every
-decided pair is stored and never re-asked.
+### Run on the archive: 160 asked, 160 rejected
+
+**Tier 2's candidates are noise on this corpus.** Not a broken prompt — the probes above show it
+discriminates, and every rejection carries a reason in the source language. What the run measured is
+*tier 2*, whose heuristic (a shared resolved person, complementary kinds, a 90-day window) is
+deliberately loose because its job is to generate candidates rather than decide them. On 3,793
+candidates it generated, the model confirmed **none**.
+
+The composition says why:
+
+| | edges | share |
+|---|---:|---:|
+| chat → chat | 2,516 | 66% |
+| mail → mail | 1,103 | 29% |
+| across the two | 174 | 5% |
+
+| kind pair | edges |
+|---|---:|
+| `commitment` → `appointment` | 1,333 |
+| `request` → `appointment` | 1,116 |
+| `request` → `commitment` | 611 |
+
+Two mechanisms, both fixable without a model:
+
+- **`appointment` should rarely answer anything.** 2,449 of 3,793 edges — 65% — end in one. A
+  request to meet is fairly answered by an appointment; a *commitment* almost never is, and that
+  single pairing is 1,333 edges on its own.
+- **"A shared resolved person" carries no information inside a chat.** Every unit of a conversation
+  has the same participants, so the predicate is trivially true for every pair in it — which is
+  exactly where two thirds of the candidates come from. The day gap is not the problem: the median
+  candidate is 7 days apart.
+
+**The first run's sample was wrong, and that is worth recording.** `--limit 100` asked about 100
+pairs that were *all* chat-to-chat, because candidates came back in path order and the chat imports
+start in 2018 while the mail does not. The result read as "tier 2 produces noise" when it measured
+"tier 2 produces noise **in chat**". Candidates are now ordered by a digest of the pair — just as
+stable, so a resumed run re-asks nothing — which makes a limited run a sample instead of a prefix.
+The corrected sample (142 chat, 18 involving mail) rejected all 160.
 
 ## Security: this is the project's first network-facing surface, and it must fail closed
 

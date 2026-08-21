@@ -85,6 +85,8 @@ which is exactly the collateral damage the fixtures catch. The two instruments a
 
 | 27 | How to read a benchmark diff | **Compare arms taken in the same session.** Measured: two runs *two days apart* under an identical stamp disagreed on one fixture; two runs minutes apart in the same server process agreed exactly. So something outside the stamp moves between sessions — a reloaded model, a KV cache, a runtime upgrade — and the stamp cannot see it. Treat a one-event difference against an older record as noise until a same-session pair confirms it. An earlier note asserted determinism outright; `scripts/bench_prompt.py` caught that, which is what the stamp is for |
 
+| 28 | Tighten tier 2 before adjudicating the rest | **Yes, and it is free.** 160 candidates asked, **160 rejected**. 65% of all candidates end in an `appointment`, and `commitment → appointment` alone is 1,333 of 3,793; inside a chat the "shared resolved person" predicate is trivially true for every pair, which is where two thirds of them come from. Both are edits to `ANSWERING_KINDS` and the chat case, testable with no model calls. Asking about the remaining 3,633 first would cost ~6 hours to confirm what 160 already showed |
+
 ## How to read the recommendations
 
 They are recommendations, not decisions — the project owner decides. Where a recommendation argues

@@ -289,3 +289,41 @@ def test_relate_refuses_without_an_index(tmp_path, capsys, settings_for):
     run_relate(settings_for(tmp_path), None)
 
     assert "No index" in capsys.readouterr().out
+
+
+def test_a_limited_run_samples_the_archive_rather_than_its_beginning(tmp_path):
+    """Found by running it: `--limit 100` on the owner's archive asked about 100
+    chat-to-chat pairs and nothing else, because path order put every chat unit
+    first. The result read as "tier 2 produces noise" when what it measured was
+    "tier 2 produces noise in chat", with the mail half untouched.
+    """
+    for i in range(6):
+        unit(
+            tmp_path,
+            f"2024-01-{10 + i:02d}_0930_a_10{i:02d}",
+            [event(EventKind.COMMITMENT, f"2024-01-{10 + i:02d}", f"zusage {i}")],
+            f"2024-01-{10 + i:02d}T09:30:00",
+        )
+    for i in range(6):
+        unit(
+            tmp_path,
+            f"2024-02-{10 + i:02d}_0930_z_20{i:02d}",
+            [event(EventKind.PAYMENT, f"2024-02-{10 + i:02d}", f"zahlung {i}")],
+            f"2024-02-{10 + i:02d}T09:30:00",
+        )
+    build_index(ArchiveStorage(tmp_path))
+
+    conn = opened(tmp_path)
+    try:
+        rows = candidates(conn)
+        first_five = [r["from_path"] for r in rows[:5]]
+        again = [r["from_path"] for r in candidates(conn)[:5]]
+    finally:
+        conn.close()
+
+    assert len(rows) > 5
+    # Stable: the same pairs come back in the same order, so a resumed run is
+    # not re-asking anything.
+    assert first_five == again
+    # A sample, not a prefix: path order would make these all the earliest unit.
+    assert len(set(first_five)) > 1
