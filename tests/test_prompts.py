@@ -312,6 +312,7 @@ ALL_PROMPTS = (
     "translation_system",
     "translation_chunk",
     "translation_chunk_part",
+    "relation_adjudication",
 )
 
 
@@ -360,6 +361,7 @@ INTACT_PHRASES = {
     "translation_system": "professional translator specializing in technical and corporate documents",
     "translation_chunk": "TRANSLATE THE FOLLOWING MARKDOWN CONTENT FROM",
     "translation_chunk_part": "do not summarise it, do not continue",
+    "relation_adjudication": "Say false when you are unsure",
 }
 
 

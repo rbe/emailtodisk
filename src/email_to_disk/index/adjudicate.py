@@ -1,0 +1,371 @@
+"""Tier 3: asking the model whether one record answers another.
+
+[Feature 17](../../../docs/features/17-query-and-navigation-ui.md) puts three
+tiers under its relation stack, and this is the last of them. The first two are
+in `relations.py` and run inside `index` with no model calls: reply edges are a
+header fact, and structural heuristics are cheap SQL that **generates candidates
+and does not decide them**. This decides them.
+
+**It only ever sees what the cheap tiers could not resolve.** That is not an
+optimisation, it is what makes the thing possible at all: 3,778 events pair into
+14 million combinations, and the candidate set is in the low thousands. A design
+that asks a model about every pair is not a slower version of this one; it is
+one that does not finish.
+
+**Its output is durable, not derived.** The index is rebuilt from the tree in
+seconds and may be deleted at will; an adjudication costs local inference and
+cannot be. So verdicts live in `relations.json` at the archive root - the same
+category as `people.json`, and the exception to "everything in the index is
+derived" that [feature 14](../../../docs/features/14-scale-sqlite-state-and-sharding.md)
+already carved out. `index` reads them back rather than regenerating them.
+
+**Keys are archive-relative, not index row ids.** A row id is assigned by the
+order a rebuild happened to walk the tree, so storing one would make the file
+meaningless after the next `index`. A record is identified by its unit's path
+and its position in that unit's analysis, which is stable as long as the
+analysis is.
+
+**Unsure is a "no".** The prompt says so and the reader is told so: an obligation
+left open is a question someone can still look at; one closed wrongly is a
+question they will never ask again. That asymmetry is the same one running
+through [feature 19](../../../docs/features/19-absence-queries.md).
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from email_to_disk import timestamps
+
+#: User-visible, hand-editable, and read back by every later `index`. Not a
+#: dotfile: unlike the index this is a durable artifact a person may want to
+#: read, correct, or delete a wrong verdict from.
+RELATIONS_FILENAME = "relations.json"
+
+FILE_VERSION = 1
+
+#: What the model is allowed to say. Two fields, both bounded - the same
+#: discipline [bug 54](../../../docs/bugs/analysis.md) imposed on extraction.
+ADJUDICATION_SCHEMA: dict = {
+    "type": "object",
+    "properties": {
+        "answers": {"type": "boolean"},
+        "reason": {"type": "string", "maxLength": 300},
+    },
+    "required": ["answers", "reason"],
+}
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """One decided pair, as stored."""
+
+    from_key: str
+    to_key: str
+    answers: bool
+    reason: str
+    model: str
+    decided_at: str
+
+
+@dataclass
+class AdjudicationStats:
+    considered: int = 0
+    asked: int = 0
+    confirmed: int = 0
+    rejected: int = 0
+    reused: int = 0
+    failed: int = 0
+    candidates_remaining: int = 0
+    errors: list[str] = field(default_factory=list)
+
+
+def relations_path(archive_root) -> Path:
+    return Path(archive_root) / RELATIONS_FILENAME
+
+
+def event_key(unit_path: str, ordinal: int) -> str:
+    """``<unit path>#<ordinal>`` - stable across an index rebuild."""
+    return f"{unit_path}#{ordinal}"
+
+
+def read_verdicts(archive_root) -> dict[tuple[str, str], Verdict]:
+    """Every decision already made, or nothing when the file says nothing usable.
+
+    Unreadable, not JSON, or the wrong shape all return empty - the same rule
+    the sidecar manifest and `people.json` use, and for the same reason: a
+    broken file is a thing to fix, not a reason to re-spend hours of inference.
+    """
+    path = relations_path(archive_root)
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        print(f"⚠️  Ignoring {RELATIONS_FILENAME}: {e}")
+        return {}
+    rows = data.get("relations") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        return {}
+
+    verdicts: dict[tuple[str, str], Verdict] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        from_key = str(row.get("from") or "")
+        to_key = str(row.get("to") or "")
+        if not from_key or not to_key:
+            continue
+        verdicts[(from_key, to_key)] = Verdict(
+            from_key=from_key,
+            to_key=to_key,
+            answers=bool(row.get("answers")),
+            reason=str(row.get("reason") or ""),
+            model=str(row.get("model") or ""),
+            decided_at=str(row.get("decided_at") or ""),
+        )
+    return verdicts
+
+
+def write_verdicts(archive_root, verdicts: dict[tuple[str, str], Verdict]) -> Path:
+    """Sorted, so a rewrite is a real diff rather than a reshuffle."""
+    payload = {
+        "file_version": FILE_VERSION,
+        "relations": [
+            {
+                "from": v.from_key,
+                "to": v.to_key,
+                "answers": v.answers,
+                "reason": v.reason,
+                "model": v.model,
+                "decided_at": v.decided_at,
+            }
+            for _, v in sorted(verdicts.items())
+        ],
+    }
+    path = relations_path(archive_root)
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+CANDIDATE_SQL = """
+    SELECT
+        r.id            AS relation_id,
+        fu.path         AS from_path,
+        fe.ordinal      AS from_ordinal,
+        fe.kind         AS from_kind,
+        fe.date         AS from_date,
+        fe.description  AS from_description,
+        fe.quote        AS from_quote,
+        tu.path         AS to_path,
+        te.ordinal      AS to_ordinal,
+        te.kind         AS to_kind,
+        te.date         AS to_date,
+        te.description  AS to_description,
+        te.quote        AS to_quote,
+        r.detail        AS detail
+    FROM relations r
+    JOIN events fe ON fe.id = r.from_event
+    JOIN events te ON te.id = r.to_event
+    JOIN units  fu ON fu.id = fe.unit_id
+    JOIN units  tu ON tu.id = te.unit_id
+    WHERE r.derivation = 'heuristic'
+    ORDER BY fu.path, fe.ordinal, tu.path, te.ordinal
+"""
+
+
+def candidates(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """The pairs tiers 1 and 2 surfaced and could not decide, in a stable order.
+
+    Only `heuristic` rows: a reply edge is a header fact and there is nothing
+    for a model to adjudicate about it. Ordering by path rather than by row id
+    keeps a `--limit` run resumable in the same order after a rebuild.
+    """
+    conn.row_factory = sqlite3.Row
+    return list(conn.execute(CANDIDATE_SQL))
+
+
+def _gap_days(first: str | None, second: str | None) -> str:
+    from datetime import date
+
+    try:
+        a = date.fromisoformat((first or "")[:10])
+        b = date.fromisoformat((second or "")[:10])
+    except ValueError:
+        return "an unknown number of"
+    return str((b - a).days)
+
+
+def build_prompt(row, prompt_dir: str | None = None) -> str:
+    from email_to_disk.analysis.prompts import render_prompt
+
+    return render_prompt(
+        "relation_adjudication",
+        prompt_dir,
+        first_kind=row["from_kind"],
+        first_date=row["from_date"] or "undated",
+        first_description=row["from_description"],
+        first_quote=row["from_quote"],
+        second_kind=row["to_kind"],
+        second_date=row["to_date"] or "undated",
+        second_description=row["to_description"],
+        second_quote=row["to_quote"],
+        gap=_gap_days(row["from_date"], row["to_date"]),
+    )
+
+
+def adjudicate(
+    conn: sqlite3.Connection,
+    llm,
+    archive_root,
+    *,
+    model: str = "",
+    limit: int | None = None,
+    prompt_dir: str | None = None,
+) -> AdjudicationStats:
+    """Decide as many undecided candidates as ``limit`` allows, and store them.
+
+    Resumable by construction: every pair already in `relations.json` is skipped,
+    so a run interrupted after 200 of 1,700 pairs costs 200 fewer calls next
+    time. The file is written after every decision rather than at the end - the
+    same reasoning as `export_state.json` being saved per message, and for the
+    same price, which at this size is nothing.
+    """
+    stats = AdjudicationStats()
+    verdicts = read_verdicts(archive_root)
+    rows = candidates(conn)
+    stats.considered = len(rows)
+
+    undecided = [r for r in rows if (
+        event_key(r["from_path"], r["from_ordinal"]),
+        event_key(r["to_path"], r["to_ordinal"]),
+    ) not in verdicts]
+    stats.reused = len(rows) - len(undecided)
+
+    todo = undecided if limit is None else undecided[:limit]
+    stats.candidates_remaining = len(undecided) - len(todo)
+
+    for row in todo:
+        key = (
+            event_key(row["from_path"], row["from_ordinal"]),
+            event_key(row["to_path"], row["to_ordinal"]),
+        )
+        try:
+            answer = llm.generate_structured(
+                build_prompt(row, prompt_dir), schema=ADJUDICATION_SCHEMA
+            )
+        except Exception as e:  # a provider failure must not lose the decided ones
+            stats.failed += 1
+            stats.errors.append(str(e)[:200])
+            continue
+        if not isinstance(answer, dict):
+            stats.failed += 1
+            stats.errors.append(f"model returned {type(answer).__name__}, not an object")
+            continue
+
+        verdict = Verdict(
+            from_key=key[0],
+            to_key=key[1],
+            # Anything that is not an explicit true is a no. The prompt says to
+            # say false when unsure; this makes a malformed answer say it too.
+            answers=answer.get("answers") is True,
+            reason=str(answer.get("reason") or "")[:300],
+            model=model,
+            decided_at=timestamps.now(),
+        )
+        verdicts[key] = verdict
+        stats.asked += 1
+        if verdict.answers:
+            stats.confirmed += 1
+        else:
+            stats.rejected += 1
+        write_verdicts(archive_root, verdicts)
+
+    if stats.asked:
+        write_verdicts(archive_root, verdicts)
+    return stats
+
+
+def format_stats(stats: AdjudicationStats, path: Path | None) -> str:
+    lines = [
+        f"  candidates       {stats.considered:>6}",
+        f"    already decided{stats.reused:>5}",
+        f"    asked          {stats.asked:>5}  "
+        f"({stats.confirmed} confirmed, {stats.rejected} rejected)",
+    ]
+    if stats.failed:
+        lines.append(f"    failed         {stats.failed:>5}")
+    if stats.candidates_remaining:
+        lines.append(
+            f"    left to ask    {stats.candidates_remaining:>5}  "
+            "(raise --limit, or run again - decided pairs are never re-asked)"
+        )
+    if path is not None and stats.asked:
+        lines.append("")
+        lines.append(f"Written to {path}. Run `index` to apply the verdicts.")
+    for error in stats.errors[:3]:
+        lines.append(f"  ⚠️  {error}")
+    return "\n".join(lines)
+
+
+def run_relate(settings, args=None) -> None:
+    """``email-pipeline relate``. Costs model calls; nothing else here does.
+
+    A separate command rather than a flag on `index` for the reason `report`
+    is separate from `render`: `index` is declared to make no model calls and
+    to be safe to run at any time, and a command that sometimes spends an hour
+    of local inference is not that command.
+    """
+    from email_to_disk.index.query import open_index
+    from email_to_disk.llm import create_provider
+    from email_to_disk.storage import ArchiveStorage
+
+    storage = ArchiveStorage(settings.output_dir)
+    conn = open_index(storage.base_path)
+    if conn is None:
+        return
+
+    limit = getattr(args, "limit", None)
+    limit = None if limit in (0, None) else int(limit)
+
+    try:
+        pending = [
+            row
+            for row in candidates(conn)
+            if (
+                event_key(row["from_path"], row["from_ordinal"]),
+                event_key(row["to_path"], row["to_ordinal"]),
+            )
+            not in read_verdicts(storage.base_path)
+        ]
+        if not pending:
+            print("No undecided candidates. Nothing to ask.")
+            return
+        asking = len(pending) if limit is None else min(limit, len(pending))
+        print(
+            f"{len(pending)} undecided candidate(s); asking about {asking} "
+            f"with {settings.llm.provider} ({settings.llm.model}).\n"
+        )
+
+        llm = create_provider(settings.llm)
+        try:
+            llm.check_health()
+        except RuntimeError as e:
+            print(f"❌ Preflight check failed, asking nothing: {e}")
+            return
+
+        stats = adjudicate(
+            conn,
+            llm,
+            storage.base_path,
+            model=settings.llm.model,
+            limit=limit,
+            prompt_dir=settings.analysis.prompt_dir or None,
+        )
+    finally:
+        conn.close()
+
+    print(format_stats(stats, relations_path(storage.base_path)))

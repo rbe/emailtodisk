@@ -25,6 +25,7 @@ from pathlib import Path
 from email_to_disk.analysis import store
 from email_to_disk.analysis.schema import EmailAnalysis
 from email_to_disk.index.people import PeopleStats, read_manual_people, resolve_people
+from email_to_disk.index.adjudicate import read_verdicts
 from email_to_disk.index.relations import RelationStats, derive_relations
 from email_to_disk.index.schema import (
     INDEX_VERSION,
@@ -436,7 +437,7 @@ def build_index(
 
         stats.threads = _insert_threads(conn, storage, unit_ids)
         stats.people = resolve_people(conn, read_manual_people(storage.base_path))
-        stats.relations = derive_relations(conn)
+        stats.relations = derive_relations(conn, read_verdicts(storage.base_path))
 
         conn.executemany(
             "INSERT INTO meta (key, value) VALUES (?, ?)",
@@ -506,6 +507,11 @@ def format_stats(stats: IndexStats, destination: Path) -> str:
         lines.append(f"    by reply edge{rel.answered_by_reply:>7}  (deterministic)")
         lines.append(f"    by candidate {rel.answered_by_candidate:>7}  (a guess, from {rel.edges_candidate} edges)")
         lines.append(f"    nothing after{rel.unanswered:>7}")
+    if rel.confirmed_by_model or rel.rejected_by_model:
+        lines.append(
+            f"    adjudicated  {rel.confirmed_by_model + rel.rejected_by_model:>7}  "
+            f"({rel.confirmed_by_model} confirmed, {rel.rejected_by_model} rejected)"
+        )
     if stats.fts_available:
         lines.append(f"  searchable text  {stats.fts_rows:>6}")
     else:

@@ -26,6 +26,7 @@ to_analyze/
 # Hand-written identity merges. User-authored, lives in the archive, and holds
 # real names and addresses by definition.
 **/people.json
+**/relations.json
 # Rendered output. These hold event descriptions and quotes verbatim - they are
 # the correspondence in another shape, not a summary of it.
 **/MASTER_TIMELINE.md

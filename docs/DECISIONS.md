@@ -51,8 +51,8 @@ benchmark runs and four archive re-runs; batched it is one of each. They should 
 |---|---|
 | [Feature 30](features/30-time-of-day-on-records.md) — time of day | `DatePrecision` gains `minute`; a prompt rule saying record a time only when the text names one |
 | [Feature 13](13-chat-exports-as-a-source.md)'s overlap gap | move the burst's carried-over context *outside* the BEGIN/END markers, so a record cannot be extracted from both sides of a boundary |
-| The `statement` subtype question | still unmeasured on real data; the fixture corpus holds one `statement` event against ~1,500 in the archive |
-| Relations tier 3 | asking the model "does B answer A?" over the pairs tiers 1 and 2 could not resolve |
+| ~~The `statement` subtype question~~ | **Dropped by the owner.** It regressed `other` on the fixture corpus when tried, and feature 30's prompt work then took `other` from 6.2% to 4.8% with every fixture passing — so the mechanism [bug 39](bugs/analysis.md) was about is no longer visibly misfiring. Revisit only if a measurement says otherwise |
+| ~~Relations tier 3~~ | **Built** as `relate`, and it needed no prompt change to the extraction path — it has a prompt of its own, so it never belonged in this batch |
 | [Bug 54](bugs/analysis.md) — `maxLength` on the string fields | the schema bounds how many records come back and not how long any may be, so constrained decoding cannot stop a runaway. Cost two units in the 1,384-unit run, at 436s and 535s |
 
 **`--only-kind` is built.** A `summarize` restriction flag - re-analyse only units whose stored

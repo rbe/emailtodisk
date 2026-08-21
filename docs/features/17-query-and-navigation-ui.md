@@ -651,6 +651,56 @@ between a number a reader can act on and one they will simply trust.
 **Tier 3 - asking the model "does B answer A?" - is not built**, and belongs on the pairs the first
 two tiers surfaced and could not resolve.
 
+## What shipped: tier 3, and what it is allowed to conclude
+
+**Built** (`src/email_to_disk/index/adjudicate.py`). Gap 4 is now open at all three tiers.
+
+```bash
+uv run email-pipeline relate --limit 50    # costs model calls; resumable
+uv run email-pipeline index                # applies the verdicts
+```
+
+A separate command, for the reason `report` is separate from `render`: `index` is declared to make
+no model calls and to be safe to run at any time, and a command that can spend hours of local
+inference is not that command.
+
+**Verdicts are durable, not derived.** They live in `relations.json` at the archive root — the same
+category as `people.json`, and the exception to "everything in the index is derived" that
+[feature 14](14-scale-sqlite-state-and-sharding.md) already carved out. The index is rebuilt from
+the tree in seconds and may be deleted at will; an adjudication cannot be.
+
+**Keyed on `<unit path>#<ordinal>`, never on a row id.** A row id is assigned by whatever order a
+rebuild walked the tree, so a file full of them would be meaningless after the next `index`. A test
+rebuilds twice and asserts the verdict still lands on the right edge.
+
+### What it is not allowed to conclude
+
+- **Unsure is a no.** The prompt says so, and the code says so independently: anything that is not
+  an explicit `true` is recorded as a rejection, so a malformed answer cannot close an obligation.
+  The asymmetry is [19](19-absence-queries.md)'s — an obligation left open is a question someone can
+  still look at; one closed wrongly is a question they will never ask again.
+- **A rejected candidate reopens the obligation.** It is kept as a row rather than deleted, because
+  *"we asked and the answer was no"* is worth more than the absence of a row, which is
+  indistinguishable from never having asked. `query --unanswered` lists it again and says why.
+- **A reply edge is never adjudicated.** A header fact has nothing for a model to decide about.
+
+### Measured before spending anything on it
+
+Three synthetic probes against the local model, covering the two confusions the prompt warns about:
+
+| pair | verdict |
+|---|---|
+| request → "we have sent it" | **answers** |
+| request → an invoice about the same reference | does not answer |
+| request → a reminder of the same request | does not answer |
+
+Then five real candidate pairs from the owner's archive: **five asked, five rejected, ~6 s each.**
+That is not a broken prompt — the probes show it discriminates — it is a fact about *tier 2*, whose
+heuristic (a shared resolved person, complementary kinds, a 90-day window) is deliberately loose
+because its job is to generate candidates rather than decide them. The full candidate set is 1,709
+pairs, so roughly 2.8 hours at that rate, which is exactly why `--limit` exists and why every
+decided pair is stored and never re-asked.
+
 ## Security: this is the project's first network-facing surface, and it must fail closed
 
 A UI means a process listening on a socket. Every other part of this pipeline is a batch command

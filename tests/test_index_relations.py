@@ -305,4 +305,6 @@ def test_a_candidate_closing_an_obligation_is_declared_as_a_guess(tmp_path):
     finally:
         conn.close()
 
-    assert any("They are guesses." in note for note in result.notes)
+    assert any("They are guesses" in note for note in result.notes)
+    # And it names the way to stop them being guesses.
+    assert any("`relate` asks the model" in note for note in result.notes)

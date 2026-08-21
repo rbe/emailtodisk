@@ -58,6 +58,15 @@ ANSWERING_KINDS: dict[str, frozenset[str]] = {
 
 DERIVATION_REPLY = "reply-edge"
 DERIVATION_HEURISTIC = "heuristic"
+#: A candidate the model was asked about and confirmed.
+DERIVATION_MODEL = "model"
+#: A candidate the model was asked about and rejected. Kept as a row rather than
+#: deleted: "we asked and the answer was no" is worth more than the absence of a
+#: row, which is indistinguishable from never having asked.
+DERIVATION_REJECTED = "rejected"
+
+#: Derivations that actually close an obligation. A rejected candidate does not.
+ANSWERING_DERIVATIONS = (DERIVATION_REPLY, DERIVATION_HEURISTIC, DERIVATION_MODEL)
 
 #: How far after an obligation a heuristic candidate may sit. Days, compared as
 #: ISO text prefixes rather than parsed - a partial date ("2021-08") still sorts
@@ -87,6 +96,8 @@ class RelationStats:
     answered_by_candidate: int = 0
     edges_reply: int = 0
     edges_candidate: int = 0
+    confirmed_by_model: int = 0
+    rejected_by_model: int = 0
     by_type: dict[str, int] = field(default_factory=dict)
 
     @property
@@ -195,7 +206,80 @@ def _insert(
         stats.edges_candidate += 1
 
 
-def derive_relations(conn: sqlite3.Connection) -> RelationStats:
+def apply_verdicts(conn: sqlite3.Connection, verdicts: dict) -> tuple[int, int]:
+    """Stamp tier 3's stored decisions onto the candidates they were about.
+
+    Tier 2 regenerates its candidates on every rebuild, so a verdict has to be
+    re-applied every time rather than being a one-off edit. Keys are the
+    archive-relative ones `adjudicate.py` stores, because a row id is assigned
+    by whatever order the rebuild walked the tree.
+    """
+    if not verdicts:
+        return (0, 0)
+    rows = conn.execute(
+        """
+        SELECT r.id AS id, fu.path AS from_path, fe.ordinal AS from_ordinal,
+               tu.path AS to_path, te.ordinal AS to_ordinal
+        FROM relations r
+        JOIN events fe ON fe.id = r.from_event
+        JOIN events te ON te.id = r.to_event
+        JOIN units  fu ON fu.id = fe.unit_id
+        JOIN units  tu ON tu.id = te.unit_id
+        WHERE r.derivation = ?
+        """,
+        (DERIVATION_HEURISTIC,),
+    ).fetchall()
+
+    confirmed = rejected = 0
+    for row in rows:
+        key = (
+            f"{row['from_path']}#{row['from_ordinal']}",
+            f"{row['to_path']}#{row['to_ordinal']}",
+        )
+        verdict = verdicts.get(key)
+        if verdict is None:
+            continue
+        derivation = DERIVATION_MODEL if verdict.answers else DERIVATION_REJECTED
+        conn.execute(
+            "UPDATE relations SET derivation = ?, detail = ? WHERE id = ?",
+            (derivation, verdict.reason[:300], row["id"]),
+        )
+        if verdict.answers:
+            confirmed += 1
+        else:
+            rejected += 1
+    return (confirmed, rejected)
+
+
+def _count_outcomes(conn: sqlite3.Connection, stats: RelationStats) -> None:
+    """Recompute per-obligation outcomes from the table, after any verdicts.
+
+    Counted here rather than accumulated during derivation because a tier-3
+    rejection can turn an answered obligation back into an unanswered one, and a
+    counter incremented on the way past cannot be un-incremented.
+    """
+    placeholders = ",".join("?" * len(ANSWERING_DERIVATIONS))
+    stats.answered_by_reply = conn.execute(
+        f"""
+        SELECT count(DISTINCT from_event) FROM relations WHERE derivation = ?
+        """,
+        (DERIVATION_REPLY,),
+    ).fetchone()[0]
+    answered_any = conn.execute(
+        f"SELECT count(DISTINCT from_event) FROM relations WHERE derivation IN ({placeholders})",
+        ANSWERING_DERIVATIONS,
+    ).fetchone()[0]
+    stats.answered_by_candidate = answered_any - stats.answered_by_reply
+    stats.edges_reply = conn.execute(
+        "SELECT count(*) FROM relations WHERE derivation = ?", (DERIVATION_REPLY,)
+    ).fetchone()[0]
+    stats.edges_candidate = conn.execute(
+        "SELECT count(*) FROM relations WHERE derivation IN (?, ?)",
+        (DERIVATION_HEURISTIC, DERIVATION_MODEL),
+    ).fetchone()[0]
+
+
+def derive_relations(conn: sqlite3.Connection, verdicts: dict | None = None) -> RelationStats:
     """Link every obligation to what answered it, cheapest evidence first."""
     conn.row_factory = sqlite3.Row
     stats = RelationStats()
@@ -281,4 +365,8 @@ def derive_relations(conn: sqlite3.Connection) -> RelationStats:
             if found >= MAX_HEURISTIC_CANDIDATES:
                 break
 
+    # Tier 3's stored decisions, re-applied on every rebuild because tier 2
+    # regenerates the candidates they were about.
+    stats.confirmed_by_model, stats.rejected_by_model = apply_verdicts(conn, verdicts or {})
+    _count_outcomes(conn, stats)
     return stats

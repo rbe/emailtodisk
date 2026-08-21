@@ -90,6 +90,10 @@ uv run email-pipeline index         # rebuild .index.sqlite3 from the tree (no m
 uv run email-pipeline query --person "..." --kind payment --since 2021-01
 ```
 
+`relate` is the one command that costs model calls without producing an analysis: it asks whether
+a candidate record answers an obligation, stores the verdict in `relations.json`, and is resumable
+because a decided pair is never re-asked. Unsure is recorded as a no.
+
 `query` answers feature 17's four example queries from that index and opens **no socket** — the
 project still has no network-facing surface. Filters intersect, unverified records are shown and
 marked rather than hidden (a search reports what is present; only absence claims may be strict),

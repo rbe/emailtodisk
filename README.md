@@ -84,12 +84,13 @@ reverify    re-check stored records against their sources, and repair them
 threads     reconstruct conversations from the threading headers
 index       build the derived SQLite index over the archive
 query       ask that index about people, facts, dates and text
+relate      ask the model whether a record answers an obligation   [expensive]
 stats       attachment extraction statistics
 config      write a config.json with every setting at its default
 secrets     manage the Keychain-stored IMAP password
 ```
 
-The four marked `[expensive]` hit IMAP, the filesystem or a local model, and
+The five marked `[expensive]` hit IMAP, the filesystem or a local model, and
 `all` chains three of them. The rest read what is already on disk: `render`,
 `report`, `reverify`, `threads`, `index` and `query` make **no LLM calls**, and
 of those only `render` and `index` write anything — `index` into a database of
@@ -201,6 +202,29 @@ Unverified records are shown and marked (`~`) rather than hidden, the opposite
 of `threads --absence`: that one makes claims about what is *missing*, where an
 unconfirmed quote can invent a silence, while a search reports what is present.
 `--verified-only` is one flag away.
+
+**Which records answered which.** `index` links every obligation — a request,
+commitment, deadline or payment — to what came after it, in two tiers that cost
+nothing: a reply edge from the threading headers, and, only for what that leaves
+undecided, a structural heuristic (a shared resolved person, complementary
+kinds, a bounded window). The second tier *generates candidates and does not
+decide them*, so its edges are reported as guesses.
+
+`relate` is the third tier and the only part that costs model calls: it asks the
+local model whether a candidate really answers its obligation.
+
+```bash
+uv run email-pipeline relate --limit 50   # resumable; decided pairs are never re-asked
+uv run email-pipeline index               # applies the verdicts
+uv run email-pipeline query --unanswered
+```
+
+Unsure is a no — anything that is not an explicit yes is recorded as a
+rejection, so a malformed answer cannot close an obligation. A rejected
+candidate is kept as a row rather than deleted, and the obligation it had closed
+goes back on the `--unanswered` list, because "we asked and the answer was no"
+is worth more than the absence of a row. Verdicts live in `relations.json` and
+are read back by every later `index` rather than regenerated.
 
 ## Design notes
 

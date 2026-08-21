@@ -50,6 +50,7 @@ It is proposed for retirement rather than repair.
 | `EXPLAIN.md` | analysis | `summarize --explain`'s trace of the model's own reasoning. At the root deliberately: a `.md` beside the sources becomes a source on the next run | yes |
 | `.index.sqlite3` | index | the derived query index — units, documents, events, people, reply edges, FTS5 | yes, entirely |
 | `people.json` | index | hand-written identity merges. **The one file a rebuild reads back rather than regenerating** | no — user-authored |
+| `relations.json` | relate | tier-3 verdicts: whether one record answers another, keyed on `<unit path>#<ordinal>` so a rebuild cannot invalidate them. Read back by `index`, never regenerated | no — costs local inference |
 | `.run-control.json` | control | pause/resume/stop, written by `control` and read between messages by a running `summarize` | transient |
 
 ## What "derived" costs

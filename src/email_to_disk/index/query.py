@@ -225,7 +225,10 @@ def _event_clauses(spec: QuerySpec) -> tuple[str, list]:
         # create an expectation, for feature 19's reason: nobody owes a reply to
         # a statement.
         kinds = ",".join("?" * len(OBLIGATION_KINDS))
-        clauses.append(f"kind IN ({kinds}) AND id NOT IN (SELECT from_event FROM relations)")
+        clauses.append(
+            f"kind IN ({kinds}) AND id NOT IN ("
+            "SELECT from_event FROM relations WHERE derivation <> 'rejected')"
+        )
         params.extend(sorted(OBLIGATION_KINDS))
     return (" AND ".join(clauses), params)
 
@@ -289,8 +292,17 @@ def _note_absence_denominator(conn: sqlite3.Connection, result: QueryResult) -> 
     ).fetchone()[0]
     if heuristics:
         result.notes.append(
-            f"{heuristics} obligation(s) were closed by a *candidate* edge rather than a "
-            "reply edge, and are therefore not listed here. They are guesses."
+            f"{heuristics} obligation(s) were closed by an *unadjudicated* candidate edge "
+            "rather than a reply edge, and are therefore not listed here. They are guesses; "
+            "`relate` asks the model about them."
+        )
+    rejected = conn.execute(
+        "SELECT count(*) FROM relations WHERE derivation = 'rejected'"
+    ).fetchone()[0]
+    if rejected:
+        result.notes.append(
+            f"{rejected} candidate edge(s) were adjudicated and rejected, so the "
+            "obligations they pointed at are listed here as unanswered."
         )
 
 

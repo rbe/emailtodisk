@@ -7,6 +7,7 @@ from typing import Callable
 
 from email_to_disk.analysis.report import run_report
 from email_to_disk.index.build import run_index
+from email_to_disk.index.adjudicate import run_relate
 from email_to_disk.index.query import run_query
 from email_to_disk.mail_exporter import export_emails
 from email_to_disk.extractors import print_stats_summary, run_extraction
@@ -578,6 +579,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("report", "Report on stored analysis.json files: coverage, verification, event mix (no LLM calls, writes nothing)", run_report),
     Command("index", "Build the derived SQLite query index from the archive (no LLM calls, changes nothing in the mailbox)", run_index),
     Command("query", "Ask the index about people, facts, dates and text (no LLM calls, writes nothing)", run_query),
+    Command("relate", "Ask the model whether a candidate record answers an obligation (LLM calls; resumable)", run_relate),
     Command("reverify", "Re-check stored records against their sources (no LLM calls)", run_reverify),
     Command("threads", "Reconstruct conversations from threading headers (no LLM calls, writes nothing)", run_threads),
     Command("control", "Pause, resume or stop a running summarize from another terminal", run_control),
@@ -611,8 +613,8 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "Run 'email-pipeline <command> --help' for a command's own options.\n"
             "\n"
-            "export, convert, summarize and translate cost network, disk or local\n"
-            "inference. render, report, reverify, threads, index, query, dedupe,\n"
+            "export, convert, summarize, translate and relate cost network, disk or\n"
+            "local inference. render, report, reverify, threads, index, query, dedupe,\n"
             "control, stats and config read what is already there and make no model\n"
             "calls. budget makes exactly one short call, to measure this machine's speed."
         ),
@@ -790,6 +792,18 @@ def build_parser() -> argparse.ArgumentParser:
             "corpus look emptier than it is"
         ),
     )
+    sub["relate"].add_argument(
+        "--limit",
+        type=int,
+        default=50,
+        metavar="N",
+        help=(
+            "Ask about at most N undecided candidates (0 for all). Decided pairs "
+            "are stored in relations.json and never re-asked, so a run that stops "
+            "early costs nothing next time"
+        ),
+    )
+
     sub["query"].add_argument(
         "--unanswered",
         action="store_true",
