@@ -83,6 +83,36 @@ The pattern is [wave 18](18-the-batch-and-the-judge.md)'s again, one turn milder
 predicted from the shape of the data and came out small for a reason nobody had modelled. The
 difference is that this time it was measured before anything was spent on it.
 
+## And then it was run again, and the 3 were 0
+
+The reading above — "3 edges, which do not move a relation count" — was still one level too
+generous. The index says the graph gained **nothing**: all three cross-segment edges are recorded as
+*dangling*, and 36 of 962 chat units carry a `message_id`.
+
+Two bugs, and they compound in a way worth naming.
+
+[Bug 57](../bugs/index-and-chat.md) is the substantive one, and it is a bug in the thing this wave
+was proud of. The unit-level id was written in the same branch as the body — and the *target* of a
+cross-segment reply is precisely the burst least likely to contain a reply, so its rendering never
+changed, so `--refresh` skipped it entirely and every edge pointing at it resolved against nothing.
+The feature reported success and delivered nothing to the graph it was built for.
+
+[Bug 56](../bugs/index-and-chat.md) is why nobody saw it. `threads` holds one row per unit, and the
+index report printed that row count under the label `reply edges` — a number identical to the unit
+count in every run ever taken. The instruction issued alongside the refresh was *"watch the reply
+edges line, expect +3"*: watch a number that is structurally incapable of moving.
+
+So this wave ends where [wave 18](18-the-batch-and-the-judge.md) did, on the same lesson and one
+turn worse. Wave 18 withdrew three conclusions drawn from instruments pointed at the wrong thing.
+This one drew a fourth — *"the value landed in extraction rather than the graph"* — from a report
+line that was counting nodes, and then a fifth, in the register: that re-summarising those 36 units
+would isolate the reply markers, when those units were prompt-stale from wave 18's own batch and the
+re-run applied five changes at once.
+
+The honest summary of the wave is therefore: **the feature is right, both bugs it hid are now fixed
+and tested, and what it yields on this archive is still unmeasured.** The next refresh is free and
+will say.
+
 ## What this wave deliberately did not do
 
 It did not re-import the owner's archive, and it did not spend a single model call. Both are the

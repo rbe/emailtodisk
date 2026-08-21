@@ -407,6 +407,24 @@ def test_reply_edges_point_at_the_parent_unit(tmp_path):
     assert rows["2024-01-15_0930_a_1001"][0] is None
 
 
+def test_the_reported_reply_edge_count_counts_edges_not_units(tmp_path):
+    """Bug 56: `threads` holds one row per unit, parent or not, and the report
+    printed that row count under the label "reply edges" - so the number equalled
+    the unit count in every run and could never move. Three units, one edge."""
+    parent = unit(tmp_path, "2024-01-15_0930_a_1001")
+    metadata(parent, message_id="<one@example.test>")
+    child = unit(tmp_path, "2024-01-16_0930_b_1002")
+    metadata(child, message_id="<two@example.test>", in_reply_to=["<one@example.test>"])
+    orphan = unit(tmp_path, "2024-01-17_0930_c_1003")
+    metadata(orphan, message_id="<three@example.test>", in_reply_to=["<gone@example.test>"])
+
+    stats = build_index(ArchiveStorage(tmp_path))
+
+    assert stats.thread_rows == 3
+    assert stats.reply_edges == 1
+    assert stats.dangling_edges == 1
+
+
 def test_full_text_search_finds_a_quote_and_a_description(tmp_path):
     u = unit(tmp_path, "2024-01-15_0930_a_1001")
     store.save(

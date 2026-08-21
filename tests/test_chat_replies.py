@@ -452,6 +452,92 @@ class TestImport:
         assert "does not record which message a reply answers" in capsys.readouterr().out
 
 
+class TestRefreshBackfillsMetadata:
+    """Bug 57: a burst is given its `message_id` only when its rendering changes.
+
+    The target of a cross-segment reply usually contains no reply itself, so its
+    body does not change, so it was skipped - and every edge pointing at it
+    dangled. Measured on the owner's archive: 3 cross-segment edges, 3 dangling,
+    **0** reply edges in the graph.
+    """
+
+    def strip_reply_fields(self, root):
+        """What a chat unit imported before feature 33 looks like on disk."""
+        for unit_dir in ArchiveStorage(root).list_unit_dirs():
+            path = unit_dir / UNIT_METADATA_FILENAME
+            data = json.loads(path.read_text())
+            for key in ("message_id", "in_reply_to", "reply_edges"):
+                data.pop(key, None)
+            path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    def test_an_unchanged_burst_gains_its_message_id(self, tmp_path, settings):
+        run_chat_import(settings, telegram_export(tmp_path / "tg"))
+        self.strip_reply_fields(tmp_path / "box")
+
+        report = run_chat_import(settings, telegram_export(tmp_path / "tg"), refresh=True)
+
+        assert report.metadata_refreshed == 2
+        first = json.loads(
+            (sorted(ArchiveStorage(tmp_path / "box").list_unit_dirs())[0] / UNIT_METADATA_FILENAME).read_text()
+        )
+        assert first["message_id"].endswith(":message1")
+
+    def test_and_the_edge_then_resolves_instead_of_dangling(self, tmp_path, settings):
+        run_chat_import(settings, telegram_export(tmp_path / "tg"))
+        self.strip_reply_fields(tmp_path / "box")
+        storage = ArchiveStorage(tmp_path / "box")
+        before = build_thread_graph(load_thread_messages(storage))
+        assert [k for k, link in before.parents.items() if link.parent_key] == []
+
+        run_chat_import(settings, telegram_export(tmp_path / "tg"), refresh=True)
+
+        after = build_thread_graph(load_thread_messages(storage))
+        assert len([k for k, link in after.parents.items() if link.parent_key]) == 1
+
+    def test_a_metadata_refresh_does_not_touch_the_body(self, tmp_path, settings):
+        """The whole point of separating the two: `unit_metadata.json` is not a
+        source `--redo-changed-sources` reads, so this costs no inference."""
+        run_chat_import(settings, telegram_export(tmp_path / "tg"))
+        self.strip_reply_fields(tmp_path / "box")
+        unit = sorted(ArchiveStorage(tmp_path / "box").list_unit_dirs())[0]
+        before = (unit / BODY_FILENAME).read_bytes(), (unit / BODY_FILENAME).stat().st_mtime_ns
+
+        run_chat_import(settings, telegram_export(tmp_path / "tg"), refresh=True)
+
+        assert ((unit / BODY_FILENAME).read_bytes(), (unit / BODY_FILENAME).stat().st_mtime_ns) == before
+
+    def test_a_metadata_refresh_keeps_the_documents_already_there(self, tmp_path, settings):
+        """Regenerating the list from a segment that copied nothing would drop
+        every attachment the first import brought in."""
+        run_chat_import(settings, telegram_export(tmp_path / "tg"))
+        unit = sorted(ArchiveStorage(tmp_path / "box").list_unit_dirs())[0]
+        path = unit / UNIT_METADATA_FILENAME
+        data = json.loads(path.read_text())
+        data["documents"] = [BODY_FILENAME, "photos/one.jpg"]
+        data.pop("message_id")
+        path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+        run_chat_import(settings, telegram_export(tmp_path / "tg"), refresh=True)
+
+        assert json.loads(path.read_text())["documents"] == [BODY_FILENAME, "photos/one.jpg"]
+
+    def test_a_refresh_over_an_up_to_date_archive_writes_nothing(self, tmp_path, settings):
+        run_chat_import(settings, telegram_export(tmp_path / "tg"))
+
+        report = run_chat_import(settings, telegram_export(tmp_path / "tg"), refresh=True)
+
+        assert report.metadata_refreshed == 0 and report.refreshed == 0
+        assert report.already_present == 2
+
+    def test_the_counts_describe_the_export_even_when_nothing_is_written(self, tmp_path, settings):
+        """A re-import that writes nothing still reports what the format stated."""
+        run_chat_import(settings, telegram_export(tmp_path / "tg"))
+
+        report = run_chat_import(settings, telegram_export(tmp_path / "tg"))
+
+        assert report.imported == 0 and report.reply_edges == 1
+
+
 class TestRefresh:
     def test_by_default_a_changed_rendering_makes_a_second_unit(self, tmp_path, settings):
         """Stated plainly rather than hidden: the body is the identity, so an

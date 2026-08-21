@@ -86,6 +86,10 @@ class ImportReport:
     media_copied: int = 0
     media_missing: list[str] = field(default_factory=list)
     refreshed: int = 0
+    #: Bursts whose body was already correct but whose metadata gained the
+    #: reply fields. Free: `unit_metadata.json` is not a source
+    #: `--redo-changed-sources` reads, so nothing is re-analysed for these.
+    metadata_refreshed: int = 0
     #: Reply edges the export stated, and how many of them cross a segment
     #: boundary - the ones overlap alone would have lost.
     reply_edges: int = 0
@@ -335,50 +339,47 @@ def _copy_media(part: Segment, source_root: Path, unit_dir: Path, report: Import
     return copied
 
 
-def import_segment(
-    storage: ArchiveStorage,
+def _metadata_needs_update(
+    unit_dir: Path, unit_id: str, parents: list[str], edges: list[dict[str, str]]
+) -> bool:
+    """Would rewriting this unit's metadata actually say anything new?
+
+    Asked so that a refresh over an unchanged conversation touches nothing and
+    reports honestly, rather than rewriting 962 identical files and calling it
+    work.
+    """
+    stored = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+    return (
+        str(stored.get("message_id") or "") != unit_id
+        or list(stored.get("in_reply_to") or []) != parents
+        or list(stored.get("reply_edges") or []) != edges
+    )
+
+
+def _write_metadata(
+    unit_dir: Path,
     conversation: Conversation,
     part: Segment,
     index: int,
     total: int,
     source_root: Path,
-    known: dict[str, str],
-    report: ImportReport,
+    identity: str,
+    unit_id: str,
+    parents: list[str],
+    edges: list[dict[str, str]],
     *,
-    by_id: dict[str, ChatMessage] | None = None,
-    owners: dict[str, str] | None = None,
-    existing: dict[tuple[str, int], Path] | None = None,
-) -> str:
-    body = render_segment(conversation.name, part, index, total, by_id)
-    identity = segment_identity(conversation.name, body)
-    if identity in known:
-        return "already_present"
+    documents: list[str] | None,
+) -> None:
+    """Write `unit_metadata.json`, keeping the document list when not restating it.
 
-    edges = reply_edges(part, owners or {})
-    unit_id = unit_message_id(conversation.name, part)
-    parents = unit_parents(unit_id, edges)
-    report.reply_edges += len(edges)
-    report.reply_edges_across_segments += sum(
-        1 for e in edges if e["to_unit"] and e["to_unit"] != unit_id
-    )
-    report.repeated_messages += count_repeats(part)
-
-    # --refresh: this burst already has a folder, and only its rendering
-    # changed. Rewriting in place keeps the analysis, the media and the
-    # folder name, and moves the body's mtime - which is exactly the signal
-    # `summarize --redo-changed-sources` exists to read.
-    reused = (existing or {}).get((conversation.name, index))
-    status = "imported"
-    if reused is not None:
-        unit_dir = reused
-        status = "refreshed"
-    else:
-        unit_dir = storage.create_unit_dir(
-            part.started_at, f"{conversation.name} {index:04d}", f"c{identity[7:15]}"
-        )
-    (unit_dir / BODY_FILENAME).write_text(body, encoding="utf-8")
-    media = _copy_media(part, source_root, unit_dir, report)
-
+    ``documents=None`` means "this is a metadata-only refresh": the body was not
+    rewritten and no media were copied, so the stored list is the truth and
+    regenerating it from a segment that copied nothing would drop every
+    attachment the first import brought in.
+    """
+    stored = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+    if documents is None:
+        documents = [str(d) for d in (stored.get("documents") or [BODY_FILENAME])]
     metadata = {
         "kind": UnitKind.CHAT.value,
         "conversation": conversation.name,
@@ -395,7 +396,7 @@ def import_segment(
         # spoke, so it is never left to the model (schema 7's ParticipantSource).
         "participants": list(part.participants),
         "source_path": str(source_root),
-        "documents": [BODY_FILENAME, *media],
+        "documents": documents,
         "message_identity": identity,
         "content_digest": identity[7:] if identity.startswith("sha256:") else "",
         # Read by `threads.py` exactly as a mail unit's are, which is why a
@@ -409,6 +410,75 @@ def import_segment(
     }
     (unit_dir / UNIT_METADATA_FILENAME).write_text(
         json.dumps(metadata, indent=2), encoding="utf-8"
+    )
+
+
+def import_segment(
+    storage: ArchiveStorage,
+    conversation: Conversation,
+    part: Segment,
+    index: int,
+    total: int,
+    source_root: Path,
+    known: dict[str, str],
+    report: ImportReport,
+    *,
+    by_id: dict[str, ChatMessage] | None = None,
+    owners: dict[str, str] | None = None,
+    existing: dict[tuple[str, int], Path] | None = None,
+) -> str:
+    body = render_segment(conversation.name, part, index, total, by_id)
+    identity = segment_identity(conversation.name, body)
+
+    # Counted before any decision about writing, because these describe the
+    # *export* rather than the run: a re-import that writes nothing still
+    # reports how many edges the format stated.
+    edges = reply_edges(part, owners or {})
+    unit_id = unit_message_id(conversation.name, part)
+    parents = unit_parents(unit_id, edges)
+    report.reply_edges += len(edges)
+    report.reply_edges_across_segments += sum(
+        1 for e in edges if e["to_unit"] and e["to_unit"] != unit_id
+    )
+    report.repeated_messages += count_repeats(part)
+
+    # --refresh: this burst already has a folder, and only its rendering
+    # changed. Rewriting in place keeps the analysis, the media and the
+    # folder name, and moves the body's mtime - which is exactly the signal
+    # `summarize --redo-changed-sources` exists to read.
+    reused = (existing or {}).get((conversation.name, index))
+
+    if identity in known:
+        # The body is unchanged, so there is nothing to re-analyse - but the
+        # *metadata* may still be missing a field this import can derive, and
+        # `unit_metadata.json` is not a source `--redo-changed-sources` looks
+        # at. So under --refresh it is brought up to date for free.
+        #
+        # This is [bug 57](../../../docs/bugs/index-and-chat.md): without it a burst is
+        # only given its `message_id` when its rendering happens to change, so
+        # the *target* of a cross-segment reply - which usually contains no
+        # reply itself, and therefore does not change - never gets one, and
+        # every edge pointing at it dangles.
+        if reused is None or not _metadata_needs_update(reused, unit_id, parents, edges):
+            return "already_present"
+        _write_metadata(reused, conversation, part, index, total, source_root, identity,
+                        unit_id, parents, edges, documents=None)
+        return "metadata_refreshed"
+
+    status = "imported"
+    if reused is not None:
+        unit_dir = reused
+        status = "refreshed"
+    else:
+        unit_dir = storage.create_unit_dir(
+            part.started_at, f"{conversation.name} {index:04d}", f"c{identity[7:15]}"
+        )
+    (unit_dir / BODY_FILENAME).write_text(body, encoding="utf-8")
+    media = _copy_media(part, source_root, unit_dir, report)
+
+    _write_metadata(
+        unit_dir, conversation, part, index, total, source_root, identity,
+        unit_id, parents, edges, documents=[BODY_FILENAME, *media],
     )
     known[identity] = storage.relative_dir(unit_dir)
     return status
@@ -522,6 +592,8 @@ def run_chat_import(
             report.imported += 1
         elif status == "refreshed":
             report.refreshed += 1
+        elif status == "metadata_refreshed":
+            report.metadata_refreshed += 1
         else:
             report.already_present += 1
 
@@ -530,7 +602,12 @@ def run_chat_import(
 
     print(
         f"\nFinished. Imported {report.imported}, "
-        + (f"refreshed {report.refreshed}, " if refresh else "")
+        + (
+            f"refreshed {report.refreshed} body/bodies and "
+            f"{report.metadata_refreshed} metadata-only, "
+            if refresh
+            else ""
+        )
         + f"skipped {report.already_present} already present, "
         f"copied {report.media_copied} media file(s)."
     )
@@ -549,10 +626,11 @@ def run_chat_import(
             f"  {report.repeated_messages} repeated line(s) from the same sender "
             f"within {int(REPEAT_WINDOW.total_seconds())}s - reported, not removed."
         )
-    if report.refreshed:
+    if report.refreshed or report.metadata_refreshed:
         print(
-            "  Refreshed units keep their analysis; "
-            "'summarize --redo-changed-sources' re-runs the ones whose body moved."
+            f"  Refreshed units keep their analysis. Only the {report.refreshed} whose "
+            f"body moved need 'summarize --redo-changed-sources'; the metadata-only "
+            f"ones cost nothing and exist so a reply's target can be resolved."
         )
     if report.media_missing:
         print(

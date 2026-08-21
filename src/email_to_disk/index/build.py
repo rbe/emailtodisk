@@ -72,7 +72,13 @@ class IndexStats:
     actors: int = 0
     participants: int = 0
     action_items: int = 0
-    threads: int = 0
+    #: One `threads` row per unit - every unit gets one, parent or not. Counted
+    #: separately from the edges because printing this as "reply edges" is what
+    #: [bug 56](../../../docs/bugs/index-and-chat.md) was: the number equalled the unit
+    #: count exactly, in every run, and so could never move.
+    thread_rows: int = 0
+    reply_edges: int = 0
+    dangling_edges: int = 0
     people: PeopleStats = field(default_factory=PeopleStats)
     relations: RelationStats = field(default_factory=RelationStats)
     fts_rows: int = 0
@@ -348,7 +354,7 @@ def _index_text(
 
 def _insert_threads(
     conn: sqlite3.Connection, storage: ArchiveStorage, unit_ids: dict[str, int]
-) -> int:
+) -> tuple[int, int, int]:
     """Materialise feature 18's reply graph, recomputed from the same headers.
 
     Recomputed rather than read from anywhere: `threads` has no store of its
@@ -357,7 +363,7 @@ def _insert_threads(
     they are decided.
     """
     graph = build_thread_graph(load_thread_messages(storage))
-    written = 0
+    rows = edges = dangling = 0
     for key, link in graph.parents.items():
         unit_id = unit_ids.get(key)
         if unit_id is None:
@@ -375,8 +381,16 @@ def _insert_threads(
                 int(link.present),
             ),
         )
-        written += 1
-    return written
+        rows += 1
+        if link.parent_key:
+            edges += 1
+        elif link.parent_id:
+            # A stated reply whose parent this archive does not hold. Counted
+            # apart from both: it is not an edge in the graph, and calling it a
+            # root would turn "the parent is missing" into "this started a
+            # conversation".
+            dangling += 1
+    return rows, edges, dangling
 
 
 def build_index(
@@ -437,7 +451,9 @@ def build_index(
                     conn, unit_id, analysis, document_ids, stats, stats.fts_available
                 )
 
-        stats.threads = _insert_threads(conn, storage, unit_ids)
+        stats.thread_rows, stats.reply_edges, stats.dangling_edges = _insert_threads(
+            conn, storage, unit_ids
+        )
         stats.people = resolve_people(conn, read_manual_people(storage.base_path))
         stats.relations = derive_relations(conn, read_verdicts(storage.base_path))
 
@@ -476,7 +492,12 @@ def format_stats(stats: IndexStats, destination: Path) -> str:
         f"  actor mentions   {stats.actors:>6}",
         f"  participants     {stats.participants:>6}",
         f"  action items     {stats.action_items:>6}",
-        f"  reply edges      {stats.threads:>6}",
+        f"  reply edges      {stats.reply_edges:>6}  (of {stats.thread_rows} unit(s))",
+        *(
+            [f"    dangling       {stats.dangling_edges:>6}  (a stated reply whose parent is not here)"]
+            if stats.dangling_edges
+            else []
+        ),
         f"  people           {stats.people.people:>6}",
         f"  name mentions    {stats.people.mentions:>6}",
     ]

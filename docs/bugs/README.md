@@ -29,6 +29,7 @@ severity govern order, not the number.
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 8 | 1 | **9** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 7 | 0 | **7** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 3 | 0 | **3** |
+| Index & chat acquisition (the derived index, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 0 | 0 | 2 | 0 | **2** |
 
 ## Summary
 
@@ -36,7 +37,7 @@ severity govern order, not the number.
 |---|---|---|---|---|---|
 | **Open** | 0 | 0 | 1 | 0 | **1** |
 | **Partially fixed** | 0 | 0 | 1 | 0 | **1** |
-| **Fixed** | 10 | 19 | 15 | 6 | **50** |
+| **Fixed** | 10 | 20 | 16 | 6 | **52** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
 | **Total** | 10 | 19 | 20 | 6 | **55** |

@@ -142,3 +142,39 @@ and compare, since nothing else about them moved.
 cross-boundary ones and raise the tier-1 count. That would be optimising the boundary rule to make a
 number go up, and it would move every unit identity in the conversation to do it. The number is not
 the goal.
+
+### Correction: the 3 edges did not reach the graph either
+
+The section above says 3 edges crossed a burst boundary and reads that as the feature's yield. It was
+not. The index says the graph gained **nothing**:
+
+```
+rows with a parent 146          # all of them mail
+chat units with a message_id: 36 of 962
+   dangling chat parent: chat:1fb30878:message4230, :message4714, :message7213
+```
+
+[Bug 57](../bugs/index-and-chat.md) is why: the importer wrote `message_id` in the same branch that
+wrote the body, and the *target* of a cross-segment reply is the burst least likely to have a reply
+in it — so it never changed, never got metadata, and all three edges resolved against nothing.
+
+It was invisible because of [bug 56](../bugs/index-and-chat.md): the index report printed the row
+count of `threads`, one per unit, under the label `reply edges`. The number equalled the unit count
+in every run ever taken, so the advice to *"watch the reply edges line, expect +3"* was advice to
+watch a number that cannot move.
+
+Both are fixed. Re-running `import-chat --refresh` now writes metadata for the untouched bursts too,
+at no inference cost, and `index` will then report the edges honestly.
+
+### And the re-summarise was not the clean measurement it was claimed to be
+
+Register entry 33 said "nothing about those units moved except the reply markers in their bodies".
+That was wrong. Those 40 units were also **prompt-stale** — they had last been analysed before wave
+18's batch — so re-running them applied the reply markers *and* four prompt and schema changes at
+once. The deltas (events 6717 → 6802, name mentions 15548 → 15690, resolution 65.4% → 65.2%) are not
+attributable to this feature, and no arrangement of these two runs makes them so.
+
+Three of the 40 were mail units, re-analysed because their own sidecars had moved, and unrelated to
+chat. One of them verified 13 of 30 records — a 57% drop rate, the worst in the run. That is worth
+its own look and is **not** bug 54: the longest quote in that unit is 665 characters against a 2,000
+cap, so nothing was clipped by the new bound.
