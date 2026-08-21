@@ -1388,3 +1388,67 @@ def test_a_stored_participant_still_round_trips_through_its_full_source():
     )
 
     assert participant_from_dict(stored).source.file == "rechnung.pdf.md"
+
+
+# ---------------------------------------------------------------------------
+# Bug 54: the schema bounds record counts, and must bound string lengths too
+# ---------------------------------------------------------------------------
+
+
+def test_every_model_authored_string_in_the_extraction_schema_is_bounded():
+    """Under constrained decoding an unbounded string is an unbounded response.
+
+    The grammar enforces `maxItems`, so the *structure* could not run away - but
+    nothing bounded a `quote`, so a model repeating itself inside one stayed
+    grammar-valid for as long as it was allowed to generate. Two units in a
+    1,384-unit run were lost that way with `num_predict` already at 1.5x the
+    largest response the schema could legitimately hold.
+    """
+    from email_to_disk.analysis.schema import EXTRACTION_JSON_SCHEMA
+
+    unbounded: list[str] = []
+
+    def walk(node, path: str) -> None:
+        if not isinstance(node, dict):
+            return
+        if node.get("type") == "string" or node.get("type") == ["string", "null"]:
+            if "enum" not in node and "maxLength" not in node:
+                unbounded.append(path)
+        for key, value in node.items():
+            if key in {"properties", "items"} or isinstance(value, dict):
+                if key == "properties":
+                    for name, prop in value.items():
+                        walk(prop, f"{path}.{name}")
+                else:
+                    walk(value, f"{path}.{key}")
+
+    walk(EXTRACTION_JSON_SCHEMA, "root")
+
+    assert unbounded == []
+
+
+def test_the_bounds_sit_above_what_real_records_reach():
+    """Measured, with headroom - a bound that clipped a legitimate quote would
+    trade a rare loud failure for a frequent silent one.
+
+    The right-hand numbers are the longest values observed across 3,778 events
+    in the owner's archive.
+    """
+    from email_to_disk.analysis import schema
+
+    assert schema.MAX_QUOTE_CHARS > 1160
+    assert schema.MAX_DESCRIPTION_CHARS > 274
+    assert schema.MAX_GIST_CHARS > 479
+    assert schema.MAX_SUBTYPE_CHARS > 51
+    assert schema.MAX_ACTOR_CHARS > 60
+    assert schema.MAX_NAME_CHARS > 97
+    assert schema.MAX_ADDRESS_CHARS > 175
+
+
+def test_bounding_the_strings_changes_the_schema_identity():
+    """It changes what is asked of the model, so it must mark stored analyses
+    stale - which is why it belongs in a batch rather than landing alone."""
+    from email_to_disk.analysis.prompts import extraction_schema_id
+
+    # The id in force before the bounds were added, recorded by the benchmark.
+    assert extraction_schema_id() != "b3d1780dd831"

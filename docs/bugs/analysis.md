@@ -57,6 +57,36 @@ stored analysis at all, so a kind-restricted re-run will not reach them. They ne
 **Not the fix:** lowering `num_predict`. It caps the waste and loses the same two units slightly
 sooner. Nor is raising it — 8,192 is already 1.5x what the schema can hold.
 
+### Fixed: every model-authored string is bounded
+
+Seventeen `maxLength` constraints across the extraction schema, **chosen from measurement**. These
+are the lengths real records actually reach across 3,778 events in the owner's archive, and each
+bound sits roughly 2–4x above the observed maximum:
+
+| field | median | p99 | observed max | bound |
+|---|---:|---:|---:|---:|
+| `quote` | 86 | 433 | 1,160 | 2,000 |
+| `description` | 78 | 190 | 274 | 1,000 |
+| `gist` | 158 | 369 | 479 | 2,000 |
+| `subtype` | 11 | 34 | 51 | 120 |
+| `actor` | 11 | 33 | 60 | 150 |
+| participant `name` | 12 | 39 | 97 | 200 |
+| `address` | 27 | 75 | 175 | 320 |
+
+Deliberately generous: the bound exists to make a runaway impossible, not to shape a record, and one
+that clipped a legitimate quote would trade a rare loud failure for a frequent silent one.
+
+**What it does not do**, stated so nobody reads more into it: `maxLength` does not by itself
+guarantee a response fits `llm.num_predict` — 25 maximal events still would not. What it removes is
+the *unbounded* case, where one field grows without limit. A response that reaches the cap now has
+to do it with many individually plausible records, which is a different and far rarer failure.
+`worst_case_response_tokens()` remains the check for the other half and deliberately still models a
+realistic full response rather than these ceilings.
+
+A test enforces the rule by walking the schema: every string property without an `enum` must carry a
+`maxLength`. The gap it immediately found was the participant `quote`, which is a flat string on the
+participant object rather than a nested `SourceRef` and so was missed by hand.
+
 ---
 
 ## Partially fixed

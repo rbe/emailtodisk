@@ -22,6 +22,17 @@ already lost a day to exactly that. Two records taken under an identical stamp
 that disagree are reporting nondeterminism, and this says so rather than letting
 it read as a change.
 
+**Measured noise floor: one event in fifteen.** Two runs taken two days apart
+under an identical stamp - same prompt id, same extraction schema id, same
+temperature 0.0, same seed 0, same model - disagreed on one fixture:
+`explicit_request` gave `{'deadline': 2}` once and `{'deadline': 1}` the other
+time. So the corpus is **not** deterministic, and a single-run diff of one event
+is noise rather than signal. Read a change of one event as nothing; run each arm
+twice before believing a change of two. (An earlier note in this project's
+history asserted the opposite and licensed single-run diffs. It was wrong, and
+this instrument is what caught it - which is the argument for the stamp restated
+in a way nobody can wave away.)
+
 Lives in `scripts/` because it imports the test corpus, and the package must not
 depend on `tests/`. If it ever earns promotion to a command, the corpus moves
 into the package first.

@@ -752,15 +752,61 @@ def _as_float(value: Any, default: float = 0.0) -> float:
 # JSON Schema
 # ---------------------------------------------------------------------------
 
+# Bounds on how long any one string in a response may be.
+#
+# [Bug 54](../../../docs/bugs/analysis.md): the schema bounded how many records
+# could come back and not how long any of them could be, so under constrained
+# decoding a model repeating itself inside a single `quote` stayed grammar-valid
+# for as long as it was allowed to generate. Two units in a 1,384-unit run were
+# lost that way, at 436s and 535s, with `num_predict` already set to 1.5x the
+# largest response the schema could legitimately contain.
+#
+# **Chosen from measurement, with headroom.** These are the lengths real records
+# actually reach across 3,778 events in the owner's archive, and each bound sits
+# roughly 2-4x above the observed maximum:
+#
+#     field          median   p99    observed max   bound
+#     quote              86    433           1160    2000
+#     description        78    190            274    1000
+#     gist              158    369            479    2000
+#     subtype            11     34             51     120
+#     actor              11     33             60     150
+#     participant name   12     39             97     200
+#     address            27     75            175     320
+#
+# The bound exists to make a runaway impossible, not to shape a record, so it is
+# deliberately generous: one that clipped a legitimate quote would trade a rare
+# loud failure for a frequent silent one.
+#
+# It does **not** on its own guarantee a response fits `llm.num_predict` - 25
+# maximal events still would not. What it removes is the unbounded case, where
+# one field grows without limit; a response that reaches the cap now has to do
+# it with many individually plausible records, which is a different and far
+# rarer failure. `worst_case_response_tokens()` remains the check for the other
+# half, and models a realistic full response rather than these ceilings.
+MAX_QUOTE_CHARS = 2000
+MAX_DESCRIPTION_CHARS = 1000
+MAX_GIST_CHARS = 2000
+MAX_SUBTYPE_CHARS = 120
+MAX_ACTOR_CHARS = 150
+MAX_NAME_CHARS = 200
+MAX_ADDRESS_CHARS = 320
+MAX_FILENAME_CHARS = 300
+MAX_DATE_CHARS = 32
+MAX_CURRENCY_CHARS = 8
+
+
 _SOURCE_REF_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "file": {
             "type": "string",
+            "maxLength": MAX_FILENAME_CHARS,
             "description": "Filename inside the email folder that the quote comes from.",
         },
         "quote": {
             "type": "string",
+            "maxLength": MAX_QUOTE_CHARS,
             "description": "Verbatim span from that file, copied exactly, in the source language.",
         },
     },
@@ -871,6 +917,7 @@ MAX_PARTICIPANTS = 20
 _EVENT_PROPERTIES: dict[str, Any] = {
     "date": {
         "type": ["string", "null"],
+        "maxLength": MAX_DATE_CHARS,
         "description": "ISO 8601 date, possibly partial (2024-07-15, 2024-07, 2024), or null.",
     },
     "precision": {"type": "string", "enum": [m.value for m in DatePrecision]},
@@ -881,14 +928,18 @@ _EVENT_PROPERTIES: dict[str, Any] = {
     },
     "subtype": {
         "type": "string",
+        "maxLength": MAX_SUBTYPE_CHARS,
         "description": (
             "Short free-text refinement, required and non-empty when kind is "
             "'other' and empty otherwise. Name the sort of event, not the "
             "medium, the sender or the topic."
         ),
     },
-    "description": {"type": "string"},
-    "actors": {"type": "array", "items": {"type": "string"}},
+    "description": {"type": "string", "maxLength": MAX_DESCRIPTION_CHARS},
+    "actors": {
+        "type": "array",
+        "items": {"type": "string", "maxLength": MAX_ACTOR_CHARS},
+    },
     "source": _SOURCE_REF_SCHEMA,
     "confidence": {"type": "number", "minimum": 0.0, "maximum": 1.0},
     "amount": {
@@ -897,14 +948,15 @@ _EVENT_PROPERTIES: dict[str, Any] = {
     },
     "currency": {
         "type": "string",
+        "maxLength": MAX_CURRENCY_CHARS,
         "description": "Currency code when the text names one (EUR, CHF, USD), else an empty string.",
     },
 }
 
 _ACTION_ITEM_PROPERTIES: dict[str, Any] = {
-    "description": {"type": "string"},
-    "owner": {"type": "string"},
-    "due": {"type": ["string", "null"]},
+    "description": {"type": "string", "maxLength": MAX_DESCRIPTION_CHARS},
+    "owner": {"type": "string", "maxLength": MAX_NAME_CHARS},
+    "due": {"type": ["string", "null"], "maxLength": MAX_DATE_CHARS},
     "source": _SOURCE_REF_SCHEMA,
 }
 
@@ -927,8 +979,8 @@ _VERIFICATION_REASON_PROPERTY: dict[str, Any] = {
 _PARTICIPANT_EXTRACTION_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "name": {"type": "string"},
-        "address": {"type": "string"},
+        "name": {"type": "string", "maxLength": MAX_NAME_CHARS},
+        "address": {"type": "string", "maxLength": MAX_ADDRESS_CHARS},
         "role": {"type": "string", "enum": [m.value for m in ParticipantRole]},
         # Required, and that is the enforcement rather than the prompt: under
         # constrained decoding the model cannot name a person without pointing
@@ -949,6 +1001,7 @@ _PARTICIPANT_EXTRACTION_SCHEMA: dict[str, Any] = {
         # wrong shape, which parses and satisfies nothing.
         "quote": {
             "type": "string",
+            "maxLength": MAX_QUOTE_CHARS,
             "description": "Verbatim text naming this person - a signature, a letterhead, an issuer line.",
         },
     },
@@ -1010,9 +1063,14 @@ EXTRACTION_JSON_SCHEMA: dict[str, Any] = {
             # the model to reconcile them. A --explain trace caught it doing
             # exactly that, at length: it reasoned its way from 'de' to 'German'
             # to 'Deutsch' and picked the last one to be safe. One authority now.
+            "maxLength": 8,
             "description": "Lowercase ISO 639-1 code for the source text, e.g. 'de', 'en'.",
         },
-        "gist": {"type": "string", "description": "One or two sentences, in the source language."},
+        "gist": {
+            "type": "string",
+            "maxLength": MAX_GIST_CHARS,
+            "description": "One or two sentences, in the source language.",
+        },
         "participants": {
             "type": "array",
             "items": _PARTICIPANT_EXTRACTION_SCHEMA,
