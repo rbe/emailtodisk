@@ -737,6 +737,55 @@ def _b_named_times(seed: int) -> _BuilderResult:
     return [(_dt(2024, 3, 4, 8, 15), raw, "two stated clock times and one bare day")]
 
 
+def _b_answered_request(seed: int) -> _BuilderResult:
+    """A request and, in the reply, the thing that discharges it.
+
+    The corpus had no pair standing in an **answer relation**. That gap is why
+    tier 3's behaviour could not be judged: on 260 real candidate pairs it
+    confirmed none, and there was no case anywhere with a *known* correct
+    verdict to tell "the machinery cannot see an answer" from "this archive
+    holds few". Feature 23's argument, one layer up.
+
+    Built to be unambiguous on purpose. The reply names the same document, says
+    it has been sent, and says nothing else - so a rejection here is a statement
+    about the machinery and not about a hard case. The distractor is in the same
+    reply and dated earlier, because that is the shape that was silently
+    producing backwards edges before `_may_answer`.
+    """
+    id_request = "<synth-answered-request@fixtures.email-to-disk.test>"
+    id_answer = "<synth-answered-reply@fixtures.email-to-disk.test>"
+
+    raw_request = build_eml(
+        subject="Unterzeichnete Vereinbarung",
+        message_id=id_request,
+        date=_dt_tz(2024, 3, 11, 9, 0),
+        body_text=(
+            "Sehr geehrte Frau Berger,\n\n"
+            "bitte senden Sie mir die unterzeichnete Vereinbarung bis zum "
+            "20.03.2024 zu.\n\n"
+            "Mit freundlichen Gruessen\nRalf Bensmann"
+        ),
+    )
+    raw_answer = build_eml(
+        subject="Re: Unterzeichnete Vereinbarung",
+        message_id=id_answer,
+        in_reply_to=id_request,
+        references=[id_request],
+        date=_dt_tz(2024, 3, 14, 11, 30),
+        body_text=(
+            "Sehr geehrter Herr Bensmann,\n\n"
+            "die unterzeichnete Vereinbarung haben wir Ihnen heute, am "
+            "14.03.2024, zugesandt.\n\n"
+            "Zur Erinnerung: unser Kickoff-Termin war am 02.03.2024.\n\n"
+            "Mit freundlichen Gruessen\nA. Berger"
+        ),
+    )
+    return [
+        (_dt(2024, 3, 11, 9, 0), raw_request, "an explicit request with a deadline"),
+        (_dt(2024, 3, 14, 11, 30), raw_answer, "the reply that discharges it, plus an earlier distractor"),
+    ]
+
+
 def _b_amounts_and_currencies(seed: int) -> _BuilderResult:
     """European decimal comma and a non-EUR currency.
 
@@ -842,6 +891,7 @@ ALL_GROUPS: tuple[str, ...] = (
     "genuine_other",
     "partial_dates",
     "named_times",
+    "answered_request",
     "amounts_and_currencies",
     "forwarded_message",
     "decisions_and_commitments",
@@ -874,6 +924,7 @@ _BUILDERS: dict[str, Callable[[int], _BuilderResult]] = {
     "genuine_other": _b_genuine_other,
     "partial_dates": _b_partial_dates,
     "named_times": _b_named_times,
+    "answered_request": _b_answered_request,
     "amounts_and_currencies": _b_amounts_and_currencies,
     "forwarded_message": _b_forwarded_message,
     "decisions_and_commitments": _b_decisions_and_commitments,

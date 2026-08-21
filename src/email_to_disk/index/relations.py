@@ -160,16 +160,30 @@ def _date_of(value: str | None) -> "date | None":
         return None
 
 
-def _may_answer(obligation_date, answer_date) -> bool:
-    """An answer may not predate the thing it answers - when both can be read.
+def _may_answer(stated_on, answer_date) -> bool:
+    """An answer may not predate the moment the obligation was *stated*.
+
+    Compared against the obligation's **unit** date, not its event date, and
+    that distinction is the whole rule. A `deadline`'s event date is when it
+    falls *due* - in the future - so the action that satisfies it happens
+    **before** it, by definition. Comparing event dates rejected exactly the
+    case a deadline exists for: a request due on the 20th, answered on the 14th.
+    Comparing against the day the obligation was written keeps that pair and
+    still rejects the one this check was added for, an event in a reply dated
+    years before the conversation began.
+
+    Caught by `answered_request`, the fixture built to have a known correct
+    verdict. Nothing on the real archive could have shown it: there, a rejection
+    is indistinguishable from a pair that genuinely is not an answer.
 
     Either date being unreadable falls back to the graph, which is the honest
-    default: the reply *is* later, and refusing the pair because the model could
-    not date one of its events would discard a real edge over a missing field.
+    default - the reply *is* later, and refusing the pair because the model
+    could not date one of its events would discard a real edge over a missing
+    field.
     """
-    if obligation_date is None or answer_date is None:
+    if stated_on is None or answer_date is None:
         return True
-    return answer_date >= obligation_date
+    return answer_date >= stated_on
 
 
 def _reply_children(conn: sqlite3.Connection) -> dict[int, list[int]]:
@@ -199,6 +213,11 @@ def _descendants(children: dict[int, list[int]], root: int) -> list[tuple[int, i
         out.append((unit_id, depth))
         frontier.extend((c, depth + 1) for c in children.get(unit_id, ()))
     return out
+
+
+def _unit_dates(conn: sqlite3.Connection) -> dict[int, str]:
+    """When each unit was written - the moment anything in it was stated."""
+    return {int(row[0]): row[1] or "" for row in conn.execute("SELECT id, date FROM units")}
 
 
 def _events_by_unit(conn: sqlite3.Connection) -> dict[int, list[sqlite3.Row]]:
@@ -344,6 +363,7 @@ def derive_relations(conn: sqlite3.Connection, verdicts: dict | None = None) -> 
 
     children = _reply_children(conn)
     events = _events_by_unit(conn)
+    unit_dates = _unit_dates(conn)
     obligations = [
         row
         for rows in events.values()
@@ -369,12 +389,12 @@ def derive_relations(conn: sqlite3.Connection, verdicts: dict | None = None) -> 
     answered: set[int] = set()
     for obligation in obligations:
         best: tuple | None = None
-        start = _date_of(obligation["date"])
+        stated_on = _date_of(unit_dates.get(int(obligation["unit_id"])))
         for unit_id, depth in _descendants(children, int(obligation["unit_id"])):
             for row in _answering(
                 obligation["kind"], events.get(unit_id, []), REPLY_ANSWERING_KINDS
             ):
-                if not _may_answer(start, _date_of(row["date"])):
+                if not _may_answer(stated_on, _date_of(row["date"])):
                     continue
                 key = (depth, row["date"] or "9999", int(row["id"]))
                 if best is None or key < best[0]:

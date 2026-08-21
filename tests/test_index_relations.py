@@ -430,6 +430,8 @@ def test_an_answer_may_not_predate_the_obligation(tmp_path):
         in_reply_to=["<one@x>"],
         date="2024-01-16T09:30:00",
     )
+    # Compared against when the obligation was *stated* (its unit's date), not
+    # when its event falls due - see the deadline case below.
 
     conn = indexed(tmp_path)
     row = conn.execute(
@@ -456,3 +458,33 @@ def test_an_undated_event_falls_back_to_the_graph(tmp_path):
     )
 
     assert relations(indexed(tmp_path)) == [("request", "response", DERIVATION_REPLY)]
+
+
+def test_a_deadline_is_answered_by_something_that_happens_before_it(tmp_path):
+    """The case the first version of the date check rejected.
+
+    A `deadline`'s event date is when it falls *due*, in the future, so the
+    action that satisfies it happens **before** it - which is what a deadline
+    is. Comparing event dates threw that pair away; comparing against the day
+    the obligation was written keeps it. Found by `answered_request`, the
+    fixture built to have a known correct verdict; nothing on the real archive
+    could have shown it, because there a rejection is indistinguishable from a
+    pair that genuinely is not an answer.
+    """
+    unit(
+        tmp_path,
+        "2024-03-11_0900_a_1001",
+        [event(EventKind.DEADLINE, date="2024-03-20")],
+        message_id="<one@x>",
+        date="2024-03-11T09:00:00",
+    )
+    unit(
+        tmp_path,
+        "2024-03-14_1130_b_1002",
+        [event(EventKind.COMMITMENT, date="2024-03-14")],
+        message_id="<two@x>",
+        in_reply_to=["<one@x>"],
+        date="2024-03-14T11:30:00",
+    )
+
+    assert relations(indexed(tmp_path)) == [("deadline", "action-after", DERIVATION_REPLY)]

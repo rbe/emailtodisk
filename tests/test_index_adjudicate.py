@@ -163,8 +163,19 @@ def test_the_prompt_carries_both_records_and_the_gap(tmp_path):
         conn.close()
 
     assert "wir zahlen" in prompt and "Zahlung erfolgt" in prompt
-    assert "17 days later" in prompt
+    # Measured from when the obligation was *written*, not from its event date:
+    # a deadline's event date is when it falls due, and rendering that as a
+    # negative gap told the model the answer arrived before the request.
+    assert "17 days after the first was written" in prompt
     assert "Say false when you are unsure" in prompt
+
+
+def test_the_gap_is_never_negative_for_a_deadline(tmp_path):
+    """The bug the `answered_request` fixture exposed, pinned hermetically."""
+    from email_to_disk.index.adjudicate import _gap_days
+
+    # Stated on the 11th, due on the 20th, satisfied on the 14th.
+    assert _gap_days("2024-03-11T09:00:00", "2024-03-14") == "3"
 
 
 # ---------------------------------------------------------------------------

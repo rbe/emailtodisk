@@ -694,6 +694,47 @@ Three synthetic probes against the local model, covering the two confusions the 
 | request → an invoice about the same reference | does not answer |
 | request → a reminder of the same request | does not answer |
 
+### Settled by a fixture: the machinery works, and the rejections were right
+
+`answered_request` is the case with a **known correct verdict**: an explicit request with a
+deadline, and a reply that names the same document and says it has been sent. Run through the real
+pipeline, indexed, and put to tier 3.
+
+It was rejected — and the reason it gave named the date. The prompt was telling it
+**"-6 days later"**, because the gap was measured from the obligation's *event* date and a
+`deadline`'s event date is when it falls **due**. The thing that satisfies a deadline is dated
+*before* it, by definition. The model read the negative number as the answer arriving before the
+request and said so: *"das falsche Datum"*.
+
+That was the **third** appearance of one confusion. An event's date is when the *thing* happens; a
+unit's date is when it was *said*; only the second orders a conversation. It had already produced
+tier 1's graph-only pairing, then the backwards-edge guard, and now the gap in the prompt. Fixed in
+all three.
+
+With the gap corrected the fixture **passes**: tier 3 confirms an answer relation it is known to be
+looking at.
+
+**And the real archive did not move: still 0 of 20.** Which settles the fork, in the direction the
+first reading guessed and could not support:
+
+- The adjudicator says **yes** when an answer is genuinely there — proven, not assumed.
+- It says **no** to 260 pairs from tiers 1 and 2.
+- Therefore those pairs mostly **are not answers**, and both generators are producing candidates
+  that do not stand in an answer relation.
+
+The withdrawal above was still right at the time: without a positive control, "it rejects
+everything" and "it rejects everything real because there is nothing real to accept" are the same
+observation. A fixture is what separates them, and it also caught a bug in the fix made an hour
+earlier — which nothing on the real archive could have shown, because there a rejection is
+indistinguishable from a pair that genuinely is not an answer.
+
+**One consequence for the stored file.** The 240 verdicts already in `relations.json` were decided
+under the buggy prompt, and a decided pair is never re-asked. 13 of them have a `deadline`
+obligation and are the ones the bug could have flipped. Verdicts now carry a `prompt` stamp for
+exactly this question — the same argument `analysis.json`'s `prompt_hash` makes — but the existing
+240 predate it and cannot be told apart from the inside. Deleting the file re-decides everything at
+about 6 s a pair.
+
 ### The adjudicator does not work on this corpus, and finding that out cost the conclusions above
 
 **Calibration, run after 240 rejections had already been acted on:** twenty pairs from the

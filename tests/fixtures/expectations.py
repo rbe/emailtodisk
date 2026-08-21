@@ -56,6 +56,7 @@ SUBJECT_FOR: dict[str, str] = {
     "genuine_other": "Stromausfall",
     "partial_dates": "Zeitplan",
     "named_times": "Termine",
+    "answered_request": "Unterzeichnete_Vereinbarung",
     "amounts_and_currencies": "Kostenaufstellung",
     "forwarded_message": "Fwd_Terminbestaetigung",
     "decisions_and_commitments": "Ergebnis",
@@ -114,6 +115,21 @@ EXPECTATIONS: tuple[FactExpectation, ...] = (
         ),
         precisions=frozenset({"minute", "day"}),
         kinds=frozenset({"appointment"}),
+    ),
+    FactExpectation(
+        group="answered_request",
+        why=(
+            "The corpus had no pair standing in an answer relation, which is "
+            "why tier 3's behaviour could not be judged: it confirmed none of "
+            "260 real candidates and there was no case with a known correct "
+            "verdict to compare against. The request is explicit and the reply "
+            "discharges it in one sentence."
+        ),
+        # Deliberately no `kinds`: "bitte senden Sie ... bis zum 20.03." is
+        # honestly both a request and a deadline, and this fixture is about the
+        # *relation*, not about which of the two the vocabulary should prefer.
+        # Pinning a kind here would make it fail for a reason it is not testing.
+        min_action_items=1,
     ),
     FactExpectation(
         group="amounts_and_currencies",

@@ -69,7 +69,7 @@ def pytest_collection_modifyitems(config, items):
     if not config.getoption("--run-model"):
         skip_model = pytest.mark.skip(reason="needs a local model: pass --run-model")
         for item in items:
-            if "extraction_facts" in item.keywords:
+            if "extraction_facts" in item.keywords or "relation_facts" in item.keywords:
                 item.add_marker(skip_model)
 
     # Same argument, different dependency: OCR of a full page costs about a

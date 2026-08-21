@@ -1,10 +1,12 @@
 Decide whether the SECOND record answers the FIRST.
 
 FIRST (an obligation, ${first_kind}, dated ${first_date}):
+(A deadline's date is when it falls due, so the thing that satisfies it is
+dated earlier. That is not a reason to say false.)
 ${first_description}
 Quoted from its source: "${first_quote}"
 
-SECOND (${second_kind}, dated ${second_date}, ${gap} days later):
+SECOND (${second_kind}, dated ${second_date}, ${gap} days after the first was written):
 ${second_description}
 Quoted from its source: "${second_quote}"
 

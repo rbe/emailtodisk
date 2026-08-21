@@ -70,6 +70,13 @@ class Verdict:
     reason: str
     model: str
     decided_at: str
+    #: Which question produced this verdict. Stored for the same reason
+    #: `analysis.json` stores `prompt_hash`: 240 verdicts on the owner's archive
+    #: were decided under a prompt that told the model the answer had arrived
+    #: before the obligation, and without this field "are these still valid?"
+    #: is a question only memory can answer. A decided pair is never re-asked,
+    #: so a stale verdict is sticky.
+    prompt: str = ""
 
 
 @dataclass
@@ -127,6 +134,7 @@ def read_verdicts(archive_root) -> dict[tuple[str, str], Verdict]:
             reason=str(row.get("reason") or ""),
             model=str(row.get("model") or ""),
             decided_at=str(row.get("decided_at") or ""),
+            prompt=str(row.get("prompt") or ""),
         )
     return verdicts
 
@@ -143,6 +151,7 @@ def write_verdicts(archive_root, verdicts: dict[tuple[str, str], Verdict]) -> Pa
                 "reason": v.reason,
                 "model": v.model,
                 "decided_at": v.decided_at,
+                "prompt": v.prompt,
             }
             for _, v in sorted(verdicts.items())
         ],
@@ -156,6 +165,7 @@ CANDIDATE_SQL = """
     SELECT
         r.id            AS relation_id,
         fu.path         AS from_path,
+        fu.date         AS from_unit_date,
         fe.ordinal      AS from_ordinal,
         fe.kind         AS from_kind,
         fe.date         AS from_date,
@@ -203,15 +213,37 @@ def _sampling_key(row) -> bytes:
     return hashlib.blake2b(pair.encode("utf-8"), digest_size=8).digest()
 
 
-def _gap_days(first: str | None, second: str | None) -> str:
+def _gap_days(stated_on: str | None, answer_date: str | None) -> str:
+    """Days from when the obligation was *stated* to when the answer happened.
+
+    Measured from the obligation's unit date, not its event date, and the
+    difference is not cosmetic. A `deadline`'s event date is when it falls
+    *due*, so an action that satisfies it is dated **before** it - and this line
+    was rendering that as "-6 days later". The model read the negative number
+    as the answer arriving before the request and rejected the pair citing "das
+    falsche Datum", on a fixture built to be unambiguous.
+
+    Third place the same confusion appeared: the tier-1 date guard, this gap,
+    and the reasoning that first left tier 1 graph-only. An event's date is when
+    the *thing* happens; a unit's date is when it was *said*. Only the second
+    orders a conversation.
+    """
     from datetime import date
 
     try:
-        a = date.fromisoformat((first or "")[:10])
-        b = date.fromisoformat((second or "")[:10])
+        a = date.fromisoformat((stated_on or "")[:10])
+        b = date.fromisoformat((answer_date or "")[:10])
     except ValueError:
         return "an unknown number of"
     return str((b - a).days)
+
+
+def _unit_date_of(row) -> str | None:
+    """The obligation's unit date when the row carries one, else its event date."""
+    try:
+        return row["from_unit_date"] or row["from_date"]
+    except (IndexError, KeyError):
+        return row["from_date"]
 
 
 def build_prompt(row, prompt_dir: str | None = None) -> str:
@@ -228,7 +260,7 @@ def build_prompt(row, prompt_dir: str | None = None) -> str:
         second_date=row["to_date"] or "undated",
         second_description=row["to_description"],
         second_quote=row["to_quote"],
-        gap=_gap_days(row["from_date"], row["to_date"]),
+        gap=_gap_days(_unit_date_of(row), row["to_date"]),
     )
 
 
@@ -249,6 +281,11 @@ def adjudicate(
     same reasoning as `export_state.json` being saved per message, and for the
     same price, which at this size is nothing.
     """
+    from email_to_disk.analysis.prompts import load_template, prompt_id
+
+    template, _source = load_template("relation_adjudication", prompt_dir)
+    question = prompt_id(template.strip(), prompt_dir)
+
     stats = AdjudicationStats()
     verdicts = read_verdicts(archive_root)
     rows = candidates(conn)
@@ -290,6 +327,7 @@ def adjudicate(
             reason=str(answer.get("reason") or "")[:300],
             model=model,
             decided_at=timestamps.now(),
+            prompt=question,
         )
         verdicts[key] = verdict
         stats.asked += 1
