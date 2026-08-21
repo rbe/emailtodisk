@@ -705,7 +705,34 @@ So the 240 rejections measured the adjudicator, not the candidates. Everything b
 "tier 2 produces noise" is unsupported: what was demonstrated is that this prompt, on real records,
 says no to everything. It says yes on a clean synthetic pair, which is what made it look usable.
 
-Three plausible causes, none yet tested:
+**The probe, run next: three causes tested, three eliminated.**
+
+| hypothesis | test | result |
+|---|---|---|
+| "Say false when you are unsure" is doing too much work | relaxed wording, same 20 pairs, plus three controls | controls still correct (1 true, 2 false); real pairs **still 0/20** |
+| The pairs point backwards in time | 8 of 17 datable tier-1 edges had the "answer" dated *before* the obligation, one by 1,336 days — a real bug, now fixed | after the fix, 0 backwards; real pairs **still 0/20** |
+| Tier 1 is ground truth to calibrate against | it is not — see below | the calibration was never valid |
+
+**The third one is the finding.** This module called tier 1 "deterministic" and the index printed it
+that way. The reply *edge* is a header fact; choosing **which event in that reply answers which
+obligation** is a kind rule applied on top, and a kind rule is a guess. So the calibration set was
+not ground truth, and an adjudicator rejecting it was not necessarily wrong. The label is corrected
+in the code and in `index`'s output: *header edge, paired by kind*.
+
+Where that leaves the question: the adjudicator confirms a clean synthetic answer and rejects three
+kinds of non-answer, so it is not stuck on "no". On 260 real pairs from both tiers it confirmed
+none. The remaining explanation that fits everything is that **neither tier produces pairs that
+actually stand in an answer relation** — both are structural guesses, and the true relation is rarer
+than either generator assumes.
+
+What has not been tested, and is the right next instrument: a **fixture**. A synthetic mail thread
+carrying a genuine request and its answer, run through the real pipeline, where the correct verdict
+is known. If tier 3 confirms it, the machinery works and this archive simply holds few such pairs;
+if tier 3 rejects it, the machinery cannot see an answer in pipeline-shaped records at all. That is
+[feature 23](23-fixtures-covering-every-fact.md)'s pattern applied one layer up, and it is the only
+way to tell those two apart.
+
+Superseded, and kept for the record — the three causes as first written:
 
 - **"Say false when you are unsure" is doing too much work.** It was put there deliberately, and the
   asymmetry behind it is still right — but a real pair is messier than a synthetic one, so "unsure"

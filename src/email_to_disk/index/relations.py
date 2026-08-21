@@ -11,8 +11,13 @@ which record**.
 **Three tiers, and only the first two are here.**
 
 1. **Reply edges.** An obligation in one unit, an answering record in a unit the
-   reply graph says came after it. No inference: the edge is a header fact and
-   the pairing is a kind rule.
+   reply graph says came after it. The *edge* carries no inference - it is a
+   header fact - but the **pairing does**: choosing which event in that reply
+   answers which obligation is a kind rule applied on top, and a kind rule is a
+   guess. This module called the result "deterministic" for a while, and then
+   used it as ground truth to calibrate tier 3, which is how a working
+   adjudicator came to look broken. It is a header edge paired by kind, and
+   nothing stronger.
 2. **Structural heuristics.** Same person, a bounded window afterwards,
    complementary kinds. A *candidate*, and stored saying so.
 3. **Model adjudication** - "does B answer A?" - is not built. It belongs on the
@@ -153,6 +158,18 @@ def _date_of(value: str | None) -> "date | None":
         return _date.fromisoformat(text)
     except ValueError:
         return None
+
+
+def _may_answer(obligation_date, answer_date) -> bool:
+    """An answer may not predate the thing it answers - when both can be read.
+
+    Either date being unreadable falls back to the graph, which is the honest
+    default: the reply *is* later, and refusing the pair because the model could
+    not date one of its events would discard a real edge over a missing field.
+    """
+    if obligation_date is None or answer_date is None:
+        return True
+    return answer_date >= obligation_date
 
 
 def _reply_children(conn: sqlite3.Connection) -> dict[int, list[int]]:
@@ -341,13 +358,24 @@ def derive_relations(conn: sqlite3.Connection, verdicts: dict | None = None) -> 
     # could answer it, in the nearest unit that came after it. Later records in
     # the same thread are follow-ups, and a hundred edges from one request is
     # not a stronger answer than one.
+    #
+    # The dates are checked as well as the graph, which they were not at first.
+    # "A reply-descendant unit is genuinely later" is true of the *message* and
+    # says nothing about the *events* inside it: a reply that mentions a meeting
+    # from 2020 was being paired as the answer to a request from 2024. On the
+    # owner's archive 8 of 17 datable tier-1 edges pointed backwards, one by
+    # 1,336 days - and every one of those was then put to the adjudicator as
+    # though it were ground truth.
     answered: set[int] = set()
     for obligation in obligations:
         best: tuple | None = None
+        start = _date_of(obligation["date"])
         for unit_id, depth in _descendants(children, int(obligation["unit_id"])):
             for row in _answering(
                 obligation["kind"], events.get(unit_id, []), REPLY_ANSWERING_KINDS
             ):
+                if not _may_answer(start, _date_of(row["date"])):
+                    continue
                 key = (depth, row["date"] or "9999", int(row["id"]))
                 if best is None or key < best[0]:
                     best = (key, row)

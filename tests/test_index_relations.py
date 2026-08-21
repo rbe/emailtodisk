@@ -404,3 +404,55 @@ def test_mail_still_gets_its_candidates(tmp_path):
     )
 
     assert relations(indexed(tmp_path)) == [("commitment", "fulfilment", DERIVATION_HEURISTIC)]
+
+
+def test_an_answer_may_not_predate_the_obligation(tmp_path):
+    """"A reply-descendant unit is genuinely later" is true of the *message* and
+    says nothing about the *events* inside it.
+
+    A reply that mentions a meeting from 2020 was being paired as the answer to
+    a request from 2024. On the owner's archive 8 of 17 datable tier-1 edges
+    pointed backwards, one by 1,336 days - and each was then handed to the
+    adjudicator as though it were ground truth, which is how a working
+    adjudicator came to look broken.
+    """
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.REQUEST, date="2024-01-15")],
+        message_id="<one@x>",
+    )
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [event(EventKind.DECISION, date="2020-03-02"), event(EventKind.DECISION, date="2024-01-20")],
+        message_id="<two@x>",
+        in_reply_to=["<one@x>"],
+        date="2024-01-16T09:30:00",
+    )
+
+    conn = indexed(tmp_path)
+    row = conn.execute(
+        """
+        SELECT te.date AS answer_date FROM relations r
+        JOIN events te ON te.id = r.to_event WHERE r.derivation = 'reply-edge'
+        """
+    ).fetchone()
+
+    assert row["answer_date"] == "2024-01-20"
+
+
+def test_an_undated_event_falls_back_to_the_graph(tmp_path):
+    """Refusing the pair because the model could not date one of its events
+    would discard a real edge over a missing field."""
+    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST, date=None)], message_id="<one@x>")
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [event(EventKind.DECISION, date="2024-01-16")],
+        message_id="<two@x>",
+        in_reply_to=["<one@x>"],
+        date="2024-01-16T09:30:00",
+    )
+
+    assert relations(indexed(tmp_path)) == [("request", "response", DERIVATION_REPLY)]

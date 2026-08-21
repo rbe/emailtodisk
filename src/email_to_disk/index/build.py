@@ -506,7 +506,11 @@ def format_stats(stats: IndexStats, destination: Path) -> str:
         lines.append(f"  obligations      {rel.obligations:>6}")
         # Split by evidence, not totalled: only the first line rests on a header
         # fact, and a reader who sees one "answered" number will trust all of it.
-        lines.append(f"    by reply edge{rel.answered_by_reply:>7}  (deterministic)")
+        # Not "deterministic". The reply *edge* is a header fact; choosing which
+        # event in that reply answers which obligation is a kind rule applied to
+        # it, and a kind rule is a guess. Calling the result deterministic is the
+        # kind of over-claim this pipeline exists to avoid making.
+        lines.append(f"    by reply edge{rel.answered_by_reply:>7}  (header edge, paired by kind)")
         lines.append(f"    by candidate {rel.answered_by_candidate:>7}  (a guess, from {rel.edges_candidate} edges)")
         lines.append(f"    nothing after{rel.unanswered:>7}")
     if rel.confirmed_by_model or rel.rejected_by_model:
