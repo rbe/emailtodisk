@@ -74,6 +74,8 @@ uv run email-pipeline all
 ```
 all         export -> convert -> summarize (translate excluded: it doubles LLM cost)
 export      download mail via IMAP                              [expensive]
+import      take a directory of documents as units
+import-chat take a WhatsApp or Telegram export as units
 convert     extract attachments to Markdown (PDF/Office/ODF/images) [expensive]
 summarize   analyze emails into analysis.json and build the timeline  [expensive]
 translate   translate Markdown exports                          [expensive]
@@ -86,9 +88,17 @@ index       build the derived SQLite index over the archive
 query       ask that index about people, facts, dates and text
 relate      ask the model whether a record answers an obligation   [expensive]
 stats       attachment extraction statistics
+budget      do the schema, context, token cap, timeout and machine agree?
+control     pause, resume or stop a long run from another terminal
+dedupe      report messages exported twice under different UIDs
 config      write a config.json with every setting at its default
 secrets     manage the Keychain-stored IMAP password
 ```
+
+The first three are the acquisition stage, and they are interchangeable: each
+writes the same thing — a tree of *analysis units*, a folder of related documents
+plus a `unit_metadata.json` naming its `kind`. Everything after them is identical
+whichever one ran.
 
 The five marked `[expensive]` hit IMAP, the filesystem or a local model, and
 `all` chains three of them. The rest read what is already on disk: `render`,

@@ -45,6 +45,7 @@ It is proposed for retirement rather than repair.
 | `timeline/YYYY-MM.md` | render | one month's events, keyed on each **event's own date**, plus the messages sent that month. A shard that empties is removed | yes |
 | `timeline/undated.md` | render | events whose date the model could not produce or write readably — a file of their own rather than an invented position in the chronology | yes |
 | `export_state.json` | acquisition | what has already been downloaded, per account and folder, so an export resumes instead of starting over | reconstructible from `unit_metadata.json`, which is what makes [feature 14](features/14-scale-sqlite-state-and-sharding.md)'s "derived, not authoritative" claim testable |
+| `chat_state.json` | acquisition | the silence threshold each imported conversation was segmented at, frozen on first import. Re-deriving it against a longer conversation would move boundaries in history and orphan analyses already paid for, so it is stored and reused | no — regenerating it would change where units begin |
 | `conversion_history.json` | conversion | the outcome of the **latest** conversion run only | yes, and see [bug 52](bugs/extraction.md) |
 | `pdf_conversion_history.json` | conversion | the former name of the above. Migrated on read | — |
 | `EXPLAIN.md` | analysis | `summarize --explain`'s trace of the model's own reasoning. At the root deliberately: a `.md` beside the sources becomes a source on the next run | yes |
@@ -65,8 +66,10 @@ magnitude apart:
 - **Expensive:** `analysis.json` — local inference over the corpus. Hours. This is why the four
   `--redo-*` staleness axes exist, and why the index was built as a *read* layer that can be thrown
   away without touching it.
-- **Irreplaceable:** `email.eml`, the attachments, `unit_metadata.json` and `people.json`. Two are
-  the original evidence and two record something no later run can reconstruct.
+- **Irreplaceable:** `email.eml`, the attachments, `unit_metadata.json`, `people.json` and
+  `chat_state.json`. Two are the original evidence and three record something no later run can
+  reconstruct — the last of them because a re-derived threshold would put unit boundaries somewhere
+  else, and a unit's identity is its body.
 
 ## The naming, and where it is going
 
