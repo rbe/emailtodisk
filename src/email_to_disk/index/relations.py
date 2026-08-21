@@ -50,17 +50,21 @@ OBLIGATION_KINDS: dict[str, str] = {
 #: for when it is unsure, so admitting it would let noise close obligations -
 #: and **an `appointment` answers nothing either**.
 #:
-#: That second one was a judgement until tier 3 measured it. `appointment` sat
-#: in three of the four sets on the reasoning that "please schedule a call" is
-#: fairly answered by a meeting. On the owner's archive it produced **2,449 of
-#: 3,793 candidates - 65%** - and of the 133 the model was asked about, it
-#: confirmed **none**: 87 `commitment -> appointment`, 46 `request ->
-#: appointment`. A scheduled meeting is a thing that was arranged, not a thing
-#: that discharged an obligation, and the corpus says so.
+#: **The second one is a judgement, and the measurement that seemed to support it
+#: has been withdrawn.** `appointment` sat in three of the four sets on the
+#: reasoning that "please schedule a call" is fairly answered by a meeting, and
+#: it produced 2,449 of 3,793 candidates on the owner's archive; tier 3 was
+#: asked about 133 of them and confirmed none, which read as confirmation.
 #:
-#: The principled case is not disproved, only unobserved: a request that
-#: explicitly asks for a meeting *is* answered by one. Re-add it if a
-#: measurement supports it, not because it sounds right.
+#: It was not. Calibrating the adjudicator against the *deterministic* tier -
+#: twenty pairs where a header fact says one message replied to the other and
+#: the kinds are complementary - it rejected **20 of 20**. An adjudicator that
+#: says no to the strongest evidence in the corpus was not measuring these
+#: candidates; it was saying no. See [decision 29](../../../docs/DECISIONS.md).
+#:
+#: The cut stays, on the argument rather than the evidence: a scheduled meeting
+#: is a thing that was *arranged*, not a thing that discharged an obligation.
+#: That is a judgement, it is labelled as one, and it is cheap to reverse.
 ANSWERING_KINDS: dict[str, frozenset[str]] = {
     "request": frozenset({"decision", "commitment", "payment"}),
     "commitment": frozenset({"payment", "decision"}),
@@ -385,10 +389,11 @@ def derive_relations(conn: sqlite3.Connection, verdicts: dict | None = None) -> 
             # Inside a chat, "a shared person" is true of every pair by
             # construction - a conversation's units all have the same
             # participants - so the predicate carries no information and this
-            # tier has nothing to go on. It produced 2,516 of 3,793 candidates
-            # on the owner's archive and the model confirmed none of the 142 it
-            # was asked about. Chat's real answer is a reply edge from the
-            # export itself, which Telegram records and
+            # tier has nothing to go on. This one is structural rather than
+            # measured, which is why it survives the withdrawal above: the
+            # predicate is vacuous by construction, whatever any adjudicator
+            # says about the 2,516 candidates it produced. Chat's real answer is
+            # a reply edge from the export itself, which Telegram records and
             # [feature 33](../../../docs/features/33-chat-replies-and-repeated-messages.md)
             # is about; guessing is not a substitute for it.
             if from_chat and unit_id in chat_units:

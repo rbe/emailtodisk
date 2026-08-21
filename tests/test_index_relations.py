@@ -338,11 +338,14 @@ def test_a_reply_may_still_answer_with_an_appointment(tmp_path):
 
 
 def test_an_appointment_answers_nothing_on_a_guess(tmp_path):
-    """Measured, not assumed. `appointment` sat in three answering sets on the
-    reasoning that "please schedule a call" is answered by a meeting. It
-    produced 65% of all candidates on the owner's archive and tier 3 confirmed
-    none of the 133 it was asked about - a scheduled meeting is a thing that was
-    arranged, not a thing that discharged an obligation.
+    """A judgement, labelled as one: a scheduled meeting is a thing that was
+    *arranged*, not a thing that discharged an obligation.
+
+    It was briefly believed to be measured - tier 3 rejected all 133 of these it
+    was asked about - until the adjudicator was calibrated against the
+    deterministic tier and rejected 20 of 20 pairs backed by a header fact. The
+    evidence was withdrawn; the argument stands on its own and is cheap to
+    reverse.
     """
     unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date="2024-01-15")])
     unit(

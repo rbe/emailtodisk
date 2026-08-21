@@ -87,6 +87,9 @@ which is exactly the collateral damage the fixtures catch. The two instruments a
 
 | 28 | Tighten tier 2 before adjudicating the rest | **Yes, and it is free.** 160 candidates asked, **160 rejected**. 65% of all candidates end in an `appointment`, and `commitment → appointment` alone is 1,333 of 3,793; inside a chat the "shared resolved person" predicate is trivially true for every pair, which is where two thirds of them come from. Both are edits to `ANSWERING_KINDS` and the chat case, testable with no model calls. Asking about the remaining 3,633 first would cost ~6 hours to confirm what 160 already showed |
 
+| 29 | The tier-3 adjudicator rejects everything real | **Fix or retire it before spending more inference.** Calibration: 20 pairs from the *deterministic* tier — a header fact plus complementary kinds — and it rejected 20 of 20. So the 240 rejections it produced measured the adjudicator, not the candidates, and the "tier 2 is noise" conclusion drawn from them is withdrawn. Cheapest next probe: relax "say false when you are unsure" and re-run the same 20; if confirmations appear, the prompt was the problem and tier 2 is still unmeasured. Until then `relate` is not worth running |
+| 30 | Was tightening tier 2 still right? | **Partly.** The chat cut is structural — "a shared resolved person" is true of every pair inside a conversation by construction — and survives regardless. The `appointment` cut rests only on the argument that a scheduled meeting is a thing arranged rather than a discharge; its supporting measurement is withdrawn, it is labelled a judgement in the code, and it is cheap to reverse |
+
 ## How to read the recommendations
 
 They are recommendations, not decisions — the project owner decides. Where a recommendation argues

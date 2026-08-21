@@ -694,6 +694,36 @@ Three synthetic probes against the local model, covering the two confusions the 
 | request → an invoice about the same reference | does not answer |
 | request → a reminder of the same request | does not answer |
 
+### The adjudicator does not work on this corpus, and finding that out cost the conclusions above
+
+**Calibration, run after 240 rejections had already been acted on:** twenty pairs from the
+*deterministic* tier — where a header fact says one message replied to the other and the kinds are
+complementary, the strongest evidence in the archive — were put to the same adjudicator. It rejected
+**20 of 20**.
+
+So the 240 rejections measured the adjudicator, not the candidates. Everything below that reads as
+"tier 2 produces noise" is unsupported: what was demonstrated is that this prompt, on real records,
+says no to everything. It says yes on a clean synthetic pair, which is what made it look usable.
+
+Three plausible causes, none yet tested:
+
+- **"Say false when you are unsure" is doing too much work.** It was put there deliberately, and the
+  asymmetry behind it is still right — but a real pair is messier than a synthetic one, so "unsure"
+  may be the answer to almost every genuine case.
+- **A description and one quote is not enough context** to see a link that a human reads off the
+  surrounding message.
+- **The pair is presented without its thread**, so a reply that answers by implication ("passt,
+  danke") has nothing in it to match against the obligation.
+
+What survives from the run: the *structural* argument about chat, which never depended on a verdict
+— inside a conversation every unit has the same participants, so "a shared resolved person" is true
+of every pair by construction. What does not survive is the evidential claim about `appointment`;
+the cut stays on its own argument and is labelled a judgement.
+
+**Recorded rather than patched over**, because it is the second time in this project that an
+instrument's output was read as a finding about the thing it was pointed at. The first was
+`report`'s OCR count ([bug 53](../bugs/extraction.md)).
+
 ### Run on the archive: 160 asked, 160 rejected
 
 **Tier 2's candidates are noise on this corpus.** Not a broken prompt — the probes above show it
