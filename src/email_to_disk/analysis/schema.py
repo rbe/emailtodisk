@@ -117,6 +117,18 @@ def parse_date(value: str | None) -> tuple[int, int, int, int] | None:
     return (year, month, day, hour * 3600 + minute * 60 + second)
 
 
+def has_time_of_day(value: str | None) -> bool:
+    """Whether the date string names a time, not merely whether one parses.
+
+    ``parse_date`` returns seconds-into-day, which is 0 both for "no time given"
+    and for "midnight" - so the tuple cannot answer this and the string has to.
+    """
+    if value is None:
+        return False
+    match = _ISO_DATE.fullmatch(str(value).strip())
+    return match is not None and match["hour"] is not None
+
+
 def precision_for(date: str | None) -> str:
     """The precision a date string actually has, derived from the string itself.
 
@@ -132,6 +144,8 @@ def precision_for(date: str | None) -> str:
     if parsed is None:
         return DatePrecision.UNKNOWN.value
     _, month, day, _ = parsed
+    if day and has_time_of_day(date):
+        return DatePrecision.MINUTE.value
     if day:
         return DatePrecision.DAY.value
     if month:
@@ -318,6 +332,15 @@ def grade_for(verified: bool, overlap: float, near_miss_threshold: float) -> Ver
 
 
 class DatePrecision(str, Enum):
+    #: Finest, and added by
+    #: [feature 30](../../../docs/features/30-time-of-day-on-records.md): chat
+    #: bursts are minutes long and their segmentation is built entirely on the
+    #: gaps between minute-stamped messages, so rounding every extracted fact to
+    #: a day made an afternoon's bursts simultaneous. Recorded only when the
+    #: text names a time - a meeting "on Thursday" does not become Thursday at
+    #: 00:00, which would be a fabricated precision and is exactly what this
+    #: enum exists to prevent.
+    MINUTE = "minute"
     DAY = "day"
     MONTH = "month"
     YEAR = "year"
@@ -918,7 +941,10 @@ _EVENT_PROPERTIES: dict[str, Any] = {
     "date": {
         "type": ["string", "null"],
         "maxLength": MAX_DATE_CHARS,
-        "description": "ISO 8601 date, possibly partial (2024-07-15, 2024-07, 2024), or null.",
+        "description": (
+            "ISO 8601 date, possibly partial (2024-07-15, 2024-07, 2024), or null. "
+            "Append a time only when the text names one: 2024-07-15T14:30."
+        ),
     },
     "precision": {"type": "string", "enum": [m.value for m in DatePrecision]},
     "kind": {

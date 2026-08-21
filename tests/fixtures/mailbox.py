@@ -712,6 +712,31 @@ def _b_partial_dates(seed: int) -> _BuilderResult:
     return [(_dt(2024, 2, 12, 11, 5), raw, "month, year and day precision in one message")]
 
 
+def _b_named_times(seed: int) -> _BuilderResult:
+    """A message that names clock times, and one that only names a day.
+
+    [Feature 30](../../docs/features/30-time-of-day-on-records.md) added
+    `minute` precision because a chat burst is minutes long and everything
+    extracted from one was rounded to its date. The fixture has to test both
+    directions: a time the text states must be *kept*, and a day stated without
+    one must not acquire `00:00` - the fabricated precision `DatePrecision`
+    exists to prevent.
+    """
+    raw = build_eml(
+        subject="Termine kommende Woche",
+        message_id="<synth-named-times@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 3, 4, 8, 15),
+        body_text=(
+            "Hallo Ralf,\n\n"
+            "der Ortstermin ist am 12.03.2024 um 14:30 Uhr.\n"
+            "Die Uebergabe der Unterlagen findet am 13.03.2024 statt.\n"
+            "Die Besprechung beginnt am 14.03.2024 um 09:00.\n\n"
+            "Gruesse\nPlanungsbuero"
+        ),
+    )
+    return [(_dt(2024, 3, 4, 8, 15), raw, "two stated clock times and one bare day")]
+
+
 def _b_amounts_and_currencies(seed: int) -> _BuilderResult:
     """European decimal comma and a non-EUR currency.
 
@@ -816,6 +841,7 @@ ALL_GROUPS: tuple[str, ...] = (
     "tempting_other",
     "genuine_other",
     "partial_dates",
+    "named_times",
     "amounts_and_currencies",
     "forwarded_message",
     "decisions_and_commitments",
@@ -847,6 +873,7 @@ _BUILDERS: dict[str, Callable[[int], _BuilderResult]] = {
     "tempting_other": _b_tempting_other,
     "genuine_other": _b_genuine_other,
     "partial_dates": _b_partial_dates,
+    "named_times": _b_named_times,
     "amounts_and_currencies": _b_amounts_and_currencies,
     "forwarded_message": _b_forwarded_message,
     "decisions_and_commitments": _b_decisions_and_commitments,

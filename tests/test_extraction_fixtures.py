@@ -16,7 +16,7 @@ import pytest
 
 from email_to_disk.mail_exporter import collect_body, html_to_text
 from tests.fixtures import MailboxSpec, build_mailbox
-from tests.fixtures.expectations import EXPECTATIONS, EXPECTATIONS_BY_GROUP
+from tests.fixtures.expectations import SUBJECT_FOR, EXPECTATIONS, EXPECTATIONS_BY_GROUP
 from tests.fixtures.mailbox import ALL_GROUPS, build_messages
 
 FACT_GROUPS = tuple(EXPECTATIONS_BY_GROUP)
@@ -165,15 +165,7 @@ class TestExtractedFacts:
 
     def _for(self, analysed, group: str):
         """The analysis of the message this group produced."""
-        expected_subject = {
-            "explicit_request": "Unterlagen",
-            "tempting_other": "Organisatorisches",
-            "genuine_other": "Stromausfall",
-            "partial_dates": "Zeitplan",
-            "amounts_and_currencies": "Kostenaufstellung",
-            "forwarded_message": "Fwd_Terminbestaetigung",
-            "decisions_and_commitments": "Ergebnis",
-        }[group]
+        expected_subject = SUBJECT_FOR[group]
         for folder, analysis in analysed.items():
             if expected_subject in folder:
                 return analysis

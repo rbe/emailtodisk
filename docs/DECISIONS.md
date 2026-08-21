@@ -83,7 +83,7 @@ which is exactly the collateral damage the fixtures catch. The two instruments a
 | 25 | [PDF comment anchoring](features/34-pdf-comment-anchoring.md) | **Do it.** No new dependency, and recovering the anchor for an existing archive is `convert --force --only pdf` — no model calls |
 | 26 | [Remote models on request](features/35-remote-models-on-explicit-request.md) | **The owner's call, and made.** Build it as five refusals rather than a flag; `CLAUDE.md`'s hard rule gets replaced *with* the implementation, not before, and the proposed wording is on the page |
 
-| 27 | How many benchmark runs before believing a diff | **Two per arm, for anything under three events.** Measured: two runs two days apart under an *identical* stamp disagreed on one fixture, so the corpus is not deterministic at temperature 0 and seed 0 and the noise floor is ~1 event in 15. An earlier note in this project asserted determinism and licensed single-run diffs; `scripts/bench_prompt.py` caught it, which is what the stamp is for |
+| 27 | How to read a benchmark diff | **Compare arms taken in the same session.** Measured: two runs *two days apart* under an identical stamp disagreed on one fixture; two runs minutes apart in the same server process agreed exactly. So something outside the stamp moves between sessions — a reloaded model, a KV cache, a runtime upgrade — and the stamp cannot see it. Treat a one-event difference against an older record as noise until a same-session pair confirms it. An earlier note asserted determinism outright; `scripts/bench_prompt.py` caught that, which is what the stamp is for |
 
 ## How to read the recommendations
 

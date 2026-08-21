@@ -926,7 +926,10 @@ def test_schema_3_file_migrates_without_inventing_an_amount(tmp_path: Path):
 
 def test_precision_for_derives_from_the_date_string():
     assert precision_for("2024-07-15") == "day"
-    assert precision_for("2024-07-15T09:30") == "day"
+    # Feature 30: a stated time is the finest precision there is. Before it,
+    # this returned "day" and the time was carried in the string but described
+    # by nothing.
+    assert precision_for("2024-07-15T09:30") == "minute"
     assert precision_for("2024-07") == "month"
     assert precision_for("2024") == "year"
 
@@ -1452,3 +1455,56 @@ def test_bounding_the_strings_changes_the_schema_identity():
 
     # The id in force before the bounds were added, recorded by the benchmark.
     assert extraction_schema_id() != "b3d1780dd831"
+
+
+# ---------------------------------------------------------------------------
+# Feature 30: a record can say when on the day it happened
+# ---------------------------------------------------------------------------
+
+
+def test_a_stated_time_is_kept_and_a_bare_day_gains_none():
+    """Both directions, because only one of them is the feature.
+
+    Keeping a stated time is the point; inventing `00:00` for a day named
+    without one is the fabrication `DatePrecision` exists to prevent, and it
+    would be indistinguishable from the real thing afterwards.
+    """
+    from email_to_disk.analysis.schema import has_time_of_day, precision_for
+
+    assert has_time_of_day("2024-07-15T14:30") is True
+    assert has_time_of_day("2024-07-15") is False
+    assert precision_for("2024-07-15T14:30") == "minute"
+    assert precision_for("2024-07-15") == "day"
+
+
+def test_a_timestamped_date_still_sorts_after_the_bare_day():
+    """Partial ISO sorts as text against a fuller one, which the timeline, the
+    shard key and the index's date filters all rely on."""
+    from email_to_disk.analysis.schema import parse_date
+
+    assert parse_date("2024-07-15") < parse_date("2024-07-15T09:30")
+    assert parse_date("2024-07-15T09:30") < parse_date("2024-07-15T14:30")
+    assert "2024-07-15" < "2024-07-15T09:30"
+
+
+def test_a_timestamped_date_is_not_reported_as_unparseable():
+    """The specific way this change could have gone wrong quietly.
+
+    `report` used to re-derive the rules with three regexes and
+    `date.fromisoformat`, which rejects "2024-07-15T14:30" outright. Shipping
+    minute precision without this would have shown up as a jump in unparseable
+    dates - a quality regression that was really an instrument failure.
+    """
+    from email_to_disk.analysis.report import _classify_date
+
+    assert _classify_date("2024-07-15T14:30") == "iso"
+    assert _classify_date("2024-07-15T14:30:05") == "iso"
+    assert _classify_date("2024-07-15") == "iso"
+    assert _classify_date("2024-13-99") == "unparseable"
+    assert _classify_date("") == "absent"
+
+
+def test_the_month_shard_key_is_unaffected_by_a_time():
+    from email_to_disk.analysis.shards import shard_key
+
+    assert shard_key("2024-07-15T14:30") == "2024-07"

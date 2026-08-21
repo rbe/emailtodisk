@@ -22,16 +22,24 @@ already lost a day to exactly that. Two records taken under an identical stamp
 that disagree are reporting nondeterminism, and this says so rather than letting
 it read as a change.
 
-**Measured noise floor: one event in fifteen.** Two runs taken two days apart
-under an identical stamp - same prompt id, same extraction schema id, same
-temperature 0.0, same seed 0, same model - disagreed on one fixture:
+**Measured noise floor, and it is not zero.** Two runs taken *two days apart*
+under an identical stamp - same prompt id, same extraction schema id,
+temperature 0.0, seed 0, same model - disagreed on one fixture:
 `explicit_request` gave `{'deadline': 2}` once and `{'deadline': 1}` the other
-time. So the corpus is **not** deterministic, and a single-run diff of one event
-is noise rather than signal. Read a change of one event as nothing; run each arm
-twice before believing a change of two. (An earlier note in this project's
-history asserted the opposite and licensed single-run diffs. It was wrong, and
-this instrument is what caught it - which is the argument for the stamp restated
-in a way nobody can wave away.)
+time. Two runs taken minutes apart, same day, same server process, agreed
+**exactly**.
+
+So: within a session the corpus behaves deterministically, and across sessions
+it does not. Something outside the stamp moves - a reloaded model, a different
+KV cache state, a runtime upgrade - and the stamp cannot see it. The practical
+rule is therefore about *when* the arms were run, not just how many times:
+**compare arms taken in the same session**, and treat a one-event difference
+against an older record as noise until a same-session pair confirms it.
+
+(An earlier note in this project's history asserted determinism outright and
+licensed single-run diffs against any record. That was wrong, and this
+instrument is what caught it - which is the argument for the stamp restated in a
+way nobody can wave away.)
 
 Lives in `scripts/` because it imports the test corpus, and the package must not
 depend on `tests/`. If it ever earns promotion to a command, the corpus moves
@@ -64,28 +72,17 @@ sys.path.insert(0, str(REPO / "src"))
 from email_to_disk.analysis.analyzers import get_analyzer  # noqa: E402
 from email_to_disk.analysis.analyzers.structured import system_prompt_for  # noqa: E402
 from email_to_disk.analysis.prompts import extraction_schema_id, prompt_id  # noqa: E402
+from email_to_disk.analysis.schema import precision_for  # noqa: E402
 from email_to_disk.llm import create_provider  # noqa: E402
 from email_to_disk.settings import PipelineSettings  # noqa: E402
 from email_to_disk.storage import ArchiveStorage  # noqa: E402
 from tests.fixtures import MailboxSpec, build_mailbox  # noqa: E402
-from tests.fixtures.expectations import EXPECTATIONS_BY_GROUP  # noqa: E402
+from tests.fixtures.expectations import EXPECTATIONS_BY_GROUP, SUBJECT_FOR  # noqa: E402
 
 #: Where records live. Untracked, like `.testdata/`: these are measurements of a
 #: working tree, not documentation, and committing every one would bury the few
 #: worth keeping. Commit a record deliberately if it settles something.
 BENCH_DIR = REPO / ".bench"
-
-#: Which fixture folder belongs to which expectation group. The folder name is
-#: derived from the subject, so this is the join between the two.
-SUBJECT_FOR = {
-    "explicit_request": "Unterlagen",
-    "tempting_other": "Organisatorisches",
-    "genuine_other": "Stromausfall",
-    "partial_dates": "Zeitplan",
-    "amounts_and_currencies": "Kostenaufstellung",
-    "forwarded_message": "Fwd_Terminbestaetigung",
-    "decisions_and_commitments": "Ergebnis",
-}
 
 #: Settings that change what comes back. A record carrying these can be compared
 #: to another; one without them cannot, which is how a `temperature: 0.1` run got
@@ -117,13 +114,26 @@ def group_for(folder_name: str) -> str | None:
     return next((g for g, s in SUBJECT_FOR.items() if s in folder_name), None)
 
 
-def verdict_for(group: str, kinds: dict, amounts: list, currencies: list) -> list[str]:
-    """What the corpus's own expectations say about one group's result."""
+def verdict_for(
+    group: str, kinds: dict, amounts: list, currencies: list, precisions: list | None = None
+) -> list[str]:
+    """What the corpus's own expectations say about one group's result.
+
+    ``precisions`` was missing until [feature 30](../docs/features/30-time-of-day-on-records.md)
+    needed it, and its absence was silent: `FactExpectation` has carried a
+    ``precisions`` field since the corpus was built, the model-backed tests
+    check it, and this - the instrument used to decide whether a prompt change
+    helped - did not. A fixture asserting `minute` precision therefore came back
+    "ok" without the precision having been looked at once.
+    """
     expected = EXPECTATIONS_BY_GROUP[group]
     problems = []
     missing = expected.kinds - set(kinds)
     if missing:
         problems.append(f"missing {sorted(missing)}")
+    missing_precisions = expected.precisions - set(precisions or ())
+    if missing_precisions:
+        problems.append(f"precision missing {sorted(missing_precisions)}")
     forbidden = expected.forbidden_kinds & set(kinds)
     if forbidden:
         problems.append(f"forbidden {sorted(forbidden)}")
@@ -158,6 +168,7 @@ def measure(settings: PipelineSettings, label: str) -> dict:
         analysis = analyzer.analyze(ctx, provider, settings)
         kinds = dict(sorted(collections.Counter(e.kind.value for e in analysis.events).items()))
         amounts = sorted({e.amount for e in analysis.events if e.amount is not None})
+        precisions = sorted({precision_for(e.date) for e in analysis.events})
         currencies = sorted({e.currency for e in analysis.events if e.currency})
         distribution.update(kinds)
         groups[group] = {
@@ -165,10 +176,11 @@ def measure(settings: PipelineSettings, label: str) -> dict:
             "events": len(analysis.events),
             "kinds": kinds,
             "subtypes": sorted({e.subtype for e in analysis.events if e.subtype}),
+            "precisions": precisions,
             "amounts": amounts,
             "currencies": currencies,
             "action_items": len(analysis.action_items),
-            "verdict": verdict_for(group, kinds, amounts, currencies),
+            "verdict": verdict_for(group, kinds, amounts, currencies, precisions),
         }
         print(f"  {group:<26} {groups[group]['seconds']:>5}s  {kinds}", flush=True)
 

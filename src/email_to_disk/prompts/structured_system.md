@@ -17,7 +17,7 @@ Analyze the input text and generate a single JSON object adhering strictly to <o
       "subtype": null,
       "description": "Free text summary of event",
       "quote": "Verbatim quote from text",
-      "date": "YYYY-MM-DD or partial ISO date",
+      "date": "YYYY-MM-DD, partial ISO date, or YYYY-MM-DDTHH:MM when the text names a time",
       "amount": 1250.00,
       "currency": "EUR"
     }
@@ -41,7 +41,7 @@ ${kind_vocabulary}
    // 'subtype' belongs to 'other' alone. Every other kind leaves it empty - never the word "null".
 3. Data Normalization:
   - Payments: Format 'amount' as numeric digits only (e.g., 1250.00) and 'currency' as standard codes (e.g., EUR). Leave 'amount' null if unstated.
-  - Dates: Use partial ISO dates ('2024-07') with matching precision when exact days are missing. Use the timestamp header ONLY to resolve relative terms like 'gestern' or 'diesen Freitag'. Set date: null if unresolvable.
+  - Dates: When the text states a clock time for an event ('um 14:30', '09:00 Uhr'), the date MUST carry it: '2024-03-12T14:30'. When it states no time, write the date alone and NEVER add 00:00. Use partial ISO dates ('2024-07') with matching precision when exact days are missing. Use the timestamp header ONLY to resolve relative terms like 'gestern' or 'diesen Freitag'. Set date: null if unresolvable.
 4. Capacity Limits: Record distinct facts once. Limit output to a maximum of ${max_events} events and ${max_action_items} action items.
 5. ACTION ITEMS RULE: Extract an action item ONLY if the text contains an explicit command or direct request to the recipient (e.g., 'Bitte senden Sie...'). Never convert deadlines, appointments, or payments into action items. An action item is recorded IN ADDITION to the event, never instead of it: a request that becomes an action item is still a 'request' event.
 </extraction_rules>

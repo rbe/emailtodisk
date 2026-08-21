@@ -42,6 +42,26 @@ class FactExpectation:
     max_action_items: int | None = None
 
 
+#: Which fixture group produced which message folder, keyed by a distinctive
+#: fragment of its subject. The folder name is derived from the subject, so this
+#: is the join between an expectation and the thing it is about.
+#:
+#: One home, because it had three: this file's expectations, the model-backed
+#: fact tests, and `scripts/bench_prompt.py` each carried their own copy, and
+#: adding a fixture group meant editing four places. The one that was missed
+#: failed after six minutes of local inference.
+SUBJECT_FOR: dict[str, str] = {
+    "explicit_request": "Unterlagen",
+    "tempting_other": "Organisatorisches",
+    "genuine_other": "Stromausfall",
+    "partial_dates": "Zeitplan",
+    "named_times": "Termine",
+    "amounts_and_currencies": "Kostenaufstellung",
+    "forwarded_message": "Fwd_Terminbestaetigung",
+    "decisions_and_commitments": "Ergebnis",
+}
+
+
 EXPECTATIONS: tuple[FactExpectation, ...] = (
     FactExpectation(
         group="explicit_request",
@@ -85,6 +105,17 @@ EXPECTATIONS: tuple[FactExpectation, ...] = (
         precisions=frozenset({"month", "year", "day"}),
     ),
     FactExpectation(
+        group="named_times",
+        why=(
+            "Feature 30 added `minute` precision, and a precision no fixture "
+            "produces is a precision no local test can see - the gap feature 23 "
+            "exists to close. Both directions matter: a time the text states "
+            "must be kept, and a day stated without one must not acquire 00:00."
+        ),
+        precisions=frozenset({"minute", "day"}),
+        kinds=frozenset({"appointment"}),
+    ),
+    FactExpectation(
         group="amounts_and_currencies",
         why=(
             "'1.250,00 EUR is amount 1250.00' is a normalisation the prompt "
@@ -119,3 +150,8 @@ EXPECTATIONS: tuple[FactExpectation, ...] = (
 )
 
 EXPECTATIONS_BY_GROUP = {e.group: e for e in EXPECTATIONS}
+
+
+assert set(SUBJECT_FOR) == {e.group for e in EXPECTATIONS}, (
+    "every fact fixture needs both an expectation and a subject to find it by"
+)

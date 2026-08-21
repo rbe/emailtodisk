@@ -40,7 +40,7 @@ from email_to_disk.body_outcome import (
 )
 from email_to_disk.analysis.schema import VerificationGrade, grade_for
 from email_to_disk.settings import AnalysisSettings
-from email_to_disk.analysis.schema import EmailAnalysis, EventKind, ParticipantSource
+from email_to_disk.analysis.schema import EmailAnalysis, EventKind, ParticipantSource, parse_date
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.provenance import read_manifest, sidecar_shows_ocr
 from email_to_disk.storage import (
@@ -145,22 +145,20 @@ class ReportData:
 
 
 def _classify_date(date: str | None) -> str:
-    """"iso" | "unparseable" | "absent". Partial ISO ("2024-07", "2024") counts as iso."""
+    """"iso" | "unparseable" | "absent". Partial ISO ("2024-07", "2024") counts as iso.
+
+    Delegates to ``parse_date`` rather than re-deriving the rules, which it used
+    to do with three regexes and ``date.fromisoformat``. That duplicate was
+    wrong the moment a record could carry a time: ``date.fromisoformat`` rejects
+    "2024-07-15T14:30", so a perfectly readable timestamped date was counted as
+    **unparseable** — a quality regression that would really have been an
+    instrument failure, and precisely the risk
+    [feature 30](../../docs/features/30-time-of-day-on-records.md) named before
+    it was built.
+    """
     if not date or not date.strip():
         return "absent"
-    text = date.strip()
-    if _ISO_DAY.match(text):
-        try:
-            datetime.date.fromisoformat(text)
-            return "iso"
-        except ValueError:
-            return "unparseable"
-    if _ISO_MONTH.match(text):
-        _year, month = text.split("-")
-        return "iso" if 1 <= int(month) <= 12 else "unparseable"
-    if _ISO_YEAR.match(text):
-        return "iso"
-    return "unparseable"
+    return "iso" if parse_date(date.strip()) is not None else "unparseable"
 
 
 def _source_kind(filename: str) -> str:
