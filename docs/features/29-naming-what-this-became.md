@@ -165,3 +165,12 @@ means the documentation describes a surface that never existed at any single mom
 while a decision is pending about whether that file survives at all as SQLite state is work done
 twice. `conversion_history.json` is the same: bug 52 proposes retiring it, and a retired file needs
 no name.
+
+## Python layout is a different pass
+
+The *modules* still have the same mail-shaped and mechanism-shaped problem this page names for
+commands and artifacts: `extractors/` is the convert stage, `mail_exporter.py` sits at the package
+root next to five subsystem packages, `EmailAnalysis` is any unit. That work does **not** wait on
+14b — it does not migrate a mailbox — and it is steered by [`docs/REFACTORING.md`](../REFACTORING.md),
+not by this page. Artifact and CLI names stay here; package names and the split of the gravity
+wells stay there, so the two passes cannot be done in the wrong order by accident.

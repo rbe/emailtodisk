@@ -143,4 +143,7 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
 produced, and [`docs/features/README.md`](../features/README.md) for design ideas raised along
-the way, built and unbuilt.
+the way, built and unbuilt. The package-layout pass — `convert/` not `extractors/`,
+packages at the top of `email_to_disk/`, split the gravity wells — is steered by
+[`docs/REFACTORING.md`](../REFACTORING.md), not by a new wave file; the wave is written after
+the pass, as usual.

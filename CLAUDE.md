@@ -33,6 +33,9 @@ agreements that are not derivable from the code:
 
 `docs/waves/README.md` is the running development log: what each refactor wave changed, why, and
 what it deliberately left alone. Read it before proposing structural work.
+`docs/REFACTORING.md` is the steering document for the package-layout pass (packages at
+the top of `email_to_disk/`, `convert/` not `extractors/`, split the gravity wells). Read it
+before moving modules.
 `docs/bugs/README.md` and `docs/features/README.md` hold audit findings and ideas under
 discussion, split by area/idea; start at those indexes.
 `docs/DECISIONS.md` is the open decisions register — what has not been settled, and the

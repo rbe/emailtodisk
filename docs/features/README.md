@@ -290,7 +290,9 @@ page because it made decisions of its own.
     legacy output name, kept in the exclusion list so the summarizer cannot read its own output back
     in), that `import` must not become `import-mail` since it imports any directory, and that three
     of the eight artifact names are already right — the drift is where the pipeline grew past mail,
-    not everywhere.
+    not everywhere. The *Python* half of the same problem — `extractors/` vs `convert`, packages
+    at the top of `email_to_disk/`, split the gravity wells — is not this page: it is steered by
+    [`docs/REFACTORING.md`](../REFACTORING.md) and does not wait on 14b.
 
 30. **[BUILT]** [A record should be able to say *when* on the day it happened](30-time-of-day-on-records.md) —
     `DatePrecision` stops at `day`, so every fact extracted from a minute-stamped WhatsApp burst is

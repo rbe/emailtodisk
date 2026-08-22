@@ -40,6 +40,7 @@ here.
 | 9 | `people.json` editing | hand-edit · add a `people merge` command | **Hand-edit** until you have merged a real archive and know what is tedious about it | — |
 | 10 | Run `index` automatically after `summarize` | yes · no | **No.** An expensive command should not grow a second side effect, and a stale index is visible (`query` says so) rather than silent | — |
 | 11 | Separate derived artifacts from inputs on disk | split unit folders into inputs/outputs · leave, and rely on `documents.role` | **Leave for now.** The index already records the role of every file, so the split is mechanical whenever it is wanted; doing it means moving a live archive | 14b / `reorganize` |
+| 36 | Python package layout | follow [`REFACTORING.md`](REFACTORING.md) | **The page is the decision, and the pass is the next wave.** Packages at the top of `email_to_disk/`; the convert stage is `convert/` (package, command, pipeline sentence), not `extractors/`; the same pass splits the gravity wells. Independent of 14b (no archive files) | — |
 
 ## Batched: the next prompt change
 

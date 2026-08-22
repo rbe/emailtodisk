@@ -1,0 +1,269 @@
+# Package layout and the decomposition pass
+
+Everything else in `docs/` is either history (`waves/`), an idea (`features/`), a finding
+(`bugs/`), or a filename (`artifacts.md`). This one is for someone **about to move Python
+modules**: what the tree should look like, which names to use, which files to split, and what
+this pass must not touch.
+
+It is the steering document for one refactor. Read it before renaming `extractors/`,
+before adding a module at the package root, and before splitting `storage.py` or
+`mail_exporter.py`.
+
+**Raised** 22 August 2026, from a code-structure review (Guido, Meyer, Uncle Bob, Clean Code)
+and the owner's rule: *less mapping, and a directory that is all one kind of child.*
+
+---
+
+## Status
+
+**Ready.** The decisions below are settled. The in-flight agents that this pass was waiting on
+have finished; this is the next wave. Start from phase 0 in this document.
+
+| | |
+|---|---|
+| Blocked by | — |
+| Does *not* wait on | [Feature 14b](features/14-scale-sqlite-state-and-sharding.md) — this pass moves Python, not archive files |
+| Sister pass | [Feature 29](features/29-naming-what-this-became.md) — CLI names, `corpus`, `email_summary.md`, `export_state.json`. That one *does* wait on 14b for artifact names |
+
+---
+
+## Decided
+
+The owner settled these on reading the review:
+
+1. **Packages at the top of `email_to_disk/`, modules one level down.** A directory listing must
+   be all one kind of child. Mixing twenty leftover `.py` files with five subsystem packages is
+   what makes the root hard to read — not the existence of modules.
+2. **The convert stage is named `convert` everywhere it is a stage** — package, command, pipeline
+   sentence. Not `extractors/` with a comment that means convert.
+3. **The same pass decomposes the gravity wells.** Moving `mail_exporter.py` as a 1,426-line
+   file into `acquire/` is a rename, not a refactor. Split along the seams the files already have.
+4. **No framework.** No Pydantic, Click, Typer, asyncio, plugin entry points, logging framework,
+   or Uncle-Bob `UseCase` classes. `cli.Command` already is the use-case object.
+
+The Python package stays `email_to_disk` until something else rewrites every path in `waves/` and
+`bugs/` ([feature 29](features/29-naming-what-this-became.md)). The console script rename to
+`corpus` is that page's job, not this one.
+
+---
+
+## What "understandable" means here
+
+A human lists a folder and asks "what are the parts?" That only works if every child is the same
+kind of thing, and if the name on the folder is the name on the command.
+
+**Less mapping.** If the CLI says `convert`, the package is `convert/`. A comment that translates
+`extractors/` into "the convert stage" is the name admitting it failed. Meyer: one name per
+abstraction; synonyms are a specification defect. Clean Code: names that need a translation
+comment are wrong.
+
+**Not flattening.** Seventy `.py` files in one directory is harder than five packages plus a thin
+kernel. **Not one-file packages** (`identity/identity.py`). A package exists when several modules
+share a reason to sit together.
+
+---
+
+## convert, not extractors
+
+The pipeline sentence is already `acquire → convert → summarize → render`. The command is already
+`convert`. `extractors/` names a *mechanism* (a registry of format plugins) and collides with the
+other extract: typed records in `analysis.json`.
+
+Wave 2b named the package after the registry because that was the move then
+(`pdf_converter` → many format handlers). The stage is larger now. The stage name won.
+
+| Surface | Name | Why |
+|---|---|---|
+| Stage package | `convert/` | Matches the command and the pipeline sentence |
+| CLI command | `convert` | Already this; do not rename it to `extract` |
+| Format plugin (inside `convert/`) | one module per format (`pdf.py`, `office.py`, …) | Drop the word *extract* from this layer so analysis keeps it. `PdfExtractor.extract()` becomes `to_markdown()` (or `convert()`) in the same pass |
+| Format registry | stays, moves under `convert/` | Meyer's single choice: one place that knows the suffixes. Do not scatter it |
+
+The same rule, applied once, for the rest of the tree:
+
+| Kind | Name | Why this is not a synonym |
+|---|---|---|
+| Gathering package | `acquire/` | The stage. The owner accepted this word for "copy from a source we do not own" |
+| Gathering commands | `import-imap`, `import-files`, `import-chat` | Specializations of acquire. Already decided in [feature 29](features/29-naming-what-this-became.md); this pass does not have to ship the CLI rename, but new modules use these names in comments and docs |
+| Analysis package | `analysis/` | Umbrella for summarize, render, verify, store — more than one command |
+| Analysis commands | `summarize`, `render`, `reverify`, `report` | Two-plus operations, one package. Not the extractors bug |
+| Index package | `index/` | Same shape: `index`, `query`, `relate` live together |
+| LLM package | `llm/` | Not a command. The local-only gate stays here |
+
+---
+
+## Target listing
+
+After this pass, `ls src/email_to_disk/` should be the architecture diagram.
+
+```
+email_to_disk/
+    __init__.py          empty, or version only
+    cli.py               the program — the one module allowed beside settings
+    settings.py          frozen PipelineSettings; everything takes this
+    acquire/             IMAP, directory import, chat
+    convert/             today's extractors/, renamed and split
+    analysis/            schema, verify, store, pipeline, render, shards
+    index/               SQLite view, people, query, relate
+    llm/                 providers, factory (privacy gate), chunking
+    archive/             storage split, identity, timestamps, provenance, body_outcome
+    prompts/             Markdown, not Python
+```
+
+`cli.py` and `settings.py` are the kernel, not a third kind of leftover. Everything else is a
+package. `prompts/` is data and already honest.
+
+**Shims.** Keep the existing pattern: `pdf_converter.py`, `timeline_summarizer.py`, `config.py`
+remain thin re-exports so old imports do not break. After the move, `email_to_disk.extractors`
+is the same kind of shim — a package that re-exports `convert` for one release, then goes. Do
+not grow the shims.
+
+**Not in this pass (feature 29 / 14b):** `email_summary.md` → `unit_summary.md`,
+`export_state.json` → SQLite or `acquisition_state.json`, console script `email-pipeline` →
+`corpus`, command `export` → `import-imap`. Those are archive and user-facing names. This pass
+does not migrate a mailbox.
+
+---
+
+## What the review measured
+
+`src/email_to_disk/`, 22 August 2026: **70** modules, **22,282** lines. **38%** still at the
+package root. **22** files over 400 lines. Five files hold **27%** of the tree:
+
+| File | Lines | What is mixed |
+|---|---:|---|
+| `mail_exporter.py` | 1,426 | IMAP, MIME, HTML body, attachments, identity, export state, `main` |
+| `analysis/schema.py` | 1,319 | Dataclasses, JSON Schema blobs, serde, mini-validator, token helpers |
+| `storage.py` | 1,260 | Export state, unit load, convertible walk, conversion history, timeline writes |
+| `cli.py` | 1,014 | Runners and argparse — acceptable glue; the no-command path calls a missing `interactive_menu` |
+| `settings.py` | 919 | Frozen types plus dual flat/nested config merge. **Leave until 14b** — migration layering is the cost of not rewriting archives |
+
+The packages that already exist (`analysis/`, `extractors/`, `chat/`, `llm/`, `index/`) show
+where later waves went. Mail export, storage, CLI, and settings never moved.
+
+The small modules are the standard this tree set for itself: `timestamps.py` (51),
+`body_outcome.py` (98), `identity.py` (166), `llm/factory.py` (75), `analysis/links.py` (71).
+Splits should look like those, not like a new style.
+
+### Homonyms to kill in the same pass
+
+Three types named `ExtractionResult` (MIME body facts in `mail_exporter.py`, sidecar Markdown in
+`extractors/base.py`, LLM chunk records in `analyzers/structured.py`). Two types named
+`Conversation` (`chat/messages.py` vs `analysis/conversations.py`). Two clocks:
+`timestamps.now()` (naive local seconds) vs `analyzers.base.utc_timestamp()` (UTC).
+
+A name that means three things means nothing. Rename locally; no schema bump.
+
+---
+
+## Four voices (what they agree on)
+
+They disagree about ceremony. They agree about this tree.
+
+**Guido.** Python's unit of design is the module. A 1,400-line file is a package that has not
+admitted it yet. Frozen dataclasses, argparse, registries that earn their keep, prompts as files,
+filesystem as source of truth: keep. Do not add a validation library to feel modern.
+
+**Meyer.** One name per abstraction. The format registry is the Single Choice Principle and must
+survive the rename. `analysis_from_dict` coerce-and-default is a contract with a hole — the
+schema exists, load does not enforce it (worth a later pass, not this one).
+`load_quietly` that prints is a command pretending to be a query.
+
+**Uncle Bob.** Screaming architecture: `ls` reads acquire, convert, analysis, index — what the
+system *does* — not extractors, ollama, sqlite. Dependencies point inward: `identity` and
+`body_outcome` must not import IMAP or Tesseract. Today's lazy `storage` → extractors import is
+the inner layer knowing the outer; after the split, `archive/` asks `convert/` for suffixes, or
+`convert/` asks `archive/` for paths, not both. Do **not** add a `UseCase` folder.
+`Command` in `cli.py` already is that.
+
+**Clean Code.** A comment mapping `extractors` → convert is a failed name. `ArchiveStorage` and
+`mail_exporter.py` have more than one reason to change. The small modules are the size to split
+toward.
+
+Honest limit: this is a CLI over a directory, not a hexagonal web app. The dependency rule and
+the names are the useful parts. The folder costume is not.
+
+---
+
+## How to do the pass
+
+Three phases, in order. Do not start phase 2 until phase 1's suite is green. File ownership
+below is for parallel agents with **disjoint trees** — the project's usual rule.
+
+### Phase 0 — honesty, no moves
+
+Small enough to land first, and they bite today. Own the listed files only.
+
+| Cut | Files | Note |
+|---|---|---|
+| Define or delete the no-command path | `cli.py` | `email-pipeline` with no subcommand calls `interactive_menu`, which does not exist ([audit C1](AUDIT-2026-08-22.md)) |
+| `atomic_write_text` for `relations.json` | `index/adjudicate.py`, `storage.py` (the helper already exists) | Paid-for verdicts are not cheaper than analyses |
+| One clock: `timestamps.now()` | `timestamps.py`, `analysis/analyzers/base.py`, callers of `utc_timestamp` | Two helpers is how archives disagree with themselves |
+
+### Phase 1 — rename `extractors/` → `convert/`
+
+Mechanical. One agent owns `src/email_to_disk/extractors/` plus every import of it (tests,
+`cli.py`, `storage.py`'s lazy import, shims). Leave a shim package `email_to_disk.extractors`
+that re-exports `convert` so nothing outside the pass has to land in the same commit.
+
+Rename the format-plugin types in this phase so the word *extract* leaves the convert layer:
+`Extractor` → a name that says Markdown-from-file (`Converter` is fine; `to_markdown()` on the
+type is better than a second `extract()`). The analysis layer keeps "extract" for records.
+
+### Phase 2 — packages at the top, then split
+
+**Moves first, then splits**, so git history follows the file and the split is a second commit
+per gravity well.
+
+| Agent owns | Move | Then split |
+|---|---|---|
+| acquire | `mail_exporter.py`, `importer.py`, `chat/` → `acquire/` | `mail_exporter.py` along IMAP session / MIME body / attachment write. Chat stays a subpackage |
+| convert | (already `convert/` from phase 1) | `driver.py` (460) if it still mixes discovery, sidecar write, and history |
+| archive | `storage.py`, `identity.py`, `timestamps.py`, `body_outcome.py`, `provenance.py`, `html_text.py`, `email_tools.py` → `archive/` | `ArchiveStorage` along the method groups it already has: export state, unit load, conversion discovery, timeline writes. Timeline writes may belong in `analysis/shards.py` instead — put them with the stage that is the only caller |
+| analysis | no move of the package | `schema.py`: types stay; JSON Schema blobs next to the prompt; serde next to `store.py` |
+| names | the three `ExtractionResult` types, the two `Conversation` types | Local renames, no schema version |
+
+`cli.py` and `settings.py` stay at the root. `budget.py`, `control.py`, `duplicates.py`,
+`secrets.py`, `threads.py`, `translator.py` move with the stage they serve (`acquire/` for
+duplicates and IMAP secrets? `secrets.py` is Keychain, used by CLI — leave next to `cli.py` if
+it has no other home; do not invent a `secrets/` package for one file).
+
+**Import graph.** After the split, `archive/` must not import `convert/` at module level. The
+existing lazy import in `storage.find_convertible_attachments` is the cycle to break: either
+pass the suffix set in from the convert driver, or keep one lazy import with the same comment
+it has today. Do not introduce a third cycle.
+
+**Tests.** Hermetic suite must stay the default entry (`make test`). Do not point anything at a
+real mailbox. Do not weaken the local-only gate. Verify by running the suite *and* grepping that
+`extractors` only remains as a documented shim.
+
+### Phase 3 — not this pass
+
+- `EmailAnalysis` → a unit-shaped name: next **schema/prompt batch**, because it changes stored
+  JSON and `prompt_id` / staleness. Do not sneak it in here.
+- `settings.py` dual flat/nested merge: 14b or the feature-29 CLI rename, not a third time.
+- `validate_against_schema` on the load path: worth doing, separate from layout.
+- Retiring `conversion_history.json`: [bug 52](bugs/extraction.md) / DECISIONS #4.
+- Incremental index, `people merge`, auto-`index` after summarize: already decided no.
+
+---
+
+## What not to do
+
+- Do not flatten the tree.
+- Do not wrap every leftover module in a one-file package.
+- Do not rewrite git history to erase old names ([feature 29](features/29-naming-what-this-became.md)).
+- Do not split unit folders into inputs/outputs ([DECISIONS](DECISIONS.md) #11).
+- Do not auto-run `index` after `summarize` ([DECISIONS](DECISIONS.md) #10).
+- Do not "also quickly" rename `email_summary.md` in the same PR.
+
+---
+
+## See also
+
+- [Feature 29](features/29-naming-what-this-became.md) — application name, CLI family, artifact
+  names. This document is the Python-layout half of the same vocabulary problem.
+- [DECISIONS.md](DECISIONS.md) — open queue; the layout pass is row 36, ready to start.
+- [waves/README.md](waves/README.md) — why the tree looks like this; wave 2b named `extractors/`.
+- [artifacts.md](artifacts.md) — files on disk, not modules. Unchanged by this pass.
+- [AUDIT-2026-08-22.md](AUDIT-2026-08-22.md) — C1 (`interactive_menu`) is phase 0 of this pass.
