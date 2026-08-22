@@ -200,9 +200,17 @@ def test_bare_meta_outside_head_does_not_truncate():
 BODY_MARKER = "Wichtiger Vertragstext ueber 1.200 EUR."
 OPAQUE = "opaque{content:that belongs to the element}"
 
+# <script>/<style>/<title> hold character data, so text inside an unclosed one
+# is genuinely theirs and stays dropped. <head> holds elements, so text inside
+# an unclosed one is body text the document misplaced - HTML5 reprocesses it
+# into the body rather than discarding it, and so must we: that text is
+# indistinguishable from the body of an HTML-only message.
+_OPAQUE_SKIP_ELEMENTS = sorted(_SKIPPED_ELEMENTS - {"head"})
+_ELEMENT_SKIP_ELEMENTS = sorted(_SKIPPED_ELEMENTS & {"head"})
 
-@pytest.mark.parametrize("tag", sorted(_SKIPPED_ELEMENTS))
-def test_an_unclosed_skip_element_never_swallows_the_document(tag: str):
+
+@pytest.mark.parametrize("tag", _OPAQUE_SKIP_ELEMENTS)
+def test_an_unclosed_opaque_element_never_swallows_the_document(tag: str):
     html = (
         '<html><head><meta charset="utf-8">'
         f"<{tag}>{OPAQUE}"
@@ -213,14 +221,34 @@ def test_an_unclosed_skip_element_never_swallows_the_document(tag: str):
     assert "opaque" not in text
 
 
-@pytest.mark.parametrize("tag", sorted(_SKIPPED_ELEMENTS))
-def test_an_unclosed_skip_element_without_a_body_tag_still_yields_its_text(tag: str):
+@pytest.mark.parametrize("tag", _ELEMENT_SKIP_ELEMENTS)
+def test_an_unclosed_element_region_never_swallows_the_document(tag: str):
+    html = (
+        '<html><head><meta charset="utf-8">'
+        f"<{tag}>{OPAQUE}"
+        f"<body><p>{BODY_MARKER}</p></body></html>"
+    )
+    text = html_to_text(html)
+    assert BODY_MARKER in text
+    assert OPAQUE in text
+
+
+@pytest.mark.parametrize("tag", _OPAQUE_SKIP_ELEMENTS)
+def test_an_unclosed_opaque_element_without_a_body_tag_still_yields_its_text(tag: str):
     # Nothing here bounds the region except the block element that cannot live
     # inside it, or the end of the document.
     html = f"<html><{tag}>{OPAQUE}<p>{BODY_MARKER}</p></html>"
     text = html_to_text(html)
     assert BODY_MARKER in text
     assert "opaque" not in text
+
+
+@pytest.mark.parametrize("tag", _ELEMENT_SKIP_ELEMENTS)
+def test_an_unclosed_element_region_without_a_body_tag_still_yields_its_text(tag: str):
+    html = f"<html><{tag}>{OPAQUE}<p>{BODY_MARKER}</p></html>"
+    text = html_to_text(html)
+    assert BODY_MARKER in text
+    assert OPAQUE in text
 
 
 @pytest.mark.parametrize("tag", sorted(_SKIPPED_ELEMENTS))
@@ -259,6 +287,99 @@ def test_unclosed_style_inside_an_unclosed_head_still_yields_the_body():
 
 def test_a_document_that_is_only_an_unclosed_skip_element_stays_empty():
     assert html_to_text("<html><head><style>p{color:red}") == ""
+
+
+# --------------------------------------------------------------------------
+# How a skip region *ends* decided whether its text was recovered or thrown
+# away: only the end-of-document path recovered, so a <head> closed implicitly
+# by the next start tag or by </body> silently destroyed everything it had
+# swallowed. Since every real HTML mail ends </body></html>, that is the shape
+# that matters, and it was the one shape none of the earlier cases covered.
+# --------------------------------------------------------------------------
+
+SENTENCE = "Guten Tag, bitte zahlen Sie 1.250,00 EUR bis zum 15.03.2021."
+
+
+def test_a_closed_head_puts_the_body_sentence_in_the_output():
+    """Control: the shape that always worked."""
+    html = f"<html><head><title>Ignoriert</title></head><body><p>{SENTENCE}</p></body></html>"
+    text = html_to_text(html)
+    assert SENTENCE in text
+    assert "Ignoriert" not in text
+
+
+@pytest.mark.parametrize(
+    "label, html, expected",
+    [
+        (
+            "unbounded to EOF",
+            f"<html><head>{SENTENCE}",
+            [SENTENCE],
+        ),
+        (
+            "closed by a start tag its content model rejects",
+            f"<html><head>{SENTENCE}<p>Mit freundlichen Gruessen",
+            [SENTENCE, "Mit freundlichen Gruessen"],
+        ),
+        (
+            "closed by a block start tag",
+            f"<html><head>{SENTENCE}<div>Anlage",
+            [SENTENCE, "Anlage"],
+        ),
+        (
+            "closed by </body>",
+            f"<html><head>{SENTENCE}</body></html>",
+            [SENTENCE],
+        ),
+        (
+            "closed by </html>",
+            f"<html><head>{SENTENCE}</html>",
+            [SENTENCE],
+        ),
+    ],
+)
+def test_an_unclosed_head_keeps_its_text_however_it_ends(
+    label: str, html: str, expected: list[str]
+):
+    text = html_to_text(html)
+    for fragment in expected:
+        assert fragment in text, f"{label}: lost {fragment!r} (got {text!r})"
+
+
+def test_tags_after_an_implicitly_closed_head_are_still_processed():
+    """The common mail shape: <meta> keeps the head open, <body> ends it, and
+    the markup that follows must be parsed as markup rather than recovered."""
+    html = f'<html><head><meta charset="utf-8"><body><p>{SENTENCE}</p>'
+    text = html_to_text(html)
+    assert text == SENTENCE
+
+
+def test_recovered_head_text_precedes_the_markup_that_closed_it():
+    html = f"<html><head>{SENTENCE}<p>Mit freundlichen Gruessen</p></body></html>"
+    text = html_to_text(html)
+    assert text.index(SENTENCE) < text.index("Mit freundlichen Gruessen")
+
+
+def test_escaped_markup_in_an_unclosed_head_is_not_re_parsed_as_markup():
+    """convert_charrefs has already turned &lt;p&gt; into the characters <p>,
+    so feeding recovered <head> text back through the parser would read it as
+    a tag and eat it. Head text is character data and stays character data."""
+    text = html_to_text("<html><head>see &lt;p&gt; here</body></html>")
+    assert text == "see <p> here"
+
+
+def test_escaped_markup_in_a_head_unbounded_to_eof_is_not_re_parsed_either():
+    text = html_to_text("<html><head>see &lt;p&gt; here")
+    assert text == "see <p> here"
+
+
+def test_an_unclosed_head_holding_only_metadata_recovers_nothing():
+    html = (
+        '<html><head><meta charset="utf-8"><link rel="stylesheet" href="mail.css">'
+        f"<title>Ignoriert</title><body><p>{BODY_MARKER}</p></body></html>"
+    )
+    text = html_to_text(html)
+    assert text == BODY_MARKER
 
 
 def test_nested_pre_does_not_inject_a_paragraph_break():

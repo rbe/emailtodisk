@@ -1,14 +1,18 @@
-.PHONY: help setup config run clean check-deps testdata
+.PHONY: help setup config run clean check-deps testdata test test-ocr test-model test-relations
 
 # Default target when running `make`
 help:
 	@echo "Available commands:"
-	@echo "  make setup       - Create venv and install all dependencies via uv"
-	@echo "  make config      - Initialize config.json from example if missing"
-	@echo "  make run         - Execute the full email pipeline"
-	@echo "  make check-deps  - Verify system dependencies (ffmpeg, ollama)"
-	@echo "  make testdata    - Build a synthetic mailbox into .testdata/ (no network, no real mail)"
-	@echo "  make clean       - Remove virtual environment and build artifacts"
+	@echo "  make setup          - Create venv and install all dependencies via uv"
+	@echo "  make config         - Initialize config.json from example if missing"
+	@echo "  make run            - Execute the full email pipeline"
+	@echo "  make check-deps     - Verify system dependencies (ffmpeg, ollama)"
+	@echo "  make testdata       - Build a synthetic mailbox into .bench/mailbox/ (no network, no real mail)"
+	@echo "  make test           - Hermetic suite (pytest -q; no network, no model, no OCR)"
+	@echo "  make test-ocr       - Real Tesseract over a rendered page (needs tesseract + osd)"
+	@echo "  make test-model     - What the local model extracts from the fact fixtures"
+	@echo "  make test-relations - Whether tier 3 confirms a known answer (needs a local model)"
+	@echo "  make clean          - Remove virtual environment and build artifacts"
 
 # 1. Environment Setup
 setup:
@@ -46,10 +50,29 @@ clean:
 	@find . -type d -name "__pycache__" -exec rm -rf {} +
 	@echo "==> Cleaned successfully."
 
-# 6. Synthetic test data (no network, no real mailbox - see tests/fixtures/)
+# 6. Synthetic mailbox for a human dry-run (no network, no real mail).
+# Lives under .bench/ so there is one generated-data root, but in its own
+# subdirectory: `rm -rf .bench` would wipe prompt-benchmark records, and
+# `rm -rf .bench/mailbox` must not. See docs/DECISIONS.md #22.
 testdata:
-	@echo "==> Building a synthetic mailbox into .testdata/ (fully local, no network)..."
-	@rm -rf .testdata
-	@uv run python -c "from pathlib import Path; from tests.fixtures import build_mailbox; build_mailbox(Path('.testdata'))"
-	@echo "==> Done. Browse it with: find .testdata -maxdepth 3"
-	@echo "==> Point the pipeline at it, e.g.: uv run convert-pdfs --dir .testdata"
+	@echo "==> Building a synthetic mailbox into .bench/mailbox/ (fully local, no network)..."
+	@rm -rf .bench/mailbox
+	@mkdir -p .bench
+	@uv run python -c "from pathlib import Path; from tests.fixtures import build_mailbox; build_mailbox(Path('.bench/mailbox'))"
+	@echo "==> Done. Browse it with: find .bench/mailbox -maxdepth 3"
+	@echo "==> Point the pipeline at it, e.g.: uv run email-pipeline convert --dir .bench/mailbox"
+
+# 7. Tests. pytest's own output is the result: pass/fail counts, and a
+# traceback for anything that failed. `make test` is hermetic; the three
+# targets below opt into a machine or a model and take minutes.
+test:
+	uv run pytest -q $(ARGS)
+
+test-ocr:
+	uv run pytest -q -m ocr --run-ocr
+
+test-model:
+	uv run pytest -q -m extraction_facts --run-model
+
+test-relations:
+	uv run pytest -q -m relation_facts --run-model

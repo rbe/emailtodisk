@@ -88,6 +88,25 @@ def convert_file(
         result = extractor.extract(path, settings)
         return "skipped", sidecar_path, result
 
+    # Checked before extraction rather than before the write: OCR-ing a scan for
+    # minutes and then refusing to store the text is the same loss of work as
+    # not looking at all, minus the minutes. The only path in this codebase that
+    # could destroy a user's bytes went through here - `--force` skips the
+    # already-converted check below and writes onto `sidecar_path` regardless,
+    # so a user who attached or imported a file named `report.pdf.md` lost it to
+    # the remedy for an unrelated bug.
+    if sidecar_path.name in ArchiveStorage.recorded_input_names(path.parent):
+        return (
+            "failed",
+            sidecar_path,
+            ExtractionResult.failure(
+                extractor.name,
+                f"Cannot convert {path.name}: its sidecar would be {sidecar_path.name},"
+                f" which acquisition recorded as a document of this unit. Rename the"
+                f" attachment, or move that document, and convert again.",
+            ),
+        )
+
     existing = ArchiveStorage.existing_sidecar_for(path)
     if existing is not None and not overwrite:
         if existing != sidecar_path:
@@ -267,6 +286,10 @@ def run_extraction(
         outcomes = {path: process_with_control(path) for path in all_files}
 
     if stopped_early:
+        # Cleared here because the stop has now been honoured: leaving the file
+        # in place would make the next `convert` stop before converting
+        # anything, which reads as the stage having nothing left to do.
+        control.clear(settings.output_dir)
         print(
             "\n⏹  Stopped early. Files not yet converted are untouched; re-run the "
             "same command to continue."

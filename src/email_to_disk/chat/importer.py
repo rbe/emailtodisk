@@ -37,6 +37,18 @@ invalidate `analysis.json` files already paid for, so the value derived the
 first time is stored and reused. Appending to a conversation still changes the
 *last* segment, because it was open when it was written; every earlier one is
 stable.
+
+**A conversation is named after its folder, so `--refresh` checks what is in
+it.** `read_conversation` takes the name from the directory it was handed, and
+a second export unzipped into a working folder called `unzipped`, `chat` or
+`WhatsApp Chat` therefore arrives under a name the archive already knows.
+`--refresh` overwrites a body in place and *keeps* the analysis, so under that
+collision it would replace one conversation's text with another's while
+`analysis.json` still described the first. So every unit records a
+`conversation_fingerprint` of how its conversation opens, and a refresh that
+cannot show the incoming export is the same conversation writes nothing at all.
+It fails closed: an archive imported before the field existed cannot prove
+sameness, and overwriting on a maybe is the outcome being avoided.
 """
 
 from __future__ import annotations
@@ -74,6 +86,10 @@ DEFAULT_OVERLAP = 3
 #: lines are one event.
 REPEAT_WINDOW = timedelta(seconds=90)
 
+#: How many opening messages the conversation fingerprint reads. Enough to tell
+#: two conversations apart; few enough to stay cheap.
+FINGERPRINT_MESSAGES = 8
+
 
 @dataclass
 class ImportReport:
@@ -99,6 +115,9 @@ class ImportReport:
     #: False when the format cannot express a reply at all, which is a
     #: different statement from "nobody replied".
     format_states_replies: bool = False
+    #: Units a refused `--refresh` would have overwritten. Non-zero means
+    #: nothing was written at all - it is the opposite of `refreshed`.
+    refresh_refused: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -131,6 +150,33 @@ def read_conversation(source: Path) -> Conversation | None:
 
 
 # ---------------------------------------------------------------------------
+# Which conversation is this?
+# ---------------------------------------------------------------------------
+
+
+def conversation_fingerprint(messages: list[ChatMessage]) -> str:
+    """A digest of how this conversation opens: which chat, not which rendering.
+
+    Deliberately over `(sent_at, sender, text)` and nothing else. Reply markers,
+    context blocks and segment headers are rendering, and rewriting the
+    rendering is precisely `--refresh`'s legitimate job - folding any of them in
+    would make the guard refuse the case it exists to allow. Reading only the
+    *opening* messages keeps it stable when a conversation is exported again
+    later with more messages appended.
+
+    A conversation shorter than ``FINGERPRINT_MESSAGES`` is fingerprinted over
+    everything it has, so appending to one that short does change the value and
+    a refresh of it is refused rather than allowed. That direction is the safe
+    one: the cost is a re-import, not an overwritten analysis.
+    """
+    triples = [
+        f"{m.sent_at.isoformat()}\n{m.sender}\n{m.text}"
+        for m in list(messages)[:FINGERPRINT_MESSAGES]
+    ]
+    return digest_text("\n".join(triples))
+
+
+# ---------------------------------------------------------------------------
 # The frozen threshold
 # ---------------------------------------------------------------------------
 
@@ -155,17 +201,54 @@ def frozen_threshold(state: dict, conversation: str) -> timedelta | None:
     return timedelta(seconds=float(seconds)) if isinstance(seconds, (int, float)) else None
 
 
+def stored_fingerprint(state: dict, conversation: str) -> str:
+    entry = state.get(conversation)
+    if not isinstance(entry, dict):
+        return ""
+    return str(entry.get("conversation_fingerprint") or "")
+
+
 def freeze_threshold(
-    storage: ArchiveStorage, state: dict, conversation: str, threshold: timedelta, messages: int
+    storage: ArchiveStorage,
+    state: dict,
+    conversation: str,
+    threshold: timedelta,
+    messages: int,
+    *,
+    fingerprint: str = "",
 ) -> None:
     state[conversation] = {
         "threshold_seconds": threshold.total_seconds(),
+        # Which conversation this name stood for. The threshold is keyed on a
+        # folder basename, so without this a second export unzipped under the
+        # same name would inherit a threshold derived from someone else's gaps.
+        "conversation_fingerprint": fingerprint,
         # Kept for a reader wondering why a conversation segments the way it
         # does. Nothing reads them back: the threshold is the decision, and
         # re-deriving it from these would be the recomputation this avoids.
         "frozen_at": timestamps.now(),
         "messages_at_freeze": messages,
     }
+    _write_state(storage, state)
+
+
+def remember_fingerprint(
+    storage: ArchiveStorage, state: dict, conversation: str, fingerprint: str
+) -> None:
+    """Fill in the fingerprint beside a threshold frozen before it existed.
+
+    Only ever fills a gap. Replacing a stored fingerprint with the incoming one
+    would let a colliding export authorise itself on the next run, which is the
+    whole thing the guard is for.
+    """
+    entry = state.get(conversation)
+    if not isinstance(entry, dict) or entry.get("conversation_fingerprint"):
+        return
+    entry["conversation_fingerprint"] = fingerprint
+    _write_state(storage, state)
+
+
+def _write_state(storage: ArchiveStorage, state: dict) -> None:
     storage.base_path.mkdir(parents=True, exist_ok=True)
     _state_path(storage).write_text(json.dumps(state, indent=2), encoding="utf-8")
 
@@ -383,6 +466,9 @@ def _write_metadata(
     metadata = {
         "kind": UnitKind.CHAT.value,
         "conversation": conversation.name,
+        # What `--refresh` checks before it overwrites this body in place: the
+        # name above is a folder basename and two conversations can share one.
+        "conversation_fingerprint": conversation_fingerprint(conversation.messages),
         "segment": index,
         "segments_total": total,
         "title": f"{conversation.name} {index}/{total}",
@@ -518,6 +604,51 @@ def existing_segment_dirs(storage: ArchiveStorage, conversation: str) -> dict[tu
     return found
 
 
+def fingerprints_of_existing_units(existing: dict[tuple[str, int], Path]) -> set[str]:
+    """Every fingerprint the units about to be overwritten carry, "" included.
+
+    A set rather than the first hit, and an empty string is a member rather
+    than a skipped entry: a unit that states no fingerprint is a unit whose
+    conversation cannot be established, and the caller has to see that instead
+    of borrowing its neighbour's answer.
+    """
+    found: set[str] = set()
+    for unit_dir in existing.values():
+        metadata = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+        found.add(str(metadata.get("conversation_fingerprint") or ""))
+    return found
+
+
+def refuse_refresh(
+    source_root: Path, conversation: str, units: int, stored: list[str], incoming: str
+) -> None:
+    """Say what was refused and why, in the terms the reader has to act on."""
+    print(
+        f"\nRefusing --refresh for '{conversation}': "
+        + (
+            f"{source_root} holds a different conversation from the {units} unit(s) "
+            f"already imported under that name."
+            if stored
+            else f"the {units} unit(s) already imported under that name were written "
+            f"before conversation fingerprints were recorded, so {source_root} cannot "
+            f"be shown to hold the same conversation."
+        )
+    )
+    print(
+        f"  A conversation is named after its export folder, so two exports unpacked "
+        f"into a folder of the same name collide here. --refresh overwrites a body in "
+        f"place and keeps its analysis.json, so it would leave {units} unit(s) whose "
+        f"text says one thing and whose analysis says another."
+    )
+    print(
+        "  Nothing was written. Import without --refresh to add these messages as new "
+        "units, or unpack the export into a directory with a distinct name."
+    )
+    if stored:
+        known = ", ".join(f[:12] for f in stored)
+        print(f"  stored fingerprint(s) {known}, this export {incoming[:12]}.")
+
+
 def run_chat_import(
     settings,
     source: str | Path,
@@ -571,6 +702,26 @@ def run_chat_import(
 
     known = existing_identities(storage)
     existing = existing_segment_dirs(storage, conversation.name) if refresh else {}
+
+    # The guard runs before the first write rather than per segment: a refusal
+    # halfway through would leave the archive holding two conversations spliced
+    # together, which is worse than the state it was called to prevent.
+    fingerprint = conversation_fingerprint(conversation.messages)
+    if existing:
+        on_disk = fingerprints_of_existing_units(existing)
+        in_state = stored_fingerprint(state, conversation.name)
+        agreed = on_disk == {fingerprint} and in_state in ("", fingerprint)
+        if not agreed:
+            report.refresh_refused = len(existing)
+            refuse_refresh(
+                source_root,
+                conversation.name,
+                len(existing),
+                sorted(f for f in on_disk | {in_state} if f),
+                fingerprint,
+            )
+            return report
+
     by_id = {m.message_id: m for m in conversation.messages if m.message_id}
     owners = owners_by_message_id(conversation.name, parts)
     root_for_media = source_root if source_root.is_dir() else source_root.parent
@@ -598,7 +749,16 @@ def run_chat_import(
             report.already_present += 1
 
     if not report.threshold_was_frozen:
-        freeze_threshold(storage, state, conversation.name, threshold, len(conversation.messages))
+        freeze_threshold(
+            storage,
+            state,
+            conversation.name,
+            threshold,
+            len(conversation.messages),
+            fingerprint=fingerprint,
+        )
+    else:
+        remember_fingerprint(storage, state, conversation.name, fingerprint)
 
     print(
         f"\nFinished. Imported {report.imported}, "

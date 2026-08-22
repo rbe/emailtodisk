@@ -105,6 +105,23 @@ def clear(output_dir) -> bool:
         return False
 
 
+def honor_stop(output_dir) -> bool:
+    """Consume a stop request. True when there was one to consume.
+
+    A stop asks the *running* command to wind up; it is not a state the archive
+    keeps. A stage that obeys one and leaves the file behind arms the next run
+    of the same command - the run its own "re-run to continue" message asks for
+    - to stop before it does anything, which is how a stop turned into a
+    standing instruction to do nothing.
+
+    Only a stop is consumed. A pause is left alone: it means the machine is
+    still wanted elsewhere, and a stage ending is no reason to decide otherwise.
+    """
+    if not read_state(output_dir).is_stopping:
+        return False
+    return clear(output_dir)
+
+
 #: Serialises the wait so a thread pool announces one pause, not one per worker.
 #: The first thread in prints and blocks; the rest queue on the lock and, by the
 #: time they hold it, the state is running again - so they return silently. That

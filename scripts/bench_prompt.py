@@ -79,9 +79,10 @@ from email_to_disk.storage import ArchiveStorage  # noqa: E402
 from tests.fixtures import MailboxSpec, build_mailbox  # noqa: E402
 from tests.fixtures.expectations import EXPECTATIONS_BY_GROUP, SUBJECT_FOR  # noqa: E402
 
-#: Where records live. Untracked, like `.testdata/`: these are measurements of a
-#: working tree, not documentation, and committing every one would bury the few
-#: worth keeping. Commit a record deliberately if it settles something.
+#: Where records live. Untracked: these are measurements of a working tree, not
+#: documentation, and committing every one would bury the few worth keeping.
+#: The directory is shared with `make testdata`'s wipeable `.bench/mailbox/`;
+#: this script only writes `corpus-{label}/` and `{label}.json`.
 BENCH_DIR = REPO / ".bench"
 
 #: Settings that change what comes back. A record carrying these can be compared

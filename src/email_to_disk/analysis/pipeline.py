@@ -284,6 +284,9 @@ def process_mailbox_timeline(
         return
 
     analyses: list[EmailAnalysis] = []
+    # Which units this run has already spoken for. Everything else is topped up
+    # from disk after the loop - see the comment on that loop for why.
+    included: set[Path] = set()
     analyzed = reused = failed = skipped = resummarised = reprompted = 0
     remodelled = restricted = 0
 
@@ -307,6 +310,9 @@ def process_mailbox_timeline(
         if not writable:
             print(f"⏭️  Leaving {ctx.unit_name[:60]} untouched: its analysis.json could not be read.")
             skipped += 1
+            # Claimed so the top-up does not read the same broken file a second
+            # time and print the same complaint again; it would fail identically.
+            included.add(unit_dir)
             continue
 
         # A *restriction*, not a fifth staleness axis, and therefore checked
@@ -317,6 +323,7 @@ def process_mailbox_timeline(
         if only_kinds and not _holds_kind(existing, only_kinds):
             if existing is not None:
                 analyses.append(existing)
+                included.add(unit_dir)
                 reused += 1
             restricted += 1
             continue
@@ -349,6 +356,7 @@ def process_mailbox_timeline(
             existing = None
         if existing is not None and not settings.force:
             analyses.append(existing)
+            included.add(unit_dir)
             reused += 1
             continue
 
@@ -359,6 +367,9 @@ def process_mailbox_timeline(
         if analysis is None:
             print(f"   {elapsed:.1f}s")
             failed += 1
+            # Deliberately not claimed: under --force the unit's analysis.json is
+            # still the one the last good run wrote, and the top-up puts it back
+            # on the timeline rather than letting the failure erase it.
             continue
 
         report = analysis.verification
@@ -367,7 +378,26 @@ def process_mailbox_timeline(
         print(f"{marker}{elapsed:.1f}s{detail}")
 
         analyses.append(analysis)
+        included.add(unit_dir)
         analyzed += 1
+
+    # A stop is a request to *this* run, not a standing state. Left behind, the
+    # control file makes the next run of the same command - the one its own
+    # "re-run to continue" message asks for - stop on its first iteration.
+    consumed = control.honor_stop(settings.output_dir) if stopped_early else False
+
+    # `analyses` holds only the units this run spoke for, and write_timeline
+    # rebuilds the shards from it and prunes every shard it did not rebuild. So
+    # anything short of a complete pass - stopped, interrupted, or a model call
+    # that failed under --force - would delete the shards for months this run
+    # never reached, while their analysis.json files sit intact on disk. Reading
+    # the rest back makes the set complete, so pruning is right either way.
+    for unit_dir in unit_dirs:
+        if unit_dir in included:
+            continue
+        leftover = store.load_quietly(unit_dir)
+        if leftover is not None:
+            analyses.append(leftover)
 
     # Written even when stopped early, so the artifact matches what is on disk
     # rather than describing a run that was interrupted before it could say so.
@@ -379,9 +409,12 @@ def process_mailbox_timeline(
     changed_note = f", {resummarised} redone because their sources changed" if resummarised else ""
     prompt_note = f", {reprompted} redone under a changed prompt" if reprompted else ""
     model_note = f", {remodelled} redone under a changed model" if remodelled else ""
+    consumed_note = (
+        " The stop has been consumed, so that re-run will proceed." if consumed else ""
+    )
     stopped_note = (
         f"\nStopped early at message {idx} of {len(unit_dirs)}. Everything analysed is on "
-        f"disk; re-run the same command to continue."
+        f"disk; re-run the same command to continue.{consumed_note}"
         if stopped_early
         else ""
     )

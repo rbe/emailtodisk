@@ -31,6 +31,7 @@ from email_to_disk.storage import (
     ArchiveStorage,
     PDFConversionRecord,
     PDFHistory,
+    is_generated_markdown,
     is_pipeline_output,
 )
 import pytest
@@ -1007,6 +1008,120 @@ def test_a_kind_written_by_a_later_version_does_not_make_the_folder_unreadable(t
 
     assert unit is not None
     assert unit.kind is UnitKind.MAIL
+
+
+# ---------------------------------------------------------------------------
+# What acquisition recorded outranks what the name looks like
+# ---------------------------------------------------------------------------
+#
+# Rule 1c is a fact about where a file came from; the name rules are a guess.
+# The guess used to be checked first, so the fact could never overturn it - and
+# the guess is wrong in both directions: an imported `summary_2021.md` reads as
+# ours, and a user's `report.md` beside `report.pdf` reads as that PDF's
+# extracted text.
+
+
+def test_an_imported_document_named_like_a_summary_is_still_an_input():
+    """`ANALYSIS_OUTPUT_PREFIXES` claims every `summary_*` name, and import only
+    renames a file that collides *exactly* with a pipeline output - so this one
+    was copied in, listed in `documents`, and then dropped by load_unit."""
+    assert is_generated_markdown("summary_2021.md", input_names=["summary_2021.md"]) is False
+    # With no record the name rule still decides, exactly as before.
+    assert is_generated_markdown("summary_2021.md") is True
+
+
+def test_a_recorded_sidecar_stays_an_input_unless_a_newer_one_supersedes_it():
+    """Reordering the records ahead of the name rules must not disturb rule 1b's
+    one exception: two sidecars of one attachment feed the model the same text
+    twice, and the new name wins."""
+    siblings = {"report.pdf", "report.md"}
+    assert (
+        is_generated_markdown("report.md", siblings, recorded_names=["report.md"]) is False
+    )
+    superseded = siblings | {"report.pdf.md"}
+    assert (
+        is_generated_markdown("report.md", superseded, recorded_names=["report.md"]) is True
+    )
+
+
+def test_an_imported_document_named_like_a_summary_reaches_the_analysis(tmp_path):
+    storage, unit_dir = email_dir_with(
+        tmp_path,
+        {
+            BODY_FILENAME: "Text",
+            "summary_2021.md": "JAHRESUEBERSICHT",
+            UNIT_METADATA_FILENAME: json.dumps(
+                {"kind": "document", "documents": ["summary_2021.md"]}
+            ),
+        },
+    )
+
+    unit = storage.load_unit(unit_dir)
+
+    assert set(unit.documents) == {"summary_2021.md"}
+
+
+def test_a_recorded_document_is_not_dropped_as_a_superseded_legacy_sidecar(tmp_path):
+    """The full chain the two records used to be ranked wrong for. `report.md`
+    is the user's own document; a convert that read it as `report.pdf`'s legacy
+    sidecar wrote a manifest row saying so, and once `report.pdf.md` existed
+    rule 1b - asked before 1c - dropped the user's document as superseded.
+    Acquisition wrote down what it copied, so it is asked first."""
+    storage, unit_dir = email_dir_with(
+        tmp_path,
+        {
+            BODY_FILENAME: "Text",
+            "report.pdf": "x",
+            "report.md": "USER DOCUMENT",
+            "report.pdf.md": "extracted text",
+            UNIT_METADATA_FILENAME: json.dumps(
+                {"kind": "document", "documents": ["report.pdf", "report.md"]}
+            ),
+            SIDECAR_MANIFEST_NAME: render_manifest(
+                {
+                    "report.md": SidecarRecord(source_file="report.pdf"),
+                    "report.pdf.md": SidecarRecord(source_file="report.pdf"),
+                }
+            ),
+        },
+    )
+
+    unit = storage.load_unit(unit_dir)
+
+    assert set(unit.documents) == {"report.md", "report.pdf.md"}
+
+
+def test_existing_sidecar_skips_a_name_acquisition_brought_in(tmp_path):
+    """How the false manifest row was written: the legacy name is accepted on
+    shape, so a user's `report.md` was reported as `report.pdf`'s extracted
+    text and the PDF was never converted at all."""
+    unit_dir = tmp_path / "2024-01" / "2024-01-05_0900_Subject_1"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / UNIT_METADATA_FILENAME).write_text(
+        json.dumps({"kind": "document", "documents": ["report.pdf", "report.md"]}),
+        encoding="utf-8",
+    )
+    (unit_dir / "report.pdf").write_bytes(make_text_pdf())
+    (unit_dir / "report.md").write_text("USER DOCUMENT", encoding="utf-8")
+
+    assert ArchiveStorage.existing_sidecar_for(unit_dir / "report.pdf") is None
+
+
+def test_a_mail_folders_recorded_attachments_count_the_same_way(tmp_path):
+    """The mail exporter records its file list under `attachments`, not
+    `documents`. Reading only one key meant the write path would refuse to
+    clobber an *imported* file of a sidecar's name but not an *attached* one."""
+    unit_dir = tmp_path / "2024-01" / "2024-01-05_0900_Subject_1"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / UNIT_METADATA_FILENAME).write_text(
+        json.dumps({"uid": 1, "attachments": ["report.pdf", "report.md"]}),
+        encoding="utf-8",
+    )
+
+    assert ArchiveStorage.recorded_input_names(unit_dir) == frozenset(
+        {"report.pdf", "report.md"}
+    )
+    assert ArchiveStorage.recorded_input_names(tmp_path) == frozenset()
 
 
 def test_every_pipeline_timestamp_is_written_the_same_way():

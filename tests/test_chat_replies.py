@@ -20,6 +20,8 @@ import json
 import pytest
 
 from email_to_disk.chat.importer import (
+    CHAT_STATE_FILENAME,
+    conversation_fingerprint,
     count_repeats,
     owners_by_message_id,
     read_conversation,
@@ -396,6 +398,24 @@ def telegram_export(directory, *, reply=True):
     return directory
 
 
+def other_telegram_export(directory):
+    """A different conversation, unpacked into a folder of the same name.
+
+    The collision the guard exists for: `read_conversation` names a
+    conversation after its folder, and a second export unzipped into the
+    working directory used for the first arrives under a name the archive
+    already knows. Different speakers, different subject, same folder.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    bodies = [
+        message("04.06.2024 08:15:00", "Bea", "Die Miete ist ueberwiesen", ident="message1"),
+        message("04.06.2024 08:16:00", "Bea", "Beleg kommt gleich", ident="message2"),
+        message("06.06.2024 10:30:00", "Timo", "Angekommen", ident="message3", reply_to="message1"),
+    ]
+    (directory / "messages.html").write_text(page(*bodies), encoding="utf-8")
+    return directory
+
+
 @pytest.fixture
 def settings(tmp_path, settings_for):
     return settings_for(tmp_path / "box")
@@ -574,3 +594,99 @@ class TestRefresh:
         run_chat_import(settings, telegram_export(tmp_path / "tg", reply=True), refresh=True)
 
         assert json.loads((unit / "analysis.json").read_text()) == {"kept": True}
+
+    # -- which conversation is being overwritten ---------------------------
+
+    def bodies(self, tmp_path):
+        return {
+            unit.name: (unit / BODY_FILENAME).read_text()
+            for unit in ArchiveStorage(tmp_path / "box").list_unit_dirs()
+        }
+
+    def test_a_first_import_records_which_conversation_a_unit_holds(self, tmp_path, settings):
+        run_chat_import(settings, telegram_export(tmp_path / "tg"))
+
+        for unit in ArchiveStorage(tmp_path / "box").list_unit_dirs():
+            metadata = json.loads((unit / UNIT_METADATA_FILENAME).read_text())
+            assert metadata["conversation_fingerprint"] == conversation_fingerprint(
+                read_conversation(tmp_path / "tg").messages
+            )
+
+    def test_the_fingerprint_ignores_the_rendering_it_exists_to_let_change(self):
+        """If this fails, --refresh can no longer add reply markers: the
+        fingerprint would differ from the one stored before they existed."""
+        plain = [chat(0, "Anna", "eins", ident="m1"), chat(4, "Ralf", "zwei", ident="m2")]
+        with_edge = [plain[0], chat(4, "Ralf", "zwei", ident="m2", reply_to="m1")]
+
+        assert conversation_fingerprint(plain) == conversation_fingerprint(with_edge)
+
+    def test_refresh_refuses_a_different_conversation_under_the_same_name(
+        self, tmp_path, settings, capsys
+    ):
+        """A1-chat. Two exports unzipped into one working folder share a name,
+        and --refresh keeps the analysis while replacing the body - so without
+        this the archive holds Bea's text under Anna's analysis."""
+        export = telegram_export(tmp_path / "tg")
+        run_chat_import(settings, export)
+        units = sorted(ArchiveStorage(tmp_path / "box").list_unit_dirs())
+        (units[-1] / "analysis.json").write_text('{"about": "Anna"}', encoding="utf-8")
+        before = self.bodies(tmp_path)
+        other_telegram_export(export)
+
+        report = run_chat_import(settings, export, refresh=True)
+
+        assert sorted(ArchiveStorage(tmp_path / "box").list_unit_dirs()) == units
+        assert self.bodies(tmp_path) == before
+        assert json.loads((units[-1] / "analysis.json").read_text()) == {"about": "Anna"}
+        assert report.imported == 0 and report.refreshed == 0
+        assert report.metadata_refreshed == 0 and report.refresh_refused == 2
+        assert "Refusing --refresh" in capsys.readouterr().out
+
+    def test_a_refused_refresh_leaves_the_frozen_threshold_alone(self, tmp_path, settings):
+        """The threshold is keyed on the same basename, so re-freezing it here
+        would segment the intruder's messages by the resident's silences."""
+        export = telegram_export(tmp_path / "tg")
+        run_chat_import(settings, export)
+        state_path = tmp_path / "box" / CHAT_STATE_FILENAME
+        before = json.loads(state_path.read_text())
+        other_telegram_export(export)
+
+        run_chat_import(settings, export, refresh=True)
+
+        assert json.loads(state_path.read_text()) == before
+
+    def test_refresh_fails_closed_when_the_archive_states_no_conversation(
+        self, tmp_path, settings, capsys
+    ):
+        """An archive written before the field existed cannot show that this is
+        the same conversation, and a maybe is not enough to overwrite on."""
+        export = telegram_export(tmp_path / "tg", reply=False)
+        run_chat_import(settings, export)
+        for unit in ArchiveStorage(tmp_path / "box").list_unit_dirs():
+            path = unit / UNIT_METADATA_FILENAME
+            data = json.loads(path.read_text())
+            data.pop("conversation_fingerprint")
+            path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        state_path = tmp_path / "box" / CHAT_STATE_FILENAME
+        state = json.loads(state_path.read_text())
+        state["tg"].pop("conversation_fingerprint")
+        state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        before = self.bodies(tmp_path)
+
+        report = run_chat_import(settings, telegram_export(tmp_path / "tg"), refresh=True)
+
+        assert self.bodies(tmp_path) == before
+        assert report.refresh_refused == 2 and report.refreshed == 0
+        assert "before conversation fingerprints were recorded" in capsys.readouterr().out
+
+    def test_a_colliding_export_without_refresh_still_makes_new_units(self, tmp_path, settings):
+        """The guard is about overwriting, not about importing: identity is the
+        body digest, so a second conversation is simply added."""
+        export = telegram_export(tmp_path / "tg")
+        run_chat_import(settings, export)
+        other_telegram_export(export)
+
+        report = run_chat_import(settings, export)
+
+        assert report.imported == 2 and report.refresh_refused == 0
+        assert len(ArchiveStorage(tmp_path / "box").list_unit_dirs()) == 4

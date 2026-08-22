@@ -41,7 +41,9 @@ _SKIPPED_ELEMENTS = frozenset({"script", "style", "head", "title"})
 # What each skipped element may legally contain. A start tag that is not in an
 # open region's content model ends that region implicitly - which is how real
 # documents end their <head>: browsers close it at the first non-metadata
-# element instead of waiting for a </head> that never comes.
+# element instead of waiting for a </head> that never comes. A browser closing
+# the head that way does not discard what it held, it reprocesses those tokens
+# as body content, and neither does this module: see _recover_region.
 #
 # <script>, <style> and (from Python 3.13) <title> hold character data, so
 # HTMLParser reports their content as data and never as tags; nothing can
@@ -63,11 +65,13 @@ _SKIP_CONTENT_MODEL: dict[str, frozenset[str]] = {
 # markup before that - it is listed here either way, because a title is not
 # body text on any version). When such a region turns out to be unbounded, the
 # run of text before the first "<" is its genuine content and is dropped;
-# whatever follows is document markup the parser wrongly swallowed.
+# whatever follows is document markup the parser wrongly swallowed and has to
+# be parsed again. Regions outside this set (<head>) swallow ordinary character
+# data instead, which must NOT be parsed again - see _recover_region.
 _OPAQUE_TEXT_ELEMENTS = frozenset({"script", "style", "title"})
 
-# A recovered region may itself contain another unbounded region. The nested
-# text always shrinks, so this only guards against pathological input.
+# A recovered opaque region may itself contain another unbounded region. The
+# nested text always shrinks, so this only guards against pathological input.
 _MAX_RECOVERY_DEPTH = 3
 
 # Void elements have no end tag, so handle_endtag never fires for them.
@@ -119,10 +123,10 @@ class HTMLTextExtractor(HTMLParser):
     elements that opened them rather than as a depth counter, because the
     invariant that matters is *bounded*, not *balanced*: a region ends at its
     own end tag, at a start tag its content model cannot hold, or at the end of
-    the document - and in that last case the text it swallowed is recovered
-    instead of discarded. Mail is full of markup that never closes its
-    ``<head>``, and a counter that only a matching end tag could lower turned
-    one missing tag into an empty message body.
+    the document - and in the latter two cases the text it swallowed is
+    recovered instead of discarded. Mail is full of markup that never closes
+    its ``<head>``, and a counter that only a matching end tag could lower
+    turned one missing tag into an empty message body.
     """
 
     def __init__(self, depth: int = 0) -> None:
@@ -135,15 +139,29 @@ class HTMLTextExtractor(HTMLParser):
     # -- skip-region bookkeeping ------------------------------------------
 
     def _end_regions_not_holding(self, tag: str) -> None:
-        """Close every open region whose content model excludes ``tag``."""
+        """Close every open region whose content model excludes ``tag``.
+
+        These regions are ended by the surrounding document rather than by
+        their own end tag, so what they swallowed is not skip content and is
+        recovered instead of dropped.
+        """
+        closed: list[_SkipRegion] = []
         while self._skip_stack:
             model = _SKIP_CONTENT_MODEL.get(self._skip_stack[-1].tag, frozenset())
             if tag in model:
-                return
-            self._skip_stack.pop()
+                break
+            closed.append(self._skip_stack.pop())
+        # Popped innermost-first, but an outer region's text came first in the
+        # document, so recover in the opposite order.
+        for region in reversed(closed):
+            self._recover_region(region)
 
     def _end_region_named(self, tag: str) -> bool:
-        """Close the innermost region opened by ``tag``. False if there is none."""
+        """Close the innermost region opened by ``tag``. False if there is none.
+
+        No recovery here: a region ended by its own end tag was bounded exactly
+        as the author wrote it, so its content really is skip content.
+        """
         for index in range(len(self._skip_stack) - 1, -1, -1):
             if self._skip_stack[index].tag == tag:
                 del self._skip_stack[index:]
@@ -234,8 +252,9 @@ class HTMLTextExtractor(HTMLParser):
         if not data:
             return
         if self._skip_stack:
-            # Kept, not dropped: if the region turns out to be unbounded this is
-            # the document's body text and _recover_unbounded_regions needs it.
+            # Kept, not dropped: if the region turns out never to be closed by
+            # its own end tag, this is the document's body text and
+            # _recover_region needs it.
             self._skip_stack[-1].swallowed.append(data)
             return
         if self._pre_depth:
@@ -248,30 +267,51 @@ class HTMLTextExtractor(HTMLParser):
     def _break(self, count: int) -> None:
         self._chunks.append("\n" * count)
 
+    def _recover_region(self, region: _SkipRegion) -> None:
+        """Emit the text of a region the document ended without its end tag.
+
+        A start tag whose element the document never closes itself is not
+        trustworthy evidence that what follows is unreadable - one stray
+        ``<style>`` would otherwise cost the whole message, and an unterminated
+        ``<head>`` is ordinary in real mail. Recovery is keyed on *how* the
+        region ended, not on where: being closed by a foreign start tag,
+        ``</body>`` or end-of-document all mean the same thing.
+
+        The two region kinds need opposite treatment. A non-opaque region
+        (``<head>``) swallowed character data that ``HTMLParser`` has already
+        entity-decoded, and the tags around it were reported as real tokens and
+        handled normally - so its text is emitted as text. Parsing it again
+        would read escaped markup such as ``&lt;p&gt;`` back as a tag and eat
+        it. An opaque region's inner markup, by contrast, reaches us *as* data
+        and has never been parsed, so the run before the first ``<`` is the
+        element's genuine content and is dropped while the rest is converted.
+        """
+        swallowed = "".join(region.swallowed)
+        if region.tag not in _OPAQUE_TEXT_ELEMENTS:
+            if swallowed.strip():
+                self._chunks.append(re.sub(r"\s+", " ", swallowed))
+            return
+        if self._depth >= _MAX_RECOVERY_DEPTH:
+            return
+        markup_start = swallowed.find("<")
+        if markup_start == -1:
+            return
+        markup = swallowed[markup_start:]
+        if not markup.strip():
+            return
+        recovered = _convert(markup, self._depth + 1)
+        if recovered:
+            self._chunks.append("\n\n" + recovered)
+
     def _recover_unbounded_regions(self) -> None:
         """Rescue the text of every region still open at the end of the document.
 
-        A skip region that reaches end-of-document was never bounded, so its
-        start tag is not trustworthy evidence that what follows is unreadable -
-        one stray ``<style>`` would otherwise cost the whole message. The
-        swallowed text is converted again as HTML and appended; since everything
-        after an unbounded region's start tag is inside it, appending preserves
-        document order. For the opaque-content elements the run before the
-        first ``<`` really is stylesheet, script or title text and is dropped.
+        Everything after an unbounded region's start tag is inside it, so
+        appending in stack order (outermost first) preserves document order.
         """
         regions, self._skip_stack = self._skip_stack, []
-        if self._depth >= _MAX_RECOVERY_DEPTH:
-            return
         for region in regions:
-            swallowed = "".join(region.swallowed)
-            if region.tag in _OPAQUE_TEXT_ELEMENTS:
-                markup_start = swallowed.find("<")
-                swallowed = swallowed[markup_start:] if markup_start != -1 else ""
-            if not swallowed.strip():
-                continue
-            recovered = _convert(swallowed, self._depth + 1)
-            if recovered:
-                self._chunks.append("\n\n" + recovered)
+            self._recover_region(region)
 
     def get_text(self) -> str:
         self._recover_unbounded_regions()

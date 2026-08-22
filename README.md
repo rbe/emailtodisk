@@ -366,8 +366,11 @@ first second rather than on message 200.
 ## Development
 
 ```bash
-make testdata      # build a synthetic mailbox in .testdata/
-uv run pytest -q
+make testdata         # build a synthetic mailbox in .bench/mailbox/
+make test             # hermetic suite (pytest -q); no network, no model, no OCR
+make test-ocr         # real Tesseract (needs tesseract + osd data)
+make test-model       # fact fixtures against a local model
+make test-relations   # known answer-relation fixture against a local model
 ```
 
 Tests run against a deterministic, seeded synthetic mailbox generated in code
@@ -377,4 +380,5 @@ and a 100k+ character document. No test contacts the network, IMAP, Ollama, or t
 Keychain.
 
 Never point the pipeline at a real mailbox during development — that is what
-`.testdata/` is for.
+`.bench/mailbox/` is for. Prompt-benchmark records live beside it under `.bench/`
+(`*.json` and `corpus-*`); `make testdata` wipes only `mailbox/`.

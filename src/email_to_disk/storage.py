@@ -346,23 +346,29 @@ def is_generated_markdown(
 ) -> bool:
     """True when a Markdown file in an email folder is pipeline output, not input.
 
-    The rules, in order, all derived from ``ANALYSIS_OUTPUT_NAMES`` and from
-    what the translator and extractor actually write:
+    The rules, in order. **Records first, guesses after** - a record says where
+    the file came from, and no amount of name-shape resemblance outranks that:
 
-    1. A known generated name (``analysis.json`` never reaches here, but
-       ``email_summary.md`` and the legacy ``summary.md`` do), or a legacy
-       ``summary_*`` name.
+    1c. A name acquisition recorded as a document it *brought in* is an input,
+       whatever it is named. This is what unblocks
+       [feature 12](../../docs/features/12-text-and-markdown-as-input.md): in a
+       mailbox, whether a `.md` is ours can only be guessed from its name; at
+       import time it is simply known. It is checked before the reserved names
+       below because import copies a user's file in under whatever name it had -
+       an imported ``summary_2021.md`` is that user's document, and reading it
+       as ours dropped it from the analysis in silence.
     1b. A name the folder's own sidecar manifest claims (see ``provenance.py``)
        is rule 2 with longer reach: a recorded sidecar is an *input*, and the
        record recognises one whose attachment has since been deleted, which
        rule 2 cannot. Its absence settles nothing - an archive converted before
        the manifest existed has none, so the rules below decide exactly what
-       they decided before.
-    1c. A name acquisition recorded as a document it *brought in* is an input,
-       whatever its name looks like. This is the other half of the same record
-       and is what unblocks [feature 12](../../docs/features/12-text-and-markdown-as-input.md):
-       in a mailbox, whether a `.md` is ours can only be guessed from its name;
-       at import time it is simply known.
+       they decided before. Behind 1c because a manifest row can itself be
+       wrong: it is written by inference over an existing folder, whereas
+       acquisition wrote down what it copied.
+    1. A known generated name (``analysis.json`` never reaches here, but
+       ``email_summary.md`` and the legacy ``summary.md`` do), or a legacy
+       ``summary_*`` name. These are ours by construction - but only for a file
+       no record accounts for, which is why the two record rules come first.
     2. A file that is the sidecar of an attachment sitting in the same folder is
        an *input*, full stop - the only thing that can still disqualify it is
        being a *superseded legacy sidecar*: after a re-conversion a folder can
@@ -381,12 +387,21 @@ def is_generated_markdown(
     A file that demonstrably belongs to an attachment on disk is never derived
     output, and the shape rule now additionally requires its supposed source to
     be a sidecar rather than any sibling that happens to end in ``.md``.
+
+    With neither record supplied - every caller reading an archive written
+    before they existed - the name rules decide exactly what they always did.
     """
     if not name.endswith(".md"):
         return False
-    if name in ANALYSIS_OUTPUT_NAMES or name.startswith(ANALYSIS_OUTPUT_PREFIXES):
-        return True
     sibling_names = set(sibling_names)
+    if name in set(input_names):
+        # Recorded by acquisition as a document it copied in, so this is not a
+        # judgement about the name at all - it is a fact about where the file
+        # came from. Nothing below can reach it: `Angebot_final.md` beside
+        # `Angebot.md` looks exactly like a translation, which is how bug 19
+        # dropped a real document, and an imported `summary_2021.md` looks
+        # exactly like one of ours.
+        return False
     if name in set(recorded_names):
         # A recorded sidecar is an INPUT - it holds the extracted text of an
         # attachment, which is the only form in which that attachment ever
@@ -396,15 +411,8 @@ def is_generated_markdown(
         # the same reason it applies there - two sidecars of one attachment
         # would feed the model the same text twice.
         return _is_superseded_legacy_sidecar(name, sibling_names)
-    if name in set(input_names):
-        # Recorded by acquisition as a document it copied in, so this is not a
-        # judgement about the name at all - it is a fact about where the file
-        # came from, and it is the whole of feature 12. The rules below cannot
-        # reach it: `Angebot_final.md` beside `Angebot.md` looks exactly like a
-        # translation, which is how bug 19 dropped a real document. Checked
-        # after the reserved names above, because those are ours by
-        # construction and import refuses to copy a file onto one.
-        return False
+    if name in ANALYSIS_OUTPUT_NAMES or name.startswith(ANALYSIS_OUTPUT_PREFIXES):
+        return True
 
     if _sidecar_sources(name, sibling_names):
         return _is_superseded_legacy_sidecar(name, sibling_names)
@@ -513,20 +521,35 @@ def _identify_message(folder_name: str, metadata: dict | None) -> tuple[str, str
     return uid, subject, sent_at, date_str
 
 
+#: The keys acquisition writes its file list under. ``import``/``import-chat``
+#: record ``documents``; the mail exporter has always recorded ``attachments``,
+#: and it is the same fact about the same kind of file - so the write path can
+#: no longer claim a user's attachment just because the importers happened to
+#: be the ones whose key was read.
+RECORDED_INPUT_KEYS = ("documents", "attachments")
+
+
 def _recorded_input_names(metadata: dict | None) -> frozenset[str]:
     """Files acquisition recorded as documents it brought into this unit.
 
     Only a positive record counts, as everywhere else in this codebase: a unit
-    with no ``documents`` list makes no claim, and every mail folder in an
-    existing archive is exactly that - so nothing about how a mailbox is read
-    changes by adding this.
+    with neither list makes no claim, and every mail folder exported before
+    ``attachments`` was recorded is exactly that - so nothing about how such an
+    archive is read changes by adding this.
     """
     if not metadata:
         return frozenset()
-    names = metadata.get("documents")
-    if not isinstance(names, list):
-        return frozenset()
-    return frozenset(name for name in names if isinstance(name, str) and name)
+    found: set[str] = set()
+    for key in RECORDED_INPUT_KEYS:
+        names = metadata.get(key)
+        if not isinstance(names, list):
+            continue
+        for name in names:
+            if isinstance(name, str) and name:
+                # A record may carry a relative path; what every caller matches
+                # against is a sibling's name.
+                found.add(Path(name).name)
+    return frozenset(found)
 
 
 def _read_unit_kind(metadata: dict | None) -> UnitKind:
@@ -925,6 +948,17 @@ class ArchiveStorage:
             return None
         return data if isinstance(data, dict) else None
 
+    @staticmethod
+    def recorded_input_names(unit_dir: Path) -> frozenset[str]:
+        """What acquisition recorded as files it brought into ``unit_dir``.
+
+        The write paths need this as well as the read path: a name in here is a
+        user's document, so it is neither a sidecar of anything nor a legal
+        target to write a sidecar onto. Empty when the folder has no metadata,
+        which is the "no claim" case every rule that consults it falls back from.
+        """
+        return _recorded_input_names(ArchiveStorage.load_unit_metadata(Path(unit_dir)))
+
     def find_convertible_attachments(
             self, suffixes: Iterable[str] | None = None
     ) -> list[Path]:
@@ -1070,11 +1104,24 @@ class ArchiveStorage:
 
         A zero-byte sidecar does not count as converted, matching the previous
         behaviour.
+
+        A candidate acquisition recorded as a document it brought in is not a
+        sidecar of anything, however its name reads. The legacy name is the one
+        this matters for: a user's own ``report.md`` beside ``report.pdf`` was
+        accepted as that PDF's extracted text, so ``convert`` reported a skip
+        and wrote a manifest row saying the user's document was our output -
+        after which ``--force`` was entitled to drop it as a superseded legacy
+        sidecar. Without unit metadata nothing is claimed and the answer is
+        exactly what it was before.
         """
+        attachment_path = Path(attachment_path)
+        brought_in = ArchiveStorage.recorded_input_names(attachment_path.parent)
         for candidate in (
             ArchiveStorage.sidecar_path_for(attachment_path),
             ArchiveStorage.legacy_sidecar_path_for(attachment_path),
         ):
+            if candidate.name in brought_in:
+                continue
             if candidate.exists() and candidate.stat().st_size > 0:
                 return candidate
         return None

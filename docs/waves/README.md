@@ -121,6 +121,14 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     *is* the unit identity, and `segments_total` lives in the body, so every append to a conversation
     has always re-imported the whole thing.
 
+21. [`20-the-repair-paths-were-the-destructive-ones.md`](20-the-repair-paths-were-the-destructive-ones.md)
+    — Phase 0 of the 22 August 2026 audit: the documented repair paths (`convert
+    --force`, `import-chat --refresh`, `control --stop` then re-run, adding a
+    second account) no longer destroy data, and identity / HTML skip-region
+    recovery stop overwriting a message with another. The suite stays hermetic;
+    `make test` is the entry. What it leaves: `--refresh` of a pre-fingerprint
+    chat archive fails closed on purpose, and no existing archive is migrated.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves

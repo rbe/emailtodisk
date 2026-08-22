@@ -8,6 +8,7 @@ local and offline.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import re
 import time
@@ -1302,6 +1303,85 @@ def test_an_archive_with_no_manifest_is_classified_exactly_as_before(tmp_path):
 
     assert is_generated_markdown("report.pdf.md", siblings, (), {}) is False
     assert is_generated_markdown("email_summary.md", siblings, (), {}) is True
+
+
+# ---------------------------------------------------------------------------
+# Conversion must not write over a document the unit brought in
+# ---------------------------------------------------------------------------
+#
+# `sidecar_path_for(report.pdf)` is `report.pdf.md`, and a user can perfectly
+# well have attached or imported a file of that name. Neither the skip path nor
+# the write path used to consult the acquisition record before claiming it, so
+# `convert --force` - the documented remedy for two other bugs - ran
+# `atomic_write_text` over the user's own bytes. It is the only path in this
+# codebase that could destroy them.
+
+
+def _unit_recording(root: Path, documents: list[str]) -> Path:
+    """A unit folder whose ``unit_metadata.json`` lists ``documents``."""
+    unit_dir = root / "2024-01" / "2024-01-05_0900_Subject_42"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / UNIT_METADATA_FILENAME).write_text(
+        json.dumps({"uid": 42, "kind": "document", "documents": documents}),
+        encoding="utf-8",
+    )
+    return unit_dir
+
+
+def test_convert_file_refuses_a_sidecar_name_the_unit_recorded_as_a_document(tmp_path):
+    unit_dir = _unit_recording(tmp_path, ["report.pdf", "report.pdf.md"])
+    (unit_dir / "report.pdf").write_bytes(make_text_pdf())
+    users_file = unit_dir / "report.pdf.md"
+    users_file.write_text("Notes the user wrote themselves.", encoding="utf-8")
+    before = users_file.read_bytes()
+
+    status, sidecar, result = convert_file(
+        unit_dir / "report.pdf", make_settings(tmp_path), overwrite=True
+    )
+
+    assert status == "failed"
+    assert users_file.read_bytes() == before
+    assert "report.pdf.md" in result.error_message
+    # A failure records no provenance, so nothing claims the user's file as ours.
+    assert read_manifest(unit_dir) == {}
+
+
+def test_force_conversion_leaves_a_recorded_document_of_that_name_alone(tmp_path):
+    unit_dir = _unit_recording(tmp_path, ["report.pdf", "report.pdf.md"])
+    (unit_dir / "report.pdf").write_bytes(make_text_pdf())
+    users_file = unit_dir / "report.pdf.md"
+    users_file.write_text("Notes the user wrote themselves.", encoding="utf-8")
+    before = users_file.read_bytes()
+
+    history = run_extraction(make_settings(tmp_path, force=True))
+
+    assert users_file.read_bytes() == before
+    assert history.failed == 1
+    assert history.converted == 0
+    assert "report.pdf.md" not in read_manifest(unit_dir)
+
+
+def test_a_recorded_document_is_not_read_as_the_legacy_sidecar_of_an_attachment(tmp_path):
+    """The false manifest row that made the data loss reachable: `report.md` is
+    the user's document, but it also *looks* like the pre-fix sidecar name for
+    `report.pdf`, so convert skipped the PDF and recorded the user's file as its
+    output - after which `--force` was entitled to drop it as superseded."""
+    unit_dir = _unit_recording(tmp_path, ["report.pdf", "report.md"])
+    (unit_dir / "report.pdf").write_bytes(make_text_pdf())
+    users_file = unit_dir / "report.md"
+    users_file.write_text("Notes the user wrote themselves.", encoding="utf-8")
+
+    assert ArchiveStorage.existing_sidecar_for(unit_dir / "report.pdf") is None
+
+    history = run_extraction(make_settings(tmp_path))
+
+    assert history.converted == 1
+    assert history.skipped == 0
+    assert (unit_dir / "report.pdf.md").read_text(encoding="utf-8").strip()
+    assert users_file.read_text(encoding="utf-8") == "Notes the user wrote themselves."
+    recorded = read_manifest(unit_dir)
+    assert "report.md" not in recorded
+    assert recorded["report.pdf.md"].source_file == "report.pdf"
 
 
 def test_the_ocr_line_names_the_unit_as_well_as_the_file():

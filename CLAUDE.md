@@ -18,8 +18,9 @@ agreements that are not derivable from the code:
 ## Hard rules
 
 - **Never point the pipeline at a real mailbox.** Real exports live outside the repo
-  and hold sensitive personal correspondence. Use `make testdata` (writes to the
-  gitignored `.testdata/`) or the `synthetic_mailbox` fixture. `Organized_Mailbox/`
+  and hold sensitive personal correspondence. Use `make testdata` (writes a wipeable
+  tree to gitignored `.bench/mailbox/`; do not `rm -rf .bench`, which holds prompt-
+  benchmark records) or the `synthetic_mailbox` fixture. `Organized_Mailbox/`
   in the repo root is deliberately empty and must stay that way.
 - **No network in code or tests.** No cloud OCR, no hosted LLM, no telemetry. The
   provider layer's local-only gate fails closed — do not weaken it.
@@ -54,17 +55,18 @@ uv run email-pipeline import-chat --from PATH --refresh   # rewrite bursts alrea
 ```
 
 ```bash
-uv run pytest -q                    # full suite, hermetic, ~15s
-make testdata                       # synthetic mailbox in .testdata/
+make test                           # hermetic suite, ~15s (also: uv run pytest -q)
+make testdata                       # synthetic mailbox in .bench/mailbox/
 uv run email-pipeline --help
 ```
 
-Model-backed tests are marked and skipped by default; they need a local server and take
-minutes, so they are opt-in rather than auto-detected:
+Model-backed and OCR tests are marked and skipped by default; they need a local
+server or Tesseract and take minutes, so they are opt-in rather than auto-detected:
 
 ```bash
-uv run pytest -m extraction_facts --run-model -q   # what the model extracts from the fixtures
-uv run pytest -m ocr --run-ocr -q                  # real Tesseract over a rendered page
+make test-ocr                       # real Tesseract over a rendered page
+make test-model                     # what the local model extracts from the fact fixtures
+make test-relations                 # whether tier 3 confirms a known answer relation
 ```
 
 Three commands exist for operating a long run rather than for producing artifacts:

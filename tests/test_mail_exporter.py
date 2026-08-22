@@ -28,9 +28,10 @@ from email_to_disk.mail_exporter import (
     parse_message_id,
     parse_message_ids,
     quote_folder,
+    readable_body_text,
 )
 from email_to_disk.settings import ImapSettings, PipelineSettings
-from email_to_disk.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from email_to_disk.storage import UNIT_METADATA_FILENAME, ArchiveStorage, ExportState
 
 # --------------------------------------------------------------------------
 # Message builders (inline, so these tests do not depend on tests/fixtures)
@@ -1521,3 +1522,220 @@ def test_a_long_list_of_failing_uids_is_truncated_not_dumped():
     )
 
     assert "(+60 more)" in "\n".join(lines)
+
+
+# --------------------------------------------------------------------------
+# ACQ-2: identity comes from the body that is kept, not the one discarded
+# --------------------------------------------------------------------------
+
+
+def placeholder_html_message(html_body: str, subject: str = "Mitteilung") -> bytes:
+    """A bulk mailing whose text/plain half is only a placeholder.
+
+    No Message-ID, and the same subject, sender and date as any sibling built
+    this way: the HTML is the only thing that differs, which is exactly the
+    shape that made two mailings one folder.
+    """
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = "newsletter@example.invalid"
+    msg["Date"] = DATE
+    msg.set_content(PLACEHOLDER)
+    msg.add_alternative(
+        HTML_CONTENT.replace("</body></html>", f"<p>{html_body}</p></body></html>"),
+        subtype="html",
+    )
+    return msg.as_bytes()
+
+
+def test_two_mailings_sharing_a_placeholder_plain_part_get_their_own_folders(
+    tmp_path, fake_imap
+):
+    """ACQ-2. Identity was digested from the plain part that
+    ``prefer_html_rendering`` discards, so two mailings differing only in their
+    HTML shared an identity *and* a content digest - and the second was written
+    into the first one's folder, destroying the first body."""
+    fake_imap.messages = {
+        10: placeholder_html_message("Kuendigung 31.12.2025 bestaetigt."),
+        20: placeholder_html_message("Wochenuebersicht 1.250 EUR eingegangen."),
+    }
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    dirs = exported_dirs(settings.output_dir)
+    assert len(dirs) == 2
+
+    bodies = [(d / "message_body.txt").read_text(encoding="utf-8") for d in dirs]
+    # The placeholder is what identity used to be taken from; it is not the body.
+    assert all(PLACEHOLDER not in b for b in bodies)
+
+    for marker in ("Kuendigung 31.12.2025", "Wochenuebersicht 1.250 EUR"):
+        holders = [d for d in dirs if marker in (d / "message_body.txt").read_text(encoding="utf-8")]
+        assert len(holders) == 1, f"{marker!r} is in {len(holders)} folder(s), expected 1"
+        # The stored message must be the one this body was extracted from: the
+        # overwrite left the first folder holding the second message's .eml.
+        assert marker in readable_body_text(parse((holders[0] / "email.eml").read_bytes()))
+
+    metadata = [json.loads((d / UNIT_METADATA_FILENAME).read_text()) for d in dirs]
+    assert len({m["message_identity"] for m in metadata}) == 2
+    assert len({m["content_digest"] for m in metadata}) == 2
+
+
+def test_re_exporting_those_two_mailings_reuses_their_folders(tmp_path, fake_imap):
+    """Keeping them apart must not mean re-exporting them creates a third copy."""
+    fake_imap.messages = {
+        10: placeholder_html_message("Kuendigung 31.12.2025 bestaetigt."),
+        20: placeholder_html_message("Wochenuebersicht 1.250 EUR eingegangen."),
+    }
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+    first = [p.name for p in exported_dirs(settings.output_dir)]
+
+    # Rewind the cursor so both UIDs are searched again rather than skipped by
+    # the incremental range.
+    storage = ArchiveStorage(settings.output_dir)
+    state = storage.load_export_state()
+    state.highest_uid_seen = 0
+    storage.save_export_state(state)
+
+    export_emails(settings)
+
+    assert [p.name for p in exported_dirs(settings.output_dir)] == first
+    assert FakeIMAP.instances[1].fetched_uids == []
+
+
+def test_backfilled_identity_comes_from_the_html_not_the_placeholder(tmp_path):
+    """The same fix on the path that indexes an archive exported before
+    feature 5: two units whose only difference is their HTML must not be
+    indexed under one identity, which would hide one of them for good."""
+    storage = ArchiveStorage(tmp_path / "Mailbox")
+    state = ExportState(server="imap.example.invalid", folder="INBOX")
+    for uid, html_body in ((1, "Kuendigung 31.12.2025."), (2, "Wochenuebersicht 1.250 EUR.")):
+        unit_dir = storage.create_unit_dir(datetime(2025, 3, 3, 10, 0), "Mitteilung", str(uid))
+        (unit_dir / "email.eml").write_bytes(placeholder_html_message(html_body))
+        (unit_dir / UNIT_METADATA_FILENAME).write_text(
+            json.dumps({"uid": uid, "subject": "Mitteilung"}), encoding="utf-8"
+        )
+        state.messages[str(uid)] = storage.relative_dir(unit_dir)
+
+    added = backfill_identities(storage, state)
+
+    assert added == 2
+    assert len(state.identities) == 2, "one identity for two units hides one of them"
+
+
+# --------------------------------------------------------------------------
+# ACQ-1: adding a second stream must not fork an existing archive
+# --------------------------------------------------------------------------
+
+SECOND_ACCOUNT = ImapSettings(server="imap.example.invalid", username="home@example.invalid")
+
+#: What _tree_slug makes of make_settings' primary username.
+PRIMARY_SLUG = "user-example.invalid"
+
+
+def test_adding_an_account_refuses_rather_than_relocating_the_archive(
+    tmp_path, fake_imap, capsys
+):
+    """ACQ-1. tree_for decides the *primary* stream's directory by whether a
+    second stream exists, so one new entry in imap.accounts moves the whole
+    archive - orphaning the cursor, the UID map and the identity index, and
+    leaving every message on disk twice."""
+    fake_imap.messages = {10: plain_message("Vertrag"), 20: plain_message("Rechnung")}
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+    before = [p.name for p in exported_dirs(settings.output_dir)]
+    state_before = (settings.output_dir / "export_state.json").read_text()
+    capsys.readouterr()
+
+    connections = len(FakeIMAP.instances)
+    with pytest.raises(SystemExit) as refusal:
+        export_emails(make_settings(tmp_path, accounts=(SECOND_ACCOUNT,)))
+
+    assert refusal.value.code == 1
+    assert len(FakeIMAP.instances) == connections, "refused after connecting"
+    assert [p.name for p in exported_dirs(settings.output_dir)] == before
+    assert (settings.output_dir / "export_state.json").read_text() == state_before
+    assert not (settings.output_dir / PRIMARY_SLUG).exists()
+    assert not (settings.output_dir / "home-example.invalid").exists()
+
+    out = capsys.readouterr().out
+    assert "would relocate the mail already exported here" in out
+    assert str(settings.output_dir / PRIMARY_SLUG) in out
+
+
+def test_a_second_folder_on_the_primary_account_refuses_too(tmp_path, fake_imap):
+    """Same relocation, other predicate: one added folder does it as well."""
+    fake_imap.messages = {10: plain_message("Vertrag")}
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+
+    with pytest.raises(SystemExit):
+        export_emails(make_settings(tmp_path, imap={"folders": ("Archive",)}))
+
+
+def test_mail_units_without_a_state_file_still_block_a_second_account(tmp_path, fake_imap):
+    """A hand-moved or partially cleaned archive has no export_state.json and
+    still holds mail that would be forked."""
+    settings = make_settings(tmp_path, accounts=(SECOND_ACCOUNT,))
+    unit_dir = settings.output_dir / "2025-03" / "2025-03-03_1000_Vertrag_10"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "email.eml").write_bytes(plain_message("Vertrag"))
+    fake_imap.messages = {10: plain_message("Vertrag")}
+
+    with pytest.raises(SystemExit):
+        export_emails(settings)
+
+
+def test_two_accounts_from_the_start_are_exported_under_their_slugs(tmp_path, fake_imap):
+    """The complement: nothing is being relocated, so the configuration runs."""
+    fake_imap.messages = {10: plain_message("Vertrag")}
+    settings = make_settings(tmp_path, accounts=(SECOND_ACCOUNT,))
+
+    export_emails(settings)
+
+    assert (settings.output_dir / PRIMARY_SLUG / "export_state.json").exists()
+    assert (settings.output_dir / "home-example.invalid" / "export_state.json").exists()
+    assert not (settings.output_dir / "export_state.json").exists()
+
+
+def test_chat_units_at_the_root_do_not_block_a_second_account(tmp_path, fake_imap):
+    """Nesting mail under a slug neither moves nor forks an imported chat, so
+    its presence is not a reason to refuse."""
+    settings = make_settings(tmp_path, accounts=(SECOND_ACCOUNT,))
+    unit_dir = settings.output_dir / "2025-03" / "2025-03-03_1000_Chat_1"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / UNIT_METADATA_FILENAME).write_text(
+        json.dumps({"kind": "chat", "subject": "Chat"}), encoding="utf-8"
+    )
+    fake_imap.messages = {10: plain_message("Vertrag")}
+
+    export_emails(settings)
+
+    assert (settings.output_dir / PRIMARY_SLUG / "export_state.json").exists()
+    assert unit_dir.is_dir()
+
+
+# --------------------------------------------------------------------------
+# Honouring a stop (C2)
+# --------------------------------------------------------------------------
+
+
+def test_a_honoured_stop_clears_the_control_file(tmp_path, fake_imap):
+    """A spent stop request left on disk stops the next run before it fetches
+    anything, which reads as the export being broken."""
+    from email_to_disk import control
+
+    fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
+    settings = make_settings(tmp_path)
+    control.write_state(settings.output_dir, control.STOPPING)
+
+    export_emails(settings)
+
+    assert not control.control_path(settings.output_dir).exists()
+    assert FakeIMAP.instances[0].fetched_uids == []
+
+    export_emails(settings)
+
+    assert len(exported_dirs(settings.output_dir)) == 2

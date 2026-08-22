@@ -524,6 +524,27 @@ def prefer_html_rendering(plain: str, from_html: str) -> bool:
     )
 
 
+def readable_body_text(msg: Message) -> str:
+    """The body text a reader of this message would see, as a single string.
+
+    The same choice ``extract_body_and_attachments`` makes when it decides what
+    goes into ``message_body.txt``, hoisted out so identity and the content
+    digest are taken from the body that is *kept* rather than from the part that
+    is discarded. A multipart/alternative whose text/plain half is only "please
+    view this in an HTML-capable mail reader" is the case that matters: two
+    different mailings from one bulk sender share that placeholder, and with no
+    usable Message-ID to tell them apart they used to share an identity and a
+    digest too - so the second was written into the first one's folder and the
+    first body was gone (identity.py: "over-merging destroys a message").
+    """
+    plain, html = collect_body(msg)
+    if not html.strip():
+        html = ""
+    from_html = html_to_text(html).strip() if html else ""
+    plain = plain.strip()
+    return from_html if prefer_html_rendering(plain, from_html) else plain
+
+
 def extract_body_and_attachments(msg: Message, target_dir: Path) -> ExtractionResult:
     plain, html = collect_body(msg)
     if not html.strip():
@@ -800,10 +821,9 @@ def backfill_identities(storage: ArchiveStorage, state: ExportState) -> int:
                 message = email.message_from_bytes(eml.read_bytes(), policy=MESSAGE_POLICY)
             except (OSError, ValueError):
                 continue
-            plain, html = collect_body(message)
             identity = identity_for(
                 extract_threading_headers(message).message_id,
-                plain.strip() or html_to_text(html),
+                readable_body_text(message),
                 subject=str(message.get("Subject") or ""),
                 date_header=str(message.get("Date") or ""),
                 sender=str(message.get("From") or ""),
@@ -862,11 +882,10 @@ def process_single_email(
     threading_headers = extract_threading_headers(msg)
 
     # Computed before any folder is created, because it is what decides which
-    # folder to use. collect_body runs again below via
+    # folder to use. The body is re-derived below via
     # extract_body_and_attachments; it is pure and cheap, and paying for it
     # twice is better than deriving a folder name we may not want.
-    plain, html = collect_body(msg)
-    body_text = plain.strip() or html_to_text(html)
+    body_text = readable_body_text(msg)
     message_identity = identity_for(
         threading_headers.message_id,
         body_text,
@@ -1027,6 +1046,82 @@ def summarise_body_outcomes(
     return lines
 
 
+#: A single-stream archive files its units as ``<output_dir>/YYYY-MM/<unit>``.
+_MONTH_DIR_GLOB = "[0-9][0-9][0-9][0-9]-[0-9][0-9]"
+
+
+def mail_lives_at_single_stream_root(output_dir: Path) -> bool:
+    """Whether a single-stream mail export already occupies ``output_dir`` itself.
+
+    ``export_state.json`` at the root settles it: nothing but the mail exporter
+    writes one. Failing that, a unit directory at single-stream depth counts
+    when it holds mail - an ``email.eml``, or metadata whose kind is mail, which
+    includes metadata recording no kind at all (see ``UnitKind``).
+
+    Chat and directory-import units at the root deliberately do not count.
+    Nesting *mail* under an account slug does not move them and cannot fork
+    them, so their presence is not a reason to refuse a configuration.
+    """
+    if (output_dir / "export_state.json").exists():
+        return True
+    if not output_dir.is_dir():
+        return False
+    for month_dir in sorted(output_dir.glob(_MONTH_DIR_GLOB)):
+        if not month_dir.is_dir():
+            continue
+        for unit_dir in sorted(month_dir.iterdir()):
+            if not unit_dir.is_dir() or unit_dir.name.startswith("."):
+                continue
+            if (unit_dir / "email.eml").is_file():
+                return True
+            metadata = ArchiveStorage.load_unit_metadata(unit_dir)
+            if metadata is None:
+                continue
+            if str(metadata.get("kind") or UnitKind.MAIL.value) == UnitKind.MAIL.value:
+                return True
+    return False
+
+
+def refuse_relocating_existing_mail(settings: PipelineSettings) -> None:
+    """Refuse a configuration that would move an existing mail archive sideways.
+
+    ``tree_for`` files a single stream straight into ``output_dir`` and a
+    multi-stream one under a slug per account (and per folder). The predicate
+    for the *primary* stream is therefore whether a second stream exists at
+    all - so appending one entry to ``imap.accounts``, or one folder to
+    ``imap.folders``, relocates the primary tree. Nothing migrates with it: the
+    cursor, the UID map and the identity index stay behind, every message is
+    re-fetched from UID 1, and ``list_unit_dirs`` then finds each of them twice.
+    ``tree_for``'s own docstring promises that cannot happen, so the run is
+    refused before a single message is fetched.
+
+    Deliberately not a migration: moving a user's archive is a larger decision
+    than the one they made by editing config.json, and doing it silently on
+    their behalf is how the guarantee would be broken in the other direction.
+    """
+    primary = settings.imap
+    folders = primary.all_folders
+    destination = settings.tree_for(primary, folders[0] if folders else primary.folder)
+    if destination == settings.output_dir:
+        return
+    if not mail_lives_at_single_stream_root(settings.output_dir):
+        return
+
+    print(
+        "ERROR: this configuration would relocate the mail already exported here.\n"
+        f"  Exported mail lives directly in: {settings.output_dir}\n"
+        f"  Adding an account or a folder moves the primary stream to: {destination}\n"
+        "  Nothing is migrated with it: export_state.json, the UID map and the "
+        "identity index stay behind, so every message would be re-fetched from "
+        "UID 1 and the units already on disk would be left in place as "
+        "duplicates that every later stage reads twice.\n"
+        "  Refusing to export. Either keep a single-account, single-folder "
+        "configuration, or move export_state.json and the YYYY-MM mail folders "
+        f"into {destination} yourself, then re-run."
+    )
+    raise SystemExit(1)
+
+
 def export_emails(settings: PipelineSettings) -> None:
     """Export every configured account, and every folder within each.
 
@@ -1038,6 +1133,10 @@ def export_emails(settings: PipelineSettings) -> None:
     colliding on UID 4711 without the state file having to learn about accounts
     at all: the UID namespace is separated by the directory, not by the key.
     """
+    # Before the streams are built, and so before any connection: a config that
+    # would move an existing archive is refused rather than performed.
+    refuse_relocating_existing_mail(settings)
+
     streams = [
         (account, folder)
         for account in settings.mail_accounts
@@ -1140,6 +1239,10 @@ def export_one_stream(settings: PipelineSettings, account, folder: str) -> None:
             # stopping also costs a reconnect on resume.
             if control.wait_while_paused(settings.output_dir).is_stopping:
                 print("\n⏹  Stopped early. Export state is saved; re-run to continue.")
+                # The stop has been honoured, so the file that asked for it is
+                # spent: leaving it would stop the very next run before it
+                # fetched anything, which reads as the export being broken.
+                control.clear(settings.output_dir)
                 interrupted = True
                 break
 

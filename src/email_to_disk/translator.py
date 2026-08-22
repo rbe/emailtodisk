@@ -463,6 +463,9 @@ def translate_files(settings: PipelineSettings) -> list[TranslationResult]:
         # Between files, which is the only place it can be: one translation is
         # a blocking model call per chunk.
         if control.wait_while_paused(settings.output_dir, model_backed=True).is_stopping:
+            # Consumed here, so the re-run this message asks for is not born
+            # already stopped.
+            control.honor_stop(settings.output_dir)
             print(
                 f"\n⏹  Stopped early at file {index} of {len(sources)}. Everything "
                 f"written stays; re-run the same command to continue."

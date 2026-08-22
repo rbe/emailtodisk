@@ -56,6 +56,20 @@ class TestState:
         control.write_state(tmp_path, control.PAUSED)
         assert control.clear(tmp_path) is True
 
+    def test_honoring_a_stop_consumes_it(self, tmp_path: Path):
+        control.write_state(tmp_path, control.STOPPING)
+        assert control.honor_stop(tmp_path) is True
+        assert not control.control_path(tmp_path).exists()
+
+    def test_honoring_leaves_a_pause_alone(self, tmp_path: Path):
+        """A stage ending is no reason to decide the machine is wanted back."""
+        control.write_state(tmp_path, control.PAUSED)
+        assert control.honor_stop(tmp_path) is False
+        assert control.read_state(tmp_path).is_paused
+
+    def test_there_is_nothing_to_honor_without_a_file(self, tmp_path: Path):
+        assert control.honor_stop(tmp_path) is False
+
 
 class TestWaiting:
     def test_a_running_state_does_not_wait_or_print(self, tmp_path: Path, capsys):
@@ -135,6 +149,64 @@ class TestWaiting:
         assert "model" not in out.lower()
 
 
+class _Exploding:
+    """A provider that fails the test if it is reached at all."""
+
+    is_local = True
+
+    def check_health(self) -> None:
+        return None
+
+    def generate_structured(self, *a, **k):
+        raise AssertionError("a stopped run must not reach the model")
+
+    def generate(self, *a, **k):
+        raise AssertionError("a stopped run must not reach the model")
+
+
+class _Dating:
+    """One dated event per message, each in its own month.
+
+    Distinct months on purpose: the run then writes several timeline shards, and
+    the failure being guarded against is a partial run pruning every shard it did
+    not itself rebuild. ``label`` distinguishes one run's output from another's,
+    so a test can tell whose analysis ended up on the timeline.
+    """
+
+    is_local = True
+
+    def __init__(self, label: str, fail_on: int | None = None):
+        self.label = label
+        self.fail_on = fail_on
+        self.calls = 0
+
+    def check_health(self) -> None:
+        return None
+
+    def generate_structured(self, prompt: str = "", system_prompt: str = "", schema=None) -> dict:
+        self.calls += 1
+        if self.calls == self.fail_on:
+            raise RuntimeError("the model fell over")
+        return {
+            "language": "German",
+            "gist": f"{self.label} gist {self.calls}",
+            "participants": [],
+            "events": [
+                {
+                    "date": f"2021-0{self.calls}-05",
+                    "precision": "day",
+                    "kind": "payment",
+                    "subtype": "",
+                    "description": f"{self.label} Vorgang {self.calls}",
+                    "actors": [],
+                    "source": {"file": "message_body.txt", "quote": "Hallo"},
+                    "confidence": 0.9,
+                }
+            ],
+            "action_items": [],
+        }
+
+
 class TestTheAnalysisLoopObeysIt:
     """What the feature is actually for, tested through the real loop."""
 
@@ -146,34 +218,109 @@ class TestTheAnalysisLoopObeysIt:
             MailboxSpec(groups=frozenset({"plain_text", "html_only", "long_subject"})),
         )
 
-    def test_a_stopping_run_makes_no_model_call_and_still_writes_the_timeline(
+    def _settings(self, settings_for, root, **overrides):
+        # Unverified records kept, so the shards depend on the stub's dates
+        # rather than on whether its invented quote happens to be in the fixture.
+        return settings_for(
+            root,
+            **{
+                "analysis.strategy": "structured",
+                "analysis.drop_unverified": False,
+                **overrides,
+            },
+        )
+
+    def _shards(self, root: Path) -> list[str]:
+        return sorted(p.name for p in (root / "timeline").glob("*.md"))
+
+    def test_a_stopping_run_makes_no_model_call_and_preserves_the_timeline(
         self, tmp_path: Path, settings_for, monkeypatch, capsys
     ):
+        """The stop-at-the-start case, which used to be the destructive one.
+
+        `analyses` holds what *this* run touched, and the timeline write prunes
+        every shard it did not rebuild - so a run that stopped before its first
+        message emptied MASTER_TIMELINE.md and deleted every shard, while the
+        analysis.json files it claimed to be protecting sat untouched on disk.
+        """
         from email_to_disk.analysis.pipeline import process_mailbox_timeline
-
-        class Exploding:
-            def check_health(self):
-                return None
-
-            def generate_structured(self, *a, **k):
-                raise AssertionError("a stopped run must not reach the model")
-
-            def generate(self, *a, **k):
-                raise AssertionError("a stopped run must not reach the model")
+        from tests.test_analyzers import patch_provider
 
         root = self._mailbox(tmp_path)
-        monkeypatch.setattr(
-            "email_to_disk.analysis.pipeline.create_provider", lambda *a, **k: Exploding()
-        )
+        settings = self._settings(settings_for, root)
+        patch_provider(monkeypatch, _Dating("first"))
+        process_mailbox_timeline(settings)
+
+        index_before = (root / "MASTER_TIMELINE.md").read_text(encoding="utf-8")
+        shards_before = self._shards(root)
+        assert len(shards_before) > 1, "the fixture must produce several shards to prune"
+        capsys.readouterr()
+
         control.write_state(root, control.STOPPING)
+        patch_provider(monkeypatch, _Exploding())
+        process_mailbox_timeline(settings)
 
-        process_mailbox_timeline(settings_for(root))
+        assert "Stopped early" in capsys.readouterr().out
+        assert self._shards(root) == shards_before, "no shard may be pruned by a partial run"
+        assert (root / "MASTER_TIMELINE.md").read_text(encoding="utf-8") == index_before
+        assert "Rueckfrage zur Rechnung 4711" in (
+            root / "timeline" / "2024-01.md"
+        ).read_text(encoding="utf-8")
+        assert not control.control_path(root).exists(), "the stop must have been consumed"
 
-        out = capsys.readouterr().out
-        assert "Stopped early" in out
-        assert (root / "MASTER_TIMELINE.md").exists(), (
-            "the timeline must describe what is on disk, not the run before this one"
+    def test_a_honoured_stop_does_not_stop_the_next_run_too(
+        self, tmp_path: Path, settings_for, monkeypatch
+    ):
+        """"Re-run the same command to continue" has to be true of the re-run."""
+        from email_to_disk.analysis.pipeline import process_mailbox_timeline
+        from tests.test_analyzers import patch_provider
+
+        root = self._mailbox(tmp_path)
+        settings = self._settings(settings_for, root)
+
+        control.write_state(root, control.STOPPING)
+        patch_provider(monkeypatch, _Exploding())
+        process_mailbox_timeline(settings)
+
+        resumed = _Dating("resumed")
+        patch_provider(monkeypatch, resumed)
+        process_mailbox_timeline(settings)
+
+        assert resumed.calls > 0, "the second run must reach the model"
+        assert len(list(root.rglob("analysis.json"))) == 3
+
+    def test_a_failed_model_call_under_force_keeps_the_unit_on_the_timeline(
+        self, tmp_path: Path, settings_for, monkeypatch
+    ):
+        """--force plus one failure must not cost the unit its place.
+
+        The analysis.json the last good run wrote is still there and still
+        correct; dropping it from the timeline because *this* run could not
+        improve on it loses a message from the archive's own summary.
+        """
+        from email_to_disk.analysis import store
+        from email_to_disk.analysis.pipeline import process_mailbox_timeline
+        from email_to_disk.storage import ArchiveStorage
+        from tests.test_analyzers import patch_provider
+
+        root = self._mailbox(tmp_path)
+        patch_provider(monkeypatch, _Dating("first"))
+        process_mailbox_timeline(self._settings(settings_for, root))
+
+        doomed = ArchiveStorage(root).list_unit_dirs()[1]
+        before = store.load(doomed)
+        assert before is not None
+
+        patch_provider(monkeypatch, _Dating("second", fail_on=2))
+        process_mailbox_timeline(self._settings(settings_for, root, force=True))
+
+        kept = store.load(doomed)
+        assert kept is not None and kept.gist == before.gist, "its analysis.json is untouched"
+        shards = "\n".join(
+            p.read_text(encoding="utf-8") for p in (root / "timeline").glob("*.md")
         )
+        assert before.gist in shards
+        assert before.subject in shards
 
     def test_a_run_with_no_control_file_proceeds_normally(
         self, tmp_path: Path, settings_for, monkeypatch, capsys
@@ -321,6 +468,7 @@ class TestEveryLongStageObeysIt:
         translator.translate_files(settings_for(root, **{"translation.target_language": "en"}))
 
         assert "Stopped early" in capsys.readouterr().out
+        assert not control.control_path(root).exists(), "the stop must have been consumed"
 
     def test_export_stops_before_fetching(self, tmp_path, monkeypatch, capsys):
         """Checked before the fetch, so a pause holds the connection open rather
