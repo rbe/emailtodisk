@@ -1,0 +1,108 @@
+---
+name: pipeline-orientation
+description: Commands, staleness, index/query/relate, and prompt measurement
+type: project
+---
+
+Pipeline: `acquire → convert → summarize → render` (translate is opt-in).
+Stages take one frozen `PipelineSettings`. Commands come from one
+`cli.COMMANDS` registry.
+
+Docs map: [docs/README.md](../../docs/README.md). Next engineering wave:
+[docs/REFACTORING.md](../../docs/REFACTORING.md).
+[docs/AUDIT-2026-08-22.md](../../docs/AUDIT-2026-08-22.md) is a dated snapshot;
+Phase 0 data-loss Criticals were closed in waves 20–21 — treat its present
+tense as audit-day state, not live defects.
+
+## Acquisition
+
+Three commands write the same thing: a tree of *analysis units* (a folder of
+related documents plus `unit_metadata.json` naming its `kind`). Everything
+after that is identical whichever ran.
+
+```bash
+uv run email-pipeline export                         # IMAP
+uv run email-pipeline import --from DIR              # subdirectory = one unit
+uv run email-pipeline import-chat --from PATH        # WhatsApp _chat.txt or Telegram export
+uv run email-pipeline import-chat --from PATH --refresh              # rewrite bursts in place
+uv run email-pipeline import-chat --backfill-fingerprints            # metadata-only; before --refresh on a pre-fingerprint archive
+```
+
+## Tests
+
+```bash
+make test              # hermetic suite, ~15s (also: uv run pytest -q)
+make testdata          # synthetic mailbox in .bench/mailbox/
+make test-ocr          # real Tesseract; opt-in, not auto-detected
+make test-model        # local model vs fact fixtures
+make test-relations    # tier 3 vs a known answer relation
+```
+
+Model-backed and OCR tests are marked and skipped by default: they need a local
+server or Tesseract and take minutes.
+
+## Operating a long run
+
+```bash
+uv run email-pipeline budget
+uv run email-pipeline control --pause / --resume / --stop
+uv run email-pipeline dedupe        # dry run: same message, different UIDs
+```
+
+`budget` is also how you check that constrained decoding is actually on
+([docs/backends.md](../../docs/backends.md)). On oMLX, `llm.enable_thinking`
+silently drops the grammar.
+
+`summarize --only-kind K` is a *restriction*, not a fifth staleness axis: it
+narrows what `--force` applies to. It **reuses** rather than skips, so the
+timeline is not rewritten missing what it left alone.
+
+Staleness axes besides `--force`: `--redo-before`, `--redo-changed-sources`,
+`--redo-changed-prompt`, `--redo-changed-model`.
+`summarize --explain N` reads the model's reasoning about the prompt (grammar
+off — it explains the prompt, not a run).
+
+## Index, query, relate
+
+`index` builds a derived SQLite view of the archive (`.index.sqlite3`): units,
+documents, events, actors, participants, reply edges, FTS5. It reads and never
+writes the mailbox (asserted). Disposable: delete it and rebuild.
+
+People: an address is an anchor; a name resolves only on a unique exact match;
+anything else stays an unresolved row that is counted, not dropped.
+`people.json` at the archive root is the hand-written merge path and the one
+thing a rebuild reads back. Feature 14 is why the read index shipped ahead of
+the state store; feature 17 is what the person model refuses to do.
+
+```bash
+uv run email-pipeline index
+uv run email-pipeline query --person "..." --kind payment --since 2021-01
+```
+
+`query` answers feature 17's four example queries from that index and opens
+**no socket**. Filters intersect. Unverified records are shown and marked, not
+hidden (a search reports what is present; only absence claims may be strict).
+A query through the person model prints how many mentions it cannot reach.
+
+`relate` is the one command that costs model calls without producing an
+analysis: it asks whether a candidate record answers an obligation, stores the
+verdict in `relations.json`, and is resumable because a decided pair is never
+re-asked. Unsure is recorded as a no.
+
+## Prompts
+
+Files under `src/email_to_disk/prompts/`, not Python strings; `--prompt-dir`
+overrides them without touching the repo.
+
+A prompt or schema edit changes `prompt_id` and marks **every** stored analysis
+stale. Batch those edits; measure, don't eyeball
+([docs/DECISIONS.md](../../docs/DECISIONS.md), "Batched: a prompt change"):
+
+```bash
+uv run python scripts/bench_prompt.py --label before-my-change   # local model, ~4 min
+uv run python scripts/bench_prompt.py --label after-my-change
+```
+
+The bench reports the *distribution* of `kind`, and stamps prompt id, schema id,
+and the settings that move a result. Two records under an identical stamp that
+disagree are nondeterminism, not an effect. Take a baseline first.
