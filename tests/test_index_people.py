@@ -8,8 +8,10 @@ to match, and about the unresolved ones staying visible and counted.
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 import json
 import sqlite3
+from collections.abc import Sequence
 from pathlib import Path
 
 from email_to_disk.analysis import store
@@ -25,6 +27,8 @@ from email_to_disk.index.build import build_index, format_stats
 from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME, normalise
 from email_to_disk.index.schema import index_path
 from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.acquire.chat.importer import run_chat_import
+from tests.fixtures.chat import ChatExportSpec, ChatLine, write_chat_export
 
 BODY = "message_body.txt"
 
@@ -388,36 +392,69 @@ def test_the_command_reports_how_many_names_were_demoted(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def chat_unit(base: Path, name: str, conversation: str, speakers, events=()) -> Path:
-    d = base / name
-    d.mkdir(parents=True, exist_ok=True)
-    (d / BODY).write_text("the quoted span", encoding="utf-8")
-    (d / "unit_metadata.json").write_text(
-        json.dumps({"kind": "chat", "conversation": conversation, "subject": conversation}),
-        encoding="utf-8",
+def chat_unit(
+    archive: Path,
+    conversation: str,
+    speakers: Sequence[str],
+    events=(),
+    *,
+    settings,
+) -> Path:
+    """A chat unit built through the real importer, not a hand-made folder.
+
+    Speakers have to appear in the export. The importer writes them to
+    ``unit_metadata.json``; this helper reads that record into analysis.json
+    because the person model still indexes analysis.json, not the metadata
+    (audit L1). The speakers list is not a parallel source of truth.
+    """
+    start = datetime(2018, 11, 21, 16, 17)
+    lines = tuple(
+        ChatLine(
+            start + timedelta(minutes=index),
+            speaker,
+            "the quoted span" if index == 0 else f"line {index}",
+        )
+        for index, speaker in enumerate(speakers)
     )
-    store.save(
-        d,
-        EmailAnalysis(
-            schema_version=SCHEMA_VERSION,
-            message_uid=name[-4:],
-            sent_at="2018-11-21T16:17:00",
-            subject=conversation,
-            language="German",
-            participants=tuple(Participant(s, "", "sender") for s in speakers),
-            gist="a gist",
-            events=tuple(events),
-            action_items=(),
-            model="m",
-            generated_at="2024-06-01T00:00:00+00:00",
-        ),
+    export = write_chat_export(
+        archive / ".exports" / conversation,
+        ChatExportSpec(name=conversation, kind="whatsapp", lines=lines),
     )
-    return d
+    run_chat_import(settings, export)
+
+    for unit_dir in ArchiveStorage(archive).list_unit_dirs():
+        metadata = json.loads((unit_dir / "unit_metadata.json").read_text(encoding="utf-8"))
+        if metadata.get("conversation") != conversation:
+            continue
+        names = [str(name) for name in (metadata.get("participants") or [])]
+        store.save(
+            unit_dir,
+            EmailAnalysis(
+                schema_version=SCHEMA_VERSION,
+                message_uid=str(metadata.get("message_id") or unit_dir.name[-4:]),
+                sent_at=str(metadata.get("date") or "2018-11-21T16:17:00"),
+                subject=conversation,
+                language="German",
+                participants=tuple(Participant(name, "", "sender") for name in names),
+                gist="a gist",
+                events=tuple(events),
+                action_items=(),
+                model="m",
+                generated_at="2024-06-01T00:00:00+00:00",
+            ),
+        )
+        return unit_dir
+    raise AssertionError(f"importer wrote no unit for {conversation!r}")
 
 
-def test_a_display_name_resolves_inside_its_conversation(tmp_path):
-    chat_unit(tmp_path, "2018-11-21_1617_a_c111", "WhatsApp mit N", ["Nancy"],
-              [event(actors=("Nancy",))])
+def test_a_display_name_resolves_inside_its_conversation(tmp_path, settings_for):
+    chat_unit(
+        tmp_path,
+        "WhatsApp mit N",
+        ["Nancy"],
+        [event(actors=("Nancy",))],
+        settings=settings_for(tmp_path),
+    )
 
     conn = indexed(tmp_path)
     row = conn.execute("SELECT origin, conversation FROM people").fetchone()
@@ -430,9 +467,10 @@ def test_a_display_name_resolves_inside_its_conversation(tmp_path):
     assert mentions(conn)["Nancy"][1] is not None
 
 
-def test_the_same_name_in_two_conversations_is_two_people(tmp_path):
-    chat_unit(tmp_path, "2018-11-21_1617_a_c111", "WhatsApp mit N", ["Nancy"])
-    chat_unit(tmp_path, "2019-03-04_1000_b_c222", "Telegram Gruppe", ["Nancy"])
+def test_the_same_name_in_two_conversations_is_two_people(tmp_path, settings_for):
+    settings = settings_for(tmp_path)
+    chat_unit(tmp_path, "WhatsApp mit N", ["Nancy"], settings=settings)
+    chat_unit(tmp_path, "Telegram Gruppe", ["Nancy"], settings=settings)
 
     conn = indexed(tmp_path)
 
@@ -446,8 +484,8 @@ def test_the_same_name_in_two_conversations_is_two_people(tmp_path):
     ).fetchone()[0] == 0
 
 
-def test_an_address_still_wins_over_a_display_name(tmp_path):
-    chat_unit(tmp_path, "2018-11-21_1617_a_c111", "WhatsApp mit N", ["Nancy"])
+def test_an_address_still_wins_over_a_display_name(tmp_path, settings_for):
+    chat_unit(tmp_path, "WhatsApp mit N", ["Nancy"], settings=settings_for(tmp_path))
     unit(tmp_path, "2024-01-15_0930_m_1001", [Participant("Nancy", "nancy@example.test", "sender")])
 
     conn = indexed(tmp_path)
@@ -461,9 +499,10 @@ def test_an_address_still_wins_over_a_display_name(tmp_path):
     assert "address" in found.values()
 
 
-def test_a_scoped_name_is_not_demoted_as_a_shared_one(tmp_path):
+def test_a_scoped_name_is_not_demoted_as_a_shared_one(tmp_path, settings_for):
+    settings = settings_for(tmp_path)
     for i in range(6):
-        chat_unit(tmp_path, f"2018-11-2{i}_1617_a_c11{i}", f"Gruppe {i}", ["Support"])
+        chat_unit(tmp_path, f"Gruppe {i}", ["Support"], settings=settings)
 
     conn = indexed(tmp_path)
 
@@ -471,3 +510,14 @@ def test_a_scoped_name_is_not_demoted_as_a_shared_one(tmp_path):
     # corpus-wide alias, so the shared-name rule has nothing to demote.
     assert conn.execute("SELECT count(*) FROM shared_names").fetchone()[0] == 0
     assert conn.execute("SELECT count(*) FROM people").fetchone()[0] == 6
+
+
+def test_chat_unit_participants_are_the_ones_the_importer_wrote(tmp_path, settings_for):
+    unit_dir = chat_unit(
+        tmp_path, "WhatsApp mit N", ["Nancy", "Ralf"], settings=settings_for(tmp_path)
+    )
+    metadata = json.loads((unit_dir / "unit_metadata.json").read_text(encoding="utf-8"))
+    analysis = store.load(unit_dir)
+
+    assert metadata["participants"] == ["Nancy", "Ralf"]
+    assert [p.name for p in analysis.participants] == ["Nancy", "Ralf"]
