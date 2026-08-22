@@ -107,6 +107,12 @@ imported burst on `(conversation, segment)` instead of on the digest, rewrites t
 in place, and leaves `analysis.json` alone — which moves the body's mtime and is precisely the signal
 `summarize --redo-changed-sources` exists to read. Without `--refresh` the default is unchanged.
 
+**`--refresh` will not overwrite a different conversation under the same folder name.** Wave 20
+made that fail closed; wave 21 lets a pre-fingerprint archive prove sameness from its bodies.
+`import-chat --backfill-fingerprints` stamps `conversation_fingerprint` in bulk (metadata only).
+`--refresh` itself will also reconstruct the opening when the field is still empty, and still
+refuses when the incoming export is a different conversation.
+
 This is worth knowing about beyond this feature: `segments_total` is part of the rendered body, so
 *any* append to a conversation already re-imports the whole conversation as new units. `--refresh` is
 the first thing in the codebase that can repair that.

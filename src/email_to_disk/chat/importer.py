@@ -47,8 +47,10 @@ collision it would replace one conversation's text with another's while
 `analysis.json` still described the first. So every unit records a
 `conversation_fingerprint` of how its conversation opens, and a refresh that
 cannot show the incoming export is the same conversation writes nothing at all.
-It fails closed: an archive imported before the field existed cannot prove
-sameness, and overwriting on a maybe is the outcome being avoided.
+An archive imported before the field existed proves sameness from the bodies
+themselves: ``--backfill-fingerprints`` stamps the digest, and ``--refresh``
+will reconstruct it on the fly when the field is still empty. Overwriting on a
+maybe is the outcome being avoided.
 """
 
 from __future__ import annotations
@@ -58,6 +60,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import json
 from pathlib import Path
+import re
 import shutil
 
 from email_to_disk.chat import telegram, whatsapp
@@ -164,16 +167,104 @@ def conversation_fingerprint(messages: list[ChatMessage]) -> str:
     *opening* messages keeps it stable when a conversation is exported again
     later with more messages appended.
 
+    Uses minute precision (``%Y-%m-%dT%H:%M``) rather than full isoformat so
+    the durable record (``message_body.txt``, which renders ``%Y-%m-%d %H:%M``)
+    and a later export compute the same digest: seconds are not in the body, so
+    a backfill reconstructing from stored text would disagree with a fresh
+    export if they were in the fingerprint.
+
     A conversation shorter than ``FINGERPRINT_MESSAGES`` is fingerprinted over
     everything it has, so appending to one that short does change the value and
     a refresh of it is refused rather than allowed. That direction is the safe
     one: the cost is a re-import, not an overwritten analysis.
     """
     triples = [
-        f"{m.sent_at.isoformat()}\n{m.sender}\n{m.text}"
+        f"{m.sent_at.strftime('%Y-%m-%dT%H:%M')}\n{m.sender}\n{m.text}"
         for m in list(messages)[:FINGERPRINT_MESSAGES]
     ]
     return digest_text("\n".join(triples))
+
+
+# ---------------------------------------------------------------------------
+# Reconstructing messages from stored bodies
+# ---------------------------------------------------------------------------
+
+_MESSAGE_LINE_RE = re.compile(
+    r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2})\] "
+    r"(.+?)"
+    r"(?: \(reply to [^)]*\))?"
+    r": ?(.*)"
+)
+
+
+def messages_from_body(text: str) -> list[ChatMessage]:
+    """Parse ``message_body.txt`` back into the fields the fingerprint reads.
+
+    Recovers ``(sent_at, sender, text)`` only — enough to recompute
+    ``conversation_fingerprint``. Skips segment headers (lines starting with
+    ``#``) and the context block between ``CONTEXT_BEGIN`` and ``CONTEXT_END``.
+    Reply markers are stripped; ``"(system)"`` maps back to ``""``. Multi-line
+    text (including blank continuation lines) is joined with newlines.
+    """
+    messages: list[ChatMessage] = []
+    in_context = False
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines = lines[:-1]
+    for line in lines:
+        if line == CONTEXT_BEGIN:
+            in_context = True
+            continue
+        if line == CONTEXT_END:
+            in_context = False
+            continue
+        if in_context:
+            continue
+        # Headers live at the top of the file. A continuation that happens to
+        # start with '#' (a pasted heading, a comment) is text, not a header.
+        if line.startswith("#") and not messages:
+            continue
+        m = _MESSAGE_LINE_RE.match(line)
+        if m:
+            stamp_str, who, body = m.group(1), m.group(2), m.group(3)
+            sent_at = datetime.strptime(stamp_str, "%Y-%m-%d %H:%M")
+            sender = "" if who == "(system)" else who
+            messages.append(ChatMessage(sent_at=sent_at, sender=sender, text=body))
+        elif messages:
+            prev = messages[-1]
+            new_text = f"{prev.text}\n{line}" if prev.text else line
+            messages[-1] = ChatMessage(
+                sent_at=prev.sent_at, sender=prev.sender, text=new_text
+            )
+    return messages
+
+
+def opening_messages_from_units(dirs: dict[int, Path]) -> list[ChatMessage] | None:
+    """Reconstruct the opening messages from stored unit bodies on disk.
+
+    ``dirs`` maps segment index → unit directory. Walks consecutive indices
+    starting at 1; returns ``None`` (fail closed) if segment 1 is missing, a
+    later segment exists across a gap, or a body is unreadable. A conversation
+    that simply ends before eight messages is fingerprinted over what it has.
+    """
+    collected: list[ChatMessage] = []
+    index = 1
+    while len(collected) < FINGERPRINT_MESSAGES:
+        unit_dir = dirs.get(index)
+        if unit_dir is None:
+            if index == 1 or any(i > index for i in dirs):
+                return None
+            break
+        body_path = unit_dir / BODY_FILENAME
+        try:
+            body_text = body_path.read_text(encoding="utf-8")
+        except OSError:
+            return None
+        if not body_text.strip():
+            return None
+        collected.extend(messages_from_body(body_text))
+        index += 1
+    return collected if collected else None
 
 
 # ---------------------------------------------------------------------------
@@ -423,7 +514,8 @@ def _copy_media(part: Segment, source_root: Path, unit_dir: Path, report: Import
 
 
 def _metadata_needs_update(
-    unit_dir: Path, unit_id: str, parents: list[str], edges: list[dict[str, str]]
+    unit_dir: Path, unit_id: str, parents: list[str], edges: list[dict[str, str]],
+    *, fingerprint: str = "",
 ) -> bool:
     """Would rewriting this unit's metadata actually say anything new?
 
@@ -432,6 +524,8 @@ def _metadata_needs_update(
     work.
     """
     stored = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+    if fingerprint and str(stored.get("conversation_fingerprint") or "") != fingerprint:
+        return True
     return (
         str(stored.get("message_id") or "") != unit_id
         or list(stored.get("in_reply_to") or []) != parents
@@ -545,7 +639,10 @@ def import_segment(
         # the *target* of a cross-segment reply - which usually contains no
         # reply itself, and therefore does not change - never gets one, and
         # every edge pointing at it dangles.
-        if reused is None or not _metadata_needs_update(reused, unit_id, parents, edges):
+        if reused is None or not _metadata_needs_update(
+            reused, unit_id, parents, edges,
+            fingerprint=conversation_fingerprint(conversation.messages),
+        ):
             return "already_present"
         _write_metadata(reused, conversation, part, index, total, source_root, identity,
                         unit_id, parents, edges, documents=None)
@@ -710,14 +807,32 @@ def run_chat_import(
     if existing:
         on_disk = fingerprints_of_existing_units(existing)
         in_state = stored_fingerprint(state, conversation.name)
+        # Classic: the stored fingerprint matches the incoming export
         agreed = on_disk == {fingerprint} and in_state in ("", fingerprint)
+        reconstructed_fp = ""
+        # Pre-fingerprint: units have no stored fingerprint (or a mix of empty
+        # and matching), but reconstruction from their bodies produces the same
+        # digest as the incoming export.
+        if not agreed and in_state in ("", fingerprint):
+            non_empty = {f for f in on_disk if f}
+            if not non_empty or non_empty == {fingerprint}:
+                seg_dirs = {
+                    seg: d for (name, seg), d in existing.items() if name == conversation.name
+                }
+                reconstructed = opening_messages_from_units(seg_dirs)
+                if reconstructed is not None:
+                    reconstructed_fp = conversation_fingerprint(reconstructed)
+                    agreed = reconstructed_fp == fingerprint
         if not agreed:
             report.refresh_refused = len(existing)
+            stored_shown = sorted(f for f in on_disk | {in_state} if f)
+            if not stored_shown and reconstructed_fp:
+                stored_shown = [reconstructed_fp]
             refuse_refresh(
                 source_root,
                 conversation.name,
                 len(existing),
-                sorted(f for f in on_disk | {in_state} if f),
+                stored_shown,
                 fingerprint,
             )
             return report
@@ -801,18 +916,168 @@ def run_chat_import(
     return report
 
 
+# ---------------------------------------------------------------------------
+# Fingerprint backfill: stamp from stored bodies, no export needed
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class BackfillReport:
+    stamped: int = 0
+    already_had: int = 0
+    refused_collision: int = 0
+    refused_unreadable: int = 0
+    refused_disagreement: int = 0
+
+
+def _group_chat_units(storage: ArchiveStorage) -> tuple[dict[str, dict[int, Path]], dict[str, int]]:
+    """Group chat units by conversation name, mapping segment → unit dir.
+
+    When two units claim the same segment, the value is set to None as a
+    collision sentinel. Returns (groups, unit_counts) where unit_counts tracks
+    the total number of chat units per conversation name.
+    """
+    groups: dict[str, dict[int, Path]] = {}
+    counts: dict[str, int] = {}
+    for unit_dir in storage.list_unit_dirs():
+        metadata = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+        if metadata.get("kind") != UnitKind.CHAT.value:
+            continue
+        name = str(metadata.get("conversation") or "")
+        seg = metadata.get("segment")
+        if not name or not isinstance(seg, int):
+            continue
+        counts[name] = counts.get(name, 0) + 1
+        groups.setdefault(name, {})
+        if seg in groups[name]:
+            groups[name][seg] = None  # type: ignore[assignment]
+        else:
+            groups[name][seg] = unit_dir
+    return groups, counts
+
+
+def _detect_collisions(dirs: dict[int, Path]) -> bool:
+    """True if any segment index has more than one unit (sentinel None)."""
+    return any(v is None for v in dirs.values())
+
+
+def run_fingerprint_backfill(settings, *, dry_run: bool = False) -> BackfillReport:
+    """Stamp ``conversation_fingerprint`` from stored chat bodies.
+
+    Reads the archive, reconstructs fingerprints from what ``render_segment``
+    wrote, and fills the field in ``unit_metadata.json`` for units that lack it.
+    Writes metadata only — no body rewrite, no model calls, no export needed.
+    """
+    storage = ArchiveStorage(settings.output_dir)
+    state = load_chat_state(storage)
+    report = BackfillReport()
+
+    groups, unit_counts = _group_chat_units(storage)
+    if not groups:
+        print("No chat units found in the archive.")
+        return report
+
+    for conversation_name, dirs in sorted(groups.items()):
+        if _detect_collisions(dirs):
+            report.refused_collision += unit_counts.get(conversation_name, 0)
+            print(f"  SKIP '{conversation_name}': segment collision (two units claim the same index)")
+            continue
+
+        opening = opening_messages_from_units(dirs)
+        if opening is None:
+            report.refused_unreadable += len(dirs)
+            print(f"  SKIP '{conversation_name}': cannot reconstruct opening messages")
+            continue
+
+        fp = conversation_fingerprint(opening)
+
+        stored_fps = set()
+        for unit_dir in dirs.values():
+            metadata = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+            stored_fps.add(str(metadata.get("conversation_fingerprint") or ""))
+
+        non_empty_stored = {f for f in stored_fps if f}
+        if non_empty_stored and non_empty_stored != {fp}:
+            report.refused_disagreement += len(dirs)
+            print(
+                f"  SKIP '{conversation_name}': stored fingerprint disagrees with reconstruction"
+            )
+            continue
+
+        units_to_stamp: list[Path] = []
+        for unit_dir in dirs.values():
+            metadata = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+            existing_fp = str(metadata.get("conversation_fingerprint") or "")
+            if existing_fp == fp:
+                report.already_had += 1
+            else:
+                units_to_stamp.append(unit_dir)
+
+        if not units_to_stamp:
+            continue
+
+        if dry_run:
+            report.stamped += len(units_to_stamp)
+            continue
+
+        for unit_dir in units_to_stamp:
+            metadata = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+            metadata["conversation_fingerprint"] = fp
+            (unit_dir / UNIT_METADATA_FILENAME).write_text(
+                json.dumps(metadata, indent=2), encoding="utf-8"
+            )
+            report.stamped += 1
+
+        entry = state.get(conversation_name)
+        if isinstance(entry, dict) and not entry.get("conversation_fingerprint"):
+            entry["conversation_fingerprint"] = fp
+            _write_state(storage, state)
+
+    action = "Would stamp" if dry_run else "Stamped"
+    print(
+        f"\n{action} {report.stamped}, already had {report.already_had}, "
+        f"refused {report.refused_collision} (collision), "
+        f"{report.refused_unreadable} (unreadable), "
+        f"{report.refused_disagreement} (disagreement)."
+    )
+    return report
+
+
 def main(argv: list[str] | None = None) -> int:
     from email_to_disk.settings import PipelineSettings, build_overrides
 
     parser = argparse.ArgumentParser(description="Import a chat export.")
-    parser.add_argument("--from", dest="source", required=True)
+    parser.add_argument("--from", dest="source")
     parser.add_argument("--dir")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--overlap", type=int, default=DEFAULT_OVERLAP)
     parser.add_argument("--refresh", action="store_true")
+    parser.add_argument(
+        "--backfill-fingerprints",
+        action="store_true",
+        help=(
+            "Stamp conversation_fingerprint from stored chat bodies so a later "
+            "--refresh can prove sameness. Writes metadata only. No export, no "
+            "body rewrite, no model."
+        ),
+    )
     args = parser.parse_args(argv)
 
     settings = PipelineSettings.resolve(overrides=build_overrides(args))
+
+    if args.backfill_fingerprints:
+        if args.refresh:
+            print("--backfill-fingerprints and --refresh cannot be combined.")
+            return 1
+        if args.source:
+            print("--backfill-fingerprints reads the archive, not an export; omit --from.")
+            return 1
+        run_fingerprint_backfill(settings, dry_run=args.dry_run)
+        return 0
+
+    if not args.source:
+        print("import-chat needs a source: email-pipeline import-chat --from /path/to/export")
+        return 1
     run_chat_import(
         settings,
         args.source,

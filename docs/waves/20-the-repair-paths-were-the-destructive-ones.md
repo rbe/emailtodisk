@@ -33,9 +33,11 @@ slices, in that order. I1, B1 and C1 are not data-loss paths and were not
 part of this pass.
 
 `--refresh` of a chat archive imported *before* fingerprints existed fails
-closed. That is the safety; a metadata-only backfill so a legitimate refresh
-can proceed is the first thing the next slice should add, because the existing
-archive cannot `--refresh` until those units state a fingerprint.
+closed. That is the safety. The metadata-only backfill that lets a pre-fingerprint
+archive prove itself before a refresh is
+[wave 21](21-the-archive-could-not-prove-it-was-itself.md): `import-chat
+--backfill-fingerprints` reconstructs each fingerprint from the body already on
+disk and writes only `conversation_fingerprint` into `unit_metadata.json`.
 
 No existing archive is migrated, re-exported or re-analysed by this wave.
 Derived artifacts (`MASTER_TIMELINE.md`, `timeline/`, `.index.sqlite3`) remain

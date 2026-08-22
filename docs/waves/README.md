@@ -127,7 +127,17 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     second account) no longer destroy data, and identity / HTML skip-region
     recovery stop overwriting a message with another. The suite stays hermetic;
     `make test` is the entry. What it leaves: `--refresh` of a pre-fingerprint
-    chat archive fails closed on purpose, and no existing archive is migrated.
+    chat archive fails closed on purpose; the metadata-only backfill that lets a
+    pre-fingerprint archive prove itself before a refresh is wave 21.
+
+22. [`21-the-archive-could-not-prove-it-was-itself.md`](21-the-archive-could-not-prove-it-was-itself.md)
+    — Wave 21: the fingerprint backfill. An archive imported before fingerprints
+    existed had nothing `--refresh` could check. `import-chat
+    --backfill-fingerprints` reconstructs the digest from the body already on
+    disk and writes only `conversation_fingerprint`; `--refresh` will also
+    reconstruct when the field is empty, and still refuses a different
+    conversation under the same folder name. No analysis, body or timeline is
+    touched.
 
 ## See also
 

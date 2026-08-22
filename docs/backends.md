@@ -140,3 +140,72 @@ agree with each other:
 It also prints whether the machine is on mains power, because a laptop in energy-save mode is
 several times slower and that is not the model's fault. That line exists because two rounds of
 investigation went looking for a server problem that turned out to be a power setting.
+
+## 8. An archive that predates these repairs
+
+This section is for someone who ran `export` and `summarize` before the Phase 0 + backfill code
+landed, and wants to bring that archive up without losing what was already computed.
+
+**What is canonical and must not be lost:**
+`email.eml`, the attachments, `unit_metadata.json`, `analysis.json`, `people.json`,
+`chat_state.json`, `export_state.json`.
+
+**What is derived and can be rebuilt for free:**
+`MASTER_TIMELINE.md`, `timeline/`, `.index.sqlite3`, `email_summary.md`, `.sidecars.json`.
+
+**The operational sequence, in order:**
+
+1. **If a run was stopped mid-way:** run `email-pipeline control --clear` before anything else.
+   A leftover `.run-control.json` set to STOPPING causes the next `summarize` to exit immediately.
+
+2. **Repair the timeline without model calls:**
+   ```bash
+   uv run email-pipeline render
+   uv run email-pipeline index
+   ```
+   `render` tops the timeline up from every `analysis.json` on disk — the Phase 0 fix for the
+   prune-on-stop bug (A3/A7/C2). `index` rebuilds the query layer. A real run over this archive
+   produced 1,384 units (962 chat / 422 mail); index counts were identical before and after
+   `render`, which is expected — the index reads analyses, not the timeline.
+
+3. **Mail: re-export with the existing single-account config.**
+   Do **not** add a second IMAP account yet. `export` refuses to proceed when mail already lives at
+   the single-stream root and a second account slug would collide with it; that refusal (ACQ-1)
+   exists because silent migration is not safe. Chat and import units at the archive root are not
+   mail-shaped and do not trigger the refusal. Re-export writes back into existing folders, repairing
+   HTML-only bodies and identity (EXT-4/ACQ-2). Then:
+   ```bash
+   uv run email-pipeline summarize --redo-changed-sources
+   ```
+   only if message bodies actually moved. If `export -v` finds 0 new messages (as it did here at
+   resume UID 446), no bodies moved and no re-summarising follows.
+
+4. **Merged HTML mailings (two UIDs, one folder).** `export` will not split a folder it finds
+   already merged. Run `dedupe` and `report` to identify them; the first body of a merge is
+   gone if the sidecar was overwritten. These require manual inspection, not a pipeline command.
+
+5. **Attachments: run `convert` without `--force`.**
+   ```bash
+   uv run email-pipeline convert
+   ```
+   This is the safe backfill. The Phase 0 fix (EXT-1/L11/L12/EXT-2) means `convert --force` no
+   longer clobbers a user-authored `.md` file that sits beside a PDF — but a flagless `convert` is
+   still the conservative choice: it only extracts what is missing.
+
+6. **Chat: stamp fingerprints from the bodies already on disk.**
+   ```bash
+   uv run email-pipeline import-chat --backfill-fingerprints --dry-run
+   uv run email-pipeline import-chat --backfill-fingerprints
+   ```
+   That is metadata only — no export, no body rewrite. A later
+   `import-chat --from PATH --refresh` then has something to check; without the
+   field, `--refresh` will still reconstruct the opening from the bodies and
+   refuse if it is a different conversation. Plain `import-chat` without
+   `--refresh` does not overwrite.
+
+7. **Relations.** Keep `relations.json` but treat it as unstable until feature I1 (store kind and
+   quote beside the ordinal key) is fixed. The 240 verdicts computed before the prompt fix are
+   already renamed to `relations.json.superseded-2026-08-21` at the archive root.
+
+8. **`people.json` is irreplaceable** — keep it. It is the one file a full `index` rebuild reads
+   back rather than regenerating.

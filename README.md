@@ -159,7 +159,12 @@ states which message a reply answers, so `import-chat` records it as a fact and
 change to the module. **WhatsApp** `_chat.txt` flattens a quoted reply into an
 ordinary line, so there is nothing to read and nothing is reconstructed. An
 archive imported before this has no such edges; `import-chat --refresh` rewrites
-the affected bursts in place instead of making second copies of them.
+the affected bursts in place instead of making second copies of them. An archive
+imported before fingerprints were introduced should first run
+`import-chat --backfill-fingerprints` (metadata only) so each unit can prove which
+conversation it is; `--refresh` will also reconstruct that from the body when the
+field is still empty, and still refuses a different conversation under the same
+name.
 
 ```bash
 uv run email-pipeline threads              # add --json for the machine-readable form

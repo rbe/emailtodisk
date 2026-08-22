@@ -64,7 +64,8 @@ an unrelated concern.)
 
 ## What shipped
 
-`email-pipeline import-chat --from PATH`, with `--dry-run` and `--overlap`. WhatsApp
+`email-pipeline import-chat --from PATH`, with `--dry-run`, `--overlap`, `--refresh`, and
+`--backfill-fingerprints`. WhatsApp
 (`_chat.txt`) and Telegram (a directory of `messages*.html`) are recognised by **structure rather
 than by being told which is which**; Signal and the rest are a parser each, against the same
 `ChatMessage` record.
@@ -96,6 +97,14 @@ sent.
 
 Telegram is parsed with the standard library's `HTMLParser`, not `lxml` or BeautifulSoup, for the
 reason [bug 18](../bugs/export.md) records about `html_text.py`.
+
+**`--refresh` checks which conversation a unit holds, not just the folder name.** Each chat unit
+carries a `conversation_fingerprint`; a refresh that cannot show the incoming export is the same
+conversation writes nothing. An archive imported before that field existed can still prove sameness:
+`--refresh` reconstructs the opening from stored bodies, and
+`import-chat --backfill-fingerprints` stamps the field in bulk so a later refresh does not have to.
+Neither path overwrites on a maybe. See
+[wave 21](../waves/21-the-archive-could-not-prove-it-was-itself.md).
 
 ## Closed: overlap can duplicate a record
 

@@ -23,10 +23,13 @@ from email_to_disk.chat.importer import (
     CHAT_STATE_FILENAME,
     conversation_fingerprint,
     count_repeats,
+    messages_from_body,
+    opening_messages_from_units,
     owners_by_message_id,
     read_conversation,
     render_segment,
     run_chat_import,
+    run_fingerprint_backfill,
     unit_message_id,
     unit_parents,
 )
@@ -658,8 +661,9 @@ class TestRefresh:
     def test_refresh_fails_closed_when_the_archive_states_no_conversation(
         self, tmp_path, settings, capsys
     ):
-        """An archive written before the field existed cannot show that this is
-        the same conversation, and a maybe is not enough to overwrite on."""
+        """An archive written before the field existed can now prove sameness
+        via reconstruction: same export + missing fingerprints succeeds,
+        stamps fingerprints, and may refresh metadata."""
         export = telegram_export(tmp_path / "tg", reply=False)
         run_chat_import(settings, export)
         for unit in ArchiveStorage(tmp_path / "box").list_unit_dirs():
@@ -671,13 +675,15 @@ class TestRefresh:
         state = json.loads(state_path.read_text())
         state["tg"].pop("conversation_fingerprint")
         state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
-        before = self.bodies(tmp_path)
 
-        report = run_chat_import(settings, telegram_export(tmp_path / "tg"), refresh=True)
+        report = run_chat_import(settings, telegram_export(tmp_path / "tg", reply=False), refresh=True)
 
-        assert self.bodies(tmp_path) == before
-        assert report.refresh_refused == 2 and report.refreshed == 0
-        assert "before conversation fingerprints were recorded" in capsys.readouterr().out
+        assert report.refresh_refused == 0
+        for unit in ArchiveStorage(tmp_path / "box").list_unit_dirs():
+            data = json.loads((unit / UNIT_METADATA_FILENAME).read_text())
+            assert data["conversation_fingerprint"] == conversation_fingerprint(
+                read_conversation(export).messages
+            )
 
     def test_a_colliding_export_without_refresh_still_makes_new_units(self, tmp_path, settings):
         """The guard is about overwriting, not about importing: identity is the
@@ -690,3 +696,366 @@ class TestRefresh:
 
         assert report.imported == 2 and report.refresh_refused == 0
         assert len(ArchiveStorage(tmp_path / "box").list_unit_dirs()) == 4
+
+
+# ---------------------------------------------------------------------------
+# Fingerprint backfill and reconstruction
+# ---------------------------------------------------------------------------
+
+
+class TestFingerprintBackfill:
+    """Tests for the metadata-only fingerprint backfill and the
+    reconstruction-as-proof refresh guard."""
+
+    def test_fingerprint_equal_across_seconds(self):
+        """Two messages differing only in seconds fingerprint equal."""
+        m1 = ChatMessage(sent_at=datetime(2024, 3, 12, 9, 0, 11), sender="Anna", text="hallo")
+        m2 = ChatMessage(sent_at=datetime(2024, 3, 12, 9, 0, 59), sender="Anna", text="hallo")
+        msgs_a = [m1, ChatMessage(sent_at=datetime(2024, 3, 12, 9, 1, 0), sender="Ralf", text="hi")]
+        msgs_b = [m2, ChatMessage(sent_at=datetime(2024, 3, 12, 9, 1, 30), sender="Ralf", text="hi")]
+
+        assert conversation_fingerprint(msgs_a) == conversation_fingerprint(msgs_b)
+
+    def test_messages_from_body_round_trips_fingerprint(self, tmp_path, settings):
+        """Parsing a rendered body back and fingerprinting agrees with the
+        conversation's original fingerprint."""
+        export = telegram_export(tmp_path / "tg")
+        run_chat_import(settings, export)
+        conversation = read_conversation(export)
+        expected_fp = conversation_fingerprint(conversation.messages)
+
+        storage = ArchiveStorage(tmp_path / "box")
+        units = sorted(storage.list_unit_dirs())
+        all_messages: list[ChatMessage] = []
+        for unit in units:
+            body = (unit / BODY_FILENAME).read_text(encoding="utf-8")
+            all_messages.extend(messages_from_body(body))
+
+        assert conversation_fingerprint(all_messages) == expected_fp
+
+    def test_context_block_messages_not_in_messages_from_body(self):
+        """Messages inside the context block are not returned."""
+        body = (
+            "# Conversation\n"
+            "# Segment 2 of 3: 2024-03-14 11:00 to 2024-03-14 12:00\n"
+            "\n"
+            f"{CONTEXT_BEGIN}\n"
+            "[2024-03-12 09:00] Anna: earlier message\n"
+            f"{CONTEXT_END}\n"
+            "[2024-03-14 11:00] Ralf: actual message\n"
+        )
+
+        messages = messages_from_body(body)
+
+        assert len(messages) == 1
+        assert messages[0].sender == "Ralf"
+        assert messages[0].text == "actual message"
+
+    def test_reply_markers_stripped_system_mapped(self):
+        """Reply markers are removed; (system) maps to empty sender."""
+        body = (
+            "# Test\n"
+            "# Segment 1 of 1: 2024-03-12 09:00 to 2024-03-12 09:05\n"
+            "\n"
+            "[2024-03-12 09:00] Anna (reply to 2024-03-12 08:50 Ralf): danke\n"
+            "[2024-03-12 09:01] (system): joined\n"
+            "[2024-03-12 09:02] Ralf (reply to a message not in this export): ok\n"
+        )
+
+        messages = messages_from_body(body)
+
+        assert len(messages) == 3
+        assert messages[0].sender == "Anna"
+        assert messages[0].text == "danke"
+        assert messages[1].sender == ""
+        assert messages[1].text == "joined"
+        assert messages[2].sender == "Ralf"
+        assert messages[2].text == "ok"
+
+    def test_multiline_text_recovered(self):
+        """Continuation lines (WhatsApp multi-line) are joined with newlines."""
+        body = (
+            "# Chat\n"
+            "# Segment 1 of 1: 2024-03-12 09:00 to 2024-03-12 09:01\n"
+            "\n"
+            "[2024-03-12 09:00] Anna: first line\n"
+            "second line\n"
+            "\n"
+            "fourth line after blank\n"
+            "[2024-03-12 09:01] Ralf: single\n"
+        )
+
+        messages = messages_from_body(body)
+
+        assert len(messages) == 2
+        assert messages[0].text == "first line\nsecond line\n\nfourth line after blank"
+        assert messages[1].text == "single"
+
+    def test_backfill_stamps_missing_fingerprints(self, tmp_path, settings):
+        """Backfill writes fingerprint into units that lack it."""
+        export = telegram_export(tmp_path / "tg")
+        run_chat_import(settings, export)
+        storage = ArchiveStorage(tmp_path / "box")
+        for unit in storage.list_unit_dirs():
+            path = unit / UNIT_METADATA_FILENAME
+            data = json.loads(path.read_text())
+            data.pop("conversation_fingerprint")
+            path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+        report = run_fingerprint_backfill(settings)
+
+        expected = conversation_fingerprint(read_conversation(export).messages)
+        assert report.stamped == 2
+        for unit in storage.list_unit_dirs():
+            data = json.loads((unit / UNIT_METADATA_FILENAME).read_text())
+            assert data["conversation_fingerprint"] == expected
+
+    def test_backfill_leaves_body_and_analysis_identical(self, tmp_path, settings):
+        """Backfill does not touch message_body.txt or analysis.json."""
+        export = telegram_export(tmp_path / "tg")
+        run_chat_import(settings, export)
+        storage = ArchiveStorage(tmp_path / "box")
+        unit = sorted(storage.list_unit_dirs())[0]
+        (unit / "analysis.json").write_text('{"kept": true}', encoding="utf-8")
+        body_before = (unit / BODY_FILENAME).read_bytes()
+        path = unit / UNIT_METADATA_FILENAME
+        data = json.loads(path.read_text())
+        data.pop("conversation_fingerprint")
+        path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+        run_fingerprint_backfill(settings)
+
+        assert (unit / BODY_FILENAME).read_bytes() == body_before
+        assert json.loads((unit / "analysis.json").read_text()) == {"kept": True}
+
+    def test_backfill_idempotent(self, tmp_path, settings):
+        """Second backfill run stamps 0."""
+        export = telegram_export(tmp_path / "tg")
+        run_chat_import(settings, export)
+        storage = ArchiveStorage(tmp_path / "box")
+        for unit in storage.list_unit_dirs():
+            path = unit / UNIT_METADATA_FILENAME
+            data = json.loads(path.read_text())
+            data.pop("conversation_fingerprint")
+            path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+        run_fingerprint_backfill(settings)
+        report = run_fingerprint_backfill(settings)
+
+        assert report.stamped == 0
+        assert report.already_had == 2
+
+    def test_backfill_dry_run_writes_nothing(self, tmp_path, settings):
+        """Dry run prints counts but touches no files."""
+        export = telegram_export(tmp_path / "tg")
+        run_chat_import(settings, export)
+        storage = ArchiveStorage(tmp_path / "box")
+        for unit in storage.list_unit_dirs():
+            path = unit / UNIT_METADATA_FILENAME
+            data = json.loads(path.read_text())
+            data.pop("conversation_fingerprint")
+            path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+        report = run_fingerprint_backfill(settings, dry_run=True)
+
+        assert report.stamped == 2
+        for unit in storage.list_unit_dirs():
+            data = json.loads((unit / UNIT_METADATA_FILENAME).read_text())
+            assert "conversation_fingerprint" not in data
+
+    def test_backfill_refuses_collision(self, tmp_path, settings):
+        """Two units claiming the same segment index → collision → refused."""
+        export = telegram_export(tmp_path / "tg")
+        run_chat_import(settings, export)
+        storage = ArchiveStorage(tmp_path / "box")
+        units = sorted(storage.list_unit_dirs())
+        # Make both units claim segment 1
+        for unit in units:
+            path = unit / UNIT_METADATA_FILENAME
+            data = json.loads(path.read_text())
+            data["segment"] = 1
+            data.pop("conversation_fingerprint")
+            path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+        report = run_fingerprint_backfill(settings)
+
+        assert report.refused_collision > 0
+        assert report.stamped == 0
+
+    def test_backfill_refuses_disagreement(self, tmp_path, settings):
+        """A stored non-empty fingerprint that disagrees with reconstruction."""
+        export = telegram_export(tmp_path / "tg")
+        run_chat_import(settings, export)
+        storage = ArchiveStorage(tmp_path / "box")
+        units = sorted(storage.list_unit_dirs())
+        # Set one unit's fingerprint to something wrong, leave the other empty
+        path = units[0] / UNIT_METADATA_FILENAME
+        data = json.loads(path.read_text())
+        data["conversation_fingerprint"] = "sha256:bogus_not_real"
+        path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        path2 = units[1] / UNIT_METADATA_FILENAME
+        data2 = json.loads(path2.read_text())
+        data2.pop("conversation_fingerprint")
+        path2.write_text(json.dumps(data2, indent=2), encoding="utf-8")
+
+        report = run_fingerprint_backfill(settings)
+
+        assert report.refused_disagreement == 2
+        assert report.stamped == 0
+
+    def test_backfill_does_not_create_chat_state_entry(self, tmp_path, settings):
+        """Backfill never creates a new chat_state.json entry; only fills an
+        existing one that is missing the fingerprint."""
+        export = telegram_export(tmp_path / "tg")
+        run_chat_import(settings, export)
+        storage = ArchiveStorage(tmp_path / "box")
+        state_path = tmp_path / "box" / CHAT_STATE_FILENAME
+        # Remove the state entry entirely
+        state_path.write_text("{}", encoding="utf-8")
+        for unit in storage.list_unit_dirs():
+            path = unit / UNIT_METADATA_FILENAME
+            data = json.loads(path.read_text())
+            data.pop("conversation_fingerprint")
+            path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+        run_fingerprint_backfill(settings)
+
+        state = json.loads(state_path.read_text())
+        assert "tg" not in state
+
+    def test_backfill_fills_existing_state_entry_fingerprint(self, tmp_path, settings):
+        """When a state entry exists without fingerprint, backfill fills it."""
+        export = telegram_export(tmp_path / "tg")
+        run_chat_import(settings, export)
+        storage = ArchiveStorage(tmp_path / "box")
+        state_path = tmp_path / "box" / CHAT_STATE_FILENAME
+        state = json.loads(state_path.read_text())
+        state["tg"].pop("conversation_fingerprint")
+        state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        for unit in storage.list_unit_dirs():
+            path = unit / UNIT_METADATA_FILENAME
+            data = json.loads(path.read_text())
+            data.pop("conversation_fingerprint")
+            path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+        run_fingerprint_backfill(settings)
+
+        state = json.loads(state_path.read_text())
+        assert state["tg"]["conversation_fingerprint"] != ""
+
+    def test_refresh_of_pre_fingerprint_archive_different_conversation_refuses(
+        self, tmp_path, settings, capsys
+    ):
+        """A different conversation under the same folder name still refuses."""
+        export = telegram_export(tmp_path / "tg")
+        run_chat_import(settings, export)
+        for unit in ArchiveStorage(tmp_path / "box").list_unit_dirs():
+            path = unit / UNIT_METADATA_FILENAME
+            data = json.loads(path.read_text())
+            data.pop("conversation_fingerprint")
+            path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        state_path = tmp_path / "box" / CHAT_STATE_FILENAME
+        state = json.loads(state_path.read_text())
+        state["tg"].pop("conversation_fingerprint")
+        state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        before_bodies = {
+            unit.name: (unit / BODY_FILENAME).read_text()
+            for unit in ArchiveStorage(tmp_path / "box").list_unit_dirs()
+        }
+
+        other_telegram_export(tmp_path / "tg")
+        report = run_chat_import(settings, tmp_path / "tg", refresh=True)
+
+        assert report.refresh_refused == 2 and report.refreshed == 0
+        after_bodies = {
+            unit.name: (unit / BODY_FILENAME).read_text()
+            for unit in ArchiveStorage(tmp_path / "box").list_unit_dirs()
+        }
+        assert before_bodies == after_bodies
+
+    def test_refresh_of_pre_fingerprint_archive_same_export_proceeds(
+        self, tmp_path, settings
+    ):
+        """Same export + missing fingerprints: reconstruction matches → refresh proceeds."""
+        export = telegram_export(tmp_path / "tg", reply=False)
+        run_chat_import(settings, export)
+        for unit in ArchiveStorage(tmp_path / "box").list_unit_dirs():
+            path = unit / UNIT_METADATA_FILENAME
+            data = json.loads(path.read_text())
+            data.pop("conversation_fingerprint")
+            path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        state_path = tmp_path / "box" / CHAT_STATE_FILENAME
+        state = json.loads(state_path.read_text())
+        state["tg"].pop("conversation_fingerprint")
+        state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+        report = run_chat_import(
+            settings, telegram_export(tmp_path / "tg", reply=True), refresh=True
+        )
+
+        assert report.refresh_refused == 0
+        # The body with reply markers is now different, so refreshed > 0
+        assert report.refreshed >= 1
+
+    def test_unreadable_body_no_fingerprint_refresh_refuses(self, tmp_path, settings, capsys):
+        """Unreadable/empty body + no fingerprint: --refresh still refuses."""
+        export = telegram_export(tmp_path / "tg")
+        run_chat_import(settings, export)
+        storage = ArchiveStorage(tmp_path / "box")
+        units = sorted(storage.list_unit_dirs())
+        for unit in units:
+            path = unit / UNIT_METADATA_FILENAME
+            data = json.loads(path.read_text())
+            data.pop("conversation_fingerprint")
+            path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        state_path = tmp_path / "box" / CHAT_STATE_FILENAME
+        state = json.loads(state_path.read_text())
+        state["tg"].pop("conversation_fingerprint")
+        state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        # Make the first segment's body empty/unreadable
+        (units[0] / BODY_FILENAME).write_text("", encoding="utf-8")
+
+        report = run_chat_import(settings, telegram_export(tmp_path / "tg"), refresh=True)
+
+        assert report.refresh_refused == 2
+
+    def test_a_hash_heading_in_the_text_is_not_dropped_as_a_header(self):
+        """A continuation line starting with '#' is message text. Skipping it
+        would stamp a fingerprint that a later export would not match."""
+        body = (
+            "# Chat\n"
+            "# Segment 1 of 1: 2024-03-12 09:00 to 2024-03-12 09:00\n"
+            "\n"
+            "[2024-03-12 09:00] Anna: see below\n"
+            "# heading in the paste\n"
+        )
+
+        [message] = messages_from_body(body)
+
+        assert message.text == "see below\n# heading in the paste"
+
+    def test_a_gap_in_segment_numbers_is_unreadable_not_a_partial_opening(
+        self, tmp_path, settings
+    ):
+        """Segments 1 and 3 with 2 missing: concatenating them would invent an
+        opening the export never had, and --refresh would then disagree."""
+        export = telegram_export(tmp_path / "tg")
+        run_chat_import(settings, export)
+        storage = ArchiveStorage(tmp_path / "box")
+        for unit in storage.list_unit_dirs():
+            path = unit / UNIT_METADATA_FILENAME
+            data = json.loads(path.read_text())
+            if data["segment"] == 2:
+                data["segment"] = 3
+            data.pop("conversation_fingerprint")
+            path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+        dirs = {}
+        for unit in storage.list_unit_dirs():
+            data = json.loads((unit / UNIT_METADATA_FILENAME).read_text())
+            dirs[data["segment"]] = unit
+
+        assert opening_messages_from_units(dirs) is None
+        report = run_fingerprint_backfill(settings)
+        assert report.refused_unreadable == 2
+        assert report.stamped == 0

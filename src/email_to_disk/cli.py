@@ -73,7 +73,18 @@ def run_import_chat(settings: PipelineSettings, args: argparse.Namespace | None 
     contract: it reads a place the pipeline does not own and writes only inside
     one it does.
     """
-    from email_to_disk.chat.importer import DEFAULT_OVERLAP, run_chat_import
+    from email_to_disk.chat.importer import DEFAULT_OVERLAP, run_chat_import, run_fingerprint_backfill
+
+    backfill = bool(getattr(args, "backfill_fingerprints", False)) if args is not None else False
+    if backfill:
+        if getattr(args, "refresh", False):
+            print("--backfill-fingerprints and --refresh cannot be combined.")
+            return
+        if getattr(args, "source", None):
+            print("--backfill-fingerprints reads the archive, not an export; omit --from.")
+            return
+        run_fingerprint_backfill(settings, dry_run=bool(getattr(args, "dry_run", False)))
+        return
 
     source = getattr(args, "source", None) if args is not None else None
     if not source:
@@ -890,6 +901,16 @@ def build_parser() -> argparse.ArgumentParser:
             "up reply edges in an archive imported before they were captured; "
             "analyses are kept, and 'summarize --redo-changed-sources' re-runs "
             "the ones whose body actually moved"
+        ),
+    )
+    sub["import-chat"].add_argument(
+        "--backfill-fingerprints",
+        action="store_true",
+        default=False,
+        help=(
+            "Stamp conversation_fingerprint from stored chat bodies so a later "
+            "--refresh can prove sameness. Writes metadata only. No export, no "
+            "body rewrite, no model"
         ),
     )
 

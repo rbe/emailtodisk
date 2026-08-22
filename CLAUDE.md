@@ -52,6 +52,7 @@ uv run email-pipeline export                      # IMAP, one or more accounts a
 uv run email-pipeline import --from DIR           # a directory: a subdirectory is one unit
 uv run email-pipeline import-chat --from PATH     # WhatsApp _chat.txt or a Telegram export
 uv run email-pipeline import-chat --from PATH --refresh   # rewrite bursts already imported, in place
+uv run email-pipeline import-chat --backfill-fingerprints # metadata-only; run before --refresh on a pre-fingerprint archive
 ```
 
 ```bash
