@@ -254,10 +254,15 @@ def run_stats(settings: PipelineSettings, args: argparse.Namespace | None = None
 
 
 def run_all(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
-    """export -> convert -> summarize. Translation is opt-in (it doubles LLM cost); run the 'translate' command explicitly."""
+    """export -> convert -> summarize. Translation is opt-in (it doubles LLM cost); run the 'translate' command explicitly.
+
+    Forwards ``args`` into convert and summarize so a flag those stages honour
+    (``--only``, ``--force`` already via settings) is not silently dropped here.
+    C3 was ``all --only pdf`` parsing and doing nothing.
+    """
     export_emails(settings)
-    run_extraction(settings)
-    process_mailbox_timeline(settings)
+    run_convert(settings, args)
+    run_summarize(settings, args)
 
 
 def run_control(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
