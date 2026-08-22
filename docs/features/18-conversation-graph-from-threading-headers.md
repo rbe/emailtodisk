@@ -115,10 +115,11 @@ is byte-identical to a captured one. Two spellings of the same id would not
 compare equal, and comparing equal is this data's only job.
 
 **Where the proposal was thin.** It said "a `threads` table in the derived
-store". There is no derived store yet ([feature 14](14-scale-sqlite-state-and-sharding.md)
-is unbuilt), so the graph is computed on demand from a local scan. At the
-owner's corpus size that is fast and has the advantage of never going stale;
-persisting it becomes worthwhile when feature 14 exists, not before.
+store". 14a (the read index) later stored reply edges; `threads` itself still
+computes on demand from a local scan so it cannot go stale. 14b (state store /
+`reorganize`) is still unbuilt. At the
+owner's corpus size the on-demand walk is fast; persisting a second copy of the
+graph is worthwhile when something other than `query` needs it, not before.
 
 **Measured on the fixture mailbox** (24 messages): 21 conversations, one of
 them a 4-message chain reconstructed across two month folders with the subject
@@ -127,10 +128,10 @@ truncated to the root on two of the four. Reply latencies 25.2h / 70.2h / 80.2h,
 matching the fixture dates exactly. Subject-based grouping would have produced
 either four threads or one wrong one.
 
-**What is still not built.** Request-and-response *pairing* — the page lists it,
-and the edges now make it mechanical, but nothing pairs a question with its
-answer yet; that is [feature 17](17-query-and-navigation-ui.md)'s relation tier
-sitting on top of this.
+**What is still not built.** Request-and-response *pairing* was listed here and
+later shipped as [feature 17](17-query-and-navigation-ui.md)'s relation tiers
+sitting on top of these edges. Contradiction, "says attached, nothing attached",
+and a UI were never this page's job.
 
 **The join to `analysis.json` landed immediately afterwards** (`b197c17`), so
 "this deadline was never acknowledged" is now a query rather than two halves

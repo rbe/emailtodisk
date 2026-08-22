@@ -209,3 +209,6 @@ landed, and wants to bring that archive up without losing what was already compu
 
 8. **`people.json` is irreplaceable** — keep it. It is the one file a full `index` rebuild reads
    back rather than regenerating.
+
+The package-layout pass ([`REFACTORING.md`](REFACTORING.md)) moves Python modules. It does not
+rename or migrate anything in this archive.

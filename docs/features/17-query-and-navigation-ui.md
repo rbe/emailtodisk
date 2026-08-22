@@ -2,6 +2,10 @@
 
 One design idea proposed by the project owner, part of the set indexed in [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each other and what they have in common.
 
+**Status: PARTLY DELIVERED.** Store, person model, `query`, and all three relation tiers shipped.
+The UI did not. Proposal text below is kept as written; later *What shipped* sections record
+what actually landed.
+
 ---
 
 **Contents.** [What was asked for](#what-was-asked-for) ·
@@ -187,7 +191,11 @@ marked uncertain and counted separately). The denominator this section demanded 
 alongside the numerator: `conversations_with_facts` and `messages_without_analysis` are in the
 `--json` payload.
 
-**What still needs the other two tiers**, and therefore still needs this document:
+**What still needs the other two tiers**, and therefore still needs this document
+*(as of the absence command shipping; tiers 2 and 3, the `relations` table, and pairing
+shipped later — see [What shipped](#what-shipped-typed-relations-tiers-1-and-2) and
+[tier 3](#what-shipped-tier-3-and-what-it-is-allowed-to-conclude). Remaining gaps: the UI,
+embeddings, per-person absence, and "says attached, nothing attached")*:
 
 - **Structural heuristics (tier 2) and LLM adjudication (tier 3) are both unbuilt.** *"Which of my
   questions got a reply that did not answer them"* needs tier 3 outright — a reply edge exists, so
@@ -494,16 +502,20 @@ Four, in the order they bite:
    [feature 19](19-absence-queries.md) (`b197c17`) joins it to the stored facts, and
    `analysis/conversations.py` is the "compute once, query cheaply" pass this section asked for —
    minus the *stored* part, since it recomputes on demand for want of a derived store. The three
-   **typed** relations remain unbuilt: `request → response`, `commitment → fulfilment`,
-   `statement → contradiction`. Everything in
+   **typed** relations remain unbuilt at this point in the page: `request → response`,
+   `commitment → fulfilment`, `statement → contradiction`. *(All three tiers later shipped; see
+   [What shipped](#what-shipped-typed-relations-tiers-1-and-2) and
+   [tier 3](#what-shipped-tier-3-and-what-it-is-allowed-to-conclude).)* Everything in
    [Contradiction](#contradiction-and-consistency) is still unanswerable, and so is the half of
    [Absence](#absence-questions-about-what-is-not-there) that needs to know *what* a reply
-   responded to rather than that one arrived. This is still the largest gap.
+   responded to rather than that one arrived. This was still the largest gap.
 
 Gap 1 closed. Gaps 2 and 3 closed on their own, ahead of this feature and for reasons of their own,
 which is the useful pattern: the schema work this page identified is worth doing whether or not the
-UI is ever built. Gap 4 is the feature, and it is now open at its cheap end rather than shut at
-every end.
+UI is ever built. Gap 4 is the feature, and at this point in the page it is open at its cheap end
+rather than shut at every end. *(All three tiers later shipped; see
+[What shipped](#what-shipped-typed-relations-tiers-1-and-2) and
+[tier 3](#what-shipped-tier-3-and-what-it-is-allowed-to-conclude). The remaining gap is the UI.)*
 
 ### Measured on the real archive: 45% of name mentions resolve
 
@@ -606,8 +618,8 @@ filter reports how many records carry no readable date and therefore cannot matc
 
 ## What shipped: typed relations, tiers 1 and 2
 
-**Built** as phase D (`src/email_to_disk/index/relations.py`). Gap 4 - *there is no relation
-concept at all* - is now open at two of its three tiers.
+**Built** as phase D (`src/email_to_disk/index/relations.py`). Gap 4 opened at two of its three
+tiers here; the third follows in the next section.
 
 ```bash
 email-pipeline query --unanswered
@@ -648,8 +660,8 @@ between a number a reader can act on and one they will simply trust.
   what share of name mentions resolve (45%, so the candidate tier cannot follow an answer through
   the rest), and how many obligations were closed by a guess rather than a header fact.
 
-**Tier 3 - asking the model "does B answer A?" - is not built**, and belongs on the pairs the first
-two tiers surfaced and could not resolve.
+**Tier 3 — asking the model "does B answer A?" — follows in the next section.** It belongs on
+the pairs the first two tiers surfaced and could not resolve.
 
 ## What shipped: tier 3, and what it is allowed to conclude
 

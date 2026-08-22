@@ -16,15 +16,18 @@ export  →  convert  →  summarize  →  render        (translate is opt-in)
 
 | stage | what it does | output |
 |---|---|---|
-| `export` | UID-based incremental IMAP download | `YYYY-MM/<date>_<time>_<subject>_<uid>/` with `email.eml`, `message_body.txt`, `message_body.html`, `export_metadata.json`, attachments |
+| `export` | UID-based incremental IMAP download | `YYYY-MM/<date>_<time>_<subject>_<uid>/` with `email.eml`, `message_body.txt`, `message_body.html`, `unit_metadata.json`, attachments |
 | `convert` | registry-driven text extraction | `<attachment>.<ext>.md` sidecars, `conversion_history.json` |
-| `summarize` | typed fact extraction via a local LLM | `analysis.json` per email |
-| `render` | pure, deterministic rendering — **no LLM calls** | `email_summary.md`, `MASTER_TIMELINE.md` |
+| `summarize` | typed fact extraction via a local LLM | `analysis.json` per unit |
+| `render` | pure, deterministic rendering — **no LLM calls** | `email_summary.md`, `timeline/YYYY-MM.md`, `MASTER_TIMELINE.md` |
 | `translate` | translate Markdown to another language | `*_<Language>.md` |
 
-Four more commands read what those stages wrote and **make no model calls at all**: `report`,
-`reverify`, `threads` and `render`. They are effectively free and safe to run repeatedly — only
-`export`, `convert`, `summarize` and `translate` cost network, disk or local inference.
+(`export_metadata.json` is the former name of `unit_metadata.json`. It is still read and never written, so an older archive keeps working.)
+
+More commands read what those stages wrote and **make no model calls at all**: `report`,
+`reverify`, `threads`, `index` and `query`. They are effectively free and safe to run repeatedly —
+only `export`, `convert`, `summarize`, `relate` and `translate` cost network, disk or local
+inference.
 
 ## Quick start
 
@@ -62,8 +65,7 @@ Store the password in the macOS Keychain — never in the config file:
 uv run email-pipeline secrets --set
 ```
 
-Then run the pipeline, or `uv run email-pipeline` with no arguments for an
-interactive menu:
+Then run the pipeline:
 
 ```bash
 uv run email-pipeline all
@@ -106,8 +108,8 @@ The five marked `[expensive]` hit IMAP, the filesystem or a local model, and
 of those only `render` and `index` write anything — `index` into a database of
 its own, never into the mailbox.
 
-Adding a command means one entry in `cli.COMMANDS` — the argparse subparsers and
-the interactive menu are both generated from that single registry.
+Adding a command means one entry in `cli.COMMANDS` — the argparse subparsers are generated from
+that single registry.
 
 ```bash
 # Re-convert only the PDFs after an extractor improvement, instead of re-running
@@ -328,7 +330,7 @@ allows.
 Set `--strategy prose` to fall back to the original free-text summarizer.
 
 **`analysis.json` is a versioned artifact, not a cache.** It carries a
-`schema_version` (currently 4) and a migration table, because re-extracting a large
+`schema_version` (currently 7) and a migration table, because re-extracting a large
 mailbox is hours of local inference. Older files migrate automatically; a schema 1 file's
 verification counts are marked `legacy` because that version discarded failing
 records, so its counts describe only the survivors. Rendering is a pure function over those files, so the

@@ -40,7 +40,7 @@ severity govern order, not the number.
 | **Fixed** | 10 | 20 | 16 | 6 | **52** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
-| **Total** | 10 | 19 | 20 | 6 | **55** |
+| **Total** | 10 | 20 | 21 | 6 | **57** |
 
 One entry is Open: [52](extraction.md) — `conversion_history.json` records absolute paths, so
 moving the archive silently invalidates every record in it. [54](analysis.md) is now fixed: the
@@ -124,7 +124,7 @@ one forced re-analysis of the archive, because every hash written before it mism
 
 Two entries above carried a `**Severity:**` line with no `**Status:**` at all, which is why the
 count check in `db98403`'s message under-reported Open by two. Both now say `Open` explicitly, so
-the six per-file headers and the tables above can be verified mechanically rather than by eye —
+the seven per-file headers and the tables above can be verified mechanically rather than by eye —
 which is what got them wrong twice.
 
 **"Closed" is not "Fixed," and there are two kinds of it.** Both mean the entry is finished
@@ -194,10 +194,15 @@ unwired because the argparse construction was inline in `main()` and unreachable
 `422ad17` and `b197c17` are features ([18](../features/18-conversation-graph-from-threading-headers.md)
 and [19](../features/19-absence-queries.md)), not fixes.
 
-The tables above are recounted mechanically from the `**Severity:**` lines in the six area files
-rather than by hand — the previous version of this paragraph claimed 38 entries against a table
-showing 39, which is what hand-counting buys. Current tally: 46 entries, 4 Open, 1 Partially
-fixed, 38 Fixed, 3 Closed, severity totals 10 Critical / 13 High / 17 Medium / 6 Low.
+The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
+seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
+against a table showing 39, which is what hand-counting buys. Current tally: **57** entries,
+**1** Open ([52](extraction.md)), **1** Partially fixed ([39](analysis.md)), **52** Fixed,
+**3** Closed, severity totals 10 Critical / 20 High / 21 Medium / 6 Low.
+
+The 22 August 2026 audit's data-loss Criticals (EXT-1, A1-chat, A3, ACQ-2, EXT-4, ACQ-1, …) were
+closed in code by [waves 20–21](../waves/README.md) and have not been folded into these files
+yet, so they do not appear in the tally.
 
 ```bash
 grep -h '^\*\*Severity:\*\*' docs/bugs/*.md | sed 's/.*Severity:\*\* \([A-Za-z]*\).*/\1/' | sort | uniq -c
@@ -208,18 +213,18 @@ grep -h '^\*\*Severity:\*\*' docs/bugs/*.md | sed 's/.*Severity:\*\* \([A-Za-z]*
 Two shapes of bug showed up often enough to be worth naming as a class. One is now fully closed;
 the other has a single known survivor.
 
-- **Filename-based provenance guessing. Closed.** `is_generated_markdown` ([bug 19](extraction.md))
+- **Filename-based provenance guessing. Closed for the numbered family.** `is_generated_markdown` ([bug 19](extraction.md))
   no longer misclassifies a genuine sidecar as a translation, and `translator.py`'s complete lack of
   an exclusion filter ([bugs 1 and 2](translator.md)) — the same failure pointing the other way,
   feeding the pipeline's own generated Markdown back into a model as input — is fixed too. The
   translator did not just adopt the heuristic, it stopped needing it for files it writes: every
   translation now carries a front-matter block naming the stage, the source and the language pair,
   and the filename rules are consulted only as a fallback for files written before that block
-  existed. That is the narrow first slice of the
-  [provenance-tracking idea](../features/02-sidecar-provenance-tracking.md), and the rest of that
-  idea is still worth building — extraction still writes sidecars with no record of why they
-  exist, so `is_generated_markdown` is still guessing for every file the translator did not write.
-  What changed is that guessing is no longer the *only* mechanism anywhere.
+  existed. Extraction now records what it writes in a per-folder `.sidecars.json`
+  ([feature 2](../features/02-sidecar-provenance-tracking.md)), and [wave 20](../waves/20-the-repair-paths-were-the-destructive-ones.md)
+  reordered the guess so the acquisition record and the manifest precede any filename rule
+  (EXT-1 / L11 / L12). What remains is the pre-manifest archive and the unproven
+  `report.pdf.md` case in [Suspected](#suspected-but-unproven) — corners, not the mechanism.
 - **Silent, uncounted loss that looks like success. One survivor.** Bugs 17, 18 and 27 on the
   export side ([`export.md`](export.md)), 21 ([`llm.md`](llm.md)) and 28
   ([`analysis.md`](analysis.md)) on the analysis side, and 3, 9 and 11
@@ -251,9 +256,9 @@ the other has a single known survivor.
 Findings the audits flagged but could not reproduce deterministically. Kept separate so they
 aren't mistaken for confirmed defects. Not re-investigated since they were filed; none were
 reproducible to begin with. One of them is worth a second look now that the numbered entries are
-essentially clear — the `report.pdf.md` case below is the last surviving corner of the
-filename-guessing pattern above, and it is exactly what
-[feature 2](../features/02-sidecar-provenance-tracking.md) removes rather than rebalances.
+essentially clear — the `report.pdf.md` case below is the last surviving *unproven* corner of
+the filename-guessing pattern above. Feature 2's manifest and wave 20's records-first guard
+closed the numbered family; this case was never reproduced.
 
 - **Concurrent runs clobber `export_state.json`.** No lock file; `save_export_state` is
   last-writer-wins. Looks self-healing (dropped UIDs re-export on the next run) — no

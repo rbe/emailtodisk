@@ -14,12 +14,17 @@ and its file rather than being removed.
 
 ## Built
 
-Twenty-three ideas have shipped, and three more in part. Each page keeps its original proposal untouched and carries a **What
-shipped** section at the end recording what was actually built, where it diverges from the
-proposal, and how the page's open questions were answered — including the places the proposal was
-wrong. They stay in the lists below at their own numbers, marked, because everything that
-referenced them still does. [19](19-absence-queries.md) and [26–28](26-dedupe-exported-duplicates.md) are the exceptions to
-the shape: they were never proposed separately, so their pages were written after they shipped.
+The numbered ideas below have shipped, in whole or in part. Each page keeps its original proposal
+untouched and carries a **What shipped** section at the end recording what was actually built,
+where it diverges from the proposal, and how the page's open questions were answered — including
+the places the proposal was wrong. They stay in the lists below at their own numbers, marked,
+because everything that referenced them still does. [19](19-absence-queries.md) and
+[26–28](26-dedupe-exported-duplicates.md) are the exceptions to the shape: they were never
+proposed separately, so their pages were written after they shipped.
+
+**Next is not another idea on this list.** The next engineering wave is the package-layout pass
+in [`docs/REFACTORING.md`](../REFACTORING.md). Product leftovers (audit Phase 1 seams, chat
+participants into the person model, PDF comment anchors) wait on that.
 
 | idea | shipped in | in one line |
 |---|---|---|
@@ -36,7 +41,7 @@ the shape: they were never proposed separately, so their pages were written afte
 | [4. Per-document extraction coverage](04-extraction-coverage-reporting.md) | this pass | Half (a): five outcomes rather than one count, because "no body" is four findings and only one is a defect — an HTML body that yields no text has a floor of zero, so it can be stated as a fault. `report` derives the same verdict for mail exported before the field existed, so the archive already on disk is auditable without re-exporting it. Half (b), per-chunk counters, is still open. |
 | [5. Content-addressed message identity](05-content-addressed-message-identity.md) | this pass | Identity recorded and consulted, folder names untouched. Closes bugs 7 and 26 at the root — a re-export finds the folder it already has instead of forking the mailbox. Two signals, because a `Message-ID` alone is forgeable; the fallback digest nearly shipped over the body alone, which merged every message sharing one. |
 | [14a. The derived read index](14-scale-sqlite-state-and-sharding.md) | this pass | `index`: a SQLite view *of* the archive, built by reading it. Splits 14 in two — everything [17](17-query-and-navigation-ui.md) needs is the read index, everything that risks a live archive is the write-path migration, so a wrong schema costs a rebuild in seconds rather than a migration. Read-only is enforced rather than intended: the ordinary read path upgrades an older `analysis.json` in place, and a test asserts the mailbox is byte-identical after an index run. Phase B adds [17](17-query-and-navigation-ui.md)'s person model — `people`, `aliases`, `mentions`, with `people.json` as the hand-written merge path — designed as a list of refusals: no fuzzy matching, a shared name is `ambiguous` rather than a guess, and what cannot be resolved stays a counted row. |
-| [17. Query and navigation](17-query-and-navigation-ui.md) | this pass | `query`: all four example queries, from the index, **with no socket**. The page argued for a UI and then proved the search is the small part — three of four queries are structured joins — so taking its own finding seriously produced a command, and the project still has no network-facing surface. Every person query prints how much of the corpus it cannot reach; unverified records are shown and marked rather than hidden, the opposite of [19](19-absence-queries.md) and for the stated reason. Phase D adds the `relations` table — gap 4, open at two of its three tiers — and `query --unanswered`: 911 obligations on the owner's archive, 166 answered by a header fact and 574 only by a guess, printed as separate numbers because totalling them would hide which is which. |
+| [17. Query and navigation](17-query-and-navigation-ui.md) | this pass | `query`: all four example queries, from the index, **with no socket**. The page argued for a UI and then proved the search is the small part — three of four queries are structured joins — so taking its own finding seriously produced a command, and the project still has no network-facing surface. Every person query prints how much of the corpus it cannot reach; unverified records are shown and marked rather than hidden, the opposite of [19](19-absence-queries.md) and for the stated reason. All three relation tiers shipped: reply-edge pairing, structural candidates, and `relate` (model adjudication). Early measurement: 911 obligations, 166 by a header fact, 574 only by a guess; a later index over the same archive reported 1,673 / 168 / 386 — dated counts, not a contradiction. The remaining gap on this page is the UI, not a missing tier. |
 | [30. Time of day on a record](30-time-of-day-on-records.md) | this pass | `DatePrecision.MINUTE`, so a chat burst's minute-stamped facts stop collapsing to a date. Most of the parsing already existed; what was missing was a precision able to describe it, and an instrument repair — `report` re-derived date rules with `date.fromisoformat`, which rejects `2024-07-15T14:30` outright. The wording turned out to be the whole feature: phrased permissively the model ignored it, phrased imperatively it made **every fixture pass for the first time** and took `other` from 6.2% to 4.8%. |
 | [32. OpenDocument extraction](32-opendocument-extraction.md) | this pass | `.odt`/`.ods`/`.odp` and the flat variants, `zipfile` + `ElementTree`, nothing installed. An unregistered format failed *invisibly* — not converted, not reported, not even a failure — which is the argument against waiting for MarkItDown to grow it. |
 | [15. A `report` command](15-report-command.md) | `75ef5fb`, `0ba9373` | Terminal-only plus `--json`; distribution rather than one number, aggregate-only by test, and which facts rest on OCR text. |
@@ -50,12 +55,13 @@ the shape: they were never proposed separately, so their pages were written afte
 | [27. `budget`](27-budget-do-the-numbers-agree.md) | `c84ebfc`, `228182f` | Five numbers govern whether a run completes and all five were chosen in isolation: the schema permitted ~4330-token responses against a 4096 cap, so truncation was a *design outcome*. Measures rather than assumes, and flags a reading taken while another run held the server. |
 | [25. Provider capabilities and inference provenance](25-provider-capabilities-and-inference-provenance.md) | `c9c0825`, schema 6 | Ollama and oMLX do not work the same, and the declarations say so. Schema 6 records *where* each analysis was computed — the gate's own verdict, stamped by the gate, with the host beside it — so the local-only guarantee is auditable rather than merely enforced. Unknown is a third state, never False. |
 | [28. `control`](28-pausing-a-long-run.md) | `128a3a8` | Pause and resume from another terminal. A file, not the daemon that was asked for — this needs one bit of state, and a daemon carries a lifecycle for the same bit. Says the thing most likely to disappoint: pausing frees the GPU, not its memory. |
+| [31. Linked citations](31-linked-citations-in-the-timeline.md) | this pass | Timeline citations resolve to archive-relative paths at `render` time. No schema change; two units sharing a folder name get no link rather than a guessed one. |
+| [33. Chat reply edges](33-chat-replies-and-repeated-messages.md) | this pass | Telegram `reply_to` enters the same graph as mail `In-Reply-To`. WhatsApp quotes are not reconstructed. `--refresh` rewrites bursts in place; `--backfill-fingerprints` stamps identity on a pre-fingerprint archive. |
 
 Four are **partly delivered**. [Feature 17](17-query-and-navigation-ui.md) has its store, its
-person model and its query surface, and deliberately not its UI — nor the typed relations, which
-remain the largest gap on its page.
- [Feature 14](14-scale-sqlite-state-and-sharding.md) is the
-newest: its read index shipped and its write-path half — state store, sharding, `reorganize` —
+person model, its query surface, and all three relation tiers — and deliberately not its UI.
+ [Feature 14](14-scale-sqlite-state-and-sharding.md) is split: its read index (14a) and timeline
+shards shipped; its write-path half (14b: state store, day-sharded folders, `reorganize`)
 deliberately did not, because only the first is a prerequisite for anything and only the second
 migrates an archive holding real correspondence. [Feature 7](07-externalise-prompts-and-templates.md) got its
 prompt half from [21](21-prompts-as-files.md) — files, `string.Template`, a prompt hash, an
@@ -115,8 +121,12 @@ repairs was measured and refuted.
 
 ## Proposed capabilities
 
-Thirteen proposals from the project owner — 7, 8, 10–14, 16, 17 and 22–25 — plus two documents
-they forced out. Four of them ([10](10-multiple-accounts-and-folders.md),
+The owner's proposals — originally 7, 8, 10–14, 16, 17 and 22–25, then 29–35 — plus the
+documents they forced out. Most are marked **[BUILT]** or **[PARTLY DELIVERED]** in the list;
+the remaining unbuilt pages are [22](22-off-channel-resolution.md),
+[24](24-explain-artifacts-per-message.md), [29](29-naming-what-this-became.md) (CLI/artifact
+names; waits on 14b), [34](34-pdf-comment-anchoring.md) and
+[35](35-remote-models-on-explicit-request.md). Four of them ([10](10-multiple-accounts-and-folders.md),
 [11](11-directory-as-input-source.md), [12](12-text-and-markdown-as-input.md),
 [13](13-chat-exports-as-a-source.md)) turned out to be one feature wearing four hats, so the
 shared abstraction they all need is written up separately as [9](09-source-abstraction.md) and
@@ -192,8 +202,9 @@ page because it made decisions of its own.
     first half is built:** `index` is the derived read index 17 runs on, and it answers the
     separate-the-sources question with two columns rather than by moving anything — every
     acquisition stage already recorded which account or which import root a unit came from.
-    Timeline shards are decided (month, keyed on the *event* date, undated events keep their
-    own file) and not yet built.
+    Timeline shards shipped as well (month, keyed on the *event* date, undated events keep their
+    own file); 14b is the remaining write-path half (`ExportState` → SQLite, day-sharded folders,
+    `reorganize`).
 15. **[BUILT]** [A `report` command over the stored analyses](15-report-command.md) — no LLM calls;
     reports the *distribution* of the verification drop rate rather than one number, and separates
     run errors from quality failures. **Decided:** a separate command, not a flag on `render` —
@@ -228,10 +239,9 @@ page because it made decisions of its own.
     `Event` an `amount: float | None` and a `currency`, so a quantitative question no longer dies
     at the first `SUM`; OCR trust — **closed**, [feature 2](02-sidecar-provenance-tracking.md)'s
     manifest records `used_ocr` at extraction time and `report` reads it, with the marker scan kept
-    as the fallback for sidecars written before it; and the relation concept, now
-    **open at its cheap end** — [19](19-absence-queries.md) built the one edge type that needs no
-    inference and joined it to the facts, leaving the three *typed*, inferred relations as still
-    the largest gap on the page.
+    as the fallback for sidecars written before it; and the relation concept — **all three tiers
+    shipped** (`query --unanswered`, structural candidates, `relate`). What remains on the page is
+    the UI, "says attached, nothing attached", embeddings, and per-person absence.
 18. [A conversation graph from threading headers](18-conversation-graph-from-threading-headers.md) —
     **Built** (`422ad17`), see the Built table above and the page's *What shipped* section. Buys real
     conversation reconstruction, request/response pairing, reply latency, "who went quiet", and
@@ -258,12 +268,13 @@ page because it made decisions of its own.
     and the design problem is keeping it from laundering itself into the verified set. It is also
     the missing half of [19](19-absence-queries.md) — an obligation resolved off-channel is
     reported as unanswered today, and nothing can tell the tool otherwise.
-23. [Test data covering every fact we claim to extract](23-fixtures-covering-every-fact.md) —
+23. **[BUILT]** [Test data covering every fact we claim to extract](23-fixtures-covering-every-fact.md) —
     measured: two of eight `EventKind` values and two of four `DatePrecision` values are never
     produced by any fixture, `other` among them. [Bug 39](../bugs/analysis.md) is entirely about
     `other`, so the signal the prompt work most needs is the one no local test can see. Forwarded
     messages have no fixture at all. Buildable now, and a prerequisite for measuring a prompt
-    change anywhere but the owner's real archive.
+    change anywhere but the owner's real archive. **Shipped** as seven fixture groups; see the
+    Built table.
 24. [Explain traces beside the message, and machine-readable](24-explain-artifacts-per-message.md)
     — `EXPLAIN.json` as the record with the Markdown rendered from it, per message folder, prompt
     text embedded rather than referenced. Turns twelve hand-kept `EXPLAIN_N.md` files into a
@@ -271,14 +282,15 @@ page because it made decisions of its own.
     forced the root placement no longer applies: `EXPLAIN_FILENAME` is already registered in
     `ANALYSIS_OUTPUT_NAMES`.
 
-25. [Provider capabilities, and recording where each fact was computed](25-provider-capabilities-and-inference-provenance.md)
+25. **[BUILT]** [Provider capabilities, and recording where each fact was computed](25-provider-capabilities-and-inference-provenance.md)
     — Ollama and oMLX do **not** work the same, and `llm.enable_thinking` means "much better",
     "actively harmful" and "no effect" depending on which one is configured. The declarations in
     `c9c0825` stop that being silent; this page is the rest. Its larger half is not an API
     question: `analysis.json` records `model` and `prompt_hash` but not **where the inference
     happened**, so if a hosted provider is ever enabled — even once, even by accident — nothing on
     disk can answer "which of my correspondence left this machine". That question is asked once,
-    afterwards, and only a field written at the time can answer it.
+    afterwards, and only a field written at the time can answer it. **Shipped** as provider
+    declarations plus schema 6.
 
 29. [Naming what this became](29-naming-what-this-became.md) — the pipeline stopped being about
     email and its vocabulary did not: a WhatsApp conversation is summarised into
@@ -347,6 +359,14 @@ page because it made decisions of its own.
 ## Suggested sequencing
 
 A recommendation, with the reasoning, not a decided plan.
+
+**Current queue:** the package-layout pass ([`docs/REFACTORING.md`](../REFACTORING.md)), then
+the 22 August audit's Phase 1 seams (one end-to-end test per source kind, synthetic chat and
+directory generators), then product leftovers (chat participants into the person model, durable
+`relations.json` keys, PDF comment anchors). The numbered list below is the order these ideas
+were recommended *while they were still unbuilt*. Most of it has shipped; do not read it as
+what to do next.
+
 **Changed this pass:** the item that was recommended first has been built.
 [18](18-conversation-graph-from-threading-headers.md) went to the front last pass because it was
 small, deterministic, the substrate every relation query in
@@ -357,39 +377,32 @@ of the database and the UI it was drawn for. Nothing below had to move for eithe
 
 1. ~~**Threading headers** ([18](18-conversation-graph-from-threading-headers.md)).~~ **Built**, and
    with it [19](19-absence-queries.md). Reply latency, "who went quiet", and unanswered obligations
-   are answerable now, with no UI and no store. What the pair does *not* deliver is the typed,
-   inferred relation tier — 17's gap 4 — which is unchanged in size.
-2. **Prompts, templates, and the language rule** ([7](07-externalise-prompts-and-templates.md),
-   [8](08-output-language-evidence-vs-presentation.md)). Self-contained, immediately useful,
-   low risk, and touches nothing the rest of this list depends on.
-3. **The `Source` abstraction** ([9](09-source-abstraction.md)). The unlock for everything
-   below it, and the only large item here.
-4. **Multiple accounts** ([10](10-multiple-accounts-and-folders.md)). Mostly falls out of 9;
-   decide it together with [feature 5](05-content-addressed-message-identity.md), which it asks
-   the same identity question as.
-5. ~~**Scale** ([14](14-scale-sqlite-state-and-sharding.md)).~~ **Split, and half built.** The
-   read index (14a) shipped and unblocks [17](17-query-and-navigation-ui.md); the write-path
-   migration (14b) is deliberately last, because nothing is breaking at a few hundred messages
-   and it is the only part that touches a live archive. The original reasoning — after 9,
-   because 9 changes what state has to record — still applies to 14b.
-6. **Chats** ([13](13-chat-exports-as-a-source.md)). A `Source` implementation plus a
-   segmentation policy, now decided (burst, adaptive-then-frozen threshold) — the remaining work
-   is per-format parsers.
+   are answerable now, with no UI. The typed relation tiers that sat on top of this pair also
+   shipped (feature 17: reply-edge pairing, structural candidates, `relate`).
+2. ~~**Prompts, templates, and the language rule** ([7](07-externalise-prompts-and-templates.md),
+   [8](08-output-language-evidence-vs-presentation.md)).~~ **Mostly built.** Prompts are files;
+   the language rule is one substituted file. Output templates are still Python.
+3. ~~**The `Source` abstraction** ([9](09-source-abstraction.md)).~~ **Built as the unit
+   record**, not as a formal interface. Three acquisition commands write the same tree.
+4. ~~**Multiple accounts** ([10](10-multiple-accounts-and-folders.md)).~~ **Built.**
+5. ~~**Scale** ([14](14-scale-sqlite-state-and-sharding.md)).~~ **Split, and 14a plus timeline
+   shards built.** The write-path migration (14b) is deliberately last, because nothing is
+   breaking at this corpus size and it is the only part that touches a live archive.
+6. ~~**Chats** ([13](13-chat-exports-as-a-source.md)).~~ **Built** (WhatsApp and Telegram;
+   Signal was never claimed). Burst segmentation, frozen threshold, `--refresh`, fingerprint
+   backfill.
 
-[11](11-directory-as-input-source.md) and [12](12-text-and-markdown-as-input.md) fall out of 9
-cheaply and can land whenever; 12's gate on
-[feature 2](02-sidecar-provenance-tracking.md) is now a record rather than a missing one.
-[17](17-query-and-navigation-ui.md) comes last — it needs 14's database and an entity model before
-it — but its schema requirements belong in the 14 conversation now, not after 14 ships. **The
-store and the person model are now built** ([14a](14-scale-sqlite-state-and-sharding.md)), which
-leaves the query surface and the typed relations. Of the two
-cheap prerequisites it named, [18](18-conversation-graph-from-threading-headers.md) is **done**
-(and consumed, by [19](19-absence-queries.md)), and **propagating the extractor's OCR provenance
-into the analysis is answered**: `report` first read it per record from the sidecar's own
-`<!-- Page N (OCR) -->` markers ([feature 15](15-report-command.md)), which settled that the signal
-was worth carrying without settling where it should live;
-[feature 2](02-sidecar-provenance-tracking.md)'s manifest then gave it a place, recorded by the
-extractor that knew.
+[11](11-directory-as-input-source.md) and [12](12-text-and-markdown-as-input.md) fell out of 9
+and shipped. [17](17-query-and-navigation-ui.md) was sequenced last — it needed 14's database
+and an entity model — and then shipped as a command rather than a UI: store, person model,
+query surface, and all three relation tiers. What it still does not have is a UI.
+Of the two cheap prerequisites it named, [18](18-conversation-graph-from-threading-headers.md)
+is **done** (and consumed, by [19](19-absence-queries.md)), and **propagating the extractor's
+OCR provenance into the analysis is answered**: `report` first read it per record from the
+sidecar's own `<!-- Page N (OCR) -->` markers ([feature 15](15-report-command.md)), which
+settled that the signal was worth carrying without settling where it should live;
+[feature 2](02-sidecar-provenance-tracking.md)'s manifest then gave it a place, recorded by
+the extractor that knew.
 
 ## Smaller items considered, not written up in full
 

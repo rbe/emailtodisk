@@ -59,7 +59,7 @@ one that can be written today and answers a question about the mailbox that alre
 **Cost.** Small. A pure function over stored `EmailAnalysis` objects plus a terminal summary;
 `VerificationSummary` already carries `total`, `verified`, `unverified`, `low_confidence`,
 `missing_sources` and `legacy`, and a `drop_rate` property. Adding a command is one entry in
-`cli.COMMANDS`, which generates both the subparser and the interactive menu entry.
+`cli.COMMANDS`, which generates the argparse subparser.
 
 **Decided: `report` is its own command, not a flag on `render`.** The two share "no LLM calls"
 and they read the same files, but that is where the similarity ends: **`render` writes artifacts;

@@ -170,14 +170,13 @@ obligation kind, so `by_kind` cannot vary there. It is a synthetic mailbox, not 
 
 - **Request → response *pairing*.** This answers "did anything come after this message", which is
   the coarse version. "Did the reply actually answer the question" is
-  [feature 17](17-query-and-navigation-ui.md)'s LLM-adjudicated tier and is untouched.
+  [feature 17](17-query-and-navigation-ui.md)'s LLM-adjudicated tier — **since built** as `relate`.
 - **The other absence questions from 17.** "Says attached, nothing attached", "the same thing asked
   again in different words", contradiction and consistency — none of these is here. This is one
   question class out of several.
-- **Nothing is persisted.** Like `threads` itself, the join is computed on demand from a local scan;
-  there is no `relations` table because there is no derived store
-  ([feature 14](14-scale-sqlite-state-and-sharding.md) is unbuilt). Fast at this corpus size, and it
-  cannot go stale.
-- **No person model.** Findings are per message, not per correspondent, so "who went quiet" in the
-  sense 17 means it — per *person*, across threads — still needs the entity resolution that page
-  calls the hard part.
+- **Persistence of this join.** Like `threads` itself, `--absence` is computed on demand from a
+  local scan. 14a later stored reply edges for `query`; 14b (state store / `reorganize`) is still
+  unbuilt. Fast at this corpus size, and it cannot go stale.
+- **No person model on this command.** Findings are per message, not per correspondent, so "who
+  went quiet" in the sense 17 means it — per *person*, across threads — still needs the entity
+  resolution that page calls the hard part. The person model itself shipped on `query`.

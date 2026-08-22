@@ -81,7 +81,9 @@ classic fingerprint check, not a reconstruction.
 **Analysis, bodies, and timelines** are untouched. This is a metadata-only pass,
 and a metadata write does not raise the `--redo-changed-sources` flag.
 
-**Phase 1 seams** remain the next slice after this one:
+**Phase 1 seams** remain after this one, and wait on the package-layout pass
+([`docs/REFACTORING.md`](../REFACTORING.md)) — that is the next engineering
+wave. Product leftovers, once modules have moved:
 
 - L16: one end-to-end test per source kind (export/import/import-chat) running
   the full acquire → render path against a synthetic fixture.
@@ -97,8 +99,9 @@ I1: store kind and quote beside the relation ordinal) follows after Phase 1.
 a schema change.
 
 **Not next:** prompt work, a better tier-2 heuristic, the CLI rename pass (waiting
-on DECISIONS.md rows 3/5), B1 (`budget` omits carried context), C1
-(`interactive_menu` NameError).
+on DECISIONS.md rows 3/5), B1 (`budget` omits carried context). C1
+(`interactive_menu` NameError) is phase 0 of the layout pass, not a product
+slice.
 
 No existing archive is re-exported, re-converted, or re-analysed by this wave.
 Derived artifacts (`MASTER_TIMELINE.md`, `timeline/`, `.index.sqlite3`) are

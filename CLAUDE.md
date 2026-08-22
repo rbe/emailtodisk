@@ -35,13 +35,15 @@ agreements that are not derivable from the code:
 what it deliberately left alone. Read it before proposing structural work.
 `docs/REFACTORING.md` is the steering document for the package-layout pass (packages at
 the top of `email_to_disk/`, `convert/` not `extractors/`, split the gravity wells). Read it
-before moving modules.
+before moving modules. That pass is the next wave.
 `docs/bugs/README.md` and `docs/features/README.md` hold audit findings and ideas under
 discussion, split by area/idea; start at those indexes.
 `docs/DECISIONS.md` is the open decisions register — what has not been settled, and the
 recommendation for each. `docs/artifacts.md` names every file the pipeline reads or writes.
 `docs/backends.md` is the one document written for running the pipeline rather than changing
 it — what constrained decoding is and why `llm.enable_thinking` silently defeats it on oMLX.
+`docs/AUDIT-2026-08-22.md` is a dated snapshot. Phase 0 data-loss Criticals were closed in
+waves 20–21; treat the register's present tense as the audit-day state, not as live defects.
 
 Pipeline: `acquire → convert → summarize → render` (translate is opt-in). Stages take
 a single frozen `PipelineSettings`; commands come from one `cli.COMMANDS` registry.

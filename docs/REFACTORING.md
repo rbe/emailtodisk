@@ -263,7 +263,7 @@ real mailbox. Do not weaken the local-only gate. Verify by running the suite *an
 
 - [Feature 29](features/29-naming-what-this-became.md) — application name, CLI family, artifact
   names. This document is the Python-layout half of the same vocabulary problem.
-- [DECISIONS.md](DECISIONS.md) — open queue; the layout pass is row 36, ready to start.
+- [DECISIONS.md](DECISIONS.md) — open queue; the layout pass is settled there as the next wave.
 - [waves/README.md](waves/README.md) — why the tree looks like this; wave 2b named `extractors/`.
 - [artifacts.md](artifacts.md) — files on disk, not modules. Unchanged by this pass.
 - [AUDIT-2026-08-22.md](AUDIT-2026-08-22.md) — C1 (`interactive_menu`) is phase 0 of this pass.

@@ -127,8 +127,10 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     second account) no longer destroy data, and identity / HTML skip-region
     recovery stop overwriting a message with another. The suite stays hermetic;
     `make test` is the entry. What it leaves: `--refresh` of a pre-fingerprint
-    chat archive fails closed on purpose; the metadata-only backfill that lets a
-    pre-fingerprint archive prove itself before a refresh is wave 21.
+    chat archive refused when the unit had no fingerprint; the metadata-only
+    backfill that lets such an archive prove itself is wave 21. After wave 21,
+    the next engineering wave is the package-layout pass
+    ([`docs/REFACTORING.md`](../REFACTORING.md)).
 
 22. [`21-the-archive-could-not-prove-it-was-itself.md`](21-the-archive-could-not-prove-it-was-itself.md)
     — Wave 21: the fingerprint backfill. An archive imported before fingerprints

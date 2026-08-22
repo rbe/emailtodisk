@@ -14,7 +14,7 @@ without being framed as repairs. Nothing here costs a model call.
 | id | the repair, or the silent loss | what it does now |
 |---|---|---|
 | EXT-1, L11, L12, EXT-2 | `convert --force` | refuses to write a sidecar onto a name acquisition recorded as an input; `is_generated_markdown` consults that record before any filename rule |
-| A1-chat | `import-chat --refresh` | refuses when the incoming export's fingerprint (first eight `(time, sender, text)` triples) disagrees with the units it would overwrite, or when those units have none |
+| A1-chat | `import-chat --refresh` | refuses when the incoming export's fingerprint disagrees with the units it would overwrite. An empty field is reconstructed from the stored bodies ([wave 21](21-the-archive-could-not-prove-it-was-itself.md)); reconstruction failure or a different conversation still refuses |
 | A3, A7, C2 | `control --stop`, then "re-run" | the timeline is topped up from every `analysis.json` on disk before it is rewritten, so a partial run cannot prune months it never reached; honouring a stop consumes the control file |
 | ACQ-2 | re-export / identity | identity and `content_digest` are taken from the same body chooser as `message_body.txt`, so two HTML mailings with a shared plain placeholder no longer share a folder |
 | EXT-4, L13 | HTML-only fallback | a skip region closed by anything other than its own end tag is recovered; escaped markup is not re-parsed as tags |
@@ -28,16 +28,15 @@ take prompt-benchmark records with it. `make test` / `make test-ocr` /
 
 The rest of the audit. Phase 1 (an end-to-end test per source kind, a chat
 fixture generator) and Phase 2 (read the chat `participants` the importer
-already writes, stop keying `relations.json` on a position) are the next
-slices, in that order. I1, B1 and C1 are not data-loss paths and were not
-part of this pass.
+already writes, stop keying `relations.json` on a position) were left for later,
+in that order. I1, B1 and C1 are not data-loss paths and were not part of this
+pass. After [wave 21](21-the-archive-could-not-prove-it-was-itself.md), the next
+engineering wave is the package-layout pass
+([`docs/REFACTORING.md`](../REFACTORING.md)); those product slices wait on it.
 
-`--refresh` of a chat archive imported *before* fingerprints existed fails
-closed. That is the safety. The metadata-only backfill that lets a pre-fingerprint
-archive prove itself before a refresh is
-[wave 21](21-the-archive-could-not-prove-it-was-itself.md): `import-chat
---backfill-fingerprints` reconstructs each fingerprint from the body already on
-disk and writes only `conversation_fingerprint` into `unit_metadata.json`.
+Wave 20's `--refresh` refused a pre-fingerprint archive outright. That was the
+safety. Wave 21 relaxes it: empty fingerprints may be reconstructed from stored
+bodies, and `import-chat --backfill-fingerprints` stamps them in bulk.
 
 No existing archive is migrated, re-exported or re-analysed by this wave.
 Derived artifacts (`MASTER_TIMELINE.md`, `timeline/`, `.index.sqlite3`) remain

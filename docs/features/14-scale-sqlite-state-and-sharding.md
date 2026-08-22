@@ -108,8 +108,9 @@ that share a database and nothing else:**
 
 - **14a, the derived read index.** A SQLite view *of* the archive, built by reading it. Nothing on
   the write path changes, nothing in the mailbox moves, and the whole thing is disposable.
-- **14b, the write-path migration.** `ExportState` into SQLite, day-sharded folders, timeline
-  shards, `reorganize`. This is the half that migrates a live archive of real correspondence.
+- **14b, the write-path migration.** `ExportState` into SQLite, day-sharded folders,
+  `reorganize`. Timeline *shards* shipped separately (below); they are derived and were not a
+  write-path migration. 14b is the half that migrates a live archive of real correspondence.
 
 Everything feature 17 needs is in 14a. Everything that carries risk is in 14b. Doing 14b first
 means drawing the schema against a corpus that then has to be migrated when the schema turns out
