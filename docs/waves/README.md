@@ -146,7 +146,15 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     sit at the top of `email_to_disk/`; the gravity wells (`mail_exporter`,
     `storage`, `schema`, `driver`) split along seams they already had;
     four homonyms renamed locally; compatibility shims retired. No schema bump,
-    no mailbox migration. Product leftovers from the 22 August audit are next.
+    no mailbox migration. Audit Phase 1 seams are [wave 23](23-the-suite-could-not-see-a-seam.md).
+
+24. [`23-the-suite-could-not-see-a-seam.md`](23-the-suite-could-not-see-a-seam.md)
+    — Wave 23: audit Phase 1. One end-to-end test per source kind (export /
+    import / import-chat) with a stub analyzer; synthetic chat and directory
+    generators so the fact corpus and `bench_prompt.py` are not mail-only;
+    people tests that go through the real chat importer; `all --only` actually
+    reaches convert; a test that the bugs-README tally matches the area files.
+    Phase 2 (L1/I7, I1) is next. The 22 August audit snapshot is not rewritten.
 
 ## See also
 
@@ -154,4 +162,6 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
 produced, and [`docs/features/README.md`](../features/README.md) for design ideas raised along
 the way, built and unbuilt. The package-layout pass is [wave 22](22-packages-at-the-top.md);
 [`docs/REFACTORING.md`](../REFACTORING.md) remains the steering document for anyone
-still reading a pre-pass tree.
+still reading a pre-pass tree. Product leftovers from the 22 August audit
+started as [wave 23](23-the-suite-could-not-see-a-seam.md); Phase 2 (L1/I7, I1)
+is next.

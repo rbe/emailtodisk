@@ -81,9 +81,9 @@ classic fingerprint check, not a reconstruction.
 **Analysis, bodies, and timelines** are untouched. This is a metadata-only pass,
 and a metadata write does not raise the `--redo-changed-sources` flag.
 
-**Phase 1 seams** remain after this one, and wait on the package-layout pass
-([`docs/REFACTORING.md`](../REFACTORING.md)) — that is the next engineering
-wave. Product leftovers, once modules have moved:
+**Phase 1 seams** waited on the package-layout pass and landed as
+[wave 23](23-the-suite-could-not-see-a-seam.md). Product leftovers this wave
+named, once modules had moved:
 
 - L16: one end-to-end test per source kind (export/import/import-chat) running
   the full acquire → render path against a synthetic fixture.
@@ -94,7 +94,7 @@ wave. Product leftovers, once modules have moved:
   already writes `participants` to `unit_metadata.json`; the tests should read it.
 
 **Phase 2** (L1/I7: read `unit_metadata.json["participants"]` for chat identity;
-I1: store kind and quote beside the relation ordinal) follows after Phase 1.
+I1: store kind and quote beside the relation ordinal) is next.
 `relations.json` stays unstable until I1: the ordinal key is not durable through
 a schema change.
 

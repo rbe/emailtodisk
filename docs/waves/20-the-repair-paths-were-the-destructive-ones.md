@@ -30,9 +30,9 @@ The rest of the audit. Phase 1 (an end-to-end test per source kind, a chat
 fixture generator) and Phase 2 (read the chat `participants` the importer
 already writes, stop keying `relations.json` on a position) were left for later,
 in that order. I1, B1 and C1 are not data-loss paths and were not part of this
-pass. After [wave 21](21-the-archive-could-not-prove-it-was-itself.md), the next
-engineering wave is the package-layout pass
-([`docs/REFACTORING.md`](../REFACTORING.md)); those product slices wait on it.
+pass. The package-layout pass is [wave 22](22-packages-at-the-top.md); Phase 1
+seams are [wave 23](23-the-suite-could-not-see-a-seam.md). Phase 2 (L1/I7, I1)
+is next.
 
 Wave 20's `--refresh` refused a pre-fingerprint archive outright. That was the
 safety. Wave 21 relaxes it: empty fingerprints may be reconstructed from stored

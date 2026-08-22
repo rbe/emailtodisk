@@ -67,5 +67,5 @@ Hermetic suite after the pass: 1540 passed, 17 skipped.
   modules; its JSON did not change.
 - Wave history and the 22 August audit snapshot.
 
-Product work from that audit (L16/L3/L2, then L1/I7 and I1) waited on this pass
-and is next.
+Product work from that audit (L16/L3/L2) waited on this pass and landed as
+[wave 23](23-the-suite-could-not-see-a-seam.md). Phase 2 (L1/I7, I1) is next.

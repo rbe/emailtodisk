@@ -16,8 +16,9 @@ and the owner's rule: *less mapping, and a directory that is all one kind of chi
 
 **Phase 2 done.** Packages at the top; gravity wells split; homonyms renamed.
 On-disk keys and schema version unchanged. Recorded as
-[wave 22](waves/22-packages-at-the-top.md). Product leftovers (L16/L3/L2, then
-L1/I7 and I1) are next.
+[wave 22](waves/22-packages-at-the-top.md). Product leftovers from the 22 August
+audit: Phase 1 seams landed as [wave 23](waves/23-the-suite-could-not-see-a-seam.md);
+Phase 2 (L1/I7, I1) is next.
 
 | | |
 |---|---|
@@ -272,7 +273,7 @@ real mailbox. Do not weaken the local-only gate. Verify by running the suite *an
 
 - [Feature 29](features/29-naming-what-this-became.md) — application name, CLI family, artifact
   names. This document is the Python-layout half of the same vocabulary problem.
-- [DECISIONS.md](DECISIONS.md) — open queue; next is the audit Phase 1 seams.
+- [DECISIONS.md](DECISIONS.md) — open queue; next is audit Phase 2 (L1/I7, I1).
 - [waves/README.md](waves/README.md) — why the tree looks like this; this pass is [wave 22](waves/22-packages-at-the-top.md). Wave 2b named `extractors/`.
 - [artifacts.md](artifacts.md) — files on disk, not modules. Unchanged by this pass.
 - [AUDIT-2026-08-22.md](AUDIT-2026-08-22.md) — C1 (`interactive_menu`) was phase 0 of this pass

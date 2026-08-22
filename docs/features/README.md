@@ -23,10 +23,11 @@ because everything that referenced them still does. [19](19-absence-queries.md) 
 proposed separately, so their pages were written after they shipped.
 
 **Next is not another idea on this list.** The package-layout pass landed as
-[wave 22](../waves/22-packages-at-the-top.md). Product leftovers from the 22 August
-audit are next: Phase 1 seams (L16/L3/L2), then L1/I7 and I1. PDF comment
-anchors ([feature 34](34-pdf-comment-anchoring.md)) are worth doing and are not
-ahead of those.
+[wave 22](../waves/22-packages-at-the-top.md). Audit Phase 1 seams landed as
+[wave 23](../waves/23-the-suite-could-not-see-a-seam.md). Next is Phase 2:
+L1/I7 (chat participants into the person model) and I1 (durable `relations.json`
+keys). PDF comment anchors ([feature 34](34-pdf-comment-anchoring.md)) are
+worth doing and are not ahead of those.
 
 | idea | shipped in | in one line |
 |---|---|---|
@@ -363,12 +364,12 @@ page because it made decisions of its own.
 
 A recommendation, with the reasoning, not a decided plan.
 
-**Current queue:** the 22 August audit's Phase 1 seams (one end-to-end test per source kind,
-synthetic chat and directory generators), then product leftovers (chat participants into the
-person model, durable `relations.json` keys, PDF comment anchors). The package-layout pass
-landed as [wave 22](../waves/22-packages-at-the-top.md). The numbered list below is the order
-these ideas were recommended *while they were still unbuilt*. Most of it has shipped; do not
-read it as what to do next.
+**Current queue:** Phase 2 of the 22 August audit (chat participants into the
+person model, durable `relations.json` keys), then PDF comment anchors. Phase 1
+seams landed as [wave 23](../waves/23-the-suite-could-not-see-a-seam.md). The
+package-layout pass landed as [wave 22](../waves/22-packages-at-the-top.md). The
+numbered list below is the order these ideas were recommended *while they were
+still unbuilt*. Most of it has shipped; do not read it as what to do next.
 
 **Changed this pass:** the item that was recommended first has been built.
 [18](18-conversation-graph-from-threading-headers.md) went to the front last pass because it was

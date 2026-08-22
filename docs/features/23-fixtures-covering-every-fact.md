@@ -123,5 +123,7 @@ the amount — so dropping the forwarded part fails on the facts rather than on 
 **They found [bug 42](../bugs/analysis.md) on their first run**, which is the outcome the page
 predicted in the abstract and did not expect so immediately.
 
-**Still open from this page:** nothing structural. The corpus does not yet cover attachments with
-extractable facts, only bodies.
+**Still open from this page:** nothing structural. The corpus does not yet cover
+attachments with extractable facts, only bodies. Chat and directory groups now
+exist so a prompt measurement is not a mail-only measurement
+([wave 23](../waves/23-the-suite-could-not-see-a-seam.md)).
