@@ -10,7 +10,7 @@ two ways lifting it could go wrong: dropping the context, or promoting it.
 from __future__ import annotations
 
 from email_to_disk.analysis.analyzers.structured import build_extraction_prompt, chunk_prompts
-from email_to_disk.context_block import CONTEXT_BEGIN, CONTEXT_END, split_context
+from email_to_disk.analysis.context_block import CONTEXT_BEGIN, CONTEXT_END, split_context
 
 
 class Ctx:

@@ -21,21 +21,23 @@ from email_to_disk.analysis.analyzers import (
 )
 from email_to_disk.analysis.analyzers.prose import build_analysis_prompt, get_system_prompt
 from email_to_disk.analysis.analyzers.structured import (
-    ExtractionResult,
+    ChunkRecords,
     count_unspecified_other,
     merge_results,
     parse_extraction,
 )
 from email_to_disk.analysis.pipeline import process_mailbox_timeline
-from email_to_disk.analysis.schema import (
+from email_to_disk.analysis.extraction_schema import (
     ANALYSIS_JSON_SCHEMA,
-    UNSPECIFIED_SUBTYPE,
-    EventKind,
-    analysis_to_dict,
     validate_against_schema,
 )
+from email_to_disk.analysis.schema import (
+    UNSPECIFIED_SUBTYPE,
+    EventKind,
+)
+from email_to_disk.analysis.serde import analysis_to_dict
 from email_to_disk.analysis.verify import verify_analysis
-from email_to_disk.storage import UNIT_METADATA_FILENAME, ArchiveStorage, is_generated_markdown
+from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage, is_generated_markdown
 from tests.fixtures import MailboxSpec, build_mailbox, make_large_document_text
 
 MARKER_RE = re.compile(r"MARKER-\d{4}")
@@ -223,7 +225,7 @@ def test_structured_output_validates_against_the_stored_json_schema(
 
 def extraction(
     description: str, actors=(), confidence=0.5, date="2024-02-01", quote="q"
-) -> ExtractionResult:
+) -> ChunkRecords:
     return parse_extraction(
         {
             "language": "German",
@@ -308,7 +310,7 @@ def test_merging_can_never_reduce_records_that_cite_distinct_quotes():
 
 
 def test_action_items_citing_different_quotes_are_never_merged():
-    def action(quote: str) -> ExtractionResult:
+    def action(quote: str) -> ChunkRecords:
         return parse_extraction(
             {
                 "action_items": [
@@ -440,13 +442,13 @@ def test_unspecified_other_events_are_counted_once_after_the_merge(
 
 
 def test_merge_of_nothing_is_empty_not_an_error():
-    assert merge_results([]) == ExtractionResult()
+    assert merge_results([]) == ChunkRecords()
 
 
 def test_merge_picks_the_dominant_language_and_the_first_gist():
-    a = ExtractionResult(language="German", gist="")
-    b = ExtractionResult(language="German", gist="Erste Zusammenfassung.")
-    c = ExtractionResult(language="English", gist="Second summary.")
+    a = ChunkRecords(language="German", gist="")
+    b = ChunkRecords(language="German", gist="Erste Zusammenfassung.")
+    c = ChunkRecords(language="English", gist="Second summary.")
 
     merged = merge_results([a, b, c])
     assert merged.language == "German"

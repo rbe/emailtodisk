@@ -14,27 +14,31 @@ import pytest
 from email_to_disk.analysis import store
 from email_to_disk.analysis.analyzers.structured import SYSTEM_PROMPT
 from email_to_disk.analysis.schema import (
-    ParticipantSource,
-    participant_from_dict,
-    participant_to_dict,
-    ANALYSIS_JSON_SCHEMA,
     EVENT_KIND_DEFINITIONS,
-    EXTRACTION_JSON_SCHEMA,
     SCHEMA_VERSION,
     ActionItem,
     EmailAnalysis,
     Event,
     EventKind,
     Participant,
+    ParticipantSource,
     SourceRef,
     UNMEASURED_OVERLAP,
     VerificationGrade,
-    _assert_schemas_in_sync,
     grade_for,
     precision_for,
+)
+from email_to_disk.analysis.extraction_schema import (
+    ANALYSIS_JSON_SCHEMA,
+    EXTRACTION_JSON_SCHEMA,
+    _assert_schemas_in_sync,
+    validate_against_schema,
+)
+from email_to_disk.analysis.serde import (
     analysis_from_dict,
     analysis_to_dict,
-    validate_against_schema,
+    participant_from_dict,
+    participant_to_dict,
 )
 from email_to_disk.analysis.store import (
     AnalysisReadError,
@@ -1005,8 +1009,8 @@ def test_extraction_schema_bounds_every_array():
     entire budget producing it. Measured on a real run: 6269 tokens in one
     call at 6.4 tok/s - 16 minutes - against a corpus average of 2.4 events
     per message."""
+    from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
     from email_to_disk.analysis.schema import (
-        EXTRACTION_JSON_SCHEMA,
         MAX_ACTION_ITEMS,
         MAX_EVENTS,
         MAX_PARTICIPANTS,
@@ -1107,7 +1111,7 @@ def _analysis_with(**overrides):
 
 
 def test_the_gate_verdict_reaches_the_stored_analysis():
-    from email_to_disk.analysis.schema import analysis_from_dict, analysis_to_dict
+    from email_to_disk.analysis.serde import analysis_from_dict, analysis_to_dict
 
     stored = analysis_to_dict(
         _analysis_with(
@@ -1127,7 +1131,7 @@ def test_an_unrecorded_verdict_stays_unknown_rather_than_becoming_false():
     """None means "nobody recorded this". False means "this left the machine".
     Collapsing the two would make every pre-schema-6 analysis assert something
     about itself that nobody checked."""
-    from email_to_disk.analysis.schema import analysis_from_dict
+    from email_to_disk.analysis.serde import analysis_from_dict
 
     back = analysis_from_dict({"schema_version": 6, "message_uid": "1", "model": "m"})
     assert back.inference_local is None
@@ -1219,7 +1223,7 @@ def participant(**kwargs) -> Participant:
 def test_a_header_participant_is_stamped_rather_than_left_to_the_default():
     """The default is 'unrecorded', which means "nobody knows". A sender read
     off an envelope is the opposite of that, and must say so."""
-    from email_to_disk.storage import AnalysisUnit
+    from email_to_disk.archive.storage import AnalysisUnit
 
     unit = AnalysisUnit(
         unit_dir=Path("."),
@@ -1360,7 +1364,7 @@ def test_the_model_is_not_asked_for_a_filename_it_never_gets_to_choose():
     """`_as_document_participant` overwrites `source.file` unconditionally, so a
     schema asking for it would be paying tokens for a discarded value - twenty
     times per message at the participant cap."""
-    from email_to_disk.analysis.schema import EXTRACTION_JSON_SCHEMA
+    from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
 
     properties = EXTRACTION_JSON_SCHEMA["properties"]["participants"]["items"]["properties"]
 
@@ -1369,7 +1373,7 @@ def test_the_model_is_not_asked_for_a_filename_it_never_gets_to_choose():
 
 
 def test_a_model_quote_becomes_a_source_naming_the_file_actually_read():
-    from email_to_disk.analysis.schema import participant_from_dict
+    from email_to_disk.analysis.serde import participant_from_dict
 
     parsed = participant_from_dict(
         {"name": "Anna", "address": "", "role": "mentioned", "quote": "Anna Meier"}
@@ -1382,7 +1386,7 @@ def test_a_model_quote_becomes_a_source_naming_the_file_actually_read():
 def test_a_stored_participant_still_round_trips_through_its_full_source():
     """The stored record keeps the whole SourceRef it was verified against; only
     the model-facing payload is the shortened one."""
-    from email_to_disk.analysis.schema import participant_from_dict, participant_to_dict
+    from email_to_disk.analysis.serde import participant_from_dict, participant_to_dict
 
     stored = participant_to_dict(
         Participant("Anna", "", "mentioned",
@@ -1407,7 +1411,7 @@ def test_every_model_authored_string_in_the_extraction_schema_is_bounded():
     1,384-unit run were lost that way with `num_predict` already at 1.5x the
     largest response the schema could legitimately hold.
     """
-    from email_to_disk.analysis.schema import EXTRACTION_JSON_SCHEMA
+    from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
 
     unbounded: list[str] = []
 
@@ -1437,15 +1441,15 @@ def test_the_bounds_sit_above_what_real_records_reach():
     The right-hand numbers are the longest values observed across 3,778 events
     in the owner's archive.
     """
-    from email_to_disk.analysis import schema
+    from email_to_disk.analysis import extraction_schema
 
-    assert schema.MAX_QUOTE_CHARS > 1160
-    assert schema.MAX_DESCRIPTION_CHARS > 274
-    assert schema.MAX_GIST_CHARS > 479
-    assert schema.MAX_SUBTYPE_CHARS > 51
-    assert schema.MAX_ACTOR_CHARS > 60
-    assert schema.MAX_NAME_CHARS > 97
-    assert schema.MAX_ADDRESS_CHARS > 175
+    assert extraction_schema.MAX_QUOTE_CHARS > 1160
+    assert extraction_schema.MAX_DESCRIPTION_CHARS > 274
+    assert extraction_schema.MAX_GIST_CHARS > 479
+    assert extraction_schema.MAX_SUBTYPE_CHARS > 51
+    assert extraction_schema.MAX_ACTOR_CHARS > 60
+    assert extraction_schema.MAX_NAME_CHARS > 97
+    assert extraction_schema.MAX_ADDRESS_CHARS > 175
 
 
 def test_bounding_the_strings_changes_the_schema_identity():

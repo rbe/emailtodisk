@@ -14,7 +14,7 @@ from email_to_disk.analysis.links import UnitLinks, build_unit_paths, encode_pat
 from email_to_disk.analysis.render import render_email_summary
 from email_to_disk.analysis.schema import EventKind
 from email_to_disk.analysis.shards import SHARD_DIRNAME, write_timeline
-from email_to_disk.storage import ArchiveStorage
+from email_to_disk.archive.storage import ArchiveStorage
 from tests.test_timeline_shards import analysis, event
 
 BODY = "message_body.txt"

@@ -1,0 +1,528 @@
+"""Analysis-unit types, archive filename constants, and file-classification helpers.
+
+An analysis unit is a group of related documents plus the metadata that
+identifies it.  This module holds the types (``AnalysisUnit``, ``UnitKind``),
+the filename constants the rest of the pipeline references, and the free
+functions that decide what is an input versus what this pipeline wrote.
+"""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
+from email.parser import BytesParser
+from enum import Enum
+from pathlib import Path
+import email.utils
+
+from email_to_disk.archive.email_tools import EmailTools
+from email_to_disk.archive import timestamps
+from email_to_disk.archive.conversion import HISTORY_FILENAME, LEGACY_HISTORY_FILENAME
+
+# ---------------------------------------------------------------------------
+# Filename constants
+# ---------------------------------------------------------------------------
+
+BODY_FILENAME = "message_body.txt"
+
+#: What acquisition recorded about one unit. `export` is to IMAP what `import`
+#: is to a directory ([feature 11](../../../docs/features/11-directory-as-input-source.md)),
+#: so the file that records what either of them did is named after neither.
+UNIT_METADATA_FILENAME = "unit_metadata.json"
+#: The name every mail export wrote before there was anything but mail. Read,
+#: never written: renaming files in an existing archive would be a migration
+#: with nothing to gain, and this costs one `exists()` on a path already stat-ed.
+LEGACY_UNIT_METADATA_FILENAME = "export_metadata.json"
+
+ANALYSIS_FILENAME = "analysis.json"
+EMAIL_SUMMARY_FILENAME = "email_summary.md"
+MASTER_TIMELINE_FILENAME = "MASTER_TIMELINE.md"
+# Where the per-month timeline shards live, under the archive root. No
+# underscore in the name on purpose: `list_unit_dirs` matches any directory
+# with one, so `timeline_shards` would be walked as though it were a unit.
+TIMELINE_DIRNAME = "timeline"
+# Written by `summarize --explain`, at the mailbox root and never inside an
+# email folder: a .md file next to the sources becomes a source on the next run,
+# which is the "summarized its own summary" failure recorded below.
+EXPLAIN_FILENAME = "EXPLAIN.md"
+
+# Everything the analysis stage itself writes. This is the single list the
+# input-exclusion rules are derived from, so there is no second place to update
+# when a stage starts writing something new.
+#
+# Getting this wrong is not cosmetic: the summarizer used to exclude
+# ``summary.md``/``summary_*`` while writing ``email_summary.md``, so a second
+# run fed the model its own previous summary and summarized the summary.
+ANALYSIS_OUTPUT_NAMES = frozenset(
+    {
+        ANALYSIS_FILENAME,
+        EMAIL_SUMMARY_FILENAME,
+        MASTER_TIMELINE_FILENAME,
+        EXPLAIN_FILENAME,
+        # Names earlier versions of this pipeline used.
+        "summary.md",
+    }
+)
+ANALYSIS_OUTPUT_PREFIXES = ("summary_",)
+
+# Files this pipeline writes into a mailbox. They are never attachments, so
+# extraction must never treat one as an input - see is_pipeline_output below.
+PIPELINE_OUTPUT_NAMES = frozenset(
+    {
+        "email.eml",
+        BODY_FILENAME,
+        "message_body.html",
+        UNIT_METADATA_FILENAME,
+        LEGACY_UNIT_METADATA_FILENAME,
+        "export_state.json",
+        HISTORY_FILENAME,
+        LEGACY_HISTORY_FILENAME,
+        *ANALYSIS_OUTPUT_NAMES,
+    }
+)
+
+# Whole extensions the pipeline owns.
+#
+# ``.md`` is the important one: every Markdown file inside a mailbox is
+# something we wrote (an ``X.pdf.md`` sidecar, a summary, a translation), and a
+# genuine Markdown *attachment* is indistinguishable from one by name. Excluding
+# the extension wholesale is what makes "a sidecar can never be re-converted
+# into a sidecar of a sidecar" true by construction rather than by luck, and it
+# also covers whatever the later analysis waves decide to name their output.
+# ``.json`` and ``.eml`` are likewise pipeline bookkeeping, and no extractor
+# claims them anyway.
+PIPELINE_OUTPUT_SUFFIXES = frozenset({".md", ".json", ".eml", ".tmp"})
+
+# ---------------------------------------------------------------------------
+# Types
+# ---------------------------------------------------------------------------
+
+
+class UnitKind(str, Enum):
+    """Where a unit came from.
+
+    Recorded rather than inferred, but with a default that is safe *here* and
+    would not be elsewhere: a unit with no recorded kind is MAIL, because until
+    this field existed nothing but the mail exporter could create one. That is a
+    fact about the history of this codebase, not a guess about the folder - which
+    is why it is a default and not an UNKNOWN member.
+    """
+
+    MAIL = "mail"
+    DOCUMENT = "document"
+    CHAT = "chat"
+
+
+@dataclass
+class AnalysisUnit:
+    """Everything the analysis stage reads for one unit of work.
+
+    A unit is a group of related documents plus the metadata that identifies it:
+    an exported message and its attachments, or an imported folder of files. The
+    analysis stage never asks which - it reads ``source_documents()`` and the
+    fields below, and both are populated the same way whatever acquired them.
+    This is the type [feature 9](../../../docs/features/09-source-abstraction.md)
+    calls an analysis unit; it was already one, under a name that said mail.
+
+    ``uid``/``subject``/``sent_at`` come from the recorded unit metadata when it
+    exists (it is authoritative) and only fall back to parsing the folder name
+    for archives written before that file did - see ``load_unit``.
+    """
+
+    unit_dir: Path
+    unit_name: str
+    date_str: str
+    subject: str
+    body_text: str
+    documents: dict[str, str]
+    uid: str = ""
+    sent_at: str = ""
+    sender: str = ""
+    recipients: tuple[str, ...] = ()
+    # RFC 5322 threading identifiers, normalised by mail_exporter (angle
+    # brackets stripped - see mail_exporter.ThreadingHeaders). Empty when the
+    # export predates this field, or when the message itself carried no such
+    # header - both cases look identical here on purpose: neither is ever
+    # fabricated, so "absent" always means the same thing.
+    message_id: str = ""
+    in_reply_to: tuple[str, ...] = ()
+    references: tuple[str, ...] = ()
+    #: What acquired this unit. Everything above is populated for mail; a unit
+    #: from any other source leaves the mail-only fields empty rather than
+    #: inventing them, and this field is how a reader tells "no header" from
+    #: "no such thing as a header here".
+    kind: UnitKind = UnitKind.MAIL
+
+    def source_documents(self) -> dict[str, str]:
+        """Filename -> text for every source a claim may be attributed to.
+
+        The keys are exactly the values allowed in a ``SourceRef.file``, and
+        the same mapping is what quote verification checks against, so a record
+        can never cite something the model was not shown.
+        """
+        documents: dict[str, str] = {}
+        if self.body_text:
+            documents[BODY_FILENAME] = self.body_text
+        documents.update(self.documents)
+        return documents
+
+    def header_participants(self) -> tuple:
+        """Sender and recipients as ``Participant`` records, from the real headers.
+
+        Ground truth, and free - so it is never left to the model. Stamped
+        ``headers`` rather than left to the default, because the default is
+        ``unrecorded`` and a reader must be able to tell "read off an envelope"
+        from "we no longer know" (see ``ParticipantSource``).
+
+        A unit with no envelope returns nothing here, which is correct and is
+        not the end of the answer: its documents may still name people, and the
+        model may report those - with a quote.
+        """
+        # Imported lazily: the analysis package imports this module.
+        from email_to_disk.analysis.schema import (
+            Participant,
+            ParticipantRole,
+            ParticipantSource,
+        )
+
+        headers = ParticipantSource.HEADERS.value
+        participants = []
+        if self.sender:
+            name, address = _split_address(self.sender)
+            participants.append(
+                Participant(
+                    name=name,
+                    address=address,
+                    role=ParticipantRole.SENDER.value,
+                    provenance=headers,
+                )
+            )
+        for recipient in self.recipients:
+            name, address = _split_address(recipient)
+            participants.append(
+                Participant(
+                    name=name,
+                    address=address,
+                    role=ParticipantRole.RECIPIENT.value,
+                    provenance=headers,
+                )
+            )
+        return tuple(participants)
+
+
+# ---------------------------------------------------------------------------
+# General helpers
+# ---------------------------------------------------------------------------
+
+
+def atomic_write_text(path: Path, content: str) -> Path:
+    """Write ``content`` to ``path`` so an interrupt cannot leave it truncated.
+
+    Every artifact this pipeline writes is a file some later run reads back, and
+    a run over thousands of messages is interrupted routinely - by a timeout, a
+    lid closing, a Ctrl-C when a generation is taking too long. A bare
+    ``write_text`` that is cut halfway leaves valid-looking JSON prefix or half a
+    Markdown document; the temp-file-and-rename below leaves either the old file
+    or the new one, never a blend of the two.
+
+    The temp file is a sibling so the rename stays on one filesystem, where it
+    is atomic; ``/tmp`` would not be.
+    """
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(content, encoding="utf-8")
+    tmp.replace(path)
+    return path
+
+
+def _split_address(value: str) -> tuple[str, str]:
+    name, address = email.utils.parseaddr(value)
+    return (name or address or value).strip(), address.strip()
+
+
+# ---------------------------------------------------------------------------
+# Pipeline-output classification
+# ---------------------------------------------------------------------------
+
+
+def is_pipeline_output(path: Path) -> bool:
+    """True when ``path`` is something this pipeline wrote, rather than an attachment."""
+    path = Path(path)
+    name = path.name
+    if name.startswith("."):
+        return True
+    if name in PIPELINE_OUTPUT_NAMES:
+        return True
+    return path.suffix.lower() in PIPELINE_OUTPUT_SUFFIXES
+
+
+def is_generated_markdown(
+        name: str,
+        sibling_names: Iterable[str] = (),
+        translation_languages: Iterable[str] = (),
+        recorded_names: Iterable[str] = (),
+        input_names: Iterable[str] = (),
+) -> bool:
+    """True when a Markdown file in an email folder is pipeline output, not input.
+
+    The rules, in order. **Records first, guesses after** - a record says where
+    the file came from, and no amount of name-shape resemblance outranks that:
+
+    1c. A name acquisition recorded as a document it *brought in* is an input,
+       whatever it is named. This is what unblocks
+       [feature 12](../../../docs/features/12-text-and-markdown-as-input.md): in a
+       mailbox, whether a `.md` is ours can only be guessed from its name; at
+       import time it is simply known. It is checked before the reserved names
+       below because import copies a user's file in under whatever name it had -
+       an imported ``summary_2021.md`` is that user's document, and reading it
+       as ours dropped it from the analysis in silence.
+    1b. A name the folder's own sidecar manifest claims (see ``provenance.py``)
+       is rule 2 with longer reach: a recorded sidecar is an *input*, and the
+       record recognises one whose attachment has since been deleted, which
+       rule 2 cannot. Its absence settles nothing - an archive converted before
+       the manifest existed has none, so the rules below decide exactly what
+       they decided before. Behind 1c because a manifest row can itself be
+       wrong: it is written by inference over an existing folder, whereas
+       acquisition wrote down what it copied.
+    1. A known generated name (``analysis.json`` never reaches here, but
+       ``email_summary.md`` and the legacy ``summary.md`` do), or a legacy
+       ``summary_*`` name. These are ours by construction - but only for a file
+       no record accounts for, which is why the two record rules come first.
+    2. A file that is the sidecar of an attachment sitting in the same folder is
+       an *input*, full stop - the only thing that can still disqualify it is
+       being a *superseded legacy sidecar*: after a re-conversion a folder can
+       hold both ``report.md`` (old naming) and ``report.pdf.md`` (new), which
+       would feed the model the same text twice, and the new name wins.
+    3. A translation: ``translator`` writes ``<stem>_<Language>.md``, so a file
+       whose stem ends in ``_<configured language>``, or whose stem minus its
+       last ``_segment`` names a sibling that is itself a sidecar, is derived
+       output.
+
+    Rule 2 comes before rule 3 on purpose. Inferring "this markdown is a
+    translation of that one" from name shape alone declared ``Angebot_final.md``
+    a translation of ``Angebot.md`` and ``Rechnung_2.md`` - a name the exporter
+    itself produces for the second same-named attachment - a translation of
+    ``Rechnung.md``, dropping a whole document from the analysis without a word.
+    A file that demonstrably belongs to an attachment on disk is never derived
+    output, and the shape rule now additionally requires its supposed source to
+    be a sidecar rather than any sibling that happens to end in ``.md``.
+
+    With neither record supplied - every caller reading an archive written
+    before they existed - the name rules decide exactly what they always did.
+    """
+    if not name.endswith(".md"):
+        return False
+    sibling_names = set(sibling_names)
+    if name in set(input_names):
+        return False
+    if name in set(recorded_names):
+        return _is_superseded_legacy_sidecar(name, sibling_names)
+    if name in ANALYSIS_OUTPUT_NAMES or name.startswith(ANALYSIS_OUTPUT_PREFIXES):
+        return True
+
+    if _sidecar_sources(name, sibling_names):
+        return _is_superseded_legacy_sidecar(name, sibling_names)
+
+    stem = name[:-3]
+    for language in translation_languages:
+        if language and stem.endswith(f"_{language}"):
+            return True
+
+    base, separator, _suffix = stem.rpartition("_")
+    source = f"{base}.md"
+    return bool(separator) and source in sibling_names and bool(
+        _sidecar_sources(source, sibling_names)
+    )
+
+
+def is_attachment_sidecar(name: str, sibling_names: Iterable[str] = ()) -> bool:
+    """True when this Markdown file holds the extracted text of an attachment on disk.
+
+    The public form of rule 2 above, for callers that need the rule on its own
+    rather than as part of the "is this generated?" verdict - the translator
+    uses it to refuse to write over extracted text, where a *superseded* legacy
+    sidecar still counts as extracted text even though ``is_generated_markdown``
+    is willing to drop it as a duplicate input.
+    """
+    if not name.endswith(".md"):
+        return False
+    return bool(_sidecar_sources(name, set(sibling_names)))
+
+
+def _sidecar_sources(name: str, sibling_names: set[str]) -> set[str]:
+    """The attachments in this folder that ``name`` is the sidecar of.
+
+    Both namings count: the current ``report.pdf`` -> ``report.pdf.md`` and the
+    legacy ``report.pdf`` -> ``report.md`` that existing mailboxes are full of.
+    """
+    stem = name[:-3]
+    return {
+        other
+        for other in sibling_names
+        if not other.endswith(".md")
+        and (other == stem or Path(other).with_suffix(".md").name == name)
+    }
+
+
+def _is_superseded_legacy_sidecar(name: str, sibling_names: set[str]) -> bool:
+    """``letter.md`` is superseded when ``letter.docx`` and ``letter.docx.md`` both exist."""
+    stem = name[:-3]
+    if "." in stem:
+        return False  # already a new-style X.ext.md sidecar
+    prefix = f"{stem}."
+    return any(
+        other.startswith(prefix) and not other.endswith(".md") and f"{other}.md" in sibling_names
+        for other in sibling_names
+    )
+
+
+# ---------------------------------------------------------------------------
+# Unit-metadata helpers
+# ---------------------------------------------------------------------------
+
+
+def _parse_folder_name(folder_name: str) -> tuple[str, str, str, str]:
+    """Best-effort ``(uid, subject, sent_at, date_str)`` from a folder name.
+
+    Only a fallback for archives exported before ``export_metadata.json``
+    existed. It cannot be made correct: the folder name is
+    ``<date>_<time>_<subject>_<uid>`` and a subject containing an underscore is
+    indistinguishable from the separators around it.
+    """
+    parts = folder_name.split("_")
+    if len(parts) >= 2 and len(parts[1]) >= 4:
+        date_str = f"{parts[0]} {parts[1][:2]}:{parts[1][2:]}"
+        sent_at = f"{parts[0]}T{parts[1][:2]}:{parts[1][2:]}"
+    else:
+        date_str = "Unknown Date"
+        sent_at = ""
+    subject = " ".join(parts[2:-1]) if len(parts) >= 4 else folder_name
+    uid = parts[-1] if len(parts) >= 4 else ""
+    return uid, subject, sent_at, date_str
+
+
+def _display_date(sent_at: str) -> str:
+    try:
+        return timestamps.readable(datetime.fromisoformat(sent_at))
+    except ValueError:
+        return sent_at
+
+
+def _identify_message(folder_name: str, metadata: dict | None) -> tuple[str, str, str, str]:
+    """``(uid, subject, sent_at, date_str)``, preferring ``export_metadata.json``.
+
+    The metadata file carries the authoritative uid, subject and date, so a
+    subject containing an underscore (or a ``_`` inside a sanitised filename)
+    survives intact instead of being shredded by folder-name splitting.
+    """
+    uid, subject, sent_at, date_str = _parse_folder_name(folder_name)
+    if not metadata:
+        return uid, subject, sent_at, date_str
+
+    meta_uid = metadata.get("uid")
+    if meta_uid not in (None, ""):
+        uid = str(meta_uid)
+    meta_subject = metadata.get("subject")
+    if meta_subject not in (None, ""):
+        subject = str(meta_subject)
+    meta_date = metadata.get("date")
+    if meta_date not in (None, ""):
+        sent_at = str(meta_date)
+        date_str = _display_date(sent_at)
+    return uid, subject, sent_at, date_str
+
+
+#: The keys acquisition writes its file list under. ``import``/``import-chat``
+#: record ``documents``; the mail exporter has always recorded ``attachments``,
+#: and it is the same fact about the same kind of file - so the write path can
+#: no longer claim a user's attachment just because the importers happened to
+#: be the ones whose key was read.
+RECORDED_INPUT_KEYS = ("documents", "attachments")
+
+
+def _recorded_input_names(metadata: dict | None) -> frozenset[str]:
+    """Files acquisition recorded as documents it brought into this unit.
+
+    Only a positive record counts, as everywhere else in this codebase: a unit
+    with neither list makes no claim, and every mail folder exported before
+    ``attachments`` was recorded is exactly that - so nothing about how such an
+    archive is read changes by adding this.
+    """
+    if not metadata:
+        return frozenset()
+    found: set[str] = set()
+    for key in RECORDED_INPUT_KEYS:
+        names = metadata.get(key)
+        if not isinstance(names, list):
+            continue
+        for name in names:
+            if isinstance(name, str) and name:
+                # A record may carry a relative path; what every caller matches
+                # against is a sibling's name.
+                found.add(Path(name).name)
+    return frozenset(found)
+
+
+def _read_unit_kind(metadata: dict | None) -> UnitKind:
+    """What acquired this unit, from its recorded metadata.
+
+    An absent or unrecognised value reads as MAIL rather than raising: every
+    unit written before this field existed is mail, and a kind this version has
+    never heard of is a unit written by a later one - in which case the mail
+    fields it does understand are still the ones it will read. Refusing the
+    folder outright would make a newer archive unreadable to answer a question
+    that has a safe answer.
+    """
+    if not metadata:
+        return UnitKind.MAIL
+    try:
+        return UnitKind(str(metadata.get("kind", "")) or UnitKind.MAIL.value)
+    except ValueError:
+        return UnitKind.MAIL
+
+
+def _read_threading(metadata: dict | None) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
+    """``(message_id, in_reply_to, references)`` from ``export_metadata.json``.
+
+    Absent for every archive exported before this field existed, and for any
+    message that genuinely carried no such header - both read back as "" /
+    () here, never as an error. A value of the wrong JSON type (a hand-edited
+    or corrupted file) is treated the same way rather than raised: this is
+    read-only display/join data, not something worth failing an export over.
+    """
+    if not metadata:
+        return "", (), ()
+    message_id = metadata.get("message_id")
+    message_id = message_id if isinstance(message_id, str) else ""
+    in_reply_to = metadata.get("in_reply_to")
+    in_reply_to = tuple(in_reply_to) if isinstance(in_reply_to, list) else ()
+    references = metadata.get("references")
+    references = tuple(references) if isinstance(references, list) else ()
+    return message_id, in_reply_to, references
+
+
+def _read_addresses(eml_path: Path) -> tuple[str, tuple[str, ...]]:
+    """Sender and recipients from the stored ``.eml``, headers only.
+
+    Headers are ground truth for who wrote to whom, so they are read from the
+    message rather than left to the model to guess at.
+    """
+    if not eml_path.exists():
+        return "", ()
+    try:
+        with eml_path.open("rb") as handle:
+            msg = BytesParser().parse(handle, headersonly=True)
+    except (OSError, ValueError) as e:
+        print(f"Warning: failed to read headers from {eml_path.name}: {e}")
+        return "", ()
+
+    sender = EmailTools.decode_header_str(msg.get("From"))
+    recipients: list[str] = []
+    for header in ("To", "Cc"):
+        decoded = EmailTools.decode_header_str(msg.get(header))
+        if not decoded:
+            continue
+        for name, address in email.utils.getaddresses([decoded]):
+            entry = f"{name} <{address}>" if name and address else (address or name)
+            if entry and entry not in recipients:
+                recipients.append(entry)
+    return sender, tuple(recipients)

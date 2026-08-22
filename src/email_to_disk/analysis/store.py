@@ -25,10 +25,9 @@ from email_to_disk.analysis.schema import (
     SCHEMA_VERSION,
     UNMEASURED_OVERLAP,
     EmailAnalysis,
-    analysis_from_dict,
-    analysis_to_dict,
 )
-from email_to_disk.storage import atomic_write_text
+from email_to_disk.analysis.serde import analysis_from_dict, analysis_to_dict
+from email_to_disk.archive.storage import atomic_write_text
 
 ANALYSIS_FILENAME = "analysis.json"
 

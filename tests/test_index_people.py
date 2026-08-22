@@ -24,7 +24,7 @@ from email_to_disk.analysis.schema import (
 from email_to_disk.index.build import build_index, format_stats
 from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME, normalise
 from email_to_disk.index.schema import index_path
-from email_to_disk.storage import ArchiveStorage
+from email_to_disk.archive.storage import ArchiveStorage
 
 BODY = "message_body.txt"
 

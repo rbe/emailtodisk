@@ -38,11 +38,10 @@ from dataclasses import dataclass, replace
 import json
 from typing import TYPE_CHECKING
 
-from email_to_disk import timestamps
-from email_to_disk.context_block import split_context
+from email_to_disk.archive import timestamps
 from email_to_disk.analysis.prompts import load_prompt, prompt_id, render_prompt
+from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
 from email_to_disk.analysis.schema import (
-    EXTRACTION_JSON_SCHEMA,
     MAX_ACTION_ITEMS,
     MAX_EVENTS,
     SCHEMA_VERSION,
@@ -54,18 +53,21 @@ from email_to_disk.analysis.schema import (
     Participant,
     ParticipantSource,
     SourceRef,
+    event_kind_vocabulary_lines,
+)
+from email_to_disk.analysis.serde import (
     action_item_from_dict,
     event_from_dict,
-    event_kind_vocabulary_lines,
     participant_from_dict,
 )
 from email_to_disk.analysis.verify import normalise_for_matching
+from email_to_disk.analysis.context_block import split_context
 from email_to_disk.llm import compute_chunk_budget, estimate_tokens, map_reduce, reduce_all, split_text
 
 if TYPE_CHECKING:
     from email_to_disk.llm import BaseLLMProvider
     from email_to_disk.settings import PipelineSettings
-    from email_to_disk.storage import AnalysisUnit
+    from email_to_disk.archive.storage import AnalysisUnit
 
 
 # The prompt itself now lives in src/email_to_disk/prompts/structured_system.md.
@@ -89,7 +91,7 @@ def system_prompt_for(settings: "PipelineSettings") -> str:
 
 
 @dataclass(frozen=True)
-class ExtractionResult:
+class ChunkRecords:
     """One chunk's typed records, or the merge of several chunks' worth."""
 
     language: str = ""
@@ -207,7 +209,7 @@ def chunk_budget_for(settings: "PipelineSettings") -> int:
     )
 
 
-def parse_extraction(payload: dict, filename: str) -> ExtractionResult:
+def parse_extraction(payload: dict, filename: str) -> ChunkRecords:
     """Turn one raw model response into typed records.
 
     ``SourceRef.file`` is overwritten with the filename we actually sent rather
@@ -237,7 +239,7 @@ def parse_extraction(payload: dict, filename: str) -> ExtractionResult:
         replace(item, source=replace(item.source, file=filename))
         for item in (action_item_from_dict(a) for a in listed("action_items"))
     )
-    return ExtractionResult(
+    return ChunkRecords(
         language=str(payload.get("language", "") or "").strip(),
         gist=str(payload.get("gist", "") or "").strip(),
         participants=tuple(
@@ -343,7 +345,7 @@ def _participant_key(participant: Participant) -> tuple[str, str, str]:
     )
 
 
-def _report_repetition(raw_events: int, raw_items: int, merged: ExtractionResult) -> None:
+def _report_repetition(raw_events: int, raw_items: int, merged: ChunkRecords) -> None:
     """Say so when the model repeated itself, rather than only cleaning it up.
 
     Deduping hides the symptom; it does not recover what the repetition cost.
@@ -368,7 +370,7 @@ def _report_repetition(raw_events: int, raw_items: int, merged: ExtractionResult
     )
 
 
-def merge_results(results: list[ExtractionResult]) -> ExtractionResult:
+def merge_results(results: list[ChunkRecords]) -> ChunkRecords:
     """Merge extraction results, deduping records and unioning actors.
 
     Order is preserved (first occurrence wins its position), so the merge is
@@ -376,7 +378,7 @@ def merge_results(results: list[ExtractionResult]) -> ExtractionResult:
     which is what lets ``reduce_all`` feed it back into itself.
     """
     if not results:
-        return ExtractionResult()
+        return ChunkRecords()
 
     events: dict[tuple[str, str, str], Event] = {}
     actions: dict[tuple[str, str, str], ActionItem] = {}
@@ -407,7 +409,7 @@ def merge_results(results: list[ExtractionResult]) -> ExtractionResult:
         for item in result.action_items:
             actions.setdefault(action_key(item), item)
 
-    return ExtractionResult(
+    return ChunkRecords(
         language=_dominant(languages),
         gist=gist,
         participants=tuple(participants.values()),
@@ -435,7 +437,7 @@ def _dominant(values: list[str]) -> str:
     return values[0]
 
 
-def _result_size(result: ExtractionResult) -> int:
+def _result_size(result: ChunkRecords) -> int:
     """Token-ish size of a merged result, for reduce_all's recursive batching."""
     return estimate_tokens(
         json.dumps(
@@ -470,13 +472,13 @@ class StructuredAnalyzer:
         budget_tokens = chunk_budget_for(settings)
         system_prompt = system_prompt_for(settings)
 
-        per_source: list[ExtractionResult] = []
+        per_source: list[ChunkRecords] = []
         # Prompts are built up front and map_reduce maps over *them*, so the
         # mapped function stays a pure function of its one argument and the
         # part numbering doesn't need a counter smuggled through a closure.
         for filename, prompts in chunk_prompts(ctx, settings):
 
-            def extract(prompt: str, _file: str = filename) -> ExtractionResult:
+            def extract(prompt: str, _file: str = filename) -> ChunkRecords:
                 payload = llm.generate_structured(
                     prompt, system_prompt=system_prompt, schema=EXTRACTION_JSON_SCHEMA
                 )

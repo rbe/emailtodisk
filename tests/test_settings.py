@@ -829,7 +829,7 @@ def test_a_tree_name_never_carries_an_underscore(tmp_path):
 def test_the_merged_timeline_needs_no_home_of_its_own(tmp_path):
     """Feature 10 left this open, and the answer is that output_dir was always
     above the per-account trees: every account's units are found by one walk."""
-    from email_to_disk.storage import ArchiveStorage
+    from email_to_disk.archive.storage import ArchiveStorage
 
     work = ImapSettings(server="s", username="work@x.test")
     home = ImapSettings(server="s", username="home@x.test")

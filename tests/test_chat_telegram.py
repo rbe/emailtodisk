@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from email_to_disk.chat.telegram import parse_export, parse_html
+from email_to_disk.acquire.chat.telegram import parse_export, parse_html
 
 
 def page(*bodies: str) -> str:

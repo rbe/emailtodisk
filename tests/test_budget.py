@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import pytest
 
-from email_to_disk.budget import (
+from email_to_disk.llm.budget import (
     PROBE_TOKENS,
     Throughput,
     build_checks,
@@ -160,7 +160,7 @@ def test_superseded_folders_are_not_measured(tmp_path):
 
 
 def test_no_measure_makes_no_model_call(tmp_path, settings_for, capsys):
-    with patch("email_to_disk.budget.create_provider") as create:
+    with patch("email_to_disk.llm.budget.create_provider") as create:
         create.side_effect = AssertionError("--no-measure must not reach a provider")
         report_budget(settings_for(tmp_path), measure=False)
     assert "not measured" in capsys.readouterr().out
@@ -169,7 +169,7 @@ def test_no_measure_makes_no_model_call(tmp_path, settings_for, capsys):
 def test_a_contended_measurement_is_flagged(tmp_path, settings_for, capsys):
     """3.6 tok/s was measured while a summarize run held the server. Planning a
     solo run against that number would have inflated every estimate sixfold."""
-    with patch("email_to_disk.budget.measure_throughput", return_value=_measured(3.6)):
+    with patch("email_to_disk.llm.budget.measure_throughput", return_value=_measured(3.6)):
         report_budget(settings_for(tmp_path), measure=True)
 
     out = capsys.readouterr().out
@@ -178,13 +178,13 @@ def test_a_contended_measurement_is_flagged(tmp_path, settings_for, capsys):
 
 
 def test_a_healthy_measurement_is_not_flagged(tmp_path, settings_for, capsys):
-    with patch("email_to_disk.budget.measure_throughput", return_value=_measured(17.0)):
+    with patch("email_to_disk.llm.budget.measure_throughput", return_value=_measured(17.0)):
         report_budget(settings_for(tmp_path), measure=True)
     assert "unusually low" not in capsys.readouterr().out
 
 
 def test_the_exit_code_reports_whether_anything_is_misaligned(tmp_path, settings_for):
-    with patch("email_to_disk.budget.measure_throughput", return_value=None):
+    with patch("email_to_disk.llm.budget.measure_throughput", return_value=None):
         bad = report_budget(
             settings_for(tmp_path, **{"llm.num_predict": 128}), measure=False
         )
@@ -229,7 +229,7 @@ def test_the_probe_is_capped_and_the_setting_is_put_back(tmp_path, settings_for)
     num_predict. With deliberation on that made the preflight cost minutes -
     more than the messages it was planning for, so it would not be run."""
     provider = _Recorder()
-    with patch("email_to_disk.budget.create_provider", return_value=provider):
+    with patch("email_to_disk.llm.budget.create_provider", return_value=provider):
         measure_throughput(settings_for(tmp_path, **{"llm.num_predict": 8192}))
 
     assert provider.cap_during_call == PROBE_TOKENS
@@ -247,7 +247,7 @@ def test_the_rate_comes_from_generated_tokens_not_the_visible_answer(tmp_path, s
         return "Due dates exist so payment has a deadline."
 
     provider.generate = deliberate
-    with patch("email_to_disk.budget.create_provider", return_value=provider):
+    with patch("email_to_disk.llm.budget.create_provider", return_value=provider):
         measured = measure_throughput(settings_for(tmp_path))
 
     assert measured.generated == 3202
@@ -267,7 +267,7 @@ def test_a_grammar_backend_is_not_charged_for_the_probes_deliberation(
     (tmp_path / "2026-01-01_msg_1").mkdir(parents=True)
     settings = settings_for(tmp_path, **{"llm.provider": "ollama"})
     with patch(
-        "email_to_disk.budget.measure_throughput",
+        "email_to_disk.llm.budget.measure_throughput",
         return_value=_measured(17.0, generated=1000, visible=100),
     ):
         report_budget(settings, measure=True)
@@ -280,7 +280,7 @@ def test_a_grammar_backend_is_not_charged_for_the_probes_deliberation(
 def test_the_archive_scan_is_bounded_and_shallow(tmp_path, settings_for):
     """Reading every analysis in the archive is what made this unusable: the
     scan globbed ** and enumerated every attachment, before printing a line."""
-    from email_to_disk.budget import MAX_SAMPLED_ANALYSES, _analysis_paths
+    from email_to_disk.llm.budget import MAX_SAMPLED_ANALYSES, _analysis_paths
 
     root = tmp_path / "mailbox"
     for i in range(3):
@@ -318,7 +318,7 @@ def test_the_probe_does_not_charge_weight_loading_to_decoding(tmp_path, settings
         return "one two three"
 
     provider.generate = cold
-    with patch("email_to_disk.budget.create_provider", return_value=provider):
+    with patch("email_to_disk.llm.budget.create_provider", return_value=provider):
         measured = measure_throughput(settings_for(tmp_path))
 
     assert measured.seconds == 7.0, "the backend's own timing must win"
@@ -328,7 +328,7 @@ def test_the_probe_does_not_charge_weight_loading_to_decoding(tmp_path, settings
 def test_the_wall_clock_is_used_when_the_backend_reports_nothing(tmp_path, settings_for):
     """Not every backend reports a generation time; the probe must still work."""
     provider = _Recorder()
-    with patch("email_to_disk.budget.create_provider", return_value=provider):
+    with patch("email_to_disk.llm.budget.create_provider", return_value=provider):
         measured = measure_throughput(settings_for(tmp_path))
 
     assert measured.seconds > 0
@@ -343,8 +343,8 @@ def test_a_low_reading_on_battery_blames_the_battery_not_the_server(
     machine was on battery in Low Power Mode, measuring 5.6 tokens/second
     against 17.2 on the same machine earlier."""
     with (
-        patch("email_to_disk.budget.power_state", return_value="on battery at 70%, Low Power Mode ON"),
-        patch("email_to_disk.budget.measure_throughput", return_value=_measured(3.6)),
+        patch("email_to_disk.llm.budget.power_state", return_value="on battery at 70%, Low Power Mode ON"),
+        patch("email_to_disk.llm.budget.measure_throughput", return_value=_measured(3.6)),
     ):
         report_budget(settings_for(tmp_path), measure=True)
 
@@ -356,8 +356,8 @@ def test_a_low_reading_on_battery_blames_the_battery_not_the_server(
 
 def test_a_low_reading_on_ac_still_blames_contention(tmp_path, settings_for, capsys):
     with (
-        patch("email_to_disk.budget.power_state", return_value="on AC power"),
-        patch("email_to_disk.budget.measure_throughput", return_value=_measured(3.6)),
+        patch("email_to_disk.llm.budget.power_state", return_value="on AC power"),
+        patch("email_to_disk.llm.budget.measure_throughput", return_value=_measured(3.6)),
     ):
         report_budget(settings_for(tmp_path), measure=True)
 
@@ -368,8 +368,8 @@ def test_the_power_line_is_silent_where_it_cannot_be_read(tmp_path, settings_for
     """A preflight that fails because it could not read a power setting would
     be worse than one that omits the line."""
     with (
-        patch("email_to_disk.budget.power_state", return_value=""),
-        patch("email_to_disk.budget.measure_throughput", return_value=_measured(17.0)),
+        patch("email_to_disk.llm.budget.power_state", return_value=""),
+        patch("email_to_disk.llm.budget.measure_throughput", return_value=_measured(17.0)),
     ):
         report_budget(settings_for(tmp_path), measure=True)
 

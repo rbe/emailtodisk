@@ -184,7 +184,7 @@ def make_scanned_pdf(text: str, size: tuple[int, int] = (1240, 1754)) -> bytes:
     """An image-only "scanned" PDF: text is rendered into a raster image, not a text layer.
 
     MarkItDown/pdfminer find no extractable text in this file, which is what
-    triggers pdf_converter's Tesseract OCR fallback path.
+    triggers the convert stage's Tesseract OCR fallback path.
     """
     image = Image.new("RGB", size, color="white")
     draw = ImageDraw.Draw(image)

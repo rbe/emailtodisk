@@ -13,7 +13,7 @@ import json
 
 import pytest
 
-from email_to_disk.provenance import (
+from email_to_disk.archive.provenance import (
     GENERATOR,
     SIDECAR_MANIFEST_NAME,
     SidecarRecord,

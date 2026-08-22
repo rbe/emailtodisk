@@ -49,7 +49,7 @@ from email_to_disk.analysis.analyzers.structured import system_prompt_for  # noq
 from email_to_disk.analysis.prompts import extraction_schema_id, prompt_id  # noqa: E402
 from email_to_disk.analysis.store import ANALYSIS_FILENAME  # noqa: E402
 from email_to_disk.settings import PipelineSettings  # noqa: E402
-from email_to_disk.storage import ArchiveStorage, atomic_write_text  # noqa: E402
+from email_to_disk.archive.storage import ArchiveStorage, atomic_write_text  # noqa: E402
 
 #: Analyses older than this carry no prompt_hash at all (see feature 21).
 FIRST_SCHEMA_WITH_PROMPT_HASH = 5

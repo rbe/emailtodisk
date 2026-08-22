@@ -12,7 +12,7 @@ from datetime import datetime
 
 import pytest
 
-from email_to_disk.chat.whatsapp import parse_chat
+from email_to_disk.acquire.chat.whatsapp import parse_chat
 
 
 def messages(raw: str):

@@ -30,7 +30,7 @@ from email_to_disk.analysis.shards import (
     shard_key,
     write_timeline,
 )
-from email_to_disk.storage import ArchiveStorage
+from email_to_disk.archive.storage import ArchiveStorage
 
 BODY = "message_body.txt"
 

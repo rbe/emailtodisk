@@ -1,4 +1,4 @@
-"""Reading a page that was scanned sideways (`extractors/orientation.py`).
+"""Reading a page that was scanned sideways (`convert/orientation.py`).
 
 The rule the whole module turns on: **rotating is riskier than not rotating.**
 Turning an upright page manufactures garbage where there was none; failing to
@@ -14,8 +14,8 @@ from __future__ import annotations
 
 import pytest
 
-from email_to_disk.extractors import orientation
-from email_to_disk.extractors.orientation import (
+from email_to_disk.convert import orientation
+from email_to_disk.convert.orientation import (
     ACCEPT_MARGIN,
     UPRIGHT_CONFIDENCE,
     page_marker,
@@ -200,7 +200,7 @@ def test_both_markers_are_recognised_as_ocr_derived():
     The pattern now lives in `provenance.py`, which is what `report` reads it
     from and what a *skipped* conversion consults instead of asserting a
     negative it never measured (bug 53)."""
-    from email_to_disk.provenance import OCR_MARKER
+    from email_to_disk.archive.provenance import OCR_MARKER
 
     assert OCR_MARKER.search(page_marker(1, 0))
     assert OCR_MARKER.search(page_marker(1, 270))

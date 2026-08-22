@@ -48,9 +48,9 @@ from pathlib import Path
 import re
 from typing import Callable, Mapping, Sequence
 
-from email_to_disk.email_tools import EmailTools
-from email_to_disk.mail_exporter import extract_body_and_attachments
-from email_to_disk.storage import ArchiveStorage
+from email_to_disk.archive.email_tools import EmailTools
+from email_to_disk.acquire.mail_exporter import extract_body_and_attachments
+from email_to_disk.archive.storage import ArchiveStorage
 
 from tests.fixtures.documents import (
     make_corrupt_pdf,

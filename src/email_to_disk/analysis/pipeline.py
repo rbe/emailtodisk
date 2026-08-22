@@ -15,10 +15,15 @@ Two entry points:
     Rebuild every rendered artifact from the stored ``analysis.json`` files
     with **no LLM calls at all**. That is the concrete payoff of extracting
     typed records instead of prose.
+
+``main``
+    Console-script entry for ``summarize-timeline``. Builds ``PipelineSettings``
+    and calls ``process_mailbox_timeline``.
 """
 
 from __future__ import annotations
 
+import argparse
 from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -39,10 +44,10 @@ from email_to_disk.analysis.schema import (
 )
 from email_to_disk.analysis.schema import worst_case_response_tokens
 from email_to_disk.analysis.verify import summary_line, verify_analysis
-from email_to_disk import control
+from email_to_disk.archive import control
 from email_to_disk.llm import create_provider
-from email_to_disk.settings import PipelineSettings
-from email_to_disk.storage import (
+from email_to_disk.settings import PipelineSettings, build_overrides
+from email_to_disk.archive.storage import (
     ANALYSIS_OUTPUT_NAMES,
     BODY_FILENAME,
     AnalysisUnit,
@@ -555,3 +560,46 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
         f" without calling the model."
     )
     return len(analyses)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Extract typed records and a timeline from exported emails, locally."
+    )
+    parser.add_argument("--dir", type=str, default=None)
+    parser.add_argument("--model", type=str, default=None)
+    parser.add_argument(
+        "--strategy",
+        type=str,
+        default=None,
+        choices=["structured", "prose"],
+        help="Analysis strategy (default: structured)",
+    )
+    parser.add_argument(
+        "--min-confidence",
+        type=float,
+        default=None,
+        help="Drop records the model scored below this confidence",
+    )
+    parser.add_argument(
+        "--keep-unverified",
+        action="store_false",
+        dest="drop_unverified",
+        default=None,
+        help="Keep records whose quote is absent from the source, flagged instead of dropped",
+    )
+    parser.add_argument(
+        "--lang",
+        type=str,
+        default=None,
+        help="Target language for a later translation pass (analysis stays in the source language)",
+    )
+    parser.add_argument("--force", action="store_true", default=None)
+    args = parser.parse_args()
+
+    settings = PipelineSettings.resolve(overrides=build_overrides(args))
+    process_mailbox_timeline(settings)
+
+
+if __name__ == "__main__":
+    main()

@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from email_to_disk.chat.messages import ChatMessage
-from email_to_disk.chat.segmentation import (
+from email_to_disk.acquire.chat.messages import ChatMessage
+from email_to_disk.acquire.chat.segmentation import (
     DEFAULT_THRESHOLD,
     MAX_THRESHOLD,
     MIN_THRESHOLD,

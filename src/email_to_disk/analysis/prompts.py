@@ -29,7 +29,7 @@ from functools import lru_cache
 from pathlib import Path
 from string import Template
 
-from email_to_disk.analysis import schema as _schema
+from email_to_disk.analysis import extraction_schema as _extraction_schema
 from email_to_disk.analysis.schema import (
     MAX_ACTION_ITEMS,
     MAX_EVENTS,
@@ -155,7 +155,7 @@ def extraction_schema_id() -> str:
     schema is digested as it will be sent, not as a set of key-value pairs.
     """
     serialized = json.dumps(
-        _schema.EXTRACTION_JSON_SCHEMA, sort_keys=False, separators=(",", ":")
+        _extraction_schema.EXTRACTION_JSON_SCHEMA, sort_keys=False, separators=(",", ":")
     )
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()[:12]
 

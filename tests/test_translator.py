@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk import translator
-from email_to_disk.translator import (
+from email_to_disk.analysis import translator
+from email_to_disk.analysis.translator import (
     FAILED,
     REFUSED,
     SKIPPED,

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.mail_exporter import collect_body, html_to_text
+from email_to_disk.acquire.mail_exporter import collect_body, html_to_text
 from tests.fixtures import MailboxSpec, build_mailbox
 from tests.fixtures.expectations import SUBJECT_FOR, EXPECTATIONS, EXPECTATIONS_BY_GROUP
 from tests.fixtures.mailbox import ALL_GROUPS, build_messages
@@ -90,7 +90,7 @@ class TestForwardedMessages:
         assert "gutachten@example.test" in body
 
     def test_the_boundary_is_marked(self):
-        from email_to_disk.mail_exporter import FORWARDED_CLOSING, FORWARDED_OPENING
+        from email_to_disk.acquire.mail_exporter import FORWARDED_CLOSING, FORWARDED_OPENING
 
         body = self._body()
         assert FORWARDED_OPENING in body
@@ -138,7 +138,7 @@ class TestExtractedFacts:
         from email_to_disk.analysis.analyzers import get_analyzer
         from email_to_disk.llm import create_provider
         from email_to_disk.settings import PipelineSettings
-        from email_to_disk.storage import ArchiveStorage
+        from email_to_disk.archive.storage import ArchiveStorage
 
         root = build_mailbox(
             tmp_path_factory.mktemp("facts"),
@@ -214,7 +214,7 @@ class TestExtractedFacts:
         source map - vacuously true, and it called verify_analysis wrongly.
         This checks the thing that actually matters: every record names a file
         the message really has, so a quote can be checked against it at all."""
-        from email_to_disk.storage import ArchiveStorage  # noqa: PLC0415
+        from email_to_disk.archive.storage import ArchiveStorage  # noqa: PLC0415
 
         for folder, analysis in analysed.items():
             for record in (*analysis.events, *analysis.action_items):

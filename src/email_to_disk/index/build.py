@@ -32,9 +32,9 @@ from email_to_disk.index.schema import (
     create_schema,
     index_path,
 )
-from email_to_disk.provenance import SIDECAR_MANIFEST_NAME, read_manifest
+from email_to_disk.archive.provenance import SIDECAR_MANIFEST_NAME, read_manifest
 from email_to_disk.settings import PipelineSettings
-from email_to_disk.storage import (
+from email_to_disk.archive.storage import (
     ANALYSIS_OUTPUT_NAMES,
     ANALYSIS_OUTPUT_PREFIXES,
     LEGACY_UNIT_METADATA_FILENAME,
@@ -44,8 +44,8 @@ from email_to_disk.storage import (
     _read_unit_kind,
     is_generated_markdown,
 )
-from email_to_disk.threads import build_thread_graph, load_thread_messages
-from email_to_disk import timestamps
+from email_to_disk.analysis.threads import build_thread_graph, load_thread_messages
+from email_to_disk.archive import timestamps
 
 #: Files this pipeline writes for its own bookkeeping. They are not evidence and
 #: not model input, so they are `generated` even though they carry no `.md`.

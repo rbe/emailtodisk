@@ -14,12 +14,12 @@ import json
 
 import pytest
 
-from email_to_disk.importer import (
+from email_to_disk.acquire.importer import (
     MAX_FILES_PER_UNIT,
     plan_import,
     run_import,
 )
-from email_to_disk.storage import UNIT_METADATA_FILENAME, ArchiveStorage, UnitKind
+from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage, UnitKind
 
 
 @pytest.fixture

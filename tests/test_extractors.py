@@ -13,32 +13,32 @@ from pathlib import Path
 import re
 import time
 
-from email_to_disk.extractors.opendocument import OpenDocumentExtractor
-from email_to_disk.extractors import (
-    ExtractionResult,
-    ExtractorRegistry,
-    ImageExtractor,
-    OfficeExtractor,
-    PdfExtractor,
-    PlainTextExtractor,
+from email_to_disk.convert.opendocument import OpenDocumentConverter
+from email_to_disk.convert import (
+    ConversionResult,
+    ConverterRegistry,
+    ImageConverter,
+    OfficeConverter,
+    PdfConverter,
+    PlainTextConverter,
     build_default_registry,
     convert_file,
     default_registry,
     is_pipeline_output,
     run_extraction,
 )
-from email_to_disk import provenance
-from email_to_disk.provenance import read_manifest
-from email_to_disk.storage import (
+from email_to_disk.archive import provenance
+from email_to_disk.archive.provenance import read_manifest
+from email_to_disk.archive.storage import (
     UNIT_METADATA_FILENAME,
     is_generated_markdown,
 )
-from email_to_disk.extractors import driver as driver_mod
-from email_to_disk.extractors import image as image_mod
-from email_to_disk.extractors import orientation as orientation_mod
-from email_to_disk.extractors import pdf as pdf_mod
+from email_to_disk.convert import driver as driver_mod
+from email_to_disk.convert import image as image_mod
+from email_to_disk.convert import orientation as orientation_mod
+from email_to_disk.convert import pdf as pdf_mod
 from email_to_disk.settings import PipelineSettings
-from email_to_disk.storage import ArchiveStorage
+from email_to_disk.archive.storage import ArchiveStorage
 import pytest
 
 from tests.fixtures.documents import (
@@ -218,25 +218,25 @@ def test_registry_refuses_pipeline_outputs(filename):
     registry = default_registry()
     path = Path("/mailbox/2024-01/mail") / filename
     assert is_pipeline_output(path)
-    assert registry.for_path(path) is registry.skip_extractor
+    assert registry.for_path(path) is registry.skip_converter
 
 
 def test_skip_extractor_returns_a_skipped_result(tmp_path):
     registry = default_registry()
     path = tmp_path / "report.pdf.md"
-    result = registry.for_path(path).extract(path, make_settings(tmp_path))
+    result = registry.for_path(path).to_markdown(path, make_settings(tmp_path))
     assert result.status == "skipped"
     assert not result.ok
     assert "pipeline output" in result.error_message
 
 
 def test_registry_rejects_duplicate_name_and_suffix():
-    registry = ExtractorRegistry()
-    registry.register(PdfExtractor())
+    registry = ConverterRegistry()
+    registry.register(PdfConverter())
     with pytest.raises(ValueError, match="already registered"):
-        registry.register(PdfExtractor())
+        registry.register(PdfConverter())
 
-    class OtherPdf(PdfExtractor):
+    class OtherPdf(PdfConverter):
         name = "pdf2"
 
     with pytest.raises(ValueError, match="already claimed"):
@@ -249,22 +249,22 @@ def test_registry_suffixes_cover_every_registered_extractor():
     registry = build_default_registry()
     assert registry.names() == ("image", "office", "opendocument", "pdf", "plain")
     for extractor in (
-        PdfExtractor(),
-        OfficeExtractor(),
-        OpenDocumentExtractor(),
-        PlainTextExtractor(),
-        ImageExtractor(),
+        PdfConverter(),
+        OfficeConverter(),
+        OpenDocumentConverter(),
+        PlainTextConverter(),
+        ImageConverter(),
     ):
         assert set(extractor.suffixes) <= registry.suffixes()
 
 
 def test_registering_a_new_format_is_one_line():
-    class RtfExtractor(PdfExtractor):
+    class RtfConverter(PdfConverter):
         name = "rtf"
         suffixes = (".rtf",)
 
     registry = build_default_registry()
-    registry.register(RtfExtractor())
+    registry.register(RtfConverter())
     assert ".rtf" in registry.suffixes()
     assert registry.for_path(Path("memo.rtf")).name == "rtf"
 
@@ -282,7 +282,7 @@ def test_pdf_uses_text_layer_without_ocr(tmp_path, monkeypatch):
 
     path = tmp_path / "text.pdf"
     path.write_bytes(make_text_pdf())
-    result = PdfExtractor().extract(path, make_settings(tmp_path))
+    result = PdfConverter().to_markdown(path, make_settings(tmp_path))
 
     assert result.ok
     assert result.used_ocr is False
@@ -295,7 +295,7 @@ def test_pdf_falls_back_to_ocr_when_text_layer_is_empty(tmp_path, mock_pdf_ocr):
 
     path = tmp_path / "scan.pdf"
     path.write_bytes(make_scanned_pdf("Scanned MARKER-0001"))
-    result = PdfExtractor().extract(path, make_settings(tmp_path, **{"extraction.ocr_lang": "fra"}))
+    result = PdfConverter().to_markdown(path, make_settings(tmp_path, **{"extraction.ocr_lang": "fra"}))
 
     assert result.ok
     assert result.used_ocr is True
@@ -312,7 +312,7 @@ def test_pdf_reports_failure_when_ocr_finds_nothing(tmp_path, mock_pdf_ocr):
     mock_pdf_ocr(["   ", ""])
     path = tmp_path / "blank.pdf"
     path.write_bytes(make_scanned_pdf(" "))
-    result = PdfExtractor().extract(path, make_settings(tmp_path))
+    result = PdfConverter().to_markdown(path, make_settings(tmp_path))
 
     assert not result.ok
     assert result.used_ocr is True
@@ -324,7 +324,7 @@ def test_corrupt_pdf_returns_failure_not_exception(tmp_path, mock_pdf_ocr):
     path = tmp_path / "corrupt.pdf"
     path.write_bytes(make_corrupt_pdf())
 
-    result = PdfExtractor().extract(path, make_settings(tmp_path))
+    result = PdfConverter().to_markdown(path, make_settings(tmp_path))
     assert not result.ok
     assert "OCR Error" in result.error_message
 
@@ -334,7 +334,7 @@ def test_zero_byte_pdf_returns_failure_not_exception(tmp_path, mock_pdf_ocr):
     path = tmp_path / "empty.pdf"
     path.write_bytes(make_zero_byte_file())
 
-    result = PdfExtractor().extract(path, make_settings(tmp_path))
+    result = PdfConverter().to_markdown(path, make_settings(tmp_path))
     assert not result.ok
     assert result.error_message
 
@@ -353,7 +353,7 @@ def test_ocr_pdf_to_text_helper_keeps_its_signature(tmp_path, mock_pdf_ocr):
 def test_docx_extraction_is_real(tmp_path):
     path = tmp_path / "letter.docx"
     path.write_bytes(make_docx(["First paragraph MARKER-0001", "Second"], heading="Heading"))
-    result = OfficeExtractor().extract(path, make_settings(tmp_path))
+    result = OfficeConverter().to_markdown(path, make_settings(tmp_path))
 
     assert result.ok
     assert result.extractor == "office"
@@ -365,7 +365,7 @@ def test_docx_extraction_is_real(tmp_path):
 def test_xlsx_extraction_is_real(tmp_path):
     path = tmp_path / "sheet.xlsx"
     path.write_bytes(make_xlsx([["Item", "Code"], ["Widget", "MARKER-0002"]]))
-    result = OfficeExtractor().extract(path, make_settings(tmp_path))
+    result = OfficeConverter().to_markdown(path, make_settings(tmp_path))
 
     assert result.ok
     assert "MARKER-0002" in result.text
@@ -374,7 +374,7 @@ def test_xlsx_extraction_is_real(tmp_path):
 def test_corrupt_office_file_returns_failure(tmp_path):
     path = tmp_path / "broken.docx"
     path.write_bytes(b"PK\x03\x04 this is not really a docx")
-    result = OfficeExtractor().extract(path, make_settings(tmp_path))
+    result = OfficeConverter().to_markdown(path, make_settings(tmp_path))
 
     assert not result.ok
     assert result.error_message
@@ -400,7 +400,7 @@ def test_non_office_zip_is_rejected_not_converted_as_a_file_listing(tmp_path, su
     path = tmp_path / f"not_really_office{suffix}"
     path.write_bytes(_make_plain_zip({"readme.txt": "just some notes, not an office doc"}))
 
-    result = OfficeExtractor().extract(path, make_settings(tmp_path))
+    result = OfficeConverter().to_markdown(path, make_settings(tmp_path))
 
     assert not result.ok
     assert result.error_message
@@ -421,7 +421,7 @@ def test_zip_with_content_types_but_wrong_main_part_is_rejected(tmp_path):
         )
     )
 
-    result = OfficeExtractor().extract(path, make_settings(tmp_path))
+    result = OfficeConverter().to_markdown(path, make_settings(tmp_path))
 
     assert not result.ok
     assert result.error_message
@@ -432,7 +432,7 @@ def test_genuine_docx_with_real_content_types_and_main_part_still_succeeds(tmp_p
     path = tmp_path / "letter.docx"
     path.write_bytes(make_docx(["Real content MARKER-9999"]))
 
-    result = OfficeExtractor().extract(path, make_settings(tmp_path))
+    result = OfficeConverter().to_markdown(path, make_settings(tmp_path))
 
     assert result.ok
     assert "MARKER-9999" in result.text
@@ -441,7 +441,7 @@ def test_genuine_docx_with_real_content_types_and_main_part_still_succeeds(tmp_p
 def test_plain_text_extraction(tmp_path):
     path = tmp_path / "notes.txt"
     path.write_bytes(make_txt("Plain notes MARKER-0003"))
-    result = PlainTextExtractor().extract(path, make_settings(tmp_path))
+    result = PlainTextConverter().to_markdown(path, make_settings(tmp_path))
 
     assert result.ok
     assert result.text == "Plain notes MARKER-0003"
@@ -452,7 +452,7 @@ def test_html_extraction_uses_the_project_converter(tmp_path):
     path.write_bytes(
         make_html("<p>Visible MARKER-0004</p><script>var hidden='NOPE';</script>")
     )
-    result = PlainTextExtractor().extract(path, make_settings(tmp_path))
+    result = PlainTextConverter().to_markdown(path, make_settings(tmp_path))
 
     assert result.ok
     assert "MARKER-0004" in result.text
@@ -464,7 +464,7 @@ def test_html_extraction_uses_the_project_converter(tmp_path):
 def test_csv_extraction_becomes_a_markdown_table(tmp_path):
     path = tmp_path / "table.csv"
     path.write_bytes(b"name,code\nWidget,MARKER-0005\n")
-    result = PlainTextExtractor().extract(path, make_settings(tmp_path))
+    result = PlainTextConverter().to_markdown(path, make_settings(tmp_path))
 
     assert result.ok
     assert "MARKER-0005" in result.text
@@ -474,7 +474,7 @@ def test_csv_extraction_becomes_a_markdown_table(tmp_path):
 def test_zero_byte_text_file_returns_failure_not_exception(tmp_path):
     path = tmp_path / "empty.txt"
     path.write_bytes(make_zero_byte_file())
-    result = PlainTextExtractor().extract(path, make_settings(tmp_path))
+    result = PlainTextConverter().to_markdown(path, make_settings(tmp_path))
 
     assert not result.ok
     assert result.error_message == "File contained no readable text"
@@ -483,7 +483,7 @@ def test_zero_byte_text_file_returns_failure_not_exception(tmp_path):
 def test_non_utf8_text_file_still_decodes(tmp_path):
     path = tmp_path / "latin.txt"
     path.write_bytes("Beschlüsse und Prüfung".encode("latin-1"))
-    result = PlainTextExtractor().extract(path, make_settings(tmp_path))
+    result = PlainTextConverter().to_markdown(path, make_settings(tmp_path))
 
     assert result.ok
     assert "Beschl" in result.text
@@ -492,7 +492,7 @@ def test_non_utf8_text_file_still_decodes(tmp_path):
 def test_image_extraction_uses_ocr(tmp_path, mock_image_ocr):
     fake = mock_image_ocr("Photographed text MARKER-0006")
     path = write_png(tmp_path / "scan.png")
-    result = ImageExtractor().extract(path, make_settings(tmp_path, **{"extraction.ocr_lang": "eng"}))
+    result = ImageConverter().to_markdown(path, make_settings(tmp_path, **{"extraction.ocr_lang": "eng"}))
 
     assert result.ok
     assert result.used_ocr is True
@@ -506,7 +506,7 @@ def test_image_extraction_uses_ocr(tmp_path, mock_image_ocr):
 def test_image_with_no_readable_text_fails_softly(tmp_path, mock_image_ocr):
     mock_image_ocr("   ")
     path = write_png(tmp_path / "blank.png")
-    result = ImageExtractor().extract(path, make_settings(tmp_path))
+    result = ImageConverter().to_markdown(path, make_settings(tmp_path))
 
     assert not result.ok
     assert result.error_message == "OCR executed but no readable text was detected"
@@ -516,7 +516,7 @@ def test_corrupt_image_returns_failure_not_exception(tmp_path, mock_image_ocr):
     mock_image_ocr("never used")
     path = tmp_path / "broken.png"
     path.write_bytes(b"\x89PNG\r\n\x1a\n truncated garbage")
-    result = ImageExtractor().extract(path, make_settings(tmp_path))
+    result = ImageConverter().to_markdown(path, make_settings(tmp_path))
 
     assert not result.ok
     assert "OCR Error" in result.error_message
@@ -588,14 +588,14 @@ def test_convert_file_reports_unknown_suffix(tmp_path):
 
 
 def test_convert_file_survives_a_misbehaving_extractor(tmp_path):
-    class ExplodingExtractor(PdfExtractor):
+    class ExplodingConverter(PdfConverter):
         name = "boom"
 
-        def extract(self, path, settings):
+        def to_markdown(self, path, settings):
             raise RuntimeError("contract violation")
 
-    registry = ExtractorRegistry()
-    registry.register(ExplodingExtractor())
+    registry = ConverterRegistry()
+    registry.register(ExplodingConverter())
 
     path = tmp_path / "report.pdf"
     path.write_bytes(make_text_pdf())
@@ -758,35 +758,11 @@ def test_small_document_gets_no_large_notice(tmp_path, capsys):
     assert "Large document" not in capsys.readouterr().out
 
 
-# ---------------------------------------------------------------------------
-# Backwards compatibility
-# ---------------------------------------------------------------------------
-
-
-def test_pdf_converter_shim_still_exports_the_old_names():
-    from email_to_disk import pdf_converter
-
-    assert pdf_converter.run_pdf_conversion is driver_mod.run_pdf_conversion
-    assert pdf_converter.print_stats_summary is driver_mod.print_stats_summary
-    assert callable(pdf_converter.main)
-    assert callable(pdf_converter.ocr_pdf_to_text)
-
-
-def test_run_pdf_conversion_alias_still_runs_the_stage(tmp_path):
-    from email_to_disk.pdf_converter import run_pdf_conversion
-
-    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
-    history = run_pdf_conversion(make_settings(tmp_path))
-
-    assert history.converted == 1
-    assert (tmp_path / "report.pdf.md").exists()
-
-
 def test_extraction_result_provenance_defaults():
-    result = ExtractionResult.success("text", "pdf")
+    result = ConversionResult.success("text", "pdf")
     assert result.ok and not result.used_ocr and result.page_count is None
-    assert not ExtractionResult.success("   ", "pdf").ok
-    assert not ExtractionResult.failure("pdf", "nope").ok
+    assert not ConversionResult.success("   ", "pdf").ok
+    assert not ConversionResult.failure("pdf", "nope").ok
 
 
 # ---------------------------------------------------------------------------
@@ -818,7 +794,7 @@ def _pdf_with_annotation(body: str, comment: str, author: str = "Reviewer") -> b
 
 
 def test_pdf_comments_are_recovered_and_labelled(tmp_path):
-    from email_to_disk.extractors.pdf import COMMENTS_HEADING, _annotation_texts
+    from email_to_disk.convert.pdf import COMMENTS_HEADING, _annotation_texts
 
     pdf = tmp_path / "reviewed.pdf"
     pdf.write_bytes(_pdf_with_annotation("Body text of the letter.", "Frist beachten!"))
@@ -858,7 +834,7 @@ def test_a_truncated_utf16_annotation_does_not_cost_the_others(tmp_path):
     ... truncated data'. pdfplumber's page.annots decodes every value as UTF-8
     then UTF-16 and raises when both fail, so one malformed string lost every
     annotation on the page - and the enclosing try lost the whole document's."""
-    from email_to_disk.extractors.pdf import _annotation_texts
+    from email_to_disk.convert.pdf import _annotation_texts
 
     truncated = b"\xfe\xff" + "Ein Hinweis".encode("utf-16-be") + b"\xa0"
     intact = b"\xfe\xff" + "Zweiter Hinweis".encode("utf-16-be")
@@ -874,7 +850,7 @@ def test_a_truncated_utf16_annotation_does_not_cost_the_others(tmp_path):
 
 
 def test_pdf_text_strings_decode_by_their_byte_order_mark():
-    from email_to_disk.extractors.pdf import _decode_pdf_text
+    from email_to_disk.convert.pdf import _decode_pdf_text
 
     assert _decode_pdf_text(b"\xfe\xff" + "Ein".encode("utf-16-be")) == "Ein"
     assert _decode_pdf_text(b"\xff\xfe" + "Ein".encode("utf-16-le")) == "Ein"
@@ -885,7 +861,7 @@ def test_pdf_text_strings_decode_by_their_byte_order_mark():
 
 
 def test_decoding_a_damaged_string_never_raises():
-    from email_to_disk.extractors.pdf import _decode_pdf_text
+    from email_to_disk.convert.pdf import _decode_pdf_text
 
     assert _decode_pdf_text(b"\xfe\xff\x00E\xa0")  # odd trailing byte
     assert _decode_pdf_text(b"\xff\xfe\x00")
@@ -893,7 +869,7 @@ def test_decoding_a_damaged_string_never_raises():
 
 def test_a_pdf_without_annotations_is_unchanged(tmp_path):
     from tests.fixtures.documents import make_text_pdf
-    from email_to_disk.extractors.pdf import _with_comments
+    from email_to_disk.convert.pdf import _with_comments
 
     pdf = tmp_path / "plain.pdf"
     pdf.write_bytes(make_text_pdf("Just body text."))
@@ -902,7 +878,7 @@ def test_a_pdf_without_annotations_is_unchanged(tmp_path):
 
 
 def test_unreadable_annotations_never_break_extraction(tmp_path):
-    from email_to_disk.extractors.pdf import _with_comments
+    from email_to_disk.convert.pdf import _with_comments
 
     broken = tmp_path / "broken.pdf"
     broken.write_bytes(b"%PDF-1.4\ntruncated")
@@ -1392,7 +1368,7 @@ def test_the_ocr_line_names_the_unit_as_well_as_the_file():
     the extractor, and without putting the user's home directory into output
     that gets pasted into a terminal log.
     """
-    from email_to_disk.extractors.base import display_path
+    from email_to_disk.convert.base import display_path
 
     assert display_path(Path("/x/2021-08-11_1258_Auftrag_11/Scan.pdf")) == (
         "2021-08-11_1258_Auftrag_11/Scan.pdf"

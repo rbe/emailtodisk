@@ -28,7 +28,7 @@ from email_to_disk.index.relations import (
     HEURISTIC_WINDOW_DAYS,
 )
 from email_to_disk.index.schema import index_path
-from email_to_disk.storage import ArchiveStorage
+from email_to_disk.archive.storage import ArchiveStorage
 
 BODY = "message_body.txt"
 ANNA = Participant("Anna Beispiel", "anna@example.test", "sender")

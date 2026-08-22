@@ -26,7 +26,7 @@ here.
 | Timeline sharding | **Built.** Month shards under `timeline/`, keyed on the *event* date, undated events in their own file, and `MASTER_TIMELINE.md` kept as the index above them. See [feature 14](features/14-scale-sqlite-state-and-sharding.md) |
 | Chase the OCR provenance collapse | **Done** — it was [bug 53](bugs/extraction.md), fixed |
 | Time of day on dates | **Built.** See [feature 30](features/30-time-of-day-on-records.md) |
-| What to build after phase D | **Tier 3 built** as `relate`. 14b is still not urgent. The next engineering wave is the package-layout pass, not more adjudication |
+| What to build after phase D | **Tier 3 built** as `relate`. 14b is still not urgent. Layout was [wave 22](waves/22-packages-at-the-top.md); next is the audit Phase 1 seams |
 | Telegram reply edges | **Built.** [Feature 33](features/33-chat-replies-and-repeated-messages.md) / [wave 19](waves/19-the-edge-the-export-already-knew.md). `--refresh` and the fingerprint backfill are [waves 20–21](waves/README.md) |
 | Linked citations in the timeline | **Done.** [Feature 31](features/31-linked-citations-in-the-timeline.md) |
 | OpenDocument extraction | **Done.** [Feature 32](features/32-opendocument-extraction.md) |
@@ -42,11 +42,11 @@ here.
 | Why tier 3 confirms nothing | **Settled.** The adjudicator says yes on a known-correct fixture; the real archive's rejections are about the candidates, not the judge |
 | How to read a benchmark diff | **Compare arms taken in the same session.** A one-event difference against an older record is noise until a same-session pair confirms it |
 | Tighten tier 2 / the 240 pre-fix verdicts / `--refresh` of pre-33 chat | **Done or withdrawn.** See [feature 17](features/17-query-and-navigation-ui.md) and [feature 33](features/33-chat-replies-and-repeated-messages.md); the 240 verdicts were renamed aside, not deleted |
-| Python package layout | **Follow [`REFACTORING.md`](REFACTORING.md).** Packages at the top of `email_to_disk/`; convert stage is `convert/` not `extractors/`; same pass splits the gravity wells. Independent of 14b. **This is the next wave** |
+| Python package layout | **Follow [`REFACTORING.md`](REFACTORING.md).** **Done** as [wave 22](waves/22-packages-at-the-top.md). Independent of 14b |
 
 ## Next
 
-The package-layout pass in [`REFACTORING.md`](REFACTORING.md). Product work from the 22 August audit (Phase 1 seams L16/L3/L2, then Phase 2 L1/I1) waits until modules have moved. [Feature 29](features/29-naming-what-this-became.md)'s CLI and artifact rename waits on 14b. PDF comment anchoring ([feature 34](features/34-pdf-comment-anchoring.md)) is worth doing and is not ahead of the layout pass.
+Product work from the 22 August audit: Phase 1 seams (L16/L3/L2), then Phase 2 (L1/I7 and I1). The package-layout pass is [wave 22](waves/22-packages-at-the-top.md). [Feature 29](features/29-naming-what-this-became.md)'s CLI and artifact rename waits on 14b. PDF comment anchoring ([feature 34](features/34-pdf-comment-anchoring.md)) is worth doing and is not ahead of those seams.
 
 ## Open
 

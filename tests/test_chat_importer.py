@@ -14,13 +14,13 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from email_to_disk.chat.importer import (
+from email_to_disk.acquire.chat.importer import (
     CHAT_STATE_FILENAME,
     read_conversation,
     run_chat_import,
 )
-from email_to_disk.chat.segmentation import adaptive_threshold
-from email_to_disk.storage import BODY_FILENAME, UNIT_METADATA_FILENAME, ArchiveStorage, UnitKind
+from email_to_disk.acquire.chat.segmentation import adaptive_threshold
+from email_to_disk.archive.storage import BODY_FILENAME, UNIT_METADATA_FILENAME, ArchiveStorage, UnitKind
 
 START = datetime(2024, 3, 12, 9, 0)
 

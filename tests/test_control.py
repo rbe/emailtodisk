@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk import control
+from email_to_disk.archive import control
 
 
 class TestState:
@@ -300,7 +300,7 @@ class TestTheAnalysisLoopObeysIt:
         """
         from email_to_disk.analysis import store
         from email_to_disk.analysis.pipeline import process_mailbox_timeline
-        from email_to_disk.storage import ArchiveStorage
+        from email_to_disk.archive.storage import ArchiveStorage
         from tests.test_analyzers import patch_provider
 
         root = self._mailbox(tmp_path)
@@ -390,7 +390,7 @@ class TestEveryLongStageObeysIt:
     def test_convert_stops_without_converting_anything(
         self, tmp_path: Path, settings_for, capsys
     ):
-        from email_to_disk.extractors import run_extraction
+        from email_to_disk.convert import run_extraction
         from tests.fixtures import MailboxSpec, build_mailbox
 
         root = build_mailbox(
@@ -409,7 +409,7 @@ class TestEveryLongStageObeysIt:
     ):
         """A stop must not record a failure: the next run has to see these files
         exactly as it would have seen them without this one."""
-        from email_to_disk.extractors import run_extraction
+        from email_to_disk.convert import run_extraction
         from tests.fixtures import MailboxSpec, build_mailbox
 
         root = build_mailbox(
@@ -429,7 +429,7 @@ class TestEveryLongStageObeysIt:
         """Eight workers must not print eight banners."""
         import threading
 
-        from email_to_disk.extractors import run_extraction
+        from email_to_disk.convert import run_extraction
         from tests.fixtures import MailboxSpec, build_mailbox
 
         root = build_mailbox(
@@ -450,7 +450,7 @@ class TestEveryLongStageObeysIt:
     def test_translate_stops_without_calling_the_model(
         self, tmp_path: Path, settings_for, monkeypatch, capsys
     ):
-        from email_to_disk import translator
+        from email_to_disk.analysis import translator
 
         class Exploding:
             def check_health(self):
@@ -475,7 +475,8 @@ class TestEveryLongStageObeysIt:
         than stopping mid-download."""
         import imaplib
 
-        from email_to_disk import mail_exporter
+        from email_to_disk.acquire import imap as imap_module
+        from email_to_disk.acquire import mail_exporter
         from tests import test_mail_exporter as harness
 
         # What the module's own `fake_imap` fixture does; it is local to that
@@ -491,7 +492,7 @@ class TestEveryLongStageObeysIt:
         harness.FakeIMAPConfig.report_uidvalidity = True
         monkeypatch.setattr(imaplib, "IMAP4_SSL", harness.FakeIMAP)
         monkeypatch.setattr(imaplib, "IMAP4", harness.FakeIMAPPlain)
-        monkeypatch.setattr(mail_exporter, "get_imap_password", lambda username: "secret")
+        monkeypatch.setattr(imap_module, "get_imap_password", lambda username: "secret")
 
         settings = harness.make_settings(tmp_path)
         control.write_state(settings.output_dir, control.STOPPING)

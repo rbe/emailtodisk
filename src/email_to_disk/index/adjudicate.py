@@ -39,8 +39,8 @@ import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from email_to_disk import timestamps
-from email_to_disk.storage import atomic_write_text
+from email_to_disk.archive import timestamps
+from email_to_disk.archive.storage import atomic_write_text
 
 #: User-visible, hand-editable, and read back by every later `index`. Not a
 #: dotfile: unlike the index this is a durable artifact a person may want to
@@ -375,7 +375,7 @@ def run_relate(settings, args=None) -> None:
     """
     from email_to_disk.index.query import open_index
     from email_to_disk.llm import create_provider
-    from email_to_disk.storage import ArchiveStorage
+    from email_to_disk.archive.storage import ArchiveStorage
 
     storage = ArchiveStorage(settings.output_dir)
     conn = open_index(storage.base_path)

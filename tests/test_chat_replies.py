@@ -19,7 +19,7 @@ import json
 
 import pytest
 
-from email_to_disk.chat.importer import (
+from email_to_disk.acquire.chat.importer import (
     CHAT_STATE_FILENAME,
     conversation_fingerprint,
     count_repeats,
@@ -33,12 +33,12 @@ from email_to_disk.chat.importer import (
     unit_message_id,
     unit_parents,
 )
-from email_to_disk.chat.messages import ChatMessage
-from email_to_disk.chat.segmentation import MAX_REPLY_CONTEXT, Segment, segment
-from email_to_disk.chat.telegram import parse_html
-from email_to_disk.context_block import CONTEXT_BEGIN, CONTEXT_END
-from email_to_disk.storage import BODY_FILENAME, UNIT_METADATA_FILENAME, ArchiveStorage
-from email_to_disk.threads import build_thread_graph, load_thread_messages
+from email_to_disk.acquire.chat.messages import ChatMessage
+from email_to_disk.acquire.chat.segmentation import MAX_REPLY_CONTEXT, Segment, segment
+from email_to_disk.acquire.chat.telegram import parse_html
+from email_to_disk.analysis.context_block import CONTEXT_BEGIN, CONTEXT_END
+from email_to_disk.archive.storage import BODY_FILENAME, UNIT_METADATA_FILENAME, ArchiveStorage
+from email_to_disk.analysis.threads import build_thread_graph, load_thread_messages
 
 START = datetime(2024, 3, 12, 9, 0)
 
@@ -193,9 +193,9 @@ class TestWhatsAppStatesNothing:
         assert conversation.states_replies is False
 
     def test_a_telegram_conversation_says_it_states_replies(self):
-        from email_to_disk.chat.messages import Conversation
+        from email_to_disk.acquire.chat.messages import ChatConversation
 
-        conversation = Conversation(
+        conversation = ChatConversation(
             name="x", messages=[chat(0, "Anna", "eins", ident="m1"), chat(1, "Ralf", "zwei", ident="m2", reply_to="m1")]
         )
 

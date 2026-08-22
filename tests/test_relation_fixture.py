@@ -38,7 +38,7 @@ from email_to_disk.index.build import build_index
 from email_to_disk.index.schema import index_path
 from email_to_disk.llm import create_provider
 from email_to_disk.settings import PipelineSettings
-from email_to_disk.storage import ArchiveStorage
+from email_to_disk.archive.storage import ArchiveStorage
 from tests.fixtures import MailboxSpec, build_mailbox
 
 

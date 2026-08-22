@@ -1,6 +1,6 @@
 # Bugs — Export
 
-Findings scoped to the IMAP export stage — `mail_exporter.py`, `email_tools.py`, `html_text.py`, `storage.py`'s export-state/attachment-writing paths, and the folders/metadata `export` produces. Part of the bug tracker split described in
+Findings scoped to the IMAP export stage — `acquire/mail_exporter.py`, `archive/email_tools.py`, `archive/html_text.py`, `archive/storage.py`'s export-state/attachment-writing paths, and the folders/metadata `export` produces. Part of the bug tracker split described in
 [`docs/bugs/README.md`](README.md) — see that index for the full status/severity summary
 across all areas and for the cross-area "Recurring patterns", "Suspected but unproven",
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not

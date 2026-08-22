@@ -38,12 +38,12 @@ from email_to_disk.index.build import (
     run_index,
 )
 from email_to_disk.index.schema import INDEX_VERSION, index_path
-from email_to_disk.provenance import (
+from email_to_disk.archive.provenance import (
     SIDECAR_MANIFEST_NAME,
     SidecarRecord,
     render_manifest,
 )
-from email_to_disk.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 
 BODY = "message_body.txt"
 

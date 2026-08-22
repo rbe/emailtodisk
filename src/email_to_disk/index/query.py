@@ -535,7 +535,7 @@ def run_query(settings, args=None) -> None:
     """``email-pipeline query``. Reads the index, makes no model calls, writes nothing."""
     import json as _json
 
-    from email_to_disk.storage import ArchiveStorage
+    from email_to_disk.archive.storage import ArchiveStorage
 
     storage = ArchiveStorage(settings.output_dir)
     conn = open_index(storage.base_path)

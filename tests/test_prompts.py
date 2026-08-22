@@ -115,16 +115,16 @@ UNCHANGING_PROMPT = "a system prompt that this test never edits"
 
 def _with_schema(monkeypatch, patched: dict) -> None:
     """Swap in an edited extraction schema and drop the digest cache."""
-    from email_to_disk.analysis import schema
+    from email_to_disk.analysis import extraction_schema
 
-    monkeypatch.setattr(schema, "EXTRACTION_JSON_SCHEMA", patched)
+    monkeypatch.setattr(extraction_schema, "EXTRACTION_JSON_SCHEMA", patched)
     prompts.reload()
 
 
 def _edited_schema(**changes) -> dict:
     import copy
 
-    from email_to_disk.analysis.schema import EXTRACTION_JSON_SCHEMA
+    from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
 
     patched = copy.deepcopy(EXTRACTION_JSON_SCHEMA)
     patched["properties"].update(changes)
@@ -141,7 +141,7 @@ def test_changing_a_capacity_limit_changes_the_prompt_id(monkeypatch):
     """maxItems is asked of the model, not just of the validator."""
     import copy
 
-    from email_to_disk.analysis.schema import EXTRACTION_JSON_SCHEMA
+    from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
 
     before = prompts.prompt_id(UNCHANGING_PROMPT)
     patched = copy.deepcopy(EXTRACTION_JSON_SCHEMA)
@@ -153,7 +153,7 @@ def test_changing_a_capacity_limit_changes_the_prompt_id(monkeypatch):
 def test_loosening_required_changes_the_prompt_id(monkeypatch):
     import copy
 
-    from email_to_disk.analysis.schema import EXTRACTION_JSON_SCHEMA
+    from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
 
     before = prompts.prompt_id(UNCHANGING_PROMPT)
     patched = copy.deepcopy(EXTRACTION_JSON_SCHEMA)
@@ -167,7 +167,7 @@ def test_reordering_properties_changes_the_prompt_id(monkeypatch):
     so the schema is digested as sent rather than as an unordered mapping."""
     import copy
 
-    from email_to_disk.analysis.schema import EXTRACTION_JSON_SCHEMA
+    from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
 
     before = prompts.prompt_id(UNCHANGING_PROMPT)
     patched = copy.deepcopy(EXTRACTION_JSON_SCHEMA)
@@ -265,9 +265,8 @@ def test_the_prose_strategy_is_never_flagged_by_prompt_hash(tmp_path: Path, sett
 
 
 def test_prompt_hash_survives_the_analysis_json_round_trip():
-    from email_to_disk.analysis.schema import (
-        EmailAnalysis, analysis_from_dict, analysis_to_dict,
-    )
+    from email_to_disk.analysis.schema import EmailAnalysis
+    from email_to_disk.analysis.serde import analysis_from_dict, analysis_to_dict
 
     original = EmailAnalysis(
         schema_version=5, message_uid="1", sent_at="", subject="", language="",
@@ -320,7 +319,7 @@ def test_no_prompt_text_is_left_in_python():
     """The point of the exercise: a prompt is a file, not a triple-quoted string."""
     import email_to_disk.analysis.analyzers.prose as prose_mod
     import email_to_disk.analysis.analyzers.structured as structured_mod
-    import email_to_disk.translator as translator_mod
+    import email_to_disk.analysis.translator as translator_mod
 
     for module in (prose_mod, structured_mod, translator_mod):
         source = Path(module.__file__).read_text(encoding="utf-8")
@@ -399,7 +398,7 @@ def test_a_value_containing_a_dollar_sign_is_inserted_verbatim():
 
 
 def test_translation_uses_a_different_prompt_for_a_partial_document():
-    from email_to_disk.translator import build_chunk_prompt
+    from email_to_disk.analysis.translator import build_chunk_prompt
 
     whole = build_chunk_prompt("x", "de", "en", part=1, total=1)
     part = build_chunk_prompt("x", "de", "en", part=2, total=5)

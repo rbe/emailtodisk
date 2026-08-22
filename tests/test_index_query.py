@@ -32,7 +32,7 @@ from email_to_disk.index.query import (
     search,
 )
 from email_to_disk.index.schema import index_path
-from email_to_disk.storage import ArchiveStorage
+from email_to_disk.archive.storage import ArchiveStorage
 
 BODY = "message_body.txt"
 

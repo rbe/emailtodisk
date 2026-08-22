@@ -16,8 +16,10 @@ and the owner's rule: *less mapping, and a directory that is all one kind of chi
 
 ## Status
 
-**Phase 0 done.** A missing subcommand is an argparse error; `relations.json` is
-atomic; analyses stamp `timestamps.now()`. Next is phase 1 (`extractors/` → `convert/`).
+**Phase 2 done.** Packages at the top; gravity wells split; homonyms renamed.
+On-disk keys and schema version unchanged. Recorded as
+[wave 22](waves/22-packages-at-the-top.md). Product leftovers (L16/L3/L2, then
+L1/I7 and I1) are next.
 
 | | |
 |---|---|
@@ -101,6 +103,7 @@ email_to_disk/
     __init__.py          empty, or version only
     cli.py               the program — the one module allowed beside settings
     settings.py          frozen PipelineSettings; everything takes this
+    secrets.py           Keychain; stays next to cli.py
     acquire/             IMAP, directory import, chat
     convert/             today's extractors/, renamed and split
     analysis/            schema, verify, store, pipeline, render, shards
@@ -110,13 +113,12 @@ email_to_disk/
     prompts/             Markdown, not Python
 ```
 
-`cli.py` and `settings.py` are the kernel, not a third kind of leftover. Everything else is a
+`cli.py`, `settings.py`, and `secrets.py` are the kernel, not a third kind of leftover. Everything else is a
 package. `prompts/` is data and already honest.
 
-**Shims.** Keep the existing pattern: `pdf_converter.py`, `timeline_summarizer.py`, `config.py`
-remain thin re-exports so old imports do not break. After the move, `email_to_disk.extractors`
-is the same kind of shim — a package that re-exports `convert` for one release, then goes. Do
-not grow the shims.
+**Shims.** None. `convert-pdfs` and `summarize-timeline` point at `convert.driver:main` and
+`analysis.pipeline:main`. There is no `load_configuration`; `PipelineSettings.resolve()` is
+the only settings path. Do not add re-export modules at the package root.
 
 **Not in this pass (feature 29 / 14b):** `email_summary.md` → `unit_summary.md`,
 `export_state.json` → SQLite or `acquisition_state.json`, console script `email-pipeline` →
@@ -147,9 +149,10 @@ Splits should look like those, not like a new style.
 
 ### Homonyms to kill in the same pass
 
-Three types named `ExtractionResult` (MIME body facts in `mail_exporter.py`, sidecar Markdown in
-`extractors/base.py`, LLM chunk records in `analyzers/structured.py`). Two types named
-`Conversation` (`chat/messages.py` vs `analysis/conversations.py`). Two clocks:
+Three types named `ExtractionResult` (MIME body facts in `mail_exporter.py`, sidecar Markdown
+was the third — now `ConversionResult` in `convert/base.py`; LLM chunk records in
+`analyzers/structured.py` still share the MIME name). Two types named
+`Conversation` (`chat/messages.py` vs `analysis/conversations.py`). Two clocks were
 `timestamps.now()` (naive local seconds) vs `analyzers.base.utc_timestamp()` (UTC);
 phase 0 killed the second. Analyses now stamp with `timestamps.now()`, same as every
 other pipeline artifact. Existing `generated_at` values that carry an offset still
@@ -205,13 +208,10 @@ Small enough to land first, and they bite today. Own the listed files only.
 
 ### Phase 1 — rename `extractors/` → `convert/`
 
-Mechanical. One agent owns `src/email_to_disk/extractors/` plus every import of it (tests,
-`cli.py`, `storage.py`'s lazy import, shims). Leave a shim package `email_to_disk.extractors`
-that re-exports `convert` so nothing outside the pass has to land in the same commit.
-
-Rename the format-plugin types in this phase so the word *extract* leaves the convert layer:
-`Extractor` → a name that says Markdown-from-file (`Converter` is fine; `to_markdown()` on the
-type is better than a second `extract()`). The analysis layer keeps "extract" for records.
+~~Mechanical. Package moved, types renamed (`Converter` / `ConversionResult` /
+`to_markdown()`), callers pointed at `email_to_disk.convert`. Analysis
+`ExtractionResult` (records) and MIME `ExtractionResult` (mail body) were left
+alone (renamed in phase 2). No `extractors/` shim.~~
 
 ### Phase 2 — packages at the top, then split
 
@@ -220,16 +220,24 @@ per gravity well.
 
 | Agent owns | Move | Then split |
 |---|---|---|
-| acquire | `mail_exporter.py`, `importer.py`, `chat/` → `acquire/` | `mail_exporter.py` along IMAP session / MIME body / attachment write. Chat stays a subpackage |
-| convert | (already `convert/` from phase 1) | `driver.py` (460) if it still mixes discovery, sidecar write, and history |
-| archive | `storage.py`, `identity.py`, `timestamps.py`, `body_outcome.py`, `provenance.py`, `html_text.py`, `email_tools.py` → `archive/` | `ArchiveStorage` along the method groups it already has: export state, unit load, conversion discovery, timeline writes. Timeline writes may belong in `analysis/shards.py` instead — put them with the stage that is the only caller |
-| analysis | no move of the package | `schema.py`: types stay; JSON Schema blobs next to the prompt; serde next to `store.py` |
-| names | the three `ExtractionResult` types, the two `Conversation` types | Local renames, no schema version |
+| acquire | ~~`mail_exporter.py`, `importer.py`, `chat/` → `acquire/`~~ **Done.** Also `duplicates.py` | `mail_exporter.py` along IMAP session / MIME body / attachment write. Chat stays a subpackage |
+| convert | ~~already `convert/` from phase 1~~ | ~~`driver.py` split: `sidecar.py` (single-file write + guards), `driver.py` (batch orchestration, history, CLI)~~ **Done.** |
+| archive | ~~`storage.py`, `identity.py`, `timestamps.py`, `body_outcome.py`, `provenance.py`, `html_text.py`, `email_tools.py` → `archive/`~~ **Done.** Also `control.py` | ~~`export_state.py` / `units.py` / `conversion.py`; `ArchiveStorage` stays in `storage.py` and re-exports. Timeline writes left on the class.~~ **Done.** |
+| analysis | ~~no move of the package~~ `threads.py`, `translator.py`, `context_block.py` landed here | ~~`schema.py` types only; JSON Schema blobs in `extraction_schema.py`; serde in `serde.py`.~~ **Done.** |
+| names | ~~MIME `ExtractionResult` → `MimeBody`; LLM `ExtractionResult` → `ChunkRecords`; chat `Conversation` → `ChatConversation`; analysis `Conversation` → `AnalysedConversation`.~~ **Done.** Local renames, no schema version |
 
-`cli.py` and `settings.py` stay at the root. `budget.py`, `control.py`, `duplicates.py`,
-`secrets.py`, `threads.py`, `translator.py` move with the stage they serve (`acquire/` for
-duplicates and IMAP secrets? `secrets.py` is Keychain, used by CLI — leave next to `cli.py` if
-it has no other home; do not invent a `secrets/` package for one file).
+`cli.py` and `settings.py` stay at the root. Leftovers moved with the stage they serve:
+
+| module | went to | why |
+|---|---|---|
+| `duplicates.py` | `acquire/` | operates on exported mail |
+| `threads.py` | `analysis/` | the graph `conversations.py` joins to facts |
+| `translator.py` | `analysis/` | opt-in presentation stage |
+| `context_block.py` | `analysis/` | the extraction contract; chat writes what analysis splits |
+| `budget.py` | `llm/` | schema / context / token / timeout agreement |
+| `control.py` | `archive/` | the mailbox control file |
+| `secrets.py` | stays next to `cli.py` | Keychain; do not invent a one-file `secrets/` package |
+| `pdf_converter.py`, `timeline_summarizer.py`, `config.py` | deleted | they were re-export shims; console scripts point at the real modules |
 
 **Import graph.** After the split, `archive/` must not import `convert/` at module level. The
 existing lazy import in `storage.find_convertible_attachments` is the cycle to break: either
@@ -238,7 +246,7 @@ it has today. Do not introduce a third cycle.
 
 **Tests.** Hermetic suite must stay the default entry (`make test`). Do not point anything at a
 real mailbox. Do not weaken the local-only gate. Verify by running the suite *and* grepping that
-`extractors` only remains as a documented shim.
+`email_to_disk.extractors` is not a live package.
 
 ### Phase 3 — not this pass
 
@@ -266,8 +274,8 @@ real mailbox. Do not weaken the local-only gate. Verify by running the suite *an
 
 - [Feature 29](features/29-naming-what-this-became.md) — application name, CLI family, artifact
   names. This document is the Python-layout half of the same vocabulary problem.
-- [DECISIONS.md](DECISIONS.md) — open queue; the layout pass is settled there as the next wave.
-- [waves/README.md](waves/README.md) — why the tree looks like this; wave 2b named `extractors/`.
+- [DECISIONS.md](DECISIONS.md) — open queue; next is the audit Phase 1 seams.
+- [waves/README.md](waves/README.md) — why the tree looks like this; this pass is [wave 22](waves/22-packages-at-the-top.md). Wave 2b named `extractors/`.
 - [artifacts.md](artifacts.md) — files on disk, not modules. Unchanged by this pass.
 - [AUDIT-2026-08-22.md](AUDIT-2026-08-22.md) — C1 (`interactive_menu`) was phase 0 of this pass
   and is closed in code. Do not fold it into `docs/bugs/` from this page; the audit is a snapshot.

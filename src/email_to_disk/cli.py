@@ -9,8 +9,8 @@ from email_to_disk.analysis.report import run_report
 from email_to_disk.index.build import run_index
 from email_to_disk.index.adjudicate import run_relate
 from email_to_disk.index.query import run_query
-from email_to_disk.mail_exporter import export_emails
-from email_to_disk.extractors import print_stats_summary, run_extraction
+from email_to_disk.acquire.mail_exporter import export_emails
+from email_to_disk.convert import print_stats_summary, run_extraction
 from email_to_disk.secrets import KeychainSecretProvider, SERVICE_NAME, migrate_plaintext_password
 from email_to_disk.settings import (
     DEFAULT_CONFIG_FILE,
@@ -18,7 +18,7 @@ from email_to_disk.settings import (
     build_overrides,
     default_config_document,
 )
-from email_to_disk.storage import ArchiveStorage, atomic_write_text
+from email_to_disk.archive.storage import ArchiveStorage, atomic_write_text
 from email_to_disk.analysis.conversations import (
     build_conversations,
     format_absence,
@@ -26,19 +26,22 @@ from email_to_disk.analysis.conversations import (
     unanswered_obligations,
 )
 from email_to_disk.analysis.schema import VerificationGrade
-from email_to_disk.threads import (
+from email_to_disk.analysis.threads import (
     build_thread_graph,
     format_report,
     load_thread_messages,
     summarise,
 )
-from email_to_disk.timeline_summarizer import process_mailbox_timeline, render_mailbox
+from email_to_disk.analysis.pipeline import (
+    process_mailbox_timeline,
+    render_mailbox,
+    reverify_mailbox,
+)
 from email_to_disk.analysis.explain import MAX_EXPLAIN, explain_mailbox
-from email_to_disk.budget import report_budget
-from email_to_disk import control
-from email_to_disk.duplicates import dedupe_mailbox
-from email_to_disk.analysis.pipeline import reverify_mailbox
-from email_to_disk.translator import translate_markdown_exports
+from email_to_disk.llm.budget import report_budget
+from email_to_disk.archive import control
+from email_to_disk.acquire.duplicates import dedupe_mailbox
+from email_to_disk.analysis.translator import translate_markdown_exports
 
 
 def run_export(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -52,7 +55,7 @@ def run_import(settings: PipelineSettings, args: argparse.Namespace | None = Non
     pipeline does not own and writes only inside one it does. Everything after
     it - convert, summarize, render - is the same code either way.
     """
-    from email_to_disk.importer import MAX_FILES_PER_UNIT, run_import as _run_import
+    from email_to_disk.acquire.importer import MAX_FILES_PER_UNIT, run_import as _run_import
 
     source = getattr(args, "source", None) if args is not None else None
     if not source:
@@ -73,7 +76,7 @@ def run_import_chat(settings: PipelineSettings, args: argparse.Namespace | None 
     contract: it reads a place the pipeline does not own and writes only inside
     one it does.
     """
-    from email_to_disk.chat.importer import DEFAULT_OVERLAP, run_chat_import, run_fingerprint_backfill
+    from email_to_disk.acquire.chat.importer import DEFAULT_OVERLAP, run_chat_import, run_fingerprint_backfill
 
     backfill = bool(getattr(args, "backfill_fingerprints", False)) if args is not None else False
     if backfill:

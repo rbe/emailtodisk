@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.duplicates import dedupe_mailbox, scan
+from email_to_disk.acquire.duplicates import dedupe_mailbox, scan
 from tests.fixtures import MailboxSpec, build_mailbox
 
 
@@ -119,7 +119,7 @@ def test_applying_twice_is_a_no_op(mailbox, settings_for):
 def test_superseded_folders_leave_the_pipeline(mailbox, settings_for):
     """Hidden directories are skipped by list_unit_dirs, so the moved copy
     stops being analysed and stops being counted twice in the timeline."""
-    from email_to_disk.storage import ArchiveStorage
+    from email_to_disk.archive.storage import ArchiveStorage
 
     original = _folders(mailbox)[0]
     _clone(original, "9001")

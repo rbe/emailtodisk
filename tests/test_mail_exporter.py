@@ -16,8 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk import email_tools, mail_exporter
-from email_to_disk.mail_exporter import (
+from email_to_disk.archive import email_tools
+from email_to_disk.acquire import imap as imap_module
+from email_to_disk.acquire.mail_exporter import (
     backfill_identities,
     ThreadingHeaders,
     backfill_threading_headers,
@@ -31,7 +32,7 @@ from email_to_disk.mail_exporter import (
     readable_body_text,
 )
 from email_to_disk.settings import ImapSettings, PipelineSettings
-from email_to_disk.storage import UNIT_METADATA_FILENAME, ArchiveStorage, ExportState
+from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage, ExportState
 
 # --------------------------------------------------------------------------
 # Message builders (inline, so these tests do not depend on tests/fixtures)
@@ -192,7 +193,7 @@ def fake_imap(monkeypatch):
 
     monkeypatch.setattr(imaplib, "IMAP4_SSL", FakeIMAP)
     monkeypatch.setattr(imaplib, "IMAP4", FakeIMAPPlain)
-    monkeypatch.setattr(mail_exporter, "get_imap_password", lambda username: "secret")
+    monkeypatch.setattr(imap_module, "get_imap_password", lambda username: "secret")
     return FakeIMAPConfig
 
 
@@ -1147,7 +1148,7 @@ def test_raw_8bit_attachment_filename_survives_export(tmp_path, fake_imap):
 def test_malformed_message_id_normalises_the_same_under_either_policy(tmp_path):
     """The identifier is opaque, so undecodable bytes carry no information and
     must not survive normalisation - however the parser represented them."""
-    from email_to_disk.mail_exporter import parse_message_id
+    from email_to_disk.acquire.mail_exporter import parse_message_id
 
     assert parse_message_id("<abc��@example.invalid>") == "abc@example.invalid"
     assert parse_message_id("<abc@example.invalid>") == "abc@example.invalid"
@@ -1725,7 +1726,7 @@ def test_chat_units_at_the_root_do_not_block_a_second_account(tmp_path, fake_ima
 def test_a_honoured_stop_clears_the_control_file(tmp_path, fake_imap):
     """A spent stop request left on disk stops the next run before it fetches
     anything, which reads as the export being broken."""
-    from email_to_disk import control
+    from email_to_disk.archive import control
 
     fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
     settings = make_settings(tmp_path)

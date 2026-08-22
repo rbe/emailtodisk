@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from email_to_disk import timestamps
+from email_to_disk.archive import timestamps
 from email_to_disk.analysis.prompts import load_prompt, render_prompt
 from email_to_disk.analysis.schema import SCHEMA_VERSION, EmailAnalysis
 from email_to_disk.llm import compute_chunk_budget, split_text
@@ -30,7 +30,7 @@ from email_to_disk.llm import compute_chunk_budget, split_text
 if TYPE_CHECKING:
     from email_to_disk.llm import BaseLLMProvider
     from email_to_disk.settings import PipelineSettings
-    from email_to_disk.storage import AnalysisUnit
+    from email_to_disk.archive.storage import AnalysisUnit
 
 
 def get_system_prompt(target_language: str = "", *, prompt_dir: str | None = None) -> str:

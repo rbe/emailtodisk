@@ -39,7 +39,7 @@ from email_to_disk.analysis.prompts import extraction_schema_id, prompt_id, prom
 from email_to_disk.analysis.pipeline import _translation_languages
 from email_to_disk.llm import create_provider
 from email_to_disk.settings import PipelineSettings
-from email_to_disk.storage import EXPLAIN_FILENAME, ArchiveStorage, atomic_write_text
+from email_to_disk.archive.storage import EXPLAIN_FILENAME, ArchiveStorage, atomic_write_text
 
 # A ceiling, not a default, and set from a measurement rather than a guess.
 # The first real run cost 438 seconds for ONE message on qwen3.5:9b - a

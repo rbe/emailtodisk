@@ -1,6 +1,6 @@
 # Bugs — Translator
 
-Findings scoped to the `translate` stage — `translator.py`, the one stage that predated the rest
+Findings scoped to the `translate` stage — `analysis/translator.py`, the one stage that predated the rest
 of the project's safety conventions (see [modernise `translator.py`](../features/01-modernise-translator.md),
 now built). Part of the bug tracker split described in
 [`docs/bugs/README.md`](README.md) — see that index for the full status/severity summary

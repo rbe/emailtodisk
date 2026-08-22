@@ -22,9 +22,11 @@ because everything that referenced them still does. [19](19-absence-queries.md) 
 [26–28](26-dedupe-exported-duplicates.md) are the exceptions to the shape: they were never
 proposed separately, so their pages were written after they shipped.
 
-**Next is not another idea on this list.** The next engineering wave is the package-layout pass
-in [`docs/REFACTORING.md`](../REFACTORING.md). Product leftovers (audit Phase 1 seams, chat
-participants into the person model, PDF comment anchors) wait on that.
+**Next is not another idea on this list.** The package-layout pass landed as
+[wave 22](../waves/22-packages-at-the-top.md). Product leftovers from the 22 August
+audit are next: Phase 1 seams (L16/L3/L2), then L1/I7 and I1. PDF comment
+anchors ([feature 34](34-pdf-comment-anchoring.md)) are worth doing and are not
+ahead of those.
 
 | idea | shipped in | in one line |
 |---|---|---|

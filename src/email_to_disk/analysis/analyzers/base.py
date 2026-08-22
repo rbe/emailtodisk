@@ -15,7 +15,7 @@ from email_to_disk.analysis.schema import EmailAnalysis
 if TYPE_CHECKING:
     from email_to_disk.llm import BaseLLMProvider
     from email_to_disk.settings import PipelineSettings
-    from email_to_disk.storage import AnalysisUnit
+    from email_to_disk.archive.storage import AnalysisUnit
 
 
 @runtime_checkable

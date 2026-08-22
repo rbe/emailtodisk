@@ -18,8 +18,6 @@ from email_to_disk.analysis.render import (
     render_master_timeline,
 )
 from email_to_disk.analysis.schema import (
-    ANALYSIS_JSON_SCHEMA,
-    EXTRACTION_JSON_SCHEMA,
     SCHEMA_VERSION,
     ActionItem,
     DatePrecision,
@@ -30,9 +28,15 @@ from email_to_disk.analysis.schema import (
     ParticipantRole,
     SourceRef,
     VerificationSummary,
+)
+from email_to_disk.analysis.extraction_schema import (
+    ANALYSIS_JSON_SCHEMA,
+    EXTRACTION_JSON_SCHEMA,
+    validate_against_schema,
+)
+from email_to_disk.analysis.serde import (
     analysis_from_dict,
     analysis_to_dict,
-    validate_against_schema,
 )
 from email_to_disk.analysis.store import (
     ANALYSIS_FILENAME,

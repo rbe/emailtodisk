@@ -129,8 +129,8 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     `make test` is the entry. What it leaves: `--refresh` of a pre-fingerprint
     chat archive refused when the unit had no fingerprint; the metadata-only
     backfill that lets such an archive prove itself is wave 21. After wave 21,
-    the next engineering wave is the package-layout pass
-    ([`docs/REFACTORING.md`](../REFACTORING.md)).
+    the next engineering wave was the package-layout pass
+    ([wave 22](22-packages-at-the-top.md)).
 
 22. [`21-the-archive-could-not-prove-it-was-itself.md`](21-the-archive-could-not-prove-it-was-itself.md)
     — Wave 21: the fingerprint backfill. An archive imported before fingerprints
@@ -141,11 +141,17 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     conversation under the same folder name. No analysis, body or timeline is
     touched.
 
+23. [`22-packages-at-the-top.md`](22-packages-at-the-top.md)
+    — Wave 22: the package-layout pass. `extractors/` is `convert/`; packages
+    sit at the top of `email_to_disk/`; the gravity wells (`mail_exporter`,
+    `storage`, `schema`, `driver`) split along seams they already had;
+    four homonyms renamed locally; compatibility shims retired. No schema bump,
+    no mailbox migration. Product leftovers from the 22 August audit are next.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
 produced, and [`docs/features/README.md`](../features/README.md) for design ideas raised along
-the way, built and unbuilt. The package-layout pass — `convert/` not `extractors/`,
-packages at the top of `email_to_disk/`, split the gravity wells — is steered by
-[`docs/REFACTORING.md`](../REFACTORING.md), not by a new wave file; the wave is written after
-the pass, as usual.
+the way, built and unbuilt. The package-layout pass is [wave 22](22-packages-at-the-top.md);
+[`docs/REFACTORING.md`](../REFACTORING.md) remains the steering document for anyone
+still reading a pre-pass tree.

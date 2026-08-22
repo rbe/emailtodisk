@@ -1,0 +1,791 @@
+"""IMAP session, UID-based export driver, and backfill commands.
+
+Everything here either opens an IMAP connection or orchestrates the
+per-message loop. The MIME body and attachment halves live in ``mime.py``
+and ``attachments.py``.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime
+
+from email_to_disk.archive import control
+import email
+import imaplib
+import json
+from pathlib import Path
+import re
+import sys
+
+from email_to_disk.acquire.mime import (
+    MESSAGE_POLICY,
+    MimeBody,
+    ThreadingHeaders,
+    collect_body,
+    extract_body_and_attachments,
+    extract_threading_headers,
+    readable_body_text,
+)
+from email_to_disk.archive.body_outcome import ALARMING, BodyOutcome, parse_outcome
+from email_to_disk.archive.email_tools import EmailTools
+from email_to_disk.secrets import get_imap_password
+from email_to_disk.settings import DEFAULT_CONFIG_FILE, PipelineSettings, build_overrides
+from email_to_disk.archive.identity import digest_text, identity_for, same_message
+from email_to_disk.archive.storage import (
+    BODY_FILENAME,
+    EXPORT_STATE_SCHEMA_VERSION,
+    UNIT_METADATA_FILENAME,
+    UnitKind,
+    ExportState,
+    ArchiveStorage,
+)
+
+_UIDVALIDITY_PATTERN = re.compile(rb"UIDVALIDITY\s+(\d+)", re.IGNORECASE)
+
+
+# --------------------------------------------------------------------------
+# Connection
+# --------------------------------------------------------------------------
+
+
+def quote_folder(folder: str) -> str:
+    """Quote a mailbox name so folders with spaces and hierarchy separators work.
+
+    Handles both "Sent Items" and hierarchical names such as
+    "Tom-Fiete/Tiete_RA"; any quotes the user already put in config.json are
+    stripped first so the name is not double-quoted.
+    """
+    name = folder.strip().strip("\"'")
+    escaped = name.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def connect_and_select_folder(
+    settings: PipelineSettings, account=None, folder: str | None = None
+) -> imaplib.IMAP4:
+    """Connect to one account and select one of its folders.
+
+    ``account``/``folder`` default to the primary account's configured folder,
+    which is every call site that existed before several of either did.
+    """
+    account = account if account is not None else settings.imap
+    password = get_imap_password(account.username)
+
+    if account.use_ssl:
+        imap_class: type[imaplib.IMAP4] = imaplib.IMAP4_SSL
+        port = account.port or imaplib.IMAP4_SSL_PORT
+    else:
+        imap_class = imaplib.IMAP4
+        port = account.port or imaplib.IMAP4_PORT
+        print(
+            "WARNING: imap.use_ssl is disabled - the connection (including your "
+            "password) is not encrypted."
+        )
+
+    mail = imap_class(account.server, port)
+    mail.login(account.username, password)
+
+    target_folder = (folder if folder is not None else account.folder).strip("\"'")
+    status, _ = mail.select(quote_folder(target_folder))
+
+    if status != "OK":
+        print(
+            f"ERROR: Could not select folder '{target_folder}' (Server returned:"
+            f" {status})"
+        )
+        print("\nAvailable folders on your server:")
+        _, folders = mail.list()
+        if folders:
+            for f in folders:
+                print("  ", f.decode("utf-8", errors="ignore"))
+        mail.logout()
+        sys.exit(1)
+
+    return mail
+
+
+def read_uidvalidity(mail: imaplib.IMAP4, folder: str) -> int | None:
+    """Read UIDVALIDITY for the selected folder, or None if the server withheld it.
+
+    Prefers the untagged response left behind by SELECT (no extra round trip)
+    and falls back to an explicit STATUS.
+    """
+    try:
+        _, data = mail.response("UIDVALIDITY")
+    except Exception:
+        data = None
+    value = _first_int(data)
+    if value is not None:
+        return value
+
+    try:
+        status, data = mail.status(quote_folder(folder), "(UIDVALIDITY)")
+    except Exception:
+        return None
+    if status != "OK" or not data:
+        return None
+    for item in data:
+        raw = item if isinstance(item, (bytes, bytearray)) else str(item).encode()
+        match = _UIDVALIDITY_PATTERN.search(bytes(raw))
+        if match:
+            return int(match.group(1))
+    return None
+
+
+def _first_int(data: object) -> int | None:
+    if not isinstance(data, (list, tuple)):
+        return None
+    for item in data:
+        if item is None:
+            continue
+        raw = item if isinstance(item, (bytes, bytearray)) else str(item).encode()
+        match = re.search(rb"\d+", bytes(raw))
+        if match:
+            return int(match.group(0))
+    return None
+
+
+# --------------------------------------------------------------------------
+# UID search / fetch
+# --------------------------------------------------------------------------
+
+
+def search_uids(mail: imaplib.IMAP4, start_uid: int | None) -> list[int]:
+    """Return the UIDs to consider, ascending.
+
+    With ``start_uid`` set, the server is asked for ``UID <start>:*``. That
+    idiom has a well-known trap: RFC 3501 requires the range to be non-empty,
+    so a server returns the message with the *highest* UID even when that UID
+    is below ``start`` - i.e. an unchanged mailbox reports its last message
+    forever and it would be re-imported on every single run. The returned
+    UIDs are therefore filtered client-side against ``start_uid``.
+    """
+    criterion = "ALL" if start_uid is None or start_uid <= 1 else f"UID {start_uid}:*"
+
+    status, data = mail.uid("SEARCH", None, criterion)
+    if status != "OK" or not data:
+        return []
+
+    uids: set[int] = set()
+    for chunk in data:
+        if chunk is None:
+            continue
+        raw = chunk if isinstance(chunk, (bytes, bytearray)) else str(chunk).encode()
+        for token in bytes(raw).split():
+            try:
+                uids.add(int(token))
+            except ValueError:
+                continue
+
+    if start_uid is not None:
+        uids = {uid for uid in uids if uid >= start_uid}
+    return sorted(uids)
+
+
+def fetch_raw_email_bytes(mail: imaplib.IMAP4, uid: int) -> bytes | None:
+    """Fetch one message by UID without setting the \\Seen flag.
+
+    BODY.PEEK[] is the only form used against a healthy server. The
+    non-peeking BODY[] fallback exists purely for servers that reject PEEK,
+    and it *does* mark the user's mail as read - hence the loud warning.
+    """
+    for command, marks_read in (("(BODY.PEEK[])", False), ("(BODY[])", True)):
+        if marks_read:
+            print(
+                f"WARNING: server rejected BODY.PEEK[] for UID {uid}; retrying with "
+                "BODY[], WHICH MARKS THE MESSAGE AS READ on the server."
+            )
+        try:
+            status, data = mail.uid("FETCH", str(uid), command)
+        except Exception as e:
+            print(f"Error fetching UID {uid}: {e}")
+            return None
+        if status == "OK" and data:
+            for response_part in data:
+                if isinstance(response_part, tuple) and len(response_part) > 1:
+                    if isinstance(response_part[1], (bytes, bytearray)):
+                        return bytes(response_part[1])
+    return None
+
+
+# --------------------------------------------------------------------------
+# Per-message export
+# --------------------------------------------------------------------------
+
+
+def write_export_metadata(
+    target_dir: Path,
+    uid: int,
+    uidvalidity: int | None,
+    folder: str,
+    subject: str,
+    msg_date: datetime,
+    date_synthesised: bool,
+    result: MimeBody,
+    threading: ThreadingHeaders | None = None,
+    message_identity: str = "",
+    content_digest: str = "",
+    account: str = "",
+) -> None:
+    threading = threading or ThreadingHeaders()
+    metadata = {
+        "schema_version": EXPORT_STATE_SCHEMA_VERSION,
+        "kind": UnitKind.MAIL.value,
+        "account": account,
+        "uid": uid,
+        "uidvalidity": uidvalidity,
+        "folder": folder,
+        "subject": subject,
+        "date": msg_date.isoformat(),
+        "date_synthesised": date_synthesised,
+        "has_html_body": result.has_html_body,
+        "body_from_html": result.body_from_html,
+        "body_chars": result.body_chars,
+        "body_outcome": result.body_outcome.value,
+        "attachments": result.attachments,
+        "message_id": threading.message_id,
+        "in_reply_to": threading.in_reply_to,
+        "references": threading.references,
+        "message_identity": message_identity,
+        "content_digest": content_digest,
+    }
+    (target_dir / UNIT_METADATA_FILENAME).write_text(
+        json.dumps(metadata, indent=2), encoding="utf-8"
+    )
+
+
+def _folder_holding(
+    storage: ArchiveStorage,
+    identity_index: dict[str, str] | None,
+    identity: str,
+    digest: str,
+) -> Path | None:
+    """The folder already holding this message, if the index knows one."""
+    if not identity_index:
+        return None
+    relative = identity_index.get(identity)
+    if not relative:
+        return None
+    folder = storage.existing_unit_dir(relative)
+    if folder is None:
+        return None
+    stored = ArchiveStorage.load_unit_metadata(folder) or {}
+    if not same_message(
+        identity,
+        digest,
+        str(stored.get("message_identity", "") or ""),
+        str(stored.get("content_digest", "") or ""),
+    ):
+        print(
+            f"⚠️  {relative} claims the same identity but different content. "
+            f"Keeping both: a Message-ID can be reused or forged."
+        )
+        return None
+    return folder
+
+
+def backfill_identities(storage: ArchiveStorage, state: ExportState) -> int:
+    """Give an already-exported mailbox the identity index it predates.
+
+    Reads ``export_metadata.json`` first, which is cheap and already holds the
+    identity for anything exported since feature 5. Only a folder without one
+    costs an ``email.eml`` parse. Returns how many were added.
+    """
+    added = 0
+    computed = 0
+    for relative in sorted(set(state.messages.values())):
+        if relative in state.identities.values():
+            continue
+        folder = storage.existing_unit_dir(relative)
+        if folder is None:
+            continue
+        stored = ArchiveStorage.load_unit_metadata(folder) or {}
+        identity = str(stored.get("message_identity", "") or "")
+        if not identity:
+            eml = folder / "email.eml"
+            if not eml.is_file():
+                continue
+            try:
+                message = email.message_from_bytes(eml.read_bytes(), policy=MESSAGE_POLICY)
+            except (OSError, ValueError):
+                continue
+            identity = identity_for(
+                extract_threading_headers(message).message_id,
+                readable_body_text(message),
+                subject=str(message.get("Subject") or ""),
+                date_header=str(message.get("Date") or ""),
+                sender=str(message.get("From") or ""),
+            )
+            computed += 1
+        state.record_identity(identity, relative)
+        added += 1
+    if added:
+        source = f", {computed} read from email.eml" if computed else ""
+        print(f"Indexed {added} already-exported message(s) by identity{source}.")
+    return added
+
+
+def recorded_synthesised_date(unit_dir: Path | None) -> datetime | None:
+    """The invented timestamp a previous export of this message settled on."""
+    if unit_dir is None:
+        return None
+    metadata = ArchiveStorage.load_unit_metadata(unit_dir)
+    if not metadata or not metadata.get("date_synthesised"):
+        return None
+    try:
+        return EmailTools.normalize_datetime(datetime.fromisoformat(str(metadata["date"])))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def process_single_email(
+    mail: imaplib.IMAP4,
+    uid: int,
+    storage: ArchiveStorage,
+    folder: str = "",
+    uidvalidity: int | None = None,
+    date_default: datetime | None = None,
+    reuse_dir: str | None = None,
+    identity_index: dict[str, str] | None = None,
+    account: str = "",
+) -> Path | None:
+    """Fetch, parse, and write one message. Returns its folder, or None on failure."""
+    raw_email = fetch_raw_email_bytes(mail, uid)
+    if not raw_email:
+        print(f"Skipping UID {uid}: server returned an empty payload.")
+        return None
+
+    msg = email.message_from_bytes(raw_email, policy=MESSAGE_POLICY)
+    threading_headers = extract_threading_headers(msg)
+
+    body_text = readable_body_text(msg)
+    message_identity = identity_for(
+        threading_headers.message_id,
+        body_text,
+        subject=str(msg.get("Subject") or ""),
+        date_header=str(msg.get("Date") or ""),
+        sender=str(msg.get("From") or ""),
+    )
+    content_digest = digest_text(body_text)
+
+    reused = storage.existing_unit_dir(reuse_dir) if reuse_dir else None
+    if reused is None:
+        reused = _folder_holding(storage, identity_index, message_identity, content_digest)
+        if reused is not None:
+            print(
+                f"UID {uid} is a message already exported as "
+                f"{storage.relative_dir(reused)}; writing back into it."
+            )
+
+    header_date = EmailTools.parse_header_date(msg)
+    date_synthesised = header_date is None
+    msg_date = (
+        header_date
+        if header_date is not None
+        else EmailTools.parse_email_date(
+            msg, default=date_default or recorded_synthesised_date(reused)
+        )
+    )
+    subject = EmailTools.decode_header_str(
+        msg.get("Subject"), default=EmailTools.MISSING_SUBJECT
+    )
+
+    unit_dir = reused or storage.create_unit_dir(msg_date, subject, str(uid))
+    (unit_dir / "email.eml").write_bytes(raw_email)
+
+    result = extract_body_and_attachments(msg, unit_dir)
+    write_export_metadata(
+        unit_dir,
+        uid=uid,
+        uidvalidity=uidvalidity,
+        folder=folder,
+        subject=subject,
+        msg_date=msg_date,
+        date_synthesised=date_synthesised,
+        result=result,
+        threading=threading_headers,
+        message_identity=message_identity,
+        content_digest=content_digest,
+        account=account,
+    )
+
+    suffix = "  (date synthesised - no usable Date header)" if date_synthesised else ""
+    print(f"Processed UID {uid}: {unit_dir.parent.name}/{unit_dir.name}{suffix}")
+    return unit_dir
+
+
+# --------------------------------------------------------------------------
+# Export driver
+# --------------------------------------------------------------------------
+
+
+def state_is_reusable(
+    state: ExportState, server: str, folder: str, uidvalidity: int | None
+) -> tuple[bool, str]:
+    """Decide whether stored UIDs still describe this mailbox. Returns (reusable, reason)."""
+    is_empty = not state.messages and not state.highest_uid_seen
+    if is_empty or state.schema_version != EXPORT_STATE_SCHEMA_VERSION:
+        return False, ""
+    if state.server != server or state.folder != folder:
+        return False, (
+            f"Export state was recorded for {state.server or '?'}/{state.folder or '?'}, "
+            f"now exporting {server}/{folder} - starting a fresh export."
+        )
+    if uidvalidity is None:
+        return True, (
+            "Warning: server did not report UIDVALIDITY; resuming on server+folder "
+            "alone. If the mailbox was recreated, re-run with --full."
+        )
+    if state.uidvalidity != uidvalidity:
+        return False, (
+            f"WARNING: UIDVALIDITY changed ({state.uidvalidity} -> {uidvalidity}). "
+            "Every stored UID now refers to a different message, so the export "
+            "state is being discarded and the folder re-exported in full."
+        )
+    return True, ""
+
+
+def uidvalidity_changed(
+    state: ExportState, server: str, folder: str, uidvalidity: int | None
+) -> bool:
+    """True when this state describes the same folder under a *previous* UID namespace."""
+    return (
+        state.schema_version == EXPORT_STATE_SCHEMA_VERSION
+        and state.server == server
+        and state.folder == folder
+        and uidvalidity is not None
+        and state.uidvalidity is not None
+        and state.uidvalidity != uidvalidity
+    )
+
+
+#: How each outcome reads in the run summary.
+_OUTCOME_LINES: dict[BodyOutcome, str] = {
+    BodyOutcome.ATTACHMENTS_ONLY: "carried attachments but no body text (normal for a forward)",
+    BodyOutcome.EMPTY: "carried no body, no HTML and no attachments",
+    BodyOutcome.HTML_UNREADABLE: "had an HTML body that produced no text",
+}
+
+
+def summarise_body_outcomes(
+    outcomes: Counter, alarming_uids: dict[str, list[int]]
+) -> list[str]:
+    """The run-level extraction summary, as lines. Empty when nothing was exported."""
+    total = sum(outcomes.values())
+    if not total:
+        return []
+
+    text = outcomes.get(BodyOutcome.TEXT.value, 0)
+    from_html = outcomes.get(BodyOutcome.FROM_HTML.value, 0)
+    lines = [
+        f"Body text recovered from {text + from_html} of {total} message(s): "
+        f"{text} plain, {from_html} from HTML."
+    ]
+
+    for outcome, phrase in _OUTCOME_LINES.items():
+        count = outcomes.get(outcome.value, 0)
+        if not count:
+            continue
+        if outcome in ALARMING:
+            uids = alarming_uids.get(outcome.value, [])
+            listed = ", ".join(str(uid) for uid in uids[:20])
+            more = f" (+{len(uids) - 20} more)" if len(uids) > 20 else ""
+            lines.append(f"  WARNING: {count} message(s) {phrase}.")
+            lines.append(
+                "           That is a conversion failure, not a property of the mail."
+            )
+            if listed:
+                lines.append(f"           UID(s): {listed}{more}")
+        else:
+            lines.append(f"  {count} message(s) {phrase}.")
+    return lines
+
+
+#: A single-stream archive files its units as ``<output_dir>/YYYY-MM/<unit>``.
+_MONTH_DIR_GLOB = "[0-9][0-9][0-9][0-9]-[0-9][0-9]"
+
+
+def mail_lives_at_single_stream_root(output_dir: Path) -> bool:
+    """Whether a single-stream mail export already occupies ``output_dir`` itself."""
+    if (output_dir / "export_state.json").exists():
+        return True
+    if not output_dir.is_dir():
+        return False
+    for month_dir in sorted(output_dir.glob(_MONTH_DIR_GLOB)):
+        if not month_dir.is_dir():
+            continue
+        for unit_dir in sorted(month_dir.iterdir()):
+            if not unit_dir.is_dir() or unit_dir.name.startswith("."):
+                continue
+            if (unit_dir / "email.eml").is_file():
+                return True
+            metadata = ArchiveStorage.load_unit_metadata(unit_dir)
+            if metadata is None:
+                continue
+            if str(metadata.get("kind") or UnitKind.MAIL.value) == UnitKind.MAIL.value:
+                return True
+    return False
+
+
+def refuse_relocating_existing_mail(settings: PipelineSettings) -> None:
+    """Refuse a configuration that would move an existing mail archive sideways."""
+    primary = settings.imap
+    folders = primary.all_folders
+    destination = settings.tree_for(primary, folders[0] if folders else primary.folder)
+    if destination == settings.output_dir:
+        return
+    if not mail_lives_at_single_stream_root(settings.output_dir):
+        return
+
+    print(
+        "ERROR: this configuration would relocate the mail already exported here.\n"
+        f"  Exported mail lives directly in: {settings.output_dir}\n"
+        f"  Adding an account or a folder moves the primary stream to: {destination}\n"
+        "  Nothing is migrated with it: export_state.json, the UID map and the "
+        "identity index stay behind, so every message would be re-fetched from "
+        "UID 1 and the units already on disk would be left in place as "
+        "duplicates that every later stage reads twice.\n"
+        "  Refusing to export. Either keep a single-account, single-folder "
+        "configuration, or move export_state.json and the YYYY-MM mail folders "
+        f"into {destination} yourself, then re-run."
+    )
+    raise SystemExit(1)
+
+
+def export_emails(settings: PipelineSettings) -> None:
+    """Export every configured account, and every folder within each."""
+    refuse_relocating_existing_mail(settings)
+
+    streams = [
+        (account, folder)
+        for account in settings.mail_accounts
+        if account.server
+        for folder in account.all_folders
+    ]
+    if not streams:
+        streams = [(settings.imap, settings.imap.folder)]
+
+    for index, (account, folder) in enumerate(streams, 1):
+        if len(streams) > 1:
+            print(f"\n=== [{index}/{len(streams)}] {account.name} / {folder} ===")
+        export_one_stream(settings, account, folder)
+
+
+def export_one_stream(settings: PipelineSettings, account, folder: str) -> None:
+    storage = ArchiveStorage(settings.tree_for(account, folder))
+    account_name = account.name
+
+    mail = connect_and_select_folder(settings, account, folder)
+    server = account.server
+    folder = folder.strip("\"'")
+    uidvalidity = read_uidvalidity(mail, folder)
+
+    state = storage.load_export_state()
+    reusable, reason = state_is_reusable(state, server, folder, uidvalidity)
+    if reason:
+        print(reason)
+
+    if settings.force:
+        print("Full re-export requested (--full/--force): ignoring stored export state.")
+
+    superseding = not reusable and uidvalidity_changed(state, server, folder, uidvalidity)
+
+    reusable_paths: dict[int, str] = {}
+    if not superseding and state.server == server and state.folder == folder:
+        reusable_paths = {
+            int(recorded): path for recorded, path in state.messages.items() if recorded.isdigit()
+        }
+
+    if not reusable or settings.force:
+        if superseding:
+            storage.supersede_unit_dirs(
+                sorted(state.messages.values()), f"uidvalidity-{state.uidvalidity}"
+            )
+        state = ExportState(server=server, folder=folder, uidvalidity=uidvalidity)
+    else:
+        state.uidvalidity = uidvalidity if uidvalidity is not None else state.uidvalidity
+
+    if state.messages:
+        backfill_identities(storage, state)
+
+    start_uid = state.highest_uid_seen + 1 if state.highest_uid_seen else None
+    uids = search_uids(mail, start_uid)
+
+    retry_uids = [uid for uid in state.failed_uids if start_uid is None or uid < start_uid]
+    if retry_uids:
+        print(f"Retrying {len(retry_uids)} message(s) that failed on a previous run.")
+        uids = sorted(set(uids) | set(retry_uids))
+
+    if start_uid is not None:
+        print(f"Resuming from UID {start_uid} (highest previously seen: {state.highest_uid_seen}).")
+    print(f"Found {len(uids)} message(s) to export into '{storage.base_path}'.\n")
+
+    processed = skipped = failed = 0
+    interrupted = False
+    outcomes: Counter = Counter()
+    alarming_uids: dict[str, list[int]] = {}
+
+    try:
+        for uid in uids:
+            if control.wait_while_paused(settings.output_dir).is_stopping:
+                print("\n⏹  Stopped early. Export state is saved; re-run to continue.")
+                control.clear(settings.output_dir)
+                interrupted = True
+                break
+
+            existing = None if settings.force else state.path_for(uid)
+            if existing and storage.unit_dir_is_populated(existing):
+                skipped += 1
+                state.highest_uid_seen = max(state.highest_uid_seen, uid)
+                continue
+
+            unit_dir = process_single_email(
+                mail,
+                uid,
+                storage,
+                folder=folder,
+                uidvalidity=uidvalidity,
+                date_default=None,
+                reuse_dir=reusable_paths.get(uid),
+                identity_index=state.identities,
+                account=account_name,
+            )
+            if unit_dir is None:
+                state.record_failure(uid)
+                failed += 1
+            else:
+                relative = storage.relative_dir(unit_dir)
+                state.record_success(uid, relative)
+                stored = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+                state.record_identity(str(stored.get("message_identity", "") or ""), relative)
+                outcome = parse_outcome(stored.get("body_outcome"))
+                if outcome is not None:
+                    outcomes[outcome.value] += 1
+                    if outcome in ALARMING:
+                        alarming_uids.setdefault(outcome.value, []).append(uid)
+                processed += 1
+
+            storage.save_export_state(state)
+    except KeyboardInterrupt:
+        interrupted = True
+        print("\nInterrupted - progress has been saved; re-run to resume.")
+    finally:
+        storage.save_export_state(state)
+        try:
+            mail.close()
+        except Exception:
+            pass
+        try:
+            mail.logout()
+        except Exception:
+            pass
+
+    print(
+        f"\nFinished{' (interrupted)' if interrupted else ''}. "
+        f"Exported {processed}, skipped {skipped} already present, {failed} failed."
+    )
+    for line in summarise_body_outcomes(outcomes, alarming_uids):
+        print(line)
+
+
+# --------------------------------------------------------------------------
+# Backfill: threading headers for exports written before this feature existed
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class BackfillStats:
+    scanned: int = 0
+    updated: int = 0
+    already_present: int = 0
+    missing_eml: int = 0
+    unreadable: int = 0
+
+
+def backfill_threading_headers(storage: ArchiveStorage) -> BackfillStats:
+    """Add message_id/in_reply_to/references to every export_metadata.json missing them."""
+    stats = BackfillStats()
+    for unit_dir in storage.list_unit_dirs():
+        metadata_path = ArchiveStorage.unit_metadata_path(unit_dir)
+        if not metadata_path.exists():
+            continue
+        stats.scanned += 1
+
+        try:
+            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as e:
+            print(f"Warning: failed to parse {metadata_path}: {e}")
+            stats.unreadable += 1
+            continue
+        if not isinstance(metadata, dict):
+            stats.unreadable += 1
+            continue
+
+        if "message_id" in metadata:
+            stats.already_present += 1
+            continue
+
+        eml_path = unit_dir / "email.eml"
+        if not eml_path.exists():
+            stats.missing_eml += 1
+            continue
+
+        try:
+            raw = eml_path.read_bytes()
+        except OSError as e:
+            print(f"Warning: failed to read {eml_path}: {e}")
+            stats.unreadable += 1
+            continue
+
+        threading = extract_threading_headers(email.message_from_bytes(raw, policy=MESSAGE_POLICY))
+        metadata["message_id"] = threading.message_id
+        metadata["in_reply_to"] = threading.in_reply_to
+        metadata["references"] = threading.references
+        metadata_path.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+        stats.updated += 1
+
+    return stats
+
+
+def main() -> None:
+    from email_to_disk.secrets import migrate_plaintext_password
+
+    migrate_plaintext_password(DEFAULT_CONFIG_FILE)
+
+    parser = argparse.ArgumentParser(description="Export emails from IMAP into OUTPUT_DIR.")
+    parser.add_argument("--dir", type=str, default=None, help="The archive this pipeline owns: where units are written and analysed")
+    parser.add_argument(
+        "--full",
+        "--force",
+        dest="force",
+        action="store_true",
+        default=None,
+        help="Discard the stored export state and re-export the whole folder",
+    )
+    parser.add_argument(
+        "--backfill-threading-headers",
+        action="store_true",
+        help=(
+            "Update every existing export_metadata.json with message_id/in_reply_to/"
+            "references read from the email.eml already on disk, then exit. Makes no "
+            "IMAP connection."
+        ),
+    )
+    args = parser.parse_args()
+
+    settings = PipelineSettings.resolve(overrides=build_overrides(args))
+
+    if args.backfill_threading_headers:
+        storage = ArchiveStorage(settings.output_dir)
+        stats = backfill_threading_headers(storage)
+        print(
+            f"Backfilled threading headers: {stats.updated} updated, "
+            f"{stats.already_present} already had them, {stats.missing_eml} missing "
+            f"email.eml, {stats.unreadable} unreadable ({stats.scanned} scanned)."
+        )
+        return
+
+    export_emails(settings)

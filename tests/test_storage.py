@@ -11,14 +11,14 @@ from unittest import mock
 
 import pytest
 
-from email_to_disk.extractors import run_extraction
+from email_to_disk.convert import run_extraction
 from email_to_disk.settings import PipelineSettings
-from email_to_disk.provenance import (
+from email_to_disk.archive.provenance import (
     SIDECAR_MANIFEST_NAME,
     SidecarRecord,
     render_manifest,
 )
-from email_to_disk.storage import (
+from email_to_disk.archive.storage import (
     LEGACY_UNIT_METADATA_FILENAME,
     UnitKind,
     UNIT_METADATA_FILENAME,
@@ -29,8 +29,6 @@ from email_to_disk.storage import (
     ConversionHistory,
     ConversionRecord,
     ArchiveStorage,
-    PDFConversionRecord,
-    PDFHistory,
     is_generated_markdown,
     is_pipeline_output,
 )
@@ -131,7 +129,7 @@ def test_existing_sidecar_is_none_when_nothing_is_converted(tmp_path):
 
 
 def test_legacy_archive_is_not_reconverted_or_renamed(tmp_path, monkeypatch):
-    from email_to_disk.extractors import pdf as pdf_mod
+    from email_to_disk.convert import pdf as pdf_mod
 
     def fail(*_args, **_kwargs):
         raise AssertionError("a legacy archive must not be re-OCR'd")
@@ -404,11 +402,6 @@ def test_save_pdf_history_alias_writes_the_new_file(tmp_path):
     assert storage.history_file.name == HISTORY_FILENAME
     assert not storage.legacy_history_file.exists()
     assert storage.load_pdf_history().total_found == 3
-
-
-def test_deprecated_dataclass_aliases_still_import():
-    assert PDFConversionRecord is ConversionRecord
-    assert PDFHistory is ConversionHistory
 
 
 def test_conversion_record_legacy_property_reads():
@@ -704,7 +697,7 @@ def test_atomic_write_leaves_the_old_file_intact_when_interrupted(tmp_path, monk
     write_text cut halfway leaves a truncated file that later reads back as
     corrupt; the temp-and-rename must leave either the old content or the new,
     never a blend."""
-    from email_to_disk.storage import atomic_write_text
+    from email_to_disk.archive.storage import atomic_write_text
 
     target = tmp_path / "analysis.json"
     target.write_text('{"old": "intact"}', encoding="utf-8")
@@ -726,7 +719,7 @@ def test_atomic_write_leaves_the_old_file_intact_when_interrupted(tmp_path, monk
 
 
 def test_atomic_write_replaces_content_on_success(tmp_path):
-    from email_to_disk.storage import atomic_write_text
+    from email_to_disk.archive.storage import atomic_write_text
 
     target = tmp_path / "out.md"
     atomic_write_text(target, "first")
@@ -738,7 +731,7 @@ def test_atomic_write_replaces_content_on_success(tmp_path):
 def test_every_json_writer_is_atomic(tmp_path):
     """Bug 14: save_export_state was atomic and the other three were not.
     Asserts the property for all of them rather than for the one that had it."""
-    from email_to_disk.storage import ArchiveStorage
+    from email_to_disk.archive.storage import ArchiveStorage
 
     storage = ArchiveStorage(tmp_path)
     writes: list[str] = []
@@ -771,7 +764,7 @@ def test_broken_symlink_attachment_is_found_not_silently_dropped(tmp_path):
     """Path.is_file() is False for a dangling symlink, so a bare filter dropped
     it before any extractor saw it: not converted, not counted, and not
     recorded as failed either - the one silent way to lose an attachment."""
-    from email_to_disk.storage import ArchiveStorage
+    from email_to_disk.archive.storage import ArchiveStorage
 
     unit_dir = tmp_path / "2024-01" / "msg"
     unit_dir.mkdir(parents=True)
@@ -785,7 +778,7 @@ def test_broken_symlink_attachment_is_found_not_silently_dropped(tmp_path):
 def test_broken_symlink_keeps_its_own_name_not_its_missing_target(tmp_path):
     """resolve() on a dangling link reports the target, which exists nowhere.
     The actionable name is the entry sitting in the mailbox."""
-    from email_to_disk.storage import ArchiveStorage
+    from email_to_disk.archive.storage import ArchiveStorage
 
     unit_dir = tmp_path / "2024-01" / "msg"
     unit_dir.mkdir(parents=True)
@@ -1135,7 +1128,7 @@ def test_every_pipeline_timestamp_is_written_the_same_way():
     import re
     from datetime import datetime
 
-    from email_to_disk import timestamps
+    from email_to_disk.archive import timestamps
 
     pattern = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
     assert pattern.match(timestamps.now())

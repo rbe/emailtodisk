@@ -168,9 +168,9 @@ no name.
 
 ## Python layout is a different pass
 
-The *modules* still have the same mail-shaped and mechanism-shaped problem this page names for
-commands and artifacts: `extractors/` is the convert stage, `mail_exporter.py` sits at the package
-root next to five subsystem packages, `EmailAnalysis` is any unit. That work does **not** wait on
-14b — it does not migrate a mailbox — and it is steered by [`docs/REFACTORING.md`](../REFACTORING.md),
-not by this page. Artifact and CLI names stay here; package names and the split of the gravity
-wells stay there, so the two passes cannot be done in the wrong order by accident.
+The *modules* had the same mail-shaped and mechanism-shaped problem this page names for
+commands and artifacts. That work did **not** wait on 14b — it does not migrate a mailbox —
+and it landed as [wave 22](../waves/22-packages-at-the-top.md), steered by
+[`docs/REFACTORING.md`](../REFACTORING.md). `extractors/` is `convert/`; gathering lives in
+`acquire/`; `EmailAnalysis` is still any unit (next schema/prompt batch). Artifact and CLI
+names stay on this page.

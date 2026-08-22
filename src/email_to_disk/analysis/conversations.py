@@ -45,8 +45,8 @@ from email_to_disk.analysis.schema import (
     grade_for,
     parse_date,
 )
-from email_to_disk.storage import ArchiveStorage
-from email_to_disk.threads import ThreadGraph
+from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.analysis.threads import ThreadGraph
 
 # Kinds that create an expectation of a response. An absence question only
 # makes sense about one of these: nobody owes a reply to a statement.
@@ -84,7 +84,7 @@ class Finding:
 
 
 @dataclass
-class Conversation:
+class AnalysedConversation:
     """One thread, with every message's facts attached in order."""
 
     thread_id: str
@@ -114,7 +114,7 @@ def _sort_key(graph: ThreadGraph, key: str) -> tuple:
 def build_conversations(
     graph: ThreadGraph,
     storage: ArchiveStorage,
-) -> list[Conversation]:
+) -> list[AnalysedConversation]:
     """Attach each message's stored analysis to its thread, in time order.
 
     Messages with no ``analysis.json`` stay in the conversation - they are real
@@ -131,7 +131,7 @@ def build_conversations(
     for thread in graph.threads:
         ordered = sorted(thread.message_keys, key=lambda k: _sort_key(graph, k))
         conversations.append(
-            Conversation(
+            AnalysedConversation(
                 thread_id=thread.thread_id,
                 message_keys=ordered,
                 analyses={k: by_key[k] for k in ordered if k in by_key},
@@ -141,7 +141,7 @@ def build_conversations(
     return conversations
 
 
-def _uncertainty(graph: ThreadGraph, conversation: Conversation, message_key: str) -> str:
+def _uncertainty(graph: ThreadGraph, conversation: AnalysedConversation, message_key: str) -> str:
     """Why "nothing came after this" might be an artifact rather than a fact.
 
     Most specific reason first. A dangling parent is *also* a missing ancestor
@@ -158,7 +158,7 @@ def _uncertainty(graph: ThreadGraph, conversation: Conversation, message_key: st
 
 def unanswered_obligations(
     graph: ThreadGraph,
-    conversations: list[Conversation],
+    conversations: list[AnalysedConversation],
     *,
     near_miss_threshold: float,
     minimum_grade: VerificationGrade = VerificationGrade.VERIFIED,
@@ -234,7 +234,7 @@ def overdue_obligations(
 
 def summarise_absence(
     graph: ThreadGraph,
-    conversations: list[Conversation],
+    conversations: list[AnalysedConversation],
     *,
     near_miss_threshold: float,
     minimum_grade: VerificationGrade = VerificationGrade.VERIFIED,

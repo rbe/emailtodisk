@@ -75,7 +75,7 @@ from email_to_disk.analysis.prompts import extraction_schema_id, prompt_id  # no
 from email_to_disk.analysis.schema import precision_for  # noqa: E402
 from email_to_disk.llm import create_provider  # noqa: E402
 from email_to_disk.settings import PipelineSettings  # noqa: E402
-from email_to_disk.storage import ArchiveStorage  # noqa: E402
+from email_to_disk.archive.storage import ArchiveStorage  # noqa: E402
 from tests.fixtures import MailboxSpec, build_mailbox  # noqa: E402
 from tests.fixtures.expectations import EXPECTATIONS_BY_GROUP, SUBJECT_FOR  # noqa: E402
 

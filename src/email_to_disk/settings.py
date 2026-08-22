@@ -1,8 +1,7 @@
 """Frozen, layered settings for the email-to-disk pipeline.
 
-Replaces the ad-hoc dict returned by the old ``config.load_configuration``
-and the long positional argument lists that used to be threaded through
-every pipeline stage.
+Replaces the ad-hoc dict and the long positional argument lists that used
+to be threaded through every pipeline stage.
 
 Resolution order (later layers win):
 
@@ -270,7 +269,7 @@ class ExtractionSettings:
     ocr_lang: str = "deu+eng"
     #: Detect a page scanned sideways and turn it before reading. The rotation
     #: is only accepted when the OCR measurably improves (see
-    #: ``extractors/orientation.py``), so this costs one extra detection pass
+    #: ``convert/orientation.py``), so this costs one extra detection pass
     #: per OCR'd page and cannot make a legible page worse. Off is for when
     #: that pass is not worth its time on a large archive of upright scans.
     ocr_auto_rotate: bool = True

@@ -29,8 +29,8 @@ from email_to_disk.analysis.schema import (
     SourceRef,
     VerificationGrade,
 )
-from email_to_disk.storage import ArchiveStorage
-from email_to_disk.threads import build_thread_graph, load_thread_messages
+from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.analysis.threads import build_thread_graph, load_thread_messages
 
 EML = (
     "Subject: {subject}\r\n"

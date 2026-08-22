@@ -16,10 +16,10 @@ dependencies = [
 ]
 
 [project.scripts]
-email-to-disk = "email_to_disk.mail_exporter:main"
-convert-pdfs = "email_to_disk.pdf_converter:main"
-summarize-timeline = "email_to_disk.timeline_summarizer:main"
-translate-markdown = "email_to_disk.translator:main"
+email-to-disk = "email_to_disk.acquire.mail_exporter:main"
+convert-pdfs = "email_to_disk.convert.driver:main"
+summarize-timeline = "email_to_disk.analysis.pipeline:main"
+translate-markdown = "email_to_disk.analysis.translator:main"
 email-pipeline = "email_to_disk.cli:main"
 
 [dependency-groups]

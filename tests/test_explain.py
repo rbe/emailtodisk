@@ -14,7 +14,7 @@ import pytest
 
 from email_to_disk.analysis.explain import MAX_EXPLAIN, explain_mailbox
 from email_to_disk.llm.ollama import Completion
-from email_to_disk.storage import EXPLAIN_FILENAME
+from email_to_disk.archive.storage import EXPLAIN_FILENAME
 from tests.fixtures import MailboxSpec, build_mailbox
 
 
@@ -105,7 +105,7 @@ def test_the_report_never_lands_inside_an_email_folder(mailbox, settings_for, mo
 
 
 def test_explain_report_is_excluded_from_analysis_inputs():
-    from email_to_disk.storage import ANALYSIS_OUTPUT_NAMES
+    from email_to_disk.archive.storage import ANALYSIS_OUTPUT_NAMES
 
     assert EXPLAIN_FILENAME in ANALYSIS_OUTPUT_NAMES
 

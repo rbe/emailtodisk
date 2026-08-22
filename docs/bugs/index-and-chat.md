@@ -1,6 +1,6 @@
 # Bugs — Index & chat acquisition
 
-Findings scoped to the derived SQLite index (`index/`) and the chat importer (`chat/`) — the two
+Findings scoped to the derived SQLite index (`index/`) and the chat importer (`acquire/chat/`) — the two
 areas that did not exist when the original audits ran. Part of the bug tracker split described in
 [`docs/bugs/README.md`](README.md). Both entries here were found the same way: by running a feature
 on the owner's archive and finding that the number that should have moved could not.
@@ -15,7 +15,7 @@ on the owner's archive and finding that the number that should have moved could 
 
 #### 57. `import-chat --refresh` gave a burst its `message_id` only when its body happened to change
 
-**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/chat/importer.py` (`import_segment`) — found by running [feature 33](../features/33-chat-replies-and-repeated-messages.md) on the owner's archive
+**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/acquire/chat/importer.py` (`import_segment`) — found by running [feature 33](../features/33-chat-replies-and-repeated-messages.md) on the owner's archive
 
 A chat unit joins the reply graph through two metadata fields, `message_id` and `in_reply_to`, and
 `threads.py` resolves an edge only when it can find a unit *owning* the id being pointed at. The

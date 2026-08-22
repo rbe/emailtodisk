@@ -45,7 +45,8 @@ extractor that fails loudly is better than an unregistered format that fails inv
 
 ## What shipped
 
-`OpenDocumentExtractor` (`extractors/opendocument.py`), stdlib only — `zipfile` and
+`OpenDocumentConverter` (`convert/opendocument.py`; shipped as `OpenDocumentExtractor` in
+`extractors/`), stdlib only — `zipfile` and
 `xml.etree.ElementTree`, no new package. Registered in one line, so
 `find_convertible_attachments` picks the format up automatically and `convert --only odt` works
 without a second list to update.

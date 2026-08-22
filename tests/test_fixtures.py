@@ -36,9 +36,9 @@ from pathlib import Path
 import pytest
 from pdfminer.high_level import extract_text as pdfminer_extract_text
 
-from email_to_disk.email_tools import EmailTools
-from email_to_disk.mail_exporter import extract_body_and_attachments
-from email_to_disk.storage import ArchiveStorage
+from email_to_disk.archive.email_tools import EmailTools
+from email_to_disk.acquire.mail_exporter import extract_body_and_attachments
+from email_to_disk.archive.storage import ArchiveStorage
 
 from tests.fixtures import (
     LARGE_DOC_CHUNK_THRESHOLD_CHARS,

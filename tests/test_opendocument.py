@@ -11,9 +11,9 @@ from __future__ import annotations
 import zipfile
 from pathlib import Path
 
-from email_to_disk.extractors.base import STATUS_EXTRACTED, STATUS_FAILED
-from email_to_disk.extractors.opendocument import OpenDocumentExtractor
-from email_to_disk.extractors.registry import build_default_registry
+from email_to_disk.convert.base import STATUS_EXTRACTED, STATUS_FAILED
+from email_to_disk.convert.opendocument import OpenDocumentConverter
+from email_to_disk.convert.registry import build_default_registry
 
 OFFICE = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
 TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
@@ -42,7 +42,7 @@ def odt(tmp_path: Path, body: str, *, name: str = "Angebot.odt", meta: str | Non
 
 
 def extract(path: Path):
-    return OpenDocumentExtractor().extract(path, None)
+    return OpenDocumentConverter().to_markdown(path, None)
 
 
 # ---------------------------------------------------------------------------
@@ -202,7 +202,7 @@ def test_the_format_is_discoverable_through_the_registry(tmp_path):
     registry = build_default_registry()
 
     assert registry.for_path(Path("x/Angebot.odt")) is not None
-    assert ".odt" in {s for e in [OpenDocumentExtractor()] for s in e.suffixes}
+    assert ".odt" in {s for e in [OpenDocumentConverter()] for s in e.suffixes}
     # Discovery is driven by the registry's suffix set, so registering the
     # extractor is the whole of making the format start being picked up.
     assert ".odt" in registry.suffixes()

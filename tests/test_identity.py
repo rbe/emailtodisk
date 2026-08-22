@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from email_to_disk.identity import (
+from email_to_disk.archive.identity import (
     digest_text,
     identity_for,
     normalise_message_id,

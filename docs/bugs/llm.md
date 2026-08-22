@@ -39,7 +39,7 @@ capability - it had printed "constrained decoding: grammar" throughout a run tha
 schema 7's participant quote was flattened, since an array of nested objects is exactly what an
 unconstrained model mistook for a whole document.
 
-**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/settings.py` (`LLMSettings.enable_thinking`), `src/email_to_disk/llm/omlx.py`, `src/email_to_disk/budget.py` — measured on the `forwarded_message` fact fixture and on the owner's 423-message run
+**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/settings.py` (`LLMSettings.enable_thinking`), `src/email_to_disk/llm/omlx.py`, `src/email_to_disk/llm/budget.py` — measured on the `forwarded_message` fact fixture and on the owner's 423-message run
 
 Deliberation was enabled because it was measured to *raise* recall: [bug 42](analysis.md) records
 1 event against 3 on one message with the grammar held constant. On another message it does the

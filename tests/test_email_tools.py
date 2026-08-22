@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.email_tools import EmailTools
+from email_to_disk.archive.email_tools import EmailTools
 
 
 def message(date: str | None) -> EmailMessage:

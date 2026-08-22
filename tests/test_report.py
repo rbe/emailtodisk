@@ -23,13 +23,13 @@ from email_to_disk.analysis.report import (
     render_text,
     run_report,
 )
-from email_to_disk.body_outcome import BodyOutcome
-from email_to_disk.provenance import (
+from email_to_disk.archive.body_outcome import BodyOutcome
+from email_to_disk.archive.provenance import (
     SIDECAR_MANIFEST_NAME,
     SidecarRecord,
     render_manifest,
 )
-from email_to_disk.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 from email_to_disk.analysis.schema import (
     SCHEMA_VERSION,
     ActionItem,

@@ -1,6 +1,6 @@
 # Bugs — Extraction
 
-Findings scoped to the attachment-to-Markdown conversion stage — the `extractors/` registry, sidecar naming and discovery in `storage.py`, and `conversion_history.json`. Part of the bug tracker split described in
+Findings scoped to the attachment-to-Markdown conversion stage — the `convert/` registry, sidecar naming and discovery in `archive/storage.py`, and `conversion_history.json`. Part of the bug tracker split described in
 [`docs/bugs/README.md`](README.md) — see that index for the full status/severity summary
 across all areas and for the cross-area "Recurring patterns", "Suspected but unproven",
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
@@ -16,7 +16,7 @@ renumbered here; within a status/severity group they appear in numeric order.
 
 #### 52. `conversion_history.json` records absolute paths, so moving the archive invalidates it
 
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/extractors/driver.py` (the `ConversionRecord(...)` construction), `src/email_to_disk/storage.py` (`ConversionRecord`) — raised by the owner
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/convert/driver.py` (the `ConversionRecord(...)` construction), `src/email_to_disk/archive/storage.py` (`ConversionRecord`) — raised by the owner
 
 `ConversionRecord.source_path` and `.sidecar_path` are written as `str(path)`, and `path` comes
 from `find_convertible_attachments`, which walks `base_path.rglob("*")` with an absolute
@@ -65,7 +65,7 @@ writes to. A relative path there would be relative to nothing.
 
 #### 53. A backfill `convert` stamped every OCR'd sidecar as text-layer, and hid the evidence
 
-**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/extractors/driver.py`, `src/email_to_disk/analysis/report.py` — found by chasing a `records_from_ocr` count that fell from 34 to 0 between two `report` runs on the owner's archive
+**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/convert/driver.py`, `src/email_to_disk/analysis/report.py` — found by chasing a `records_from_ocr` count that fell from 34 to 0 between two `report` runs on the owner's archive
 
 Recording *skipped* conversions in the sidecar manifest is a deliberate feature: it lets one
 `convert` backfill an existing archive without re-extracting a single document
@@ -103,7 +103,7 @@ It fails without the fix.
 
 #### 50. A page scanned sideways is OCR'd into fluent nonsense, and nothing downstream can tell
 
-**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/extractors/image.py`, `src/email_to_disk/extractors/pdf.py` — found by the owner in a sidecar produced during the 423-message run
+**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/convert/image.py`, `src/email_to_disk/convert/pdf.py` — found by the owner in a sidecar produced during the 423-message run
 
 Both OCR paths called `pytesseract.image_to_string(image, lang=...)` with Tesseract's default
 page-segmentation mode, which performs **no orientation detection**. A page fed through a scanner
@@ -180,14 +180,14 @@ this a zip." Any well-formed non-Office ZIP passed the guard, was converted, and
 normal success (`ok=True`, extractor `"office"`, no error) whose content was a listing of the
 zip's internal filenames.
 
-Current source adds `_looks_like_ooxml` (`extractors/office.py:34-55`), which opens the archive
+Current source adds `_looks_like_ooxml` (`convert/office.py:34-55`), which opens the archive
 and requires two things of its part list: `[Content_Types].xml` (`:52`), which every part-based
 OOXML container must carry, and the main part for the suffix the file claims —
 `word/document.xml`, `xl/workbook.xml` or `ppt/presentation.xml`, from `_MAIN_PART_BY_SUFFIX`
 (`:27-31`) — checked at `:54-55`. A suffix not in that map falls back to the `[Content_Types].xml`
 test alone rather than failing closed on a format the map has not heard of.
 
-The placement matters as much as the check: `extract` (`:62-68`) refuses **before** MarkItDown is
+The placement matters as much as the check: `to_markdown` (`:62-68`) refuses **before** MarkItDown is
 called at all, so the lenient converter chain is never reached and cannot produce its zip-listing
 "success". A rejected file gets an ordinary failed record with a message that names all three
 possibilities it cannot distinguish between:
@@ -237,11 +237,11 @@ before any extractor saw it — not in `all_files`, never in `total_found`, neve
 `"failed"`, unlike every other failure path in this codebase.
 
 Current source admits the entry into discovery instead of filtering it out, then lets it fail
-normally. `is_broken_symlink` (`storage.py:210-212`) is the predicate; `_is_convertible_entry`
-(`:215-226`) is what `find_convertible_attachments` now filters on (`:739`) in place of the bare
-`p.is_file()`. `_stable_path` (`:229-236`, used at `:737`) is the detail that makes the resulting
+normally. `is_broken_symlink` (`storage.py:300-302`) is the predicate; `_is_convertible_entry`
+(`:305-316`) is what `find_convertible_attachments` now filters on (`:986`) in place of the bare
+`p.is_file()`. `_stable_path` (`:319`, used from that walk) is the detail that makes the resulting
 message useful: `resolve()` on a dangling link reports the *target*, a name that exists nowhere,
-so a broken link is reported under its own path. `extractors/driver.py:54-66` then produces the
+so a broken link is reported under its own path. `convert/driver.py:64-76` then produces the
 failed `ConversionRecord`, naming the target via `os.readlink` rather than letting the extractor
 report an unhandled read error.
 

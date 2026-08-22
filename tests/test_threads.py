@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.storage import UNIT_METADATA_FILENAME, ArchiveStorage
-from email_to_disk.threads import (
+from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from email_to_disk.analysis.threads import (
     LINK_CYCLE,
     LINK_DANGLING,
     LINK_IN_REPLY_TO,

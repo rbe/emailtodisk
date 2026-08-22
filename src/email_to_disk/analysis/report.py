@@ -32,7 +32,7 @@ from typing import Any
 
 from email_to_disk.analysis import store
 from email_to_disk.analysis.analyzers.structured import action_key, event_key
-from email_to_disk.body_outcome import (
+from email_to_disk.archive.body_outcome import (
     ALARMING,
     BodyOutcome,
     classify_body,
@@ -42,8 +42,8 @@ from email_to_disk.analysis.schema import VerificationGrade, grade_for
 from email_to_disk.settings import AnalysisSettings
 from email_to_disk.analysis.schema import EmailAnalysis, EventKind, ParticipantSource, parse_date
 from email_to_disk.settings import PipelineSettings
-from email_to_disk.provenance import read_manifest, sidecar_shows_ocr
-from email_to_disk.storage import (
+from email_to_disk.archive.provenance import read_manifest, sidecar_shows_ocr
+from email_to_disk.archive.storage import (
     BODY_FILENAME,
     ArchiveStorage,
     UnitKind,
