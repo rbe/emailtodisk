@@ -31,10 +31,3 @@ class Analyzer(Protocol):
         settings: "PipelineSettings",
     ) -> EmailAnalysis:
         ...
-
-
-def utc_timestamp() -> str:
-    """Generation timestamp for an analysis, in UTC and second precision."""
-    from datetime import datetime, timezone
-
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()

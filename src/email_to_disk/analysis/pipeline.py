@@ -110,7 +110,7 @@ def _sources_changed_since_analysis(unit_dir: Path, analysis: EmailAnalysis) -> 
     if made_at.tzinfo is not None:
         made_at = made_at.astimezone().replace(tzinfo=None)
 
-    # ``utc_timestamp`` records whole seconds on purpose, so an analysis made at
+    # ``timestamps.now()`` records whole seconds on purpose, so an analysis made at
     # 10.9s is stored as 10.0s and a sidecar written at 10.1s - genuinely
     # *earlier* - reads as newer. Without this the predicate fires on every
     # message whose extraction and analysis fell in the same second, which is

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from email_to_disk.analysis.analyzers.base import utc_timestamp
+from email_to_disk import timestamps
 from email_to_disk.analysis.prompts import load_prompt, render_prompt
 from email_to_disk.analysis.schema import SCHEMA_VERSION, EmailAnalysis
 from email_to_disk.llm import compute_chunk_budget, split_text
@@ -111,7 +111,7 @@ class ProseAnalyzer:
             events=(),
             action_items=(),
             model=settings.llm.model,
-            generated_at=utc_timestamp(),
+            generated_at=timestamps.now(),
             strategy=self.name,
             folder=ctx.unit_name,
         )

@@ -38,7 +38,7 @@ from dataclasses import dataclass, replace
 import json
 from typing import TYPE_CHECKING
 
-from email_to_disk.analysis.analyzers.base import utc_timestamp
+from email_to_disk import timestamps
 from email_to_disk.context_block import split_context
 from email_to_disk.analysis.prompts import load_prompt, prompt_id, render_prompt
 from email_to_disk.analysis.schema import (
@@ -529,7 +529,7 @@ class StructuredAnalyzer:
             events=merged.events,
             action_items=merged.action_items,
             model=settings.llm.model,
-            generated_at=utc_timestamp(),
+            generated_at=timestamps.now(),
             strategy=self.name,
             # Which prompt produced this. Lets a later run tell the messages
             # analysed under the current prompt from the ones that are stale,

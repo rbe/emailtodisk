@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from email_to_disk import timestamps
+from email_to_disk.storage import atomic_write_text
 
 #: User-visible, hand-editable, and read back by every later `index`. Not a
 #: dotfile: unlike the index this is a durable artifact a person may want to
@@ -157,7 +158,7 @@ def write_verdicts(archive_root, verdicts: dict[tuple[str, str], Verdict]) -> Pa
         ],
     }
     path = relations_path(archive_root)
-    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    atomic_write_text(path, json.dumps(payload, indent=2, ensure_ascii=False))
     return path
 
 

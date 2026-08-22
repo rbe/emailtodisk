@@ -26,3 +26,24 @@ def test_there_is_exactly_one_command_registry():
     source = Path(cli_module.__file__).read_text(encoding="utf-8")
     assert source.count("\nCOMMANDS: tuple[Command, ...] = (") == 1
     assert source.count("\nCOMMANDS_BY_NAME: dict[str, Command] = ") == 1
+
+
+def test_no_subcommand_is_an_error_not_a_missing_menu():
+    """C1: no subcommand called interactive_menu, which did not exist."""
+    import pytest
+
+    from email_to_disk.cli import build_parser
+
+    parser = build_parser()
+    with pytest.raises(SystemExit) as exc:
+        parser.parse_args([])
+    assert exc.value.code == 2
+
+
+def test_cli_does_not_name_interactive_menu():
+    from pathlib import Path
+
+    import email_to_disk.cli as cli_module
+
+    source = Path(cli_module.__file__).read_text(encoding="utf-8")
+    assert "interactive_menu" not in source

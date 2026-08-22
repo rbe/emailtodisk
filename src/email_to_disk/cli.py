@@ -631,7 +631,7 @@ def build_parser() -> argparse.ArgumentParser:
             "calls. budget makes exactly one short call, to measure this machine's speed."
         ),
     )
-    subparsers = parser.add_subparsers(dest="command", metavar="<command>")
+    subparsers = parser.add_subparsers(dest="command", metavar="<command>", required=True)
     sub = {
         cmd.name: subparsers.add_parser(
             cmd.name,
@@ -1024,11 +1024,7 @@ def main() -> None:
 
     migrate_plaintext_password(DEFAULT_CONFIG_FILE)
     settings = PipelineSettings.resolve(overrides=build_overrides(args))
-
-    if args.command in COMMANDS_BY_NAME:
-        COMMANDS_BY_NAME[args.command].run(settings, args)
-    else:
-        interactive_menu(settings)
+    COMMANDS_BY_NAME[args.command].run(settings, args)
 
 
 if __name__ == "__main__":

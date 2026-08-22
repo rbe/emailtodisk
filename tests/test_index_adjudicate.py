@@ -285,6 +285,38 @@ def test_the_stored_file_is_sorted_and_round_trips(tmp_path):
     assert read_verdicts(tmp_path) == verdicts
 
 
+def test_write_verdicts_leaves_the_old_file_intact_when_interrupted(tmp_path, monkeypatch):
+    """Paid-for verdicts are not cheaper than analyses. A bare write_text cut
+    halfway would leave a truncated relations.json; the next relate would then
+    refuse to parse it and start from nothing."""
+    from pathlib import Path
+
+    import pytest
+
+    from email_to_disk.index.adjudicate import Verdict, write_verdicts
+
+    first = {("a#0", "b#1"): Verdict("a#0", "b#1", False, "nein", "m", "2024-01-01T00:00:00")}
+    write_verdicts(tmp_path, first)
+    intact = (tmp_path / RELATIONS_FILENAME).read_text(encoding="utf-8")
+
+    real_write_text = Path.write_text
+
+    def interrupted(self, content, **kwargs):
+        if self.name.endswith(".tmp"):
+            real_write_text(self, content[: len(content) // 2], **kwargs)
+            raise KeyboardInterrupt("interrupted mid-write")
+        return real_write_text(self, content, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        write_verdicts(
+            tmp_path,
+            {("c#0", "d#1"): Verdict("c#0", "d#1", True, "ja", "m", "2024-01-01T00:00:00")},
+        )
+    monkeypatch.undo()
+    assert (tmp_path / RELATIONS_FILENAME).read_text(encoding="utf-8") == intact
+
+
 def test_event_key_is_archive_relative():
     assert event_key("2024-01/2024-01-15_0930_a_1001", 2) == "2024-01/2024-01-15_0930_a_1001#2"
 

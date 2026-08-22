@@ -821,7 +821,7 @@ def test_an_aware_generated_at_is_compared_correctly(tmp_path, corpus):
 
 
 def test_a_source_written_in_the_same_second_does_not_count_as_changed(tmp_path, corpus):
-    """utc_timestamp records whole seconds, so an analysis made at 10.9s stores
+    """timestamps.now() records whole seconds, so an analysis made at 10.9s stores
     10.0s and a sidecar written at 10.1s - genuinely earlier - reads as newer.
     Without the truncation allowance this fired on every message whose
     extraction and analysis landed in the same second, making the flag

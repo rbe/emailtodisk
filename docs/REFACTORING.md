@@ -16,8 +16,8 @@ and the owner's rule: *less mapping, and a directory that is all one kind of chi
 
 ## Status
 
-**Ready.** The decisions below are settled. The in-flight agents that this pass was waiting on
-have finished; this is the next wave. Start from phase 0 in this document.
+**Phase 0 done.** A missing subcommand is an argparse error; `relations.json` is
+atomic; analyses stamp `timestamps.now()`. Next is phase 1 (`extractors/` → `convert/`).
 
 | | |
 |---|---|
@@ -135,7 +135,7 @@ package root. **22** files over 400 lines. Five files hold **27%** of the tree:
 | `mail_exporter.py` | 1,426 | IMAP, MIME, HTML body, attachments, identity, export state, `main` |
 | `analysis/schema.py` | 1,319 | Dataclasses, JSON Schema blobs, serde, mini-validator, token helpers |
 | `storage.py` | 1,260 | Export state, unit load, convertible walk, conversion history, timeline writes |
-| `cli.py` | 1,014 | Runners and argparse — acceptable glue; the no-command path calls a missing `interactive_menu` |
+| `cli.py` | 1,014 | Runners and argparse — acceptable glue. Phase 0: no subcommand is an argparse error, not a missing `interactive_menu` |
 | `settings.py` | 919 | Frozen types plus dual flat/nested config merge. **Leave until 14b** — migration layering is the cost of not rewriting archives |
 
 The packages that already exist (`analysis/`, `extractors/`, `chat/`, `llm/`, `index/`) show
@@ -150,7 +150,10 @@ Splits should look like those, not like a new style.
 Three types named `ExtractionResult` (MIME body facts in `mail_exporter.py`, sidecar Markdown in
 `extractors/base.py`, LLM chunk records in `analyzers/structured.py`). Two types named
 `Conversation` (`chat/messages.py` vs `analysis/conversations.py`). Two clocks:
-`timestamps.now()` (naive local seconds) vs `analyzers.base.utc_timestamp()` (UTC).
+`timestamps.now()` (naive local seconds) vs `analyzers.base.utc_timestamp()` (UTC);
+phase 0 killed the second. Analyses now stamp with `timestamps.now()`, same as every
+other pipeline artifact. Existing `generated_at` values that carry an offset still
+compare correctly (`_sources_changed_since_analysis` already normalised them).
 
 A name that means three things means nothing. Rename locally; no schema bump.
 
@@ -190,15 +193,15 @@ the names are the useful parts. The folder costume is not.
 Three phases, in order. Do not start phase 2 until phase 1's suite is green. File ownership
 below is for parallel agents with **disjoint trees** — the project's usual rule.
 
-### Phase 0 — honesty, no moves
+### Phase 0 — honesty, no moves — **done**
 
 Small enough to land first, and they bite today. Own the listed files only.
 
 | Cut | Files | Note |
 |---|---|---|
-| Define or delete the no-command path | `cli.py` | `email-pipeline` with no subcommand calls `interactive_menu`, which does not exist ([audit C1](AUDIT-2026-08-22.md)) |
-| `atomic_write_text` for `relations.json` | `index/adjudicate.py`, `storage.py` (the helper already exists) | Paid-for verdicts are not cheaper than analyses |
-| One clock: `timestamps.now()` | `timestamps.py`, `analysis/analyzers/base.py`, callers of `utc_timestamp` | Two helpers is how archives disagree with themselves |
+| ~~Define or delete the no-command path~~ | `cli.py` | **Deleted.** A missing subcommand is `argparse` `required=True` (exit 2 + help). No menu to restore: the registry already generates the subparsers, and the README had already stopped advertising one. Closes audit C1 |
+| ~~`atomic_write_text` for `relations.json`~~ | `index/adjudicate.py` | **Done.** Same helper analyses already use |
+| ~~One clock: `timestamps.now()`~~ | `timestamps.py`, `analysis/analyzers/base.py`, callers | **Done.** `utc_timestamp` is gone. New analyses stamp local seconds, like every other artifact |
 
 ### Phase 1 — rename `extractors/` → `convert/`
 
@@ -266,4 +269,5 @@ real mailbox. Do not weaken the local-only gate. Verify by running the suite *an
 - [DECISIONS.md](DECISIONS.md) — open queue; the layout pass is settled there as the next wave.
 - [waves/README.md](waves/README.md) — why the tree looks like this; wave 2b named `extractors/`.
 - [artifacts.md](artifacts.md) — files on disk, not modules. Unchanged by this pass.
-- [AUDIT-2026-08-22.md](AUDIT-2026-08-22.md) — C1 (`interactive_menu`) is phase 0 of this pass.
+- [AUDIT-2026-08-22.md](AUDIT-2026-08-22.md) — C1 (`interactive_menu`) was phase 0 of this pass
+  and is closed in code. Do not fold it into `docs/bugs/` from this page; the audit is a snapshot.
