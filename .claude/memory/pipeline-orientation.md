@@ -8,8 +8,10 @@ Pipeline: `acquire → convert → summarize → render` (translate is opt-in).
 Stages take one frozen `PipelineSettings`. Commands come from one
 `cli.COMMANDS` registry.
 
-Docs map: [docs/README.md](../../docs/README.md). Next engineering wave:
-[docs/REFACTORING.md](../../docs/REFACTORING.md).
+Docs map: [docs/README.md](../../docs/README.md). Next is the audit Phase 1
+seams ([docs/DECISIONS.md](../../docs/DECISIONS.md)). The package-layout pass
+is [wave 22](../../docs/waves/22-packages-at-the-top.md);
+[docs/REFACTORING.md](../../docs/REFACTORING.md) is the map of what moved.
 [docs/AUDIT-2026-08-22.md](../../docs/AUDIT-2026-08-22.md) is a dated snapshot;
 Phase 0 data-loss Criticals were closed in waves 20–21 — treat its present
 tense as audit-day state, not live defects.

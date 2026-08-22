@@ -1,13 +1,11 @@
 # Package layout and the decomposition pass
 
-Everything else in `docs/` is either history (`waves/`), an idea (`features/`), a finding
-(`bugs/`), or a filename (`artifacts.md`). This one is for someone **about to move Python
-modules**: what the tree should look like, which names to use, which files to split, and what
-this pass must not touch.
+This was the steering document for one refactor. The pass landed as
+[wave 22](waves/22-packages-at-the-top.md). What remains here is the map of
+what moved, which names to use, and what this pass deliberately did not touch.
 
-It is the steering document for one refactor. Read it before renaming `extractors/`,
-before adding a module at the package root, and before splitting `storage.py` or
-`mail_exporter.py`.
+Read it before adding a module at the package root of `email_to_disk/`, and
+before treating `extractors/` or a leftover `.py` at that root as current.
 
 **Raised** 22 August 2026, from a code-structure review (Guido, Meyer, Uncle Bob, Clean Code)
 and the owner's rule: *less mapping, and a directory that is all one kind of child.*

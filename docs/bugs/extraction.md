@@ -156,7 +156,7 @@ Re-run `convert --force` (optionally `--only png,jpg,pdf`) to redo them, then `s
 
 Rule 3 used to strip the last `_segment` from a sidecar's stem and, if the remainder named an existing sibling `.md`, call it a translation — which fired on ordinary legacy-named attachments (`Angebot_final.pdf`/`.md`) whose names merely differed by an underscore suffix, including names the exporter's own collision-suffix (`unique_path`) produces.
 
-Current source (`storage.py:250`, rule 3 of `is_generated_markdown`) now requires the derived-from candidate to itself demonstrably be a sidecar, via `_sidecar_sources` (`:317`) and `_is_superseded_legacy_sidecar` (`:332`), rather than merely sharing an underscore-split prefix. All three original repro cases now keep every file:
+Current source (`archive/units.py`, rule 3 of `is_generated_markdown`) now requires the derived-from candidate to itself demonstrably be a sidecar, via `_sidecar_sources` and `_is_superseded_legacy_sidecar`, rather than merely sharing an underscore-split prefix. All three original repro cases now keep every file:
 
 ```
 Rechnung.pdf + Rechnung_2.pdf (exporter's own collision suffix): analysed = ['Rechnung.md', 'Rechnung_2.md']   (was: only Rechnung.md)
@@ -208,11 +208,11 @@ Probe: `probe-extract/probe10_valid_zip_not_office.py`.
 `.pdf` became the extensionless `pdf`; `find_convertible_attachments` dispatches on `Path.suffix`,
 so the file was silently never handed to an extractor.
 
-Current source (`email_tools.py:71-85`) keeps the dot-stripping — it is what stops a hidden file or
+Current source (`archive/email_tools.py`) keeps the dot-stripping — it is what stops a hidden file or
 a `..` traversal component — and then repairs the one case where it costs a suffix: if the original
 started with a dot, the stripped result contains no dot of its own, and the whole thing matches
-`_EXTENSION_PATTERN` (`:11`), the name is given the stem `EXTENSION_ONLY_STEM = "attachment"`
-(`:20`) instead of losing its extension. Verified by calling `EmailTools.sanitize_filename`
+`_EXTENSION_PATTERN`, the name is given the stem `EXTENSION_ONLY_STEM = "attachment"`
+instead of losing its extension. Verified by calling `EmailTools.sanitize_filename`
 directly:
 
 ```
@@ -237,9 +237,9 @@ before any extractor saw it — not in `all_files`, never in `total_found`, neve
 `"failed"`, unlike every other failure path in this codebase.
 
 Current source admits the entry into discovery instead of filtering it out, then lets it fail
-normally. `is_broken_symlink` (`storage.py:300-302`) is the predicate; `_is_convertible_entry`
-(`:305-316`) is what `find_convertible_attachments` now filters on (`:986`) in place of the bare
-`p.is_file()`. `_stable_path` (`:319`, used from that walk) is the detail that makes the resulting
+normally. `is_broken_symlink` (`archive/conversion.py`) is the predicate; `_is_convertible_entry`
+is what `find_convertible_attachments` now filters on in place of the bare
+`p.is_file()`. `_stable_path` (used from that walk) is the detail that makes the resulting
 message useful: `resolve()` on a dangling link reports the *target*, a name that exists nowhere,
 so a broken link is reported under its own path. `convert/driver.py:64-76` then produces the
 failed `ConversionRecord`, naming the target via `os.readlink` rather than letting the extractor

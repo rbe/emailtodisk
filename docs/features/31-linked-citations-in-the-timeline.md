@@ -25,7 +25,7 @@ constraint `SourceRef` already states: *"never an absolute path - the mailbox ha
 `EmailAnalysis.folder` holds **only the directory name** (`2021-08-11_1258_Auftrag_11`), not the
 mailbox-relative path — despite a docstring that says "Mailbox-relative folder name, so the
 timeline can point back at a message". The comment describes the intent; the code stores
-`unit_dir.name` (`storage.py`, `load_unit`). A link built from it would be missing the `2021-08/`
+`unit_dir.name` (`archive/storage.py`, `load_unit`). A link built from it would be missing the `2021-08/`
 segment and would not resolve.
 
 Two ways out:

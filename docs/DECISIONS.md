@@ -84,13 +84,13 @@ which is exactly the collateral damage the fixtures catch. The two instruments a
 
 ## Raised, not yet scheduled
 
-These wait on the layout pass, or on a decision the owner has not made. They are not the next wave.
+These wait on the audit seams, on 14b, or on a decision the owner has not made. They are not the next wave.
 
 | # | item | recommendation |
 |---|---|---|
 | 17 | Should a chat display name anchor an identity? | **Probably yes, scoped to the conversation.** 962 of 1,384 units are chat, and a chat participant has no address at all — so the address anchor reaches none of them, and every chat identity rests on a name matching by luck. Within one exported conversation a display name *is* the identity; across conversations it is not. A conversation-scoped anchor is not fuzzy matching, and it is the largest remaining lever on the 46%. Audit L1/I7 (read `unit_metadata.json["participants"]`) is the cheaper first half of the same problem |
 | 19 | Link the *message* to its summary rather than its folder | **Worth doing** with the `unit_summary.md` rename — a human wants the rendered summary, not a directory listing. See [feature 31](features/31-linked-citations-in-the-timeline.md) |
-| 25 | [PDF comment anchoring](features/34-pdf-comment-anchoring.md) | **Worth doing; not ahead of the layout pass.** No new dependency, and recovering the anchor for an existing archive is `convert --force --only pdf` — no model calls |
+| 25 | [PDF comment anchoring](features/34-pdf-comment-anchoring.md) | **Worth doing; not ahead of the audit seams.** No new dependency, and recovering the anchor for an existing archive is `convert --force --only pdf` — no model calls |
 | 26 | [Remote models on request](features/35-remote-models-on-explicit-request.md) | **The owner's call, and made.** Build it as five refusals rather than a flag; `CLAUDE.md`'s hard rule gets replaced *with* the implementation, not before, and the proposed wording is on the page |
 | 30 | Was tightening tier 2 still right? | **Partly.** The chat cut is structural — "a shared resolved person" is true of every pair inside a conversation by construction — and survives regardless. The `appointment` cut rests only on the argument that a scheduled meeting is a thing arranged rather than a discharge; its supporting measurement is withdrawn, it is labelled a judgement in the code, and it is cheap to reverse |
 

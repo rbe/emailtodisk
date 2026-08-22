@@ -18,11 +18,11 @@ not a bug to fix later.
 
 **Why `TARGET_LANGUAGE` does not touch this.** In `settings.py`, `TARGET_LANGUAGE` resolves to
 exactly one setting: `translation.target_language`. The only reader of that setting is
-`translator.py`. Analysis never consults it — `timeline_summarizer.py` accepts a
-`target_language` parameter and ignores it, and `analysis/analyzers/prose.get_system_prompt`
+`analysis/translator.py`. Analysis never consults it — `analysis/pipeline.py` does not take a
+target language, and `analysis/analyzers/prose.get_system_prompt`
 accepts one and ignores it too, each keeping the old call signature working while doing nothing
 with the value. This decision means the analysis stage keeps that behavior rather than changing
-it: `TARGET_LANGUAGE` stays scoped to `translator.py`, and translation of presentation fields
+it: `TARGET_LANGUAGE` stays scoped to `analysis/translator.py`, and translation of presentation fields
 remains a separate, user-owned step that runs after `translator.py` is modernised
 ([feature 1](01-modernise-translator.md)).
 

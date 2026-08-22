@@ -689,15 +689,14 @@ checked against it.
 truncated the file. The damage was bounded for conversion history (there is a disk-scan fallback),
 but the asymmetry looked unintentional, and it was.
 
-Current source factors the pattern out as `storage.atomic_write_text` (`storage.py:190-208`) and
-routes every artifact write through it: `save_export_state` (`:559`), `save_history` (`:944`),
-`write_master_timeline` (`:952`), `write_email_summary` (`:957`), `analysis/store.save`
-(`store.py:201`) and the attachment sidecars (`extractors/driver.py:104`). Two of those were not
+Current source factors the pattern out as `atomic_write_text` (`archive/units.py`) and
+routes every artifact write through it: export state, conversion history, the timeline,
+`email_summary.md`, `analysis/store.save`, and the attachment sidecars (`convert/sidecar.py`). Two of those were not
 in the entry's count of four — `analysis.json` had its own inline copy of the same tmp-and-rename,
 and the sidecar write had none at all, which mattered more than the three named here: a sidecar is
 the OCR output an interrupted run cannot cheaply regenerate.
 
-The docstring at `:191-202` records the two things a reader would otherwise have to rediscover:
+The docstring on `atomic_write_text` records the two things a reader would otherwise have to rediscover:
 that an interrupted run is the normal case rather than the exceptional one in a pipeline that
 takes hours over thousands of messages, and that the temp file is a *sibling* so the rename stays
 on one filesystem, where it is atomic — `/tmp` would not be.

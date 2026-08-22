@@ -305,8 +305,9 @@ page because it made decisions of its own.
     in), that `import` must not become `import-mail` since it imports any directory, and that three
     of the eight artifact names are already right — the drift is where the pipeline grew past mail,
     not everywhere. The *Python* half of the same problem — `extractors/` vs `convert`, packages
-    at the top of `email_to_disk/`, split the gravity wells — is not this page: it is steered by
-    [`docs/REFACTORING.md`](../REFACTORING.md) and does not wait on 14b.
+    at the top of `email_to_disk/`, split the gravity wells — landed as
+    [wave 22](../waves/22-packages-at-the-top.md). Artifact and CLI names stay on this page and
+    wait on 14b.
 
 30. **[BUILT]** [A record should be able to say *when* on the day it happened](30-time-of-day-on-records.md) —
     `DatePrecision` stops at `day`, so every fact extracted from a minute-stamped WhatsApp burst is
@@ -362,12 +363,12 @@ page because it made decisions of its own.
 
 A recommendation, with the reasoning, not a decided plan.
 
-**Current queue:** the package-layout pass ([`docs/REFACTORING.md`](../REFACTORING.md)), then
-the 22 August audit's Phase 1 seams (one end-to-end test per source kind, synthetic chat and
-directory generators), then product leftovers (chat participants into the person model, durable
-`relations.json` keys, PDF comment anchors). The numbered list below is the order these ideas
-were recommended *while they were still unbuilt*. Most of it has shipped; do not read it as
-what to do next.
+**Current queue:** the 22 August audit's Phase 1 seams (one end-to-end test per source kind,
+synthetic chat and directory generators), then product leftovers (chat participants into the
+person model, durable `relations.json` keys, PDF comment anchors). The package-layout pass
+landed as [wave 22](../waves/22-packages-at-the-top.md). The numbered list below is the order
+these ideas were recommended *while they were still unbuilt*. Most of it has shipped; do not
+read it as what to do next.
 
 **Changed this pass:** the item that was recommended first has been built.
 [18](18-conversation-graph-from-threading-headers.md) went to the front last pass because it was

@@ -1,6 +1,6 @@
 # Bugs — Export
 
-Findings scoped to the IMAP export stage — `acquire/mail_exporter.py`, `archive/email_tools.py`, `archive/html_text.py`, `archive/storage.py`'s export-state/attachment-writing paths, and the folders/metadata `export` produces. Part of the bug tracker split described in
+Findings scoped to the IMAP export stage — `acquire/imap.py`, `acquire/mime.py`, `acquire/attachments.py`, `archive/email_tools.py`, `archive/html_text.py`, `archive/storage.py`'s export-state/attachment-writing paths, and the folders/metadata `export` produces. Part of the bug tracker split described in
 [`docs/bugs/README.md`](README.md) — see that index for the full status/severity summary
 across all areas and for the cross-area "Recurring patterns", "Suspected but unproven",
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
@@ -20,7 +20,7 @@ renumbered here; within a status/severity group they appear in numeric order.
 
 A `message/rfc822` part has maintype `message`, so `collect_body` never used to recurse into it and matched neither `text/plain` nor `text/html` — it returned `("", "")`. `is_attachment_part` only fired on an explicit `Content-Disposition: attachment` or a filename, so "forward as attachment" without either was invisible to `attachment_parts` too. The forwarded body, its attachments, and its headers ended up nowhere but `email.eml`, which no downstream stage parses.
 
-Current source (`mail_exporter.py:287-329`, `sub_message`/`forwarded_text`) recurses into `message/rfc822` explicitly, ahead of the attachment check (`collect_body`, `:368-369`), and inlines the forwarded content into `message_body.txt` behind a literal delimiter:
+Current source (`acquire/mime.py`, `sub_message`/`forwarded_text`) recurses into `message/rfc822` explicitly, ahead of the attachment check (`collect_body`), and inlines the forwarded content into `message_body.txt` behind a literal delimiter:
 
 ```
 message_body.txt =
@@ -36,7 +36,7 @@ Wir kuendigen den Vertrag fristgerecht zum 31.12.2025. Betrag offen: 12.345,67 E
 --- End of forwarded message ---
 ```
 
-**New behaviour worth knowing:** the delimiters are the literal constants `FORWARDED_OPENING = "--- Forwarded message ---"` / `FORWARDED_CLOSING = "--- End of forwarded message ---"` (`mail_exporter.py:287-288`), with `From`/`To`/`Cc`/`Date`/`Subject` reproduced in between (`_FORWARDED_HEADERS`, `:289`). A forwarded message's own attachments are still written to disk as ordinary attachments (`msg.walk()` recurses through the `message/rfc822` part). A forward-as-attachment (named `fwd.eml`) gets *both* treatments — the `.eml` is written to disk **and** its text is inlined into the body — verified directly. Probe: `probe-export/p1.py` (adapted).
+**New behaviour worth knowing:** the delimiters are the literal constants `FORWARDED_OPENING = "--- Forwarded message ---"` / `FORWARDED_CLOSING = "--- End of forwarded message ---"` (`acquire/mime.py`), with `From`/`To`/`Cc`/`Date`/`Subject` reproduced in between (`_FORWARDED_HEADERS`). A forwarded message's own attachments are still written to disk as ordinary attachments (`msg.walk()` recurses through the `message/rfc822` part). A forward-as-attachment (named `fwd.eml`) gets *both* treatments — the `.eml` is written to disk **and** its text is inlined into the body — verified directly. Probe: `probe-export/p1.py` (adapted).
 
 #### 18. `html_to_text` returns `""` for any document with an unclosed `<head>` or `<style>` — the email disappears from analysis
 
@@ -44,7 +44,7 @@ Wir kuendigen den Vertrag fristgerecht zum 31.12.2025. Betrag offen: 12.345,67 E
 
 Previously `_skip_depth` was raised by `<head>`/`<style>`/`<script>`/`<title>` and only lowered by the matching end tag; `HTMLParser` does no implicit-close inference, so an unclosed `<head>` left the skip region open for the rest of the document and discarded every `handle_data` call.
 
-Current source (`html_text.py:97-259`) is a genuine rewrite, not a single-tag patch: skip regions are tracked as a stack (`_SkipRegion`) closed either by content-model exclusion (`_end_regions_not_holding`, `:129` — any start tag illegal inside the open region's content model closes it, mirroring how a browser implicitly closes `<head>` at the first non-metadata element) or explicitly by its own end tag, **and** anything still open at end-of-document is recovered and re-parsed rather than discarded (`_recover_unbounded_regions`, `:231-254`).
+Current source (`archive/html_text.py`) is a genuine rewrite, not a single-tag patch: skip regions are tracked as a stack (`_SkipRegion`) closed either by content-model exclusion (`_end_regions_not_holding` — any start tag illegal inside the open region's content model closes it, mirroring how a browser implicitly closes `<head>` at the first non-metadata element) or explicitly by its own end tag, **and** anything still open at end-of-document is recovered and re-parsed rather than discarded (`_recover_unbounded_regions`).
 
 Tested beyond the two originally-reported cases to confirm this generalises rather than patching the reported instance:
 
@@ -66,7 +66,7 @@ All five produce the real body text; none return `""`. This closes the specific 
 
 `decode_header_str` used to return the sentinel `"No_Subject"` for any missing header — correct for `Subject`, wrong for `From`/`To`/`Cc`, all of which called it, and `"No_Subject"` was truthy so `getaddresses(["No_Subject"])` fabricated a participant.
 
-Current source (`email_tools.py:27-51`) gives `decode_header_str` a `default: str = ""` parameter; the `"No_Subject"` sentinel is now passed only at the `Subject` call site (`mail_exporter.py:573-575`). `storage.py:339,342` (`_read_addresses`) call it with no `default`, so a missing `From`/`Cc` decodes to `""` and is skipped.
+Current source (`archive/email_tools.py`) gives `decode_header_str` a `default: str = ""` parameter; the `"No_Subject"` sentinel is now passed only at the `Subject` call site (`acquire/imap.py`). `archive/units.py` (`_read_addresses`) calls it with no `default`, so a missing `From`/`Cc` decodes to `""` and is skipped.
 
 ```
 no From, no Cc header:
@@ -82,7 +82,7 @@ Probe: `probe-export/p2.py` (adapted).
 
 The old charset fallback ladder decoded with `errors="ignore"` on the first candidate, so the declared label always "succeeded" by dropping bytes it couldn't map — a body declared `us-ascii` that actually carried UTF-8 lost every accented character and currency symbol silently.
 
-Current source (`mail_exporter.py:226-269`, `_decode_candidates`/`decode_part_text`) tries every candidate with `errors="strict"` first, and — the key change — tries UTF-8 *ahead of* the declared label whenever that label matches `_UNRELIABLE_CHARSET` (`us-ascii` and the single-byte legacy sets, `:50-53`); `errors="replace"` is only a later fallback.
+Current source (`acquire/mime.py`, `_decode_candidates`/`decode_part_text`) tries every candidate with `errors="strict"` first, and — the key change — tries UTF-8 *ahead of* the declared label whenever that label matches `_UNRELIABLE_CHARSET` (`us-ascii` and the single-byte legacy sets); `errors="replace"` is only a later fallback.
 
 ```
 us-ascii mislabel -> 'Kündigung: Betrag 12.345,67 € – Grüße'   (was: 'Kndigung: Betrag 12.345,67   Gre')
@@ -97,7 +97,7 @@ Probe: `probe-export/p3.py` (adapted).
 
 Previously, state was correctly discarded on a UIDVALIDITY change but nothing removed or superseded the old folders, so `list_email_dirs()` returned both the old and new copies and every message was analysed twice.
 
-Current source adds `MailboxStorage.supersede_exported_dirs` (`storage.py:503-540`) and calls it from `export_emails` exactly when `uidvalidity_changed(...)` is true (`mail_exporter.py:671-673`), moving (never deleting) the previously-exported folders into a hidden holding directory before the new UIDs are issued. `list_email_dirs`/`find_convertible_attachments` both skip any path with a dot-prefixed component (`_is_hidden`, `storage.py:542-548`), so the superseded copy is out of every later stage while remaining on disk for the user.
+Current source adds `ArchiveStorage.supersede_unit_dirs` (`archive/storage.py`) and calls it from `export_one_stream` exactly when `uidvalidity_changed(...)` is true (`acquire/imap.py`), moving (never deleting) the previously-exported folders into a hidden holding directory before the new UIDs are issued. `list_unit_dirs`/`find_convertible_attachments` both skip any path with a dot-prefixed component (`_is_hidden`), so the superseded copy is out of every later stage while remaining on disk for the user.
 
 ```
 UIDVALIDITY 9000 -> 9001, same 2 logical messages, new UIDs 101/102:
@@ -108,7 +108,7 @@ UIDVALIDITY 9000 -> 9001, same 2 logical messages, new UIDs 101/102:
   state.messages:                only the two new UIDs
 ```
 
-**New behaviour confirmed exactly as expected:** the holding directory is named `.superseded-uidvalidity-<old-uidvalidity>/` (label built as `f"uidvalidity-{state.uidvalidity}"`, `mail_exporter.py:673`, prefixed with the constant `SUPERSEDED_DIR_PREFIX = ".superseded-"` at `storage.py:503`). Nothing is deleted — `Path.rename`, not remove. This mechanism is narrower than bug 7's fix would need to be: it fires only on a detected UIDVALIDITY change, not on every case where a folder name becomes unstable (see bug 7, still Open, for the case it doesn't cover). Probe: `probe-export/p10.py` (adapted).
+**New behaviour confirmed exactly as expected:** the holding directory is named `.superseded-uidvalidity-<old-uidvalidity>/` (label built as `f"uidvalidity-{state.uidvalidity}"`, `acquire/imap.py`, prefixed with the constant `SUPERSEDED_DIR_PREFIX = ".superseded-"` at `archive/storage.py`). Nothing is deleted — `Path.rename`, not remove. This mechanism is narrower than bug 7's fix would need to be: it fires only on a detected UIDVALIDITY change, not on every case where a folder name becomes unstable (see bug 7, still Open, for the case it doesn't cover). Probe: `probe-export/p10.py` (adapted).
 
 #### 27. HTML content is no longer discarded whenever a degenerate `text/plain` stub exists
 
@@ -116,7 +116,7 @@ UIDVALIDITY 9000 -> 9001, same 2 logical messages, new UIDs 101/102:
 
 The old HTML→text fallback only fired when the plain body was *entirely* empty, so a placeholder plain part ("please use an HTML-capable reader") always won, and the real HTML content was lost for analysis.
 
-Current source (`mail_exporter.py:436-477`, `prefer_html_rendering`/`_shared_word_fraction`) no longer requires the plain part to be empty — it compares vocabulary overlap and relative length between the plain and HTML-derived renderings, and prefers the HTML rendering when the plain part shares too little vocabulary with it (a placeholder) or is much shorter.
+Current source (`acquire/mime.py`, `prefer_html_rendering`/`_shared_word_fraction`) no longer requires the plain part to be empty — it compares vocabulary overlap and relative length between the plain and HTML-derived renderings, and prefers the HTML rendering when the plain part shares too little vocabulary with it (a placeholder) or is much shorter.
 
 ```
 message_body.txt -> 'Sehr geehrte Frau Meyer,\n\nwir bieten Ihnen den Vertrag zu 84.500 EUR netto an, gueltig bis 30.04.2025.\n\nMit freundlichen Gruessen'
@@ -242,7 +242,7 @@ Probe: `probe-export/p4.py`.
 
 `body_from_html` used to be set as soon as the HTML branch was entered, before checking whether conversion produced anything, so a total conversion failure was recorded as a successful zero-length body.
 
-Current source (`mail_exporter.py:455-478`, `prefer_html_rendering` + `:489-493`) sets `result.body_from_html = True` only inside the branch that assigns `body = from_html`, and `prefer_html_rendering` itself returns `False` immediately when `from_html` is empty (`:436` onward) — so the flag can no longer be `True` while `body` is empty. A warning was also added for the genuinely-empty case (`:497-501`, `has_html_body and not body`).
+Current source (`acquire/mime.py`, `extract_body_and_attachments`) sets `result.body_from_html = True` only inside the branch that assigns `body = from_html`, and `prefer_html_rendering` itself returns `False` immediately when `from_html` is empty — so the flag can no longer be `True` while `body` is empty. A warning was also added for the genuinely-empty case (`has_html_body and not body`).
 
 ```
 degenerate/unbounded HTML that legitimately yields no text:

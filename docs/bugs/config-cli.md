@@ -123,7 +123,7 @@ falls back to the safe value for that flag on anything unrecognised — at all t
 
 #### 44. A configured setting could do nothing, silently, depending on the provider
 
-**Severity:** Medium (was) · **Status:** Fixed · **Location:** `src/email_to_disk/llm/base.py` (`unsupported_settings`), `analysis/pipeline.py`, `budget.py`
+**Severity:** Medium (was) · **Status:** Fixed · **Location:** `src/email_to_disk/llm/base.py` (`unsupported_settings`), `analysis/pipeline.py`, `llm/budget.py`
 
 `llm.enable_thinking` was measured to triple recall on oMLX and is actively harmful on Ollama,
 where deliberation goes to a field the provider does not read and the answer comes back empty

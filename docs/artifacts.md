@@ -7,7 +7,7 @@ different things by three different conventions.
 
 **Two questions this answers first**, because they are the ones that get asked:
 
-**Why is the sidecar manifest a dotfile?** Because `storage.is_pipeline_output` returns True for any
+**Why is the sidecar manifest a dotfile?** Because `archive.units.is_pipeline_output` returns True for any
 name beginning with `.`, and extraction consults that before deciding what is an attachment. A
 manifest called `sidecars.json` would sit in the folder extraction walks, and the stage would try to
 convert its own bookkeeping. `.index.sqlite3` and `.run-control.json` are dotfiles for the same
