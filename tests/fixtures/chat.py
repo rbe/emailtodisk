@@ -1,0 +1,350 @@
+"""Deterministic, network-free chat export generator.
+
+Writes WhatsApp ``_chat.txt`` and Telegram ``messages.html`` trees of the
+shapes the real parsers accept, then (optionally) runs the real importer so a
+later stage sees the same ``unit_metadata.json`` production writes.
+
+The coverage matrix is the point: iOS and Android clocks, 12-hour time, group
+and 1:1, system notes, media placeholders, Telegram reply edges. A generator
+that only emitted the happy path would leave [L3] unfixed.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Literal
+
+from email_to_disk.acquire.chat.messages import ChatConversation, ChatMessage
+from email_to_disk.acquire.chat.telegram import parse_export
+from email_to_disk.acquire.chat.whatsapp import parse_chat
+
+WhatsAppClock = Literal["ios", "android", "twelve_hour"]
+
+
+@dataclass(frozen=True)
+class ChatLine:
+    """One line of a synthetic export, format-neutral."""
+
+    sent_at: datetime
+    sender: str
+    text: str
+    attachments: tuple[str, ...] = ()
+    message_id: str = ""
+    reply_to: str = ""
+
+    @property
+    def is_system_note(self) -> bool:
+        return not self.sender
+
+
+@dataclass(frozen=True)
+class ChatExportSpec:
+    """One conversation export. ``kind`` chooses the bytes on disk."""
+
+    name: str
+    kind: Literal["whatsapp", "telegram"]
+    lines: tuple[ChatLine, ...]
+    clock: WhatsAppClock = "ios"
+
+
+def _hour12(stamp: datetime) -> str:
+    hour = stamp.hour % 12 or 12
+    meridiem = "AM" if stamp.hour < 12 else "PM"
+    return f"{hour}:{stamp:%M} {meridiem}"
+
+
+def format_whatsapp_line(line: ChatLine, clock: WhatsAppClock) -> str:
+    """One ``_chat.txt`` line in a clock shape the parser is specified against."""
+    if clock == "ios":
+        prefix = f"[{line.sent_at:%d.%m.%Y, %H:%M:%S}]"
+    elif clock == "android":
+        prefix = f"{line.sent_at:%d.%m.%Y, %H:%M} -"
+    elif clock == "twelve_hour":
+        prefix = (
+            f"{line.sent_at.month}/{line.sent_at.day}/{line.sent_at.year}, "
+            f"{_hour12(line.sent_at)} -"
+        )
+    else:
+        raise ValueError(f"unknown WhatsApp clock {clock!r}")
+
+    body = line.text
+    if line.attachments:
+        attached = " ".join(f"<angehängt: {name}>" for name in line.attachments)
+        body = f"{body} {attached}".strip()
+    if line.sender:
+        return f"{prefix} {line.sender}: {body}"
+    return f"{prefix} {body}"
+
+
+def write_whatsapp(directory: Path, spec: ChatExportSpec) -> Path:
+    """Write ``_chat.txt`` and any media placeholders the lines name."""
+    if spec.kind != "whatsapp":
+        raise ValueError(f"write_whatsapp got kind={spec.kind!r}")
+    directory.mkdir(parents=True, exist_ok=True)
+    text = "\n".join(format_whatsapp_line(line, spec.clock) for line in spec.lines)
+    (directory / "_chat.txt").write_text(text + "\n", encoding="utf-8")
+    for line in spec.lines:
+        for name in line.attachments:
+            path = directory / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not path.exists():
+                path.write_bytes(b"placeholder")
+    return directory
+
+
+def _telegram_message(line: ChatLine, *, joined: bool) -> str:
+    classes = "message default clearfix" + (" joined" if joined else "")
+    if line.is_system_note:
+        classes = "message service"
+    name = "" if joined or line.is_system_note else f'<div class="from_name">{line.sender}</div>'
+    reply = (
+        f'<div class="reply_to details">In reply to '
+        f'<a href="#go_to_{line.reply_to}" onclick="return GoToMessage(1)">this message</a></div>'
+        if line.reply_to
+        else ""
+    )
+    media = "".join(
+        f'<a class="photo_wrap" href="{name}">Photo</a>' for name in line.attachments
+    )
+    ident = f' id="{line.message_id}"' if line.message_id else ""
+    stamp = f"{line.sent_at:%d.%m.%Y %H:%M:%S} UTC+01:00"
+    return (
+        f'<div class="{classes}"{ident}><div class="body">'
+        f'<div class="pull_right date details" title="{stamp}">x</div>'
+        f"{name}{reply}<div class=\"text\">{line.text}</div>{media}"
+        f"</div></div>"
+    )
+
+
+def write_telegram(directory: Path, spec: ChatExportSpec) -> Path:
+    """Write ``messages.html`` and any media placeholders the lines name."""
+    if spec.kind != "telegram":
+        raise ValueError(f"write_telegram got kind={spec.kind!r}")
+    directory.mkdir(parents=True, exist_ok=True)
+    chunks: list[str] = []
+    last_sender = ""
+    for line in spec.lines:
+        joined = bool(line.sender) and line.sender == last_sender and not line.is_system_note
+        chunks.append(_telegram_message(line, joined=joined))
+        if line.sender:
+            last_sender = line.sender
+    (directory / "messages.html").write_text(
+        "<html><body>" + "".join(chunks) + "</body></html>\n", encoding="utf-8"
+    )
+    for line in spec.lines:
+        for name in line.attachments:
+            path = directory / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not path.exists():
+                path.write_bytes(b"placeholder")
+    return directory
+
+
+def write_chat_export(directory: Path, spec: ChatExportSpec) -> Path:
+    if spec.kind == "whatsapp":
+        return write_whatsapp(directory, spec)
+    if spec.kind == "telegram":
+        return write_telegram(directory, spec)
+    raise ValueError(f"unknown chat kind {spec.kind!r}")
+
+
+def parse_written(directory: Path, spec: ChatExportSpec) -> ChatConversation:
+    """Round-trip through the production parser, not a second reader."""
+    if spec.kind == "whatsapp":
+        return parse_chat((directory / "_chat.txt").read_text(encoding="utf-8"), name=spec.name)
+    conversation = parse_export(directory)
+    conversation.name = spec.name
+    return conversation
+
+
+def _at(day: int, hour: int, minute: int = 0) -> datetime:
+    return datetime(2024, 3, day, hour, minute)
+
+
+def ios_one_to_one() -> ChatExportSpec:
+    start = _at(12, 9)
+    return ChatExportSpec(
+        name="WhatsApp mit Anna",
+        kind="whatsapp",
+        clock="ios",
+        lines=(
+            ChatLine(start, "Anna", "Passt dir Freitag?"),
+            ChatLine(start + timedelta(minutes=4), "Ralf", "Ja, nach 14 Uhr."),
+        ),
+    )
+
+
+def android_group() -> ChatExportSpec:
+    start = _at(12, 10)
+    return ChatExportSpec(
+        name="Projektgruppe",
+        kind="whatsapp",
+        clock="android",
+        lines=(
+            ChatLine(start, "Anna", "Wer kommt zum Jour fixe?"),
+            ChatLine(start + timedelta(minutes=3), "Ralf", "Ich."),
+            ChatLine(start + timedelta(minutes=6), "Sabine", "Ich auch."),
+        ),
+    )
+
+
+def twelve_hour_one_to_one() -> ChatExportSpec:
+    start = datetime(2024, 3, 12, 14, 32)
+    return ChatExportSpec(
+        name="Afternoon chat",
+        kind="whatsapp",
+        clock="twelve_hour",
+        lines=(
+            ChatLine(start, "Anna", "afternoon"),
+            ChatLine(start + timedelta(minutes=5), "Ralf", "noted"),
+        ),
+    )
+
+
+def whatsapp_system_and_media() -> ChatExportSpec:
+    start = _at(12, 14)
+    return ChatExportSpec(
+        name="Gruppe mit Hinweis",
+        kind="whatsapp",
+        clock="ios",
+        lines=(
+            ChatLine(start, "", "Nachrichten sind Ende-zu-Ende-verschluesselt."),
+            ChatLine(
+                start + timedelta(minutes=1),
+                "Anna",
+                "schau mal",
+                attachments=("IMG-0001.jpg",),
+            ),
+            ChatLine(start + timedelta(minutes=2), "Ralf", "gesehen"),
+        ),
+    )
+
+
+def telegram_one_to_one_with_replies() -> ChatExportSpec:
+    start = _at(12, 14, 32)
+    return ChatExportSpec(
+        name="Telegram mit Anna",
+        kind="telegram",
+        lines=(
+            ChatLine(start, "Anna", "Passt dir Freitag?", message_id="message10"),
+            ChatLine(
+                start + timedelta(minutes=3),
+                "Ralf",
+                "Ja, nach 14 Uhr.",
+                message_id="message11",
+                reply_to="message10",
+            ),
+        ),
+    )
+
+
+def telegram_group_with_service_and_media() -> ChatExportSpec:
+    start = _at(12, 15)
+    return ChatExportSpec(
+        name="Telegram Gruppe",
+        kind="telegram",
+        lines=(
+            ChatLine(start, "", "Anna joined", message_id="message1"),
+            ChatLine(
+                start + timedelta(minutes=1),
+                "Anna",
+                "schau mal",
+                message_id="message2",
+                attachments=("photos/photo_1.jpg",),
+            ),
+            ChatLine(start + timedelta(minutes=2), "Ralf", "ok", message_id="message3"),
+            ChatLine(
+                start + timedelta(minutes=3),
+                "Sabine",
+                "danke",
+                message_id="message4",
+                reply_to="message2",
+            ),
+        ),
+    )
+
+
+COVERAGE_SPECS: tuple[ChatExportSpec, ...] = (
+    ios_one_to_one(),
+    android_group(),
+    twelve_hour_one_to_one(),
+    whatsapp_system_and_media(),
+    telegram_one_to_one_with_replies(),
+    telegram_group_with_service_and_media(),
+)
+
+
+def as_messages(spec: ChatExportSpec) -> tuple[ChatMessage, ...]:
+    return tuple(
+        ChatMessage(
+            sent_at=line.sent_at,
+            sender=line.sender,
+            text=line.text,
+            attachments=line.attachments,
+            message_id=line.message_id,
+            reply_to=line.reply_to,
+        )
+        for line in spec.lines
+    )
+
+
+def conversation_from_spec(spec: ChatExportSpec) -> ChatConversation:
+    conversation = ChatConversation(name=spec.name)
+    conversation.messages.extend(as_messages(spec))
+    return conversation
+
+
+def fact_whatsapp_request() -> ChatExportSpec:
+    """Chat-shaped twin of the mail ``explicit_request`` fixture."""
+    start = datetime(2024, 2, 5, 10, 15)
+    return ChatExportSpec(
+        name="Chat_Unterlagen",
+        kind="whatsapp",
+        clock="ios",
+        lines=(
+            ChatLine(
+                start,
+                "Sabine Vogt",
+                "bitte senden Sie mir bis zum 12.02.2024 die unterschriebene "
+                "Einverstaendniserklaerung zurueck.",
+            ),
+            ChatLine(
+                start + timedelta(minutes=8),
+                "Sabine Vogt",
+                "Die Widerspruchsfrist gegen den Bescheid laeuft unabhaengig davon "
+                "am 29.02.2024 ab.",
+            ),
+        ),
+    )
+
+
+def fact_telegram_payment() -> ChatExportSpec:
+    """Chat-shaped twin of the mail ``amounts_and_currencies`` fixture."""
+    start = datetime(2024, 2, 14, 9, 20)
+    return ChatExportSpec(
+        name="Chat_Kostenaufstellung",
+        kind="telegram",
+        lines=(
+            ChatLine(
+                start,
+                "Buchhaltung",
+                "die Rechnung 8842 ueber 12.480,75 EUR ist am 01.03.2024 faellig.",
+                message_id="message20",
+            ),
+            ChatLine(
+                start + timedelta(minutes=4),
+                "Buchhaltung",
+                "Die Zusatzleistung wurde mit 950,00 CHF berechnet. "
+                "Fuer die Nachbestellung liegt noch kein Betrag vor.",
+                message_id="message21",
+            ),
+        ),
+    )
+
+
+FACT_SPECS: tuple[ChatExportSpec, ...] = (
+    fact_whatsapp_request(),
+    fact_telegram_payment(),
+)

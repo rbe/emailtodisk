@@ -15,11 +15,12 @@ from pathlib import Path
 import pytest
 
 from email_to_disk.acquire.mail_exporter import collect_body, html_to_text
-from tests.fixtures import MailboxSpec, build_mailbox
-from tests.fixtures.expectations import SUBJECT_FOR, EXPECTATIONS, EXPECTATIONS_BY_GROUP
+from tests.fixtures import MailboxSpec, build_mailbox, materialise_fact_corpus
+from tests.fixtures.corpus import group_for_folder, mail_fact_groups
+from tests.fixtures.expectations import MAIL, EXPECTATIONS
 from tests.fixtures.mailbox import ALL_GROUPS, build_messages
 
-FACT_GROUPS = tuple(EXPECTATIONS_BY_GROUP)
+MAIL_FACT_GROUPS = tuple(mail_fact_groups())
 
 
 def _message_for(group: str):
@@ -31,14 +32,17 @@ def _message_for(group: str):
 
 class TestCorpusStructure:
     def test_every_expectation_names_a_real_group(self):
-        assert set(EXPECTATIONS_BY_GROUP) <= set(ALL_GROUPS)
+        mail = {e.group for e in EXPECTATIONS if e.source == MAIL}
+        other = {e.group for e in EXPECTATIONS if e.source != MAIL}
+        assert mail <= set(ALL_GROUPS)
+        assert other, "chat and directory groups belong in the fact corpus"
 
     def test_every_expectation_says_why_it_exists(self):
         """An expectation without a reason becomes a rule nobody dares change."""
         for expectation in EXPECTATIONS:
             assert len(expectation.why) > 40, expectation.group
 
-    @pytest.mark.parametrize("group", FACT_GROUPS)
+    @pytest.mark.parametrize("group", MAIL_FACT_GROUPS)
     def test_each_fact_group_builds(self, group):
         for message in _message_for(group):
             parsed = email.message_from_bytes(message.raw)
@@ -140,16 +144,15 @@ class TestExtractedFacts:
         from email_to_disk.settings import PipelineSettings
         from email_to_disk.archive.storage import ArchiveStorage
 
-        root = build_mailbox(
-            tmp_path_factory.mktemp("facts"),
-            MailboxSpec(groups=frozenset(FACT_GROUPS)),
-        )
+        root = tmp_path_factory.mktemp("facts")
+        sources = tmp_path_factory.mktemp("fact-sources")
         # Built here rather than via settings_for: that fixture is
         # function-scoped, and analysing seven messages once per test would
         # multiply an already slow, model-backed run by eight. Reads the real
         # config.json on purpose - this test is about the model you actually
         # run, under the settings you actually use.
         settings = PipelineSettings.resolve(overrides={"output_dir": str(root)})
+        materialise_fact_corpus(root, sources, settings)
         provider = create_provider(settings.llm)
         provider.check_health()
 
@@ -165,9 +168,8 @@ class TestExtractedFacts:
 
     def _for(self, analysed, group: str):
         """The analysis of the message this group produced."""
-        expected_subject = SUBJECT_FOR[group]
         for folder, analysis in analysed.items():
-            if expected_subject in folder:
+            if group_for_folder(folder) == group:
                 return analysis
         pytest.fail(f"no analysed folder for {group}")
 

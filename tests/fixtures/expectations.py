@@ -19,12 +19,24 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 
+#: Where a fact fixture comes from. Mail is the original corpus; chat and
+#: directory exist so a prompt decision is measured on every source kind, not
+#: on the 31% of the archive that is still mail.
+MAIL = "mail"
+WHATSAPP = "whatsapp"
+TELEGRAM = "telegram"
+DIRECTORY = "directory"
+
+
 @dataclass(frozen=True)
 class FactExpectation:
     """What a correct extraction of one fixture group must contain."""
 
     group: str
     why: str
+    #: Acquisition that produces this fixture. Default is mail, which is every
+    #: group that existed before the chat and directory generators.
+    source: str = MAIL
     #: Kinds at least one event must carry.
     kinds: frozenset[str] = field(default_factory=frozenset)
     #: Kinds no event may carry.
@@ -60,6 +72,9 @@ SUBJECT_FOR: dict[str, str] = {
     "amounts_and_currencies": "Kostenaufstellung",
     "forwarded_message": "Fwd_Terminbestaetigung",
     "decisions_and_commitments": "Ergebnis",
+    "chat_whatsapp_request": "Chat_Unterlagen",
+    "chat_telegram_payment": "Chat_Kostenaufstellung",
+    "imported_directory_invoice": "Import_Kostenaufstellung",
 }
 
 
@@ -162,6 +177,43 @@ EXPECTATIONS: tuple[FactExpectation, ...] = (
             "request and other reached zero without anyone noticing."
         ),
         kinds=frozenset({"decision", "commitment", "statement"}),
+    ),
+    FactExpectation(
+        group="chat_whatsapp_request",
+        source=WHATSAPP,
+        why=(
+            "Every measured prompt decision used to be a decision about mail. "
+            "This is the same request/deadline pair as explicit_request, in a "
+            "WhatsApp export, so a vocabulary fix cannot land on 31% of the "
+            "corpus and be called measured."
+        ),
+        kinds=frozenset({"request", "deadline"}),
+        min_action_items=1,
+        max_action_items=2,
+    ),
+    FactExpectation(
+        group="chat_telegram_payment",
+        source=TELEGRAM,
+        why=(
+            "Amounts in a Telegram burst. The mail fixture already covers the "
+            "decimal-comma rule; this one asks whether the same numbers survive "
+            "the chat renderer, which wraps every line in a timestamp and a name."
+        ),
+        kinds=frozenset({"payment"}),
+        amounts=frozenset({12480.75, 950.00}),
+        currencies=frozenset({"EUR", "CHF"}),
+    ),
+    FactExpectation(
+        group="imported_directory_invoice",
+        source=DIRECTORY,
+        why=(
+            "A directory import is neither mail nor chat, and until this group "
+            "existed bench_prompt never saw one. Same amounts as the mail "
+            "invoice, in a file import copies rather than a body it extracts."
+        ),
+        kinds=frozenset({"payment"}),
+        amounts=frozenset({12480.75, 950.00}),
+        currencies=frozenset({"EUR", "CHF"}),
     ),
 )
 

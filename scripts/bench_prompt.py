@@ -76,7 +76,7 @@ from email_to_disk.analysis.schema import precision_for  # noqa: E402
 from email_to_disk.llm import create_provider  # noqa: E402
 from email_to_disk.settings import PipelineSettings  # noqa: E402
 from email_to_disk.archive.storage import ArchiveStorage  # noqa: E402
-from tests.fixtures import MailboxSpec, build_mailbox  # noqa: E402
+from tests.fixtures.corpus import group_for_folder, materialise_fact_corpus  # noqa: E402
 from tests.fixtures.expectations import EXPECTATIONS_BY_GROUP, SUBJECT_FOR  # noqa: E402
 
 #: Where records live. Untracked: these are measurements of a working tree, not
@@ -112,7 +112,7 @@ def stamp(settings: PipelineSettings) -> dict:
 
 
 def group_for(folder_name: str) -> str | None:
-    return next((g for g, s in SUBJECT_FOR.items() if s in folder_name), None)
+    return group_for_folder(folder_name)
 
 
 def verdict_for(
@@ -147,12 +147,16 @@ def verdict_for(
 
 def measure(settings: PipelineSettings, label: str) -> dict:
     """Analyse every fact fixture once and return a stamped record."""
-    corpus = BENCH_DIR / f"corpus-{label}"
-    root = build_mailbox(corpus, MailboxSpec(groups=frozenset(EXPECTATIONS_BY_GROUP)))
+    from dataclasses import replace
+
+    archive = BENCH_DIR / f"corpus-{label}"
+    sources = BENCH_DIR / f"sources-{label}"
+    run_settings = replace(settings, output_dir=archive)
+    materialise_fact_corpus(archive, sources, run_settings)
     provider = create_provider(settings.llm)
     provider.check_health()
     analyzer = get_analyzer(settings.analysis.strategy)
-    storage = ArchiveStorage(root)
+    storage = ArchiveStorage(archive)
 
     groups: dict[str, dict] = {}
     distribution: collections.Counter = collections.Counter()

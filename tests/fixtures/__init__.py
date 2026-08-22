@@ -1,4 +1,4 @@
-"""Deterministic, network-free test fixtures: documents + synthetic mailbox."""
+"""Deterministic, network-free test fixtures: documents, mailbox, chat, directories."""
 
 from tests.fixtures.documents import (
     LARGE_DOC_CHUNK_THRESHOLD_CHARS,
@@ -24,6 +24,19 @@ from tests.fixtures.mailbox import (
     build_messages,
     eml_bytes,
 )
+from tests.fixtures.chat import (
+    COVERAGE_SPECS,
+    ChatExportSpec,
+    ChatLine,
+    write_chat_export,
+)
+from tests.fixtures.directory import (
+    DirectorySpec,
+    typical_tree,
+    with_generated_looking_markdown,
+    write_directory,
+)
+from tests.fixtures.corpus import group_for_folder, materialise_fact_corpus
 
 __all__ = [
     "LARGE_DOC_CHUNK_THRESHOLD_CHARS",
@@ -46,4 +59,14 @@ __all__ = [
     "build_mailbox",
     "build_messages",
     "eml_bytes",
+    "COVERAGE_SPECS",
+    "ChatExportSpec",
+    "ChatLine",
+    "write_chat_export",
+    "DirectorySpec",
+    "typical_tree",
+    "with_generated_looking_markdown",
+    "write_directory",
+    "group_for_folder",
+    "materialise_fact_corpus",
 ]
