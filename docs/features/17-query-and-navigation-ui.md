@@ -418,9 +418,18 @@ without the merges.
 resolved, ambiguous and unresolved mentions as counts and a share, and never prints a name or an
 address — the same discretion `report` is tested for.
 
-What is still open here is what this section predicted: free-text actors are the work. On a real
-corpus the unresolved share is the measurement that says how much of a person query's answer is
-missing, and it is now a query rather than a guess.
+**Wave 24: a chat speaker is a header, and a verified quote names its speaker.**
+`header_participants()` reads `unit_metadata.json["participants"]` when there is no envelope and
+stamps them `headers` — the same class of fact as From:/To:. `index` merges that list even when
+`analysis.json` is empty, so a re-index of an already-summarised archive is enough.
+For a verified chat quote citing `message_body.txt`, the unique `[time] Name: text` line that
+contains it is `event_actors`, and it wins over whatever the model wrote. Mail is untouched.
+See [wave 24](../waves/24-the-export-already-knew-who-spoke.md).
+
+What is still open here is what this section predicted: free-text actors on *mail* are the work.
+On a real corpus the unresolved share is the measurement that says how much of a person query's
+answer is missing, and it is now a query rather than a guess. Chat's 46% measurement below is
+dated: re-run `index` after this wave.
 
 ## Shape: relational tables plus an FTS index. Do not reach for a graph database
 
@@ -534,8 +543,11 @@ Three things the breakdown shows that the headline does not:
 - **Chat resolves well and mail does not.** Chat mentions are overwhelmingly `name`-resolved
   (1,590 of ~1,800); the ambiguity is almost entirely mail actor strings — 2,827 of the 3,597.
 - **2,116 of 3,959 participants carry no address.** Those are schema 7's document-derived
-  participants and chat's display names, and the current rule builds a person only from an address,
-  so none of them can anchor anything.
+  participants and chat's display names, and the then-current rule built a person only from an
+  address, so none of them could anchor anything. Dated: [wave 18](../waves/18-the-batch-and-the-judge.md)
+  scoped a chat display name to its conversation, and [wave 24](../waves/24-the-export-already-knew-who-spoke.md)
+  feeds the export's speaker list into that model. Re-run `index` to replace the count. Document-derived
+  participants still have no address; the 26-address finding below is unchanged.
 - **A handful of strings poison the rest.** One display name is claimed by **26** different
   addresses, another by 19, another by 14. Every mention of those becomes `ambiguous`.
 
@@ -684,6 +696,13 @@ the tree in seconds and may be deleted at will; an adjudication cannot be.
 **Keyed on `<unit path>#<ordinal>`, never on a row id.** A row id is assigned by whatever order a
 rebuild walked the tree, so a file full of them would be meaningless after the next `index`. A test
 rebuilds twice and asserts the verdict still lands on the right edge.
+
+**Kind and quote sit beside the ordinal** ([wave 24](../waves/24-the-export-already-knew-who-spoke.md)).
+The ordinal is a position; `enumerate(analysis.events)` reshuffles it on every `--force` /
+`--redo-*` / prompt change. A verdict whose stored kind and quote no longer match the records
+under those keys is not applied, and `index` prints the stale count. `relate` treats a mismatch
+as undecided, so the pair can be asked again rather than closing the wrong obligation. Verdicts
+written before those fields existed have empty descriptors and still apply.
 
 ### What it is not allowed to conclude
 

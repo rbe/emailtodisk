@@ -214,14 +214,15 @@ not a search, so a command answers it without a server. Filters intersect, so
 each term narrows.
 
 Person queries go through a resolution layer that is built out of refusals. An
-address is an anchor; a name resolves only on a *unique* exact match; nothing is
-matched fuzzily, so "Mueller" is never silently taken to mean "A. Mueller". A
-name two people answer to returns both and says so. Everything else stays an
-unresolved mention — a visible, counted row — and every person query prints how
-many of those it could not reach, because an incomplete answer that does not
-admit it is worse than none. `people.json` at the archive root is the
-hand-written merge path, and the one thing a rebuild reads back instead of
-regenerating.
+address is an anchor; in a chat, a display name is an anchor inside its conversation
+— the export stated who spoke, the same way a header does. A name resolves only
+on a *unique* exact match; nothing is matched fuzzily, so "Mueller" is never
+silently taken to mean "A. Mueller". A name two people answer to returns both and
+says so. Everything else stays an unresolved mention — a visible, counted row —
+and every person query prints how much of the corpus it could not reach, because
+an incomplete answer that does not admit it is worse than none. `people.json`
+at the archive root is the hand-written merge path, and the one thing a rebuild
+reads back instead of regenerating.
 
 Unverified records are shown and marked (`~`) rather than hidden, the opposite
 of `threads --absence`: that one makes claims about what is *missing*, where an
@@ -261,7 +262,9 @@ So the candidates, not the judge, are what need work — see
 candidate is kept as a row rather than deleted, and the obligation it had closed
 goes back on the `--unanswered` list, because "we asked and the answer was no"
 is worth more than the absence of a row. Verdicts live in `relations.json` and
-are read back by every later `index` rather than regenerated.
+are read back by every later `index` rather than regenerated. Keys are
+`<unit path>#<ordinal>` plus each record's kind and quote, so a re-summarise
+cannot silently close a different obligation.
 
 ## Design notes
 

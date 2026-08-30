@@ -154,7 +154,15 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     generators so the fact corpus and `bench_prompt.py` are not mail-only;
     people tests that go through the real chat importer; `all --only` actually
     reaches convert; a test that the bugs-README tally matches the area files.
-    Phase 2 (L1/I7, I1) is next. The 22 August audit snapshot is not rewritten.
+    Phase 2 landed as [wave 24](24-the-export-already-knew-who-spoke.md). The
+    22 August audit snapshot is not rewritten.
+
+25. [`24-the-export-already-knew-who-spoke.md`](24-the-export-already-knew-who-spoke.md)
+    — Wave 24: audit Phase 2. Chat speakers enter the person model from the
+    acquisition record; a verified chat quote is attributed to the speaker on
+    that line; `relations.json` stores kind and quote beside the ordinal and
+    refuses a mismatch. L5 and I4/I5/I6 are next. The 22 August audit snapshot
+    is not rewritten.
 
 ## See also
 
@@ -163,5 +171,6 @@ produced, and [`docs/features/README.md`](../features/README.md) for design idea
 the way, built and unbuilt. The package-layout pass is [wave 22](22-packages-at-the-top.md);
 [`docs/REFACTORING.md`](../REFACTORING.md) remains the steering document for anyone
 still reading a pre-pass tree. Product leftovers from the 22 August audit
-started as [wave 23](23-the-suite-could-not-see-a-seam.md); Phase 2 (L1/I7, I1)
-is next.
+started as [wave 23](23-the-suite-could-not-see-a-seam.md); Phase 2 landed as
+[wave 24](24-the-export-already-knew-who-spoke.md). L5 (a decision) then
+I4/I5/I6 are next.

@@ -24,10 +24,11 @@ proposed separately, so their pages were written after they shipped.
 
 **Next is not another idea on this list.** The package-layout pass landed as
 [wave 22](../waves/22-packages-at-the-top.md). Audit Phase 1 seams landed as
-[wave 23](../waves/23-the-suite-could-not-see-a-seam.md). Next is Phase 2:
-L1/I7 (chat participants into the person model) and I1 (durable `relations.json`
-keys). PDF comment anchors ([feature 34](34-pdf-comment-anchoring.md)) are
-worth doing and are not ahead of those.
+[wave 23](../waves/23-the-suite-could-not-see-a-seam.md). Phase 2 (L1/I7, I1)
+landed as [wave 24](../waves/24-the-export-already-knew-who-spoke.md). Next is
+L5 (a decision: whether `ActionItem` belongs on the relation graph) then
+I4/I5/I6. PDF comment anchors ([feature 34](34-pdf-comment-anchoring.md)) are
+eligible.
 
 | idea | shipped in | in one line |
 |---|---|---|
@@ -44,7 +45,7 @@ worth doing and are not ahead of those.
 | [4. Per-document extraction coverage](04-extraction-coverage-reporting.md) | this pass | Half (a): five outcomes rather than one count, because "no body" is four findings and only one is a defect — an HTML body that yields no text has a floor of zero, so it can be stated as a fault. `report` derives the same verdict for mail exported before the field existed, so the archive already on disk is auditable without re-exporting it. Half (b), per-chunk counters, is still open. |
 | [5. Content-addressed message identity](05-content-addressed-message-identity.md) | this pass | Identity recorded and consulted, folder names untouched. Closes bugs 7 and 26 at the root — a re-export finds the folder it already has instead of forking the mailbox. Two signals, because a `Message-ID` alone is forgeable; the fallback digest nearly shipped over the body alone, which merged every message sharing one. |
 | [14a. The derived read index](14-scale-sqlite-state-and-sharding.md) | this pass | `index`: a SQLite view *of* the archive, built by reading it. Splits 14 in two — everything [17](17-query-and-navigation-ui.md) needs is the read index, everything that risks a live archive is the write-path migration, so a wrong schema costs a rebuild in seconds rather than a migration. Read-only is enforced rather than intended: the ordinary read path upgrades an older `analysis.json` in place, and a test asserts the mailbox is byte-identical after an index run. Phase B adds [17](17-query-and-navigation-ui.md)'s person model — `people`, `aliases`, `mentions`, with `people.json` as the hand-written merge path — designed as a list of refusals: no fuzzy matching, a shared name is `ambiguous` rather than a guess, and what cannot be resolved stays a counted row. |
-| [17. Query and navigation](17-query-and-navigation-ui.md) | this pass | `query`: all four example queries, from the index, **with no socket**. The page argued for a UI and then proved the search is the small part — three of four queries are structured joins — so taking its own finding seriously produced a command, and the project still has no network-facing surface. Every person query prints how much of the corpus it cannot reach; unverified records are shown and marked rather than hidden, the opposite of [19](19-absence-queries.md) and for the stated reason. All three relation tiers shipped: reply-edge pairing, structural candidates, and `relate` (model adjudication). Early measurement: 911 obligations, 166 by a header fact, 574 only by a guess; a later index over the same archive reported 1,673 / 168 / 386 — dated counts, not a contradiction. The remaining gap on this page is the UI, not a missing tier. |
+| [17. Query and navigation](17-query-and-navigation-ui.md) | this pass | `query`: all four example queries, from the index, **with no socket**. The page argued for a UI and then proved the search is the small part — three of four queries are structured joins — so taking its own finding seriously produced a command, and the project still has no network-facing surface. Every person query prints how much of the corpus it cannot reach; unverified records are shown and marked rather than hidden, the opposite of [19](19-absence-queries.md) and for the stated reason. All three relation tiers shipped: reply-edge pairing, structural candidates, and `relate` (model adjudication). Chat speakers enter as headers and a verdict stores kind and quote beside the ordinal ([wave 24](../waves/24-the-export-already-knew-who-spoke.md)). Early measurement: 911 obligations, 166 by a header fact, 574 only by a guess; a later index over the same archive reported 1,673 / 168 / 386 — dated counts, not a contradiction. The remaining gap on this page is the UI, not a missing tier. |
 | [30. Time of day on a record](30-time-of-day-on-records.md) | this pass | `DatePrecision.MINUTE`, so a chat burst's minute-stamped facts stop collapsing to a date. Most of the parsing already existed; what was missing was a precision able to describe it, and an instrument repair — `report` re-derived date rules with `date.fromisoformat`, which rejects `2024-07-15T14:30` outright. The wording turned out to be the whole feature: phrased permissively the model ignored it, phrased imperatively it made **every fixture pass for the first time** and took `other` from 6.2% to 4.8%. |
 | [32. OpenDocument extraction](32-opendocument-extraction.md) | this pass | `.odt`/`.ods`/`.odp` and the flat variants, `zipfile` + `ElementTree`, nothing installed. An unregistered format failed *invisibly* — not converted, not reported, not even a failure — which is the argument against waiting for MarkItDown to grow it. |
 | [15. A `report` command](15-report-command.md) | `75ef5fb`, `0ba9373` | Terminal-only plus `--json`; distribution rather than one number, aggregate-only by test, and which facts rest on OCR text. |
@@ -364,9 +365,10 @@ page because it made decisions of its own.
 
 A recommendation, with the reasoning, not a decided plan.
 
-**Current queue:** Phase 2 of the 22 August audit (chat participants into the
-person model, durable `relations.json` keys), then PDF comment anchors. Phase 1
-seams landed as [wave 23](../waves/23-the-suite-could-not-see-a-seam.md). The
+**Current queue:** L5 then I4/I5/I6 of the 22 August audit, then PDF comment
+anchors. Phase 2 (L1/I7, I1) landed as
+[wave 24](../waves/24-the-export-already-knew-who-spoke.md). Phase 1 seams
+landed as [wave 23](../waves/23-the-suite-could-not-see-a-seam.md). The
 package-layout pass landed as [wave 22](../waves/22-packages-at-the-top.md). The
 numbered list below is the order these ideas were recommended *while they were
 still unbuilt*. Most of it has shipped; do not read it as what to do next.

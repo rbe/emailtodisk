@@ -32,9 +32,10 @@ in-memory fake. Nothing opens a socket.
   `load_unit` still hands the file to analysis; convert still extracts the
   sibling `.txt`.
 - **Chat.** `import-chat` of a WhatsApp export. Metadata records
-  `participants == ["Anna", "Ralf"]`. `analysis.participants` is empty: that
-  is L1, and it is asserted rather than papered over. Phase 2 will flip the
-  assertion.
+  `participants == ["Anna", "Ralf"]`. After [wave 24](24-the-export-already-knew-who-spoke.md)
+  those names are on `analysis.participants` with `provenance=headers`. This
+  wave asserted they were empty: that was L1, documented rather than papered
+  over.
 
 Event text is checked in `timeline/*.md`. `MASTER_TIMELINE.md` is the index
 [feature 14](../features/14-scale-sqlite-state-and-sharding.md) made it; looking
@@ -65,10 +66,11 @@ conversion. A later `.txt` group would need `convert` after import;
 
 [`tests/test_index_people.py`](../../tests/test_index_people.py). The helper
 writes a WhatsApp export under `archive/.exports/` (hidden, so
-`list_unit_dirs` skips it), runs `run_chat_import`, and copies the importer's
-`participants` into `analysis.json`. That copy is deliberate: the person model
-still reads analysis.json. L1 is Phase 2. Speakers have to appear in the
-export; they are not a parallel source of truth.
+`list_unit_dirs` skips it) and runs `run_chat_import`. This wave copied the
+importer's `participants` into `analysis.json` because the person model still
+indexed analysis.json. [Wave 24](24-the-export-already-knew-who-spoke.md)
+removed the copy: `index` reads the acquisition record. Speakers have to
+appear in the export; they are not a parallel source of truth.
 
 ## C3 and L14
 
@@ -86,18 +88,14 @@ area file. Status often shares the Severity line; the recount reads it there.
 
 ## What it deliberately left alone
 
-- **Phase 2.** L1/I7 (chat `unit_metadata.json["participants"]` into the person
-  model) and I1 (kind and quote beside the relation ordinal).
-  `analysis.participants == ()` on a chat unit after stub summarize is the
-  documented gap, not a test bug.
+- **Phase 2.** L1/I7 and I1 landed as
+  [wave 24](24-the-export-already-knew-who-spoke.md). L5 and I4/I5/I6 remain.
 - **14b** and the [feature 29](../features/29-naming-what-this-became.md) CLI /
   artifact rename.
-- **[Feature 34](../features/34-pdf-comment-anchoring.md)** — worth doing, not
-  ahead of L1/I7 and I1.
+- **[Feature 34](../features/34-pdf-comment-anchoring.md)** — worth doing, and
+  no longer waiting on L1/I7 and I1.
 - **[`docs/AUDIT-2026-08-22.md`](../AUDIT-2026-08-22.md)** is a snapshot. This
   wave does not rewrite it and does not fold its findings into `docs/bugs/`.
   That fold is the last item of the audit's own plan.
 - No mailbox is pointed at. No network. Convert/summarize in these tests are
   the stubbed, in-process path against synthetic fixtures.
-
-Next is Phase 2 (L1/I7, then I1).

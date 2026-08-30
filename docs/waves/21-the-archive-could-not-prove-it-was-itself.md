@@ -94,14 +94,15 @@ named, once modules had moved:
   already writes `participants` to `unit_metadata.json`; the tests should read it.
 
 **Phase 2** (L1/I7: read `unit_metadata.json["participants"]` for chat identity;
-I1: store kind and quote beside the relation ordinal) is next.
-`relations.json` stays unstable until I1: the ordinal key is not durable through
-a schema change.
+I1: store kind and quote beside the relation ordinal) landed as
+[wave 24](24-the-export-already-knew-who-spoke.md).
+`relations.json` stores kind and quote beside the ordinal; a mismatch is
+refused rather than silently re-attached.
 
 **Not next:** prompt work, a better tier-2 heuristic, the CLI rename pass (waiting
 on DECISIONS.md rows 3/5), B1 (`budget` omits carried context). C1
 (`interactive_menu` NameError) is phase 0 of the layout pass, not a product
-slice.
+slice. Remaining Phase 2 is L5 then I4/I5/I6.
 
 No existing archive is re-exported, re-converted, or re-analysed by this wave.
 Derived artifacts (`MASTER_TIMELINE.md`, `timeline/`, `.index.sqlite3`) are

@@ -83,9 +83,11 @@ makes the two diverge so the guard cannot quietly stop testing anything.
 **The materialised segment is the constraint this page said it was.** Each burst is written as the
 unit's body before anything reads it, so `verify_analysis` has a file to check quotes against.
 Participants come from the export and are recorded as ground truth in the schema-7 sense — the
-export states who sent each line, so they are never asked of the model. `date_synthesised` is
-**false**, unlike an imported document's, because a chat export really does say when each line was
-sent.
+export states who sent each line, so they are never asked of the model. [Wave 24](../waves/24-the-export-already-knew-who-spoke.md)
+is the reader: `header_participants()` and `index` take that list as `provenance=headers`, and a
+verified quote citing `message_body.txt` is attributed to the speaker on its rendered line.
+`date_synthesised` is **false**, unlike an imported document's, because a chat export really does
+say when each line was sent.
 
 **Two things the page did not anticipate**, both found by writing the parsers:
 
