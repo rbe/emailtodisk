@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/block-bare-git-add.sh\"",
+            "timeout": 10,
+            "statusMessage": "Checking git staging scope"
+          },
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/block-source-heredoc-write.sh\"",
+            "timeout": 10,
+            "statusMessage": "Checking for hand-rolled source edits"
+          }
+        ]
+      }
+    ]
+  }
+}

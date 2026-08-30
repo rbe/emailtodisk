@@ -10,6 +10,7 @@ Working agreements (not derivable from code):
 - [Verify agent claims](.claude/memory/verify-agent-claims-independently.md)
 - [Pipeline orientation](.claude/memory/pipeline-orientation.md) — commands, staleness, index/query/relate, prompts
 - [Update docs after work](.claude/memory/update-docs-after-work.md) — which file, in the same change
+- [Staging discipline](.claude/memory/never-stage-the-whole-working-copy.md) — explicit paths; a `PreToolUse` hook enforces it
 
 ## Hard rules
 
