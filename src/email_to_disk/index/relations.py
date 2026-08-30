@@ -40,6 +40,8 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass, field
 
+from email_to_disk.index.adjudicate import verdict_holds_for
+
 #: Kinds that create an expectation - the same four
 #: [feature 19](../../../docs/features/19-absence-queries.md) restricts itself
 #: to, and for its reason: nobody owes a reply to a `statement`.
@@ -135,6 +137,9 @@ class RelationStats:
     edges_candidate: int = 0
     confirmed_by_model: int = 0
     rejected_by_model: int = 0
+    #: Stored verdicts whose kind/quote no longer match the records under
+    #: those ordinals. Not applied, and counted so a reshuffle is visible.
+    stale_verdicts: int = 0
     by_type: dict[str, int] = field(default_factory=dict)
 
     @property
@@ -283,20 +288,26 @@ def _insert(
         stats.edges_candidate += 1
 
 
-def apply_verdicts(conn: sqlite3.Connection, verdicts: dict) -> tuple[int, int]:
+def apply_verdicts(conn: sqlite3.Connection, verdicts: dict) -> tuple[int, int, int]:
     """Stamp tier 3's stored decisions onto the candidates they were about.
 
     Tier 2 regenerates its candidates on every rebuild, so a verdict has to be
     re-applied every time rather than being a one-off edit. Keys are the
     archive-relative ones `adjudicate.py` stores, because a row id is assigned
     by whatever order the rebuild walked the tree.
+
+    A verdict that also stored kind and quote is refused when those no longer
+    match the records under the ordinals — a re-summarise reshuffles positions,
+    and applying the ``yes`` to a different obligation is the worse failure.
     """
     if not verdicts:
-        return (0, 0)
+        return (0, 0, 0)
     rows = conn.execute(
         """
         SELECT r.id AS id, fu.path AS from_path, fe.ordinal AS from_ordinal,
-               tu.path AS to_path, te.ordinal AS to_ordinal
+               fe.kind AS from_kind, fe.quote AS from_quote,
+               tu.path AS to_path, te.ordinal AS to_ordinal,
+               te.kind AS to_kind, te.quote AS to_quote
         FROM relations r
         JOIN events fe ON fe.id = r.from_event
         JOIN events te ON te.id = r.to_event
@@ -307,7 +318,7 @@ def apply_verdicts(conn: sqlite3.Connection, verdicts: dict) -> tuple[int, int]:
         (DERIVATION_HEURISTIC,),
     ).fetchall()
 
-    confirmed = rejected = 0
+    confirmed = rejected = stale = 0
     for row in rows:
         key = (
             f"{row['from_path']}#{row['from_ordinal']}",
@@ -315,6 +326,9 @@ def apply_verdicts(conn: sqlite3.Connection, verdicts: dict) -> tuple[int, int]:
         )
         verdict = verdicts.get(key)
         if verdict is None:
+            continue
+        if not verdict_holds_for(verdict, row):
+            stale += 1
             continue
         derivation = DERIVATION_MODEL if verdict.answers else DERIVATION_REJECTED
         conn.execute(
@@ -325,7 +339,7 @@ def apply_verdicts(conn: sqlite3.Connection, verdicts: dict) -> tuple[int, int]:
             confirmed += 1
         else:
             rejected += 1
-    return (confirmed, rejected)
+    return (confirmed, rejected, stale)
 
 
 def _count_outcomes(conn: sqlite3.Connection, stats: RelationStats) -> None:
@@ -473,6 +487,8 @@ def derive_relations(conn: sqlite3.Connection, verdicts: dict | None = None) -> 
 
     # Tier 3's stored decisions, re-applied on every rebuild because tier 2
     # regenerates the candidates they were about.
-    stats.confirmed_by_model, stats.rejected_by_model = apply_verdicts(conn, verdicts or {})
+    stats.confirmed_by_model, stats.rejected_by_model, stats.stale_verdicts = (
+        apply_verdicts(conn, verdicts or {})
+    )
     _count_outcomes(conn, stats)
     return stats

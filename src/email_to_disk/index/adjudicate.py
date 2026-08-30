@@ -22,8 +22,10 @@ already carved out. `index` reads them back rather than regenerating them.
 **Keys are archive-relative, not index row ids.** A row id is assigned by the
 order a rebuild happened to walk the tree, so storing one would make the file
 meaningless after the next `index`. A record is identified by its unit's path
-and its position in that unit's analysis, which is stable as long as the
-analysis is.
+and its position in that unit's analysis, which is stable across a rebuild.
+The ordinal is a position, though, and a re-summarise reshuffles it — so the
+file also stores each record's kind and quote, and a verdict whose descriptor
+no longer matches is not applied.
 
 **Unsure is a "no".** The prompt says so and the reader is told so: an obligation
 left open is a question someone can still look at; one closed wrongly is a
@@ -78,6 +80,17 @@ class Verdict:
     #: is a question only memory can answer. A decided pair is never re-asked,
     #: so a stale verdict is sticky.
     prompt: str = ""
+    #: Kind and quote of each record at the time of asking. The ordinal key
+    #: locates a slot; these say what sat in it. Empty on verdicts written
+    #: before this field existed — those still apply, because there is nothing
+    #: to disagree with.
+    from_kind: str = ""
+    from_quote: str = ""
+    to_kind: str = ""
+    to_quote: str = ""
+
+    def has_descriptor(self) -> bool:
+        return bool(self.from_kind or self.to_kind)
 
 
 @dataclass
@@ -97,8 +110,34 @@ def relations_path(archive_root) -> Path:
 
 
 def event_key(unit_path: str, ordinal: int) -> str:
-    """``<unit path>#<ordinal>`` - stable across an index rebuild."""
+    """``<unit path>#<ordinal>`` - stable across an index rebuild.
+
+    Not stable across a re-summarise: the ordinal is a position. Pair with
+    kind and quote (``Verdict.from_kind`` / ``from_quote``) so a reshuffle
+    cannot silently re-attach a decision.
+    """
     return f"{unit_path}#{ordinal}"
+
+
+def pair_key(row) -> tuple[str, str]:
+    return (
+        event_key(row["from_path"], row["from_ordinal"]),
+        event_key(row["to_path"], row["to_ordinal"]),
+    )
+
+
+def verdict_holds_for(verdict: Verdict | None, row) -> bool:
+    """True when this stored decision is still about the records under those keys."""
+    if verdict is None:
+        return False
+    if not verdict.has_descriptor():
+        return True
+    return (
+        verdict.from_kind == str(row["from_kind"] or "")
+        and verdict.from_quote == str(row["from_quote"] or "")
+        and verdict.to_kind == str(row["to_kind"] or "")
+        and verdict.to_quote == str(row["to_quote"] or "")
+    )
 
 
 def read_verdicts(archive_root) -> dict[tuple[str, str], Verdict]:
@@ -136,6 +175,10 @@ def read_verdicts(archive_root) -> dict[tuple[str, str], Verdict]:
             model=str(row.get("model") or ""),
             decided_at=str(row.get("decided_at") or ""),
             prompt=str(row.get("prompt") or ""),
+            from_kind=str(row.get("from_kind") or ""),
+            from_quote=str(row.get("from_quote") or ""),
+            to_kind=str(row.get("to_kind") or ""),
+            to_quote=str(row.get("to_quote") or ""),
         )
     return verdicts
 
@@ -153,6 +196,10 @@ def write_verdicts(archive_root, verdicts: dict[tuple[str, str], Verdict]) -> Pa
                 "model": v.model,
                 "decided_at": v.decided_at,
                 "prompt": v.prompt,
+                "from_kind": v.from_kind,
+                "from_quote": v.from_quote,
+                "to_kind": v.to_kind,
+                "to_quote": v.to_quote,
             }
             for _, v in sorted(verdicts.items())
         ],
@@ -292,20 +339,14 @@ def adjudicate(
     rows = candidates(conn)
     stats.considered = len(rows)
 
-    undecided = [r for r in rows if (
-        event_key(r["from_path"], r["from_ordinal"]),
-        event_key(r["to_path"], r["to_ordinal"]),
-    ) not in verdicts]
+    undecided = [r for r in rows if not verdict_holds_for(verdicts.get(pair_key(r)), r)]
     stats.reused = len(rows) - len(undecided)
 
     todo = undecided if limit is None else undecided[:limit]
     stats.candidates_remaining = len(undecided) - len(todo)
 
     for row in todo:
-        key = (
-            event_key(row["from_path"], row["from_ordinal"]),
-            event_key(row["to_path"], row["to_ordinal"]),
-        )
+        key = pair_key(row)
         try:
             answer = llm.generate_structured(
                 build_prompt(row, prompt_dir), schema=ADJUDICATION_SCHEMA
@@ -329,6 +370,10 @@ def adjudicate(
             model=model,
             decided_at=timestamps.now(),
             prompt=question,
+            from_kind=str(row["from_kind"] or ""),
+            from_quote=str(row["from_quote"] or ""),
+            to_kind=str(row["to_kind"] or ""),
+            to_quote=str(row["to_quote"] or ""),
         )
         verdicts[key] = verdict
         stats.asked += 1
@@ -386,14 +431,11 @@ def run_relate(settings, args=None) -> None:
     limit = None if limit in (0, None) else int(limit)
 
     try:
+        stored = read_verdicts(storage.base_path)
         pending = [
             row
             for row in candidates(conn)
-            if (
-                event_key(row["from_path"], row["from_ordinal"]),
-                event_key(row["to_path"], row["to_ordinal"]),
-            )
-            not in read_verdicts(storage.base_path)
+            if not verdict_holds_for(stored.get(pair_key(row)), row)
         ]
         if not pending:
             print("No undecided candidates. Nothing to ask.")

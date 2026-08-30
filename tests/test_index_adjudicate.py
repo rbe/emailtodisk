@@ -273,6 +273,62 @@ def test_a_verdict_survives_a_rebuild_that_renumbers_every_row(tmp_path):
     assert derivations(tmp_path) == ["model"]
 
 
+def test_a_verdict_does_not_reattach_when_the_record_under_the_ordinal_changed(tmp_path):
+    """I1: a stored yes is about a quote, not a slot."""
+    corpus(tmp_path)
+    conn = opened(tmp_path)
+    try:
+        adjudicate(conn, FakeLLM({"answers": True, "reason": "erfuellt"}), tmp_path, model="test")
+    finally:
+        conn.close()
+    assert any(v.has_descriptor() for v in read_verdicts(tmp_path).values())
+
+    store.save(
+        tmp_path / "2024-01-15_0930_a_1001",
+        EmailAnalysis(
+            schema_version=SCHEMA_VERSION,
+            message_uid="1001",
+            sent_at="2024-01-15T09:30:00",
+            subject="a subject",
+            language="German",
+            participants=(ANNA, BOB),
+            gist="a gist",
+            events=(
+                event(EventKind.REQUEST, "2024-01-15", "asked for the DEPOSIT REFUND"),
+                event(EventKind.COMMITMENT, "2024-01-15", "wir zahlen"),
+            ),
+            action_items=(),
+            model="gemma4:12b",
+            generated_at="2024-06-01T00:00:00+00:00",
+            folder="2024-01-15_0930_a_1001",
+        ),
+    )
+
+    stats = build_index(ArchiveStorage(tmp_path))
+    assert stats.relations.stale_verdicts == 1
+    assert stats.relations.confirmed_by_model == 0
+    assert "model" not in derivations(tmp_path)
+
+
+def test_a_legacy_verdict_without_descriptors_still_applies(tmp_path):
+    corpus(tmp_path)
+    write_verdicts(
+        tmp_path,
+        {
+            ("2024-01-15_0930_a_1001#0", "2024-02-01_0930_b_1002#0"): Verdict(
+                "2024-01-15_0930_a_1001#0",
+                "2024-02-01_0930_b_1002#0",
+                True,
+                "ja",
+                "m",
+                "2024-01-01T00:00:00",
+            )
+        },
+    )
+
+    assert derivations(tmp_path) == ["model"]
+
+
 def test_the_stored_file_is_sorted_and_round_trips(tmp_path):
     verdicts = {
         ("b#1", "c#0"): Verdict("b#1", "c#0", True, "ja", "m", "2024-01-01T00:00:00"),

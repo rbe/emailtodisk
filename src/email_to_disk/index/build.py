@@ -621,6 +621,11 @@ def format_stats(stats: IndexStats, destination: Path) -> str:
             f"    adjudicated  {rel.confirmed_by_model + rel.rejected_by_model:>7}  "
             f"({rel.confirmed_by_model} confirmed, {rel.rejected_by_model} rejected)"
         )
+    if rel.stale_verdicts:
+        lines.append(
+            f"    stale        {rel.stale_verdicts:>7}  "
+            "(verdict kind/quote no longer match the records under those keys)"
+        )
     if stats.fts_available:
         lines.append(f"  searchable text  {stats.fts_rows:>6}")
     else:
