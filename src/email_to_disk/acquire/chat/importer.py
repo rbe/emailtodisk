@@ -373,6 +373,44 @@ def _line(message: ChatMessage, by_id: dict[str, ChatMessage] | None = None) -> 
     return f"[{message.sent_at:%Y-%m-%d %H:%M}] {who}{marker}: {message.text}".rstrip()
 
 
+#: Inverse of ``_line``. A verified quote that sits in exactly one rendered
+#: line belongs to that speaker; two lines, or none, is a refusal.
+_CHAT_LINE = re.compile(
+    r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2})\] "
+    r"(?P<who>.+?)"
+    r"(?: \(reply to .+\))?"
+    r": (?P<text>.*)$"
+)
+
+
+def speaker_of_quote(body: str, quote: str) -> str | None:
+    """The export-stated speaker of a verified quote, or None when it is not unique.
+
+    The body is this importer's own rendering (``_line``): ``[time] Name: text``.
+    A quote that sits in exactly one such line belongs to that Name. Two lines,
+    or none, is a refusal — the unit is not the attribution granularity, and
+    guessing which speaker said it is the thing this project will not do.
+    ``(system)`` is not a person and is never returned.
+    """
+    needle = (quote or "").strip()
+    if not needle:
+        return None
+    hits: list[str] = []
+    for raw in (body or "").splitlines():
+        line = raw.rstrip()
+        if needle not in line:
+            continue
+        match = _CHAT_LINE.match(line)
+        if match is None:
+            continue
+        who = match.group("who")
+        if who and who != "(system)":
+            hits.append(who)
+    if len(hits) != 1:
+        return None
+    return hits[0]
+
+
 def conversation_key(conversation: str) -> str:
     """The short digest a chat unit id is namespaced under."""
     return digest_text(conversation)[7:15]

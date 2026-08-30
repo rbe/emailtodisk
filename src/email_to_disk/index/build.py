@@ -23,7 +23,8 @@ from datetime import datetime
 from pathlib import Path
 
 from email_to_disk.analysis import store
-from email_to_disk.analysis.schema import EmailAnalysis
+from email_to_disk.analysis.schema import EmailAnalysis, Participant
+from email_to_disk.analysis.verify import normalise_for_matching
 from email_to_disk.index.people import PeopleStats, read_manual_people, resolve_people
 from email_to_disk.index.adjudicate import read_verdicts
 from email_to_disk.index.relations import RelationStats, derive_relations
@@ -37,12 +38,14 @@ from email_to_disk.settings import PipelineSettings
 from email_to_disk.archive.storage import (
     ANALYSIS_OUTPUT_NAMES,
     ANALYSIS_OUTPUT_PREFIXES,
+    BODY_FILENAME,
     LEGACY_UNIT_METADATA_FILENAME,
     UNIT_METADATA_FILENAME,
     ArchiveStorage,
     UnitKind,
     _read_unit_kind,
     is_generated_markdown,
+    recorded_header_participants,
 )
 from email_to_disk.analysis.threads import build_thread_graph, load_thread_messages
 from email_to_disk.archive import timestamps
@@ -253,7 +256,17 @@ def _insert_analysis(
     document_ids: dict[str, int],
     stats: IndexStats,
     fts: bool,
+    *,
+    unit_dir: Path,
+    kind: UnitKind,
+    metadata: dict | None,
 ) -> None:
+    body = ""
+    if kind is UnitKind.CHAT:
+        body_path = unit_dir / BODY_FILENAME
+        if body_path.is_file():
+            body = body_path.read_text(encoding="utf-8", errors="ignore")
+
     for ordinal, event in enumerate(analysis.events):
         cursor = conn.execute(
             """
@@ -284,7 +297,7 @@ def _insert_analysis(
         )
         event_id = int(cursor.lastrowid)
         stats.events += 1
-        for actor in event.actors:
+        for actor in _actors_for(event, kind=kind, body=body):
             conn.execute(
                 "INSERT INTO event_actors (event_id, actor) VALUES (?, ?)",
                 (event_id, actor),
@@ -294,26 +307,9 @@ def _insert_analysis(
             stats.fts_rows += _index_text(conn, unit_id, event_id, "description", event.description)
             stats.fts_rows += _index_text(conn, unit_id, event_id, "quote", event.source.quote)
 
-    for participant in analysis.participants:
-        ref = participant.source
-        conn.execute(
-            """
-            INSERT INTO participants (
-                unit_id, name, address, role, provenance, verified, source_file, quote
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                unit_id,
-                participant.name,
-                participant.address,
-                participant.role,
-                participant.provenance,
-                int(participant.verified),
-                ref.file if ref else "",
-                ref.quote if ref else "",
-            ),
-        )
-        stats.participants += 1
+    _insert_participants(
+        conn, unit_id, _participants_for_index(analysis, metadata), stats
+    )
 
     for item in analysis.action_items:
         conn.execute(
@@ -337,6 +333,80 @@ def _insert_analysis(
     if fts:
         stats.fts_rows += _index_text(conn, unit_id, None, "subject", analysis.subject)
         stats.fts_rows += _index_text(conn, unit_id, None, "gist", analysis.gist)
+
+
+def _participant_key(participant: Participant) -> tuple[str, str, str]:
+    return (
+        normalise_for_matching(participant.name),
+        normalise_for_matching(participant.address),
+        participant.role,
+    )
+
+
+def _participants_for_index(
+    analysis: EmailAnalysis | None, metadata: dict | None
+) -> tuple[Participant, ...]:
+    """Header speakers from the acquisition record, then whoever analysis stored.
+
+    Chat writes speakers to ``unit_metadata.json`` and, until L1, nothing put
+    them on ``analysis.json``. Merging here means ``index`` over an existing
+    archive sees them without a model call. Headers win collisions, same as
+    ``_with_header_participants``.
+    """
+    merged: dict[tuple[str, str, str], Participant] = {}
+    extracted = analysis.participants if analysis is not None else ()
+    for participant in (*recorded_header_participants(metadata), *extracted):
+        merged.setdefault(_participant_key(participant), participant)
+    return tuple(merged.values())
+
+
+def _insert_participants(
+    conn: sqlite3.Connection,
+    unit_id: int,
+    participants: tuple[Participant, ...],
+    stats: IndexStats,
+) -> None:
+    for participant in participants:
+        ref = participant.source
+        conn.execute(
+            """
+            INSERT INTO participants (
+                unit_id, name, address, role, provenance, verified, source_file, quote
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                unit_id,
+                participant.name,
+                participant.address,
+                participant.role,
+                participant.provenance,
+                int(participant.verified),
+                ref.file if ref else "",
+                ref.quote if ref else "",
+            ),
+        )
+        stats.participants += 1
+
+
+def _actors_for(event, *, kind: UnitKind, body: str) -> tuple[str, ...]:
+    """Who this event is attributed to.
+
+    For a verified chat quote that sits in exactly one rendered ``[time] Name:
+    text`` line, Name is ground truth and replaces whatever the model wrote.
+    Mail, unverified records, and quotes that are not unique keep ``event.actors``.
+    """
+    if (
+        kind is UnitKind.CHAT
+        and event.verified
+        and event.source.file == BODY_FILENAME
+        and body
+    ):
+        from email_to_disk.acquire.chat.importer import speaker_of_quote
+
+        speaker = speaker_of_quote(body, event.source.quote)
+        if speaker:
+            return (speaker,)
+    return event.actors
 
 
 def _index_text(
@@ -439,8 +509,8 @@ def build_index(
             )
             unit_ids[relative] = unit_id
             stats.units += 1
-            kind = _read_unit_kind(metadata).value
-            stats.by_source[kind] = stats.by_source.get(kind, 0) + 1
+            unit_kind = _read_unit_kind(metadata)
+            stats.by_source[unit_kind.value] = stats.by_source.get(unit_kind.value, 0) + 1
 
             document_ids = _insert_documents(
                 conn, unit_dir, unit_id, metadata, translation_languages
@@ -448,7 +518,19 @@ def build_index(
             stats.documents += len(document_ids)
             if analysis is not None:
                 _insert_analysis(
-                    conn, unit_id, analysis, document_ids, stats, stats.fts_available
+                    conn,
+                    unit_id,
+                    analysis,
+                    document_ids,
+                    stats,
+                    stats.fts_available,
+                    unit_dir=unit_dir,
+                    kind=unit_kind,
+                    metadata=metadata,
+                )
+            else:
+                _insert_participants(
+                    conn, unit_id, recorded_header_participants(metadata), stats
                 )
 
         stats.thread_rows, stats.reply_edges, stats.dangling_edges = _insert_threads(

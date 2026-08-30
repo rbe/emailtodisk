@@ -151,6 +151,11 @@ class AnalysisUnit:
     #: inventing them, and this field is how a reader tells "no header" from
     #: "no such thing as a header here".
     kind: UnitKind = UnitKind.MAIL
+    #: Speakers acquisition recorded on the unit (chat: the export's speaker
+    #: list). Empty for mail — those come from ``email.eml``. ``header_participants``
+    #: reads this when there is no envelope, so a re-index of an existing
+    #: archive does not wait on ``summarize``.
+    recorded_participants: tuple[str, ...] = ()
 
     def source_documents(self) -> dict[str, str]:
         """Filename -> text for every source a claim may be attributed to.
@@ -166,16 +171,18 @@ class AnalysisUnit:
         return documents
 
     def header_participants(self) -> tuple:
-        """Sender and recipients as ``Participant`` records, from the real headers.
+        """Who was involved, as ``Participant`` records, from ground truth.
 
         Ground truth, and free - so it is never left to the model. Stamped
         ``headers`` rather than left to the default, because the default is
         ``unrecorded`` and a reader must be able to tell "read off an envelope"
         from "we no longer know" (see ``ParticipantSource``).
 
-        A unit with no envelope returns nothing here, which is correct and is
-        not the end of the answer: its documents may still name people, and the
-        model may report those - with a quote.
+        An envelope (``email.eml``) wins when one exists. A chat unit has none;
+        acquisition already wrote the export's speaker list onto this unit, and
+        that list is the same class of fact as From:/To:. A directory unit has
+        neither, and this returns nothing: its documents may still name people,
+        and the model may report those - with a quote.
         """
         # Imported lazily: the analysis package imports this module.
         from email_to_disk.analysis.schema import (
@@ -185,28 +192,30 @@ class AnalysisUnit:
         )
 
         headers = ParticipantSource.HEADERS.value
-        participants = []
-        if self.sender:
-            name, address = _split_address(self.sender)
-            participants.append(
-                Participant(
-                    name=name,
-                    address=address,
-                    role=ParticipantRole.SENDER.value,
-                    provenance=headers,
+        if self.sender or self.recipients:
+            participants = []
+            if self.sender:
+                name, address = _split_address(self.sender)
+                participants.append(
+                    Participant(
+                        name=name,
+                        address=address,
+                        role=ParticipantRole.SENDER.value,
+                        provenance=headers,
+                    )
                 )
-            )
-        for recipient in self.recipients:
-            name, address = _split_address(recipient)
-            participants.append(
-                Participant(
-                    name=name,
-                    address=address,
-                    role=ParticipantRole.RECIPIENT.value,
-                    provenance=headers,
+            for recipient in self.recipients:
+                name, address = _split_address(recipient)
+                participants.append(
+                    Participant(
+                        name=name,
+                        address=address,
+                        role=ParticipantRole.RECIPIENT.value,
+                        provenance=headers,
+                    )
                 )
-            )
-        return tuple(participants)
+            return tuple(participants)
+        return _participants_from_names(self.recorded_participants)
 
 
 # ---------------------------------------------------------------------------
@@ -498,6 +507,52 @@ def _read_threading(metadata: dict | None) -> tuple[str, tuple[str, ...], tuple[
     references = metadata.get("references")
     references = tuple(references) if isinstance(references, list) else ()
     return message_id, in_reply_to, references
+
+
+def _read_recorded_participants(metadata: dict | None) -> tuple[str, ...]:
+    """Speakers acquisition wrote into ``unit_metadata.json["participants"]``.
+
+    Chat writes this from the export. Mail does not: those speakers live on
+    ``email.eml``. A missing or malformed list is not a speaker list.
+    """
+    if not metadata:
+        return ()
+    names = metadata.get("participants")
+    if not isinstance(names, list):
+        return ()
+    seen: dict[str, str] = {}
+    for name in names:
+        if not isinstance(name, str):
+            continue
+        text = name.strip()
+        if text:
+            seen.setdefault(text, text)
+    return tuple(seen.values())
+
+
+def recorded_header_participants(metadata: dict | None) -> tuple:
+    """The export's speaker list as header ``Participant`` records.
+
+    Used by ``index`` so a re-index of an already-analysed chat archive picks
+    the speakers up without a model call. Same records ``header_participants``
+    would return after ``load_unit``.
+    """
+    return _participants_from_names(_read_recorded_participants(metadata))
+
+
+def _participants_from_names(names: tuple[str, ...]) -> tuple:
+    from email_to_disk.analysis.schema import (
+        Participant,
+        ParticipantRole,
+        ParticipantSource,
+    )
+
+    headers = ParticipantSource.HEADERS.value
+    role = ParticipantRole.SENDER.value
+    return tuple(
+        Participant(name=name, address="", role=role, provenance=headers)
+        for name in names
+    )
 
 
 def _read_addresses(eml_path: Path) -> tuple[str, tuple[str, ...]]:

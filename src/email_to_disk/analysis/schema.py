@@ -347,11 +347,12 @@ class ParticipantSource(str, Enum):
 
     The distinction is the whole of it. A sender read off an envelope is ground
     truth and costs nothing, which is why participants have never been left to
-    the model. But a unit imported from a directory has no envelope, and its
-    documents routinely name the people involved - an issuer block on an
-    invoice, a letterhead, a signature. Discarding those would mean an imported
-    unit has no participants at all, which is a worse answer than the documents
-    already contain.
+    the model. A chat export states who spoke in the same sense, and that list
+    is stamped ``headers`` too — it is not a claim about the contents. A unit
+    imported from a directory has neither, and its documents routinely name the
+    people involved - an issuer block on an invoice, a letterhead, a signature.
+    Discarding those would mean an imported unit has no participants at all,
+    which is a worse answer than the documents already contain.
 
     So the model may name one, on a condition: it must point at the text that
     says so, and that quote is verified exactly like any event's. This is not a

@@ -558,8 +558,8 @@ def _with_header_participants(
     and the quoted one dropped. That is the right way round - a quote is
     evidence about the text, and the envelope is not a claim needing evidence.
 
-    For a unit with no envelope this returns exactly what the model found, each
-    carrying the quote that names them.
+    For a unit with no envelope this still starts from what acquisition
+    recorded (a chat export's speaker list), then whoever the model found.
     """
     merged: dict[tuple[str, str, str], Participant] = {}
     for participant in (*ctx.header_participants(), *extracted):

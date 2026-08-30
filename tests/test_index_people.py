@@ -403,9 +403,9 @@ def chat_unit(
     """A chat unit built through the real importer, not a hand-made folder.
 
     Speakers have to appear in the export. The importer writes them to
-    ``unit_metadata.json``; this helper reads that record into analysis.json
-    because the person model still indexes analysis.json, not the metadata
-    (audit L1). The speakers list is not a parallel source of truth.
+    ``unit_metadata.json``; ``index`` reads that record (audit L1), so this
+    helper does not copy them into analysis.json. The speakers list is not a
+    parallel source of truth.
     """
     start = datetime(2018, 11, 21, 16, 17)
     lines = tuple(
@@ -426,7 +426,6 @@ def chat_unit(
         metadata = json.loads((unit_dir / "unit_metadata.json").read_text(encoding="utf-8"))
         if metadata.get("conversation") != conversation:
             continue
-        names = [str(name) for name in (metadata.get("participants") or [])]
         store.save(
             unit_dir,
             EmailAnalysis(
@@ -435,7 +434,7 @@ def chat_unit(
                 sent_at=str(metadata.get("date") or "2018-11-21T16:17:00"),
                 subject=conversation,
                 language="German",
-                participants=tuple(Participant(name, "", "sender") for name in names),
+                participants=(),
                 gist="a gist",
                 events=tuple(events),
                 action_items=(),
@@ -517,7 +516,40 @@ def test_chat_unit_participants_are_the_ones_the_importer_wrote(tmp_path, settin
         tmp_path, "WhatsApp mit N", ["Nancy", "Ralf"], settings=settings_for(tmp_path)
     )
     metadata = json.loads((unit_dir / "unit_metadata.json").read_text(encoding="utf-8"))
-    analysis = store.load(unit_dir)
+    loaded = ArchiveStorage(tmp_path).load_unit(unit_dir)
+    conn = indexed(tmp_path)
 
     assert metadata["participants"] == ["Nancy", "Ralf"]
-    assert [p.name for p in analysis.participants] == ["Nancy", "Ralf"]
+    assert [p.name for p in loaded.header_participants()] == ["Nancy", "Ralf"]
+    assert {p.provenance for p in loaded.header_participants()} == {"headers"}
+    names = [r[0] for r in conn.execute("SELECT name FROM participants ORDER BY name")]
+    assert names == ["Nancy", "Ralf"]
+
+
+def test_a_verified_chat_quote_is_attributed_to_the_speaker_on_that_line(
+    tmp_path, settings_for
+):
+    """The second half of L1: the unit is not the attribution granularity."""
+    chat_unit(
+        tmp_path,
+        "WhatsApp mit N",
+        ["Nancy", "Ralf"],
+        [event(actors=())],
+        settings=settings_for(tmp_path),
+    )
+
+    actors = [r[0] for r in indexed(tmp_path).execute("SELECT actor FROM event_actors")]
+    assert actors == ["Nancy"]
+
+
+def test_the_line_speaker_wins_over_a_model_actor(tmp_path, settings_for):
+    chat_unit(
+        tmp_path,
+        "WhatsApp mit N",
+        ["Nancy", "Ralf"],
+        [event(actors=("Ralf",))],
+        settings=settings_for(tmp_path),
+    )
+
+    actors = [r[0] for r in indexed(tmp_path).execute("SELECT actor FROM event_actors")]
+    assert actors == ["Nancy"]

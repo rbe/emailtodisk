@@ -612,6 +612,27 @@ def test_a_message_without_a_from_header_has_no_sender_participant(tmp_path):
     assert [p.role for p in ctx.header_participants()] == ["recipient"]
 
 
+def test_chat_speakers_are_header_participants_when_there_is_no_envelope(tmp_path):
+    """L1: the export stated who spoke. That is the same class of fact as From:."""
+    unit_dir = tmp_path / "mailbox" / "2024-03-12_0900_chat_0001"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / BODY_FILENAME).write_text(
+        "[2024-03-12 09:00] Anna: hi\n", encoding="utf-8"
+    )
+    (unit_dir / UNIT_METADATA_FILENAME).write_text(
+        json.dumps({"kind": "chat", "participants": ["Anna", "Ralf"]}),
+        encoding="utf-8",
+    )
+
+    ctx = ArchiveStorage(tmp_path / "mailbox").load_unit(unit_dir)
+    people = ctx.header_participants()
+
+    assert [p.name for p in people] == ["Anna", "Ralf"]
+    assert {p.provenance for p in people} == {"headers"}
+    assert {p.role for p in people} == {"sender"}
+    assert all(p.address == "" for p in people)
+
+
 # ---------------------------------------------------------------------------
 # Threading headers (Message-ID / In-Reply-To / References)
 # ---------------------------------------------------------------------------

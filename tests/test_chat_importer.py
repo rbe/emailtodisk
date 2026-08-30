@@ -111,11 +111,14 @@ class TestMaterialisedSegments:
     def test_participants_come_from_the_export_not_the_model(self, tmp_path, settings):
         run_chat_import(settings, whatsapp_export(tmp_path / "chat"))
 
-        metadata = json.loads(
-            (archive(tmp_path).list_unit_dirs()[0] / UNIT_METADATA_FILENAME).read_text()
-        )
+        storage = archive(tmp_path)
+        unit_dir = storage.list_unit_dirs()[0]
+        metadata = json.loads((unit_dir / UNIT_METADATA_FILENAME).read_text())
+        unit = storage.load_unit(unit_dir)
 
         assert metadata["participants"] == ["Anna", "Ralf"]
+        assert [p.name for p in unit.header_participants()] == ["Anna", "Ralf"]
+        assert {p.provenance for p in unit.header_participants()} == {"headers"}
 
     def test_a_chat_timestamp_is_real_and_says_so(self, tmp_path, settings):
         """Unlike an imported file's mtime, the export states when each line was

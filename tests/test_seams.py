@@ -289,7 +289,11 @@ def test_chat_import_survives_convert_summarize_render_index_query(
 
     assert_marker_survived(unit_dir, archive, "SEAM-CHAT-1", kind=UnitKind.CHAT)
 
-    # Acquisition recorded who spoke. header_participants reads only email.eml,
-    # so the stub analysis does not inherit them - that gap is L1, Phase 2.
+    # Acquisition recorded who spoke. header_participants reads that list when
+    # there is no envelope, so the stub analysis inherits them as headers.
     analysis = analysis_of(unit_dir)
-    assert analysis.participants == ()
+    assert [p.name for p in analysis.participants] == ["Anna", "Ralf"]
+    assert {p.provenance for p in analysis.participants} == {"headers"}
+
+    hits = indexed_hits(archive, QuerySpec(sender=("Anna",), source_kinds=(UnitKind.CHAT.value,)))
+    assert hits.units, "query --from did not find the chat speaker"

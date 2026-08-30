@@ -297,6 +297,34 @@ class TestRendering:
 
         assert "reply to a message not in this export" in body
 
+    def test_a_unique_quote_names_the_speaker_on_that_line(self):
+        messages = (chat(0, "Anna", "Hab ich nicht bestellt", ident="m1"),
+                    chat(4, "Ralf", "Ich auch nicht", ident="m2", reply_to="m1"))
+        body = render_segment("Anna", Segment(messages=messages), 1, 1, {m.message_id: m for m in messages})
+
+        from email_to_disk.acquire.chat.importer import speaker_of_quote
+
+        assert speaker_of_quote(body, "Ich auch nicht") == "Ralf"
+        assert speaker_of_quote(body, "Hab ich nicht bestellt") == "Anna"
+
+    def test_a_quote_on_two_lines_names_nobody(self):
+        messages = (chat(0, "Anna", "ok", ident="m1"),
+                    chat(4, "Ralf", "ok", ident="m2"))
+        body = render_segment("Anna", Segment(messages=messages), 1, 1, {})
+
+        from email_to_disk.acquire.chat.importer import speaker_of_quote
+
+        assert speaker_of_quote(body, "ok") is None
+
+    def test_a_system_line_is_not_a_person(self):
+        from email_to_disk.acquire.chat.importer import speaker_of_quote
+
+        body = render_segment(
+            "Anna", Segment(messages=(chat(0, "", "Anna hat die Gruppe erstellt"),)), 1, 1, {}
+        )
+
+        assert speaker_of_quote(body, "Anna hat die Gruppe erstellt") is None
+
     def test_pulled_context_is_inside_the_marked_block(self):
         target = chat(0, "Anna", "Kannst du die Rechnung schicken?", ident="m1")
         answer = chat(600, "Ralf", "Ist raus", ident="m2", reply_to="m1")

@@ -47,11 +47,13 @@ from email_to_disk.archive.units import (  # noqa: F401
     _is_superseded_legacy_sidecar,
     _parse_folder_name,
     _read_addresses,
+    _read_recorded_participants,
     _read_threading,
     _read_unit_kind,
     _recorded_input_names,
     _sidecar_sources,
     _split_address,
+    recorded_header_participants,
 )
 from email_to_disk.archive.conversion import (  # noqa: F401
     CONVERSION_HISTORY_SCHEMA_VERSION,
@@ -279,6 +281,7 @@ class ArchiveStorage:
         sender, recipients = _read_addresses(unit_dir / "email.eml")
         message_id, in_reply_to, references = _read_threading(metadata)
         kind = _read_unit_kind(metadata)
+        recorded_participants = _read_recorded_participants(metadata)
 
         return AnalysisUnit(
             unit_dir=unit_dir,
@@ -295,6 +298,7 @@ class ArchiveStorage:
             in_reply_to=in_reply_to,
             references=references,
             kind=kind,
+            recorded_participants=recorded_participants,
         )
 
     @staticmethod

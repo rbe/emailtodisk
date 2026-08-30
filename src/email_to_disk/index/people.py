@@ -7,11 +7,12 @@ saying so* is worse than no person query, because it will be believed. So this
 module is built around what it will not do.
 
 **Two unrelated sources of person-like strings, and only one is an anchor.**
-Participants come from headers, which the pipeline treats as ground truth and
-never asks the model for; an address is the same mailbox every time it appears.
-`Event.actors` is model-authored free text, where one human is "A. Mueller",
-"Herr Mueller", "Andrea Mueller" and "die Sachbearbeiterin" across five events
-with no address attached to any of them.
+Participants come from headers — mail From:/To:, and a chat export's speaker
+list, which is the same class of fact — which the pipeline treats as ground
+truth and never asks the model for; an address is the same mailbox every time
+it appears. `Event.actors` is model-authored free text except on a verified
+chat quote, where the speaker is read off the rendered `[time] Name: text`
+line.
 
 **The rules, and they are deliberately shallow:**
 
