@@ -244,13 +244,27 @@ def crash_log() -> str:
         return ""
 
 
-def service_logs() -> list[str]:
-    """Launchd stdout for a backend run under `brew services`.
+def stdout_logs() -> list[str]:
+    """Where a backend's stdout lands, whichever way it was launched.
 
     A server that fails to *start* never writes its structured log at all - the
-    bind error goes to the service's stdout and nowhere else. That is exactly
-    when someone runs `diag`, so "no log found" would be the least useful thing
-    it could say. Not a digest candidate: this stream is startup noise plus the
-    occasional fatal line, not metrics.
+    bind error goes to stdout and nowhere else. That is exactly when someone runs
+    `diag`, so "no log found" would be the least useful thing it could say. Not a
+    digest candidate: this stream is startup noise plus the occasional fatal
+    line, not metrics.
+
+    Both launch modes are listed because the machine can be in either and the
+    answer must not depend on which: `brew services` sends stdout to Homebrew's
+    log directory, a hand-launched server to wherever it was redirected, for
+    which `~/.omlx/logs/` is the natural home next to the structured log.
     """
-    return [p for p in ("/opt/homebrew/var/log/omlx.log", "/opt/homebrew/var/log/ollama.log") if os.path.isfile(p)]
+    home = os.path.expanduser("~")
+    return [
+        p
+        for p in (
+            os.path.join(home, ".omlx", "logs", "stdout.log"),
+            "/opt/homebrew/var/log/omlx.log",
+            "/opt/homebrew/var/log/ollama.log",
+        )
+        if os.path.isfile(p)
+    ]

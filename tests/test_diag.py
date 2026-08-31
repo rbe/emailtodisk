@@ -224,7 +224,7 @@ def test_a_missing_log_points_at_where_a_failed_start_would_have_logged(tmp_path
     error goes to the service's stdout. That is exactly when `diag` is run, so
     "no log found" alone would be the least useful answer available."""
     monkeypatch.setattr(backend_log, "candidate_logs", lambda: [])
-    monkeypatch.setattr(backend_log, "service_logs", lambda: ["/opt/homebrew/var/log/omlx.log"])
+    monkeypatch.setattr(backend_log, "stdout_logs", lambda: ["/opt/homebrew/var/log/omlx.log"])
     text = bundle.build_bundle(settings_for(tmp_path / "archive"))
     assert "no log found" in text
     assert "failed to start logs here instead: /opt/homebrew/var/log/omlx.log" in text

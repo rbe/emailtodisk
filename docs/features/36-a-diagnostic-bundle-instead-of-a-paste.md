@@ -87,9 +87,14 @@ The 7.05 ms figure is still the finding: every other cache phase on that archive
   there, the fix belongs in the stage, not here.
 - **No log location guessing beyond the known paths.** `--log PATH` reaches a rotated file or a
   redirect; when nothing is found the bundle says so rather than implying the backend is silent.
-- **It does not digest the service log.** oMLX now runs under `brew services`, whose launchd
-  stdout goes to `/opt/homebrew/var/log/omlx.log`. That stream is startup noise, not metrics, so
-  it is not a digest candidate — but it is the *only* place a server that fails to bind says so,
-  and the structured log does not exist at all in that case. When no log is found, the bundle
-  names it rather than reporting silence.
+- **It does not digest stdout.** A backend's stdout is startup noise rather than metrics, so it is
+  not a digest candidate — but it is the *only* place a server that fails to bind says so, and in
+  that case the structured log does not exist at all. When no log is found the bundle names the
+  stdout paths rather than reporting silence.
+
+  Deliberately *not* recorded here: which way the server is launched. Under `brew services` stdout
+  goes to `/opt/homebrew/var/log/omlx.log`; hand-launched it goes wherever it was redirected,
+  `~/.omlx/logs/stdout.log` by convention. Both are listed, because that is mutable machine state
+  and a page asserting one of them is wrong the first time it changes — as this bullet was, twice,
+  in the hour it took to write it.
 - **It does not upload, and it does not offer to.** It writes a file and tells you to read it.

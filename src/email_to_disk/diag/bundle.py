@@ -74,7 +74,10 @@ def _log_block(digest: backend_log.LogDigest) -> list[str]:
         lines += ["    no log found; pass --log PATH to point at one"]
         # A server that never started has no structured log to find, and this is
         # the moment someone is looking. Say where the bind error went.
-        lines += [f"    a server that failed to start logs here instead: {p}" for p in backend_log.service_logs()]
+        lines += [
+            f"    a server that failed to start logs here instead: {p}"
+            for p in backend_log.stdout_logs()
+        ]
         lines.append("")
         return lines
     lines.append(f"    {digest.lines} lines read{' (tail only)' if digest.truncated else ''}")
