@@ -74,12 +74,18 @@ _VERSION = re.compile(r"\d+\.\d+")
 def provider_facts(provider: str) -> list[Fact]:
     """The local binary behind the configured provider, when it reports a version.
 
+    Worth recording because a run is only reproducible against the engine that
+    produced it: the backends differ in ways that change output, not just speed
+    (see `docs/backends.md`), and "which version was this" is unanswerable after
+    the fact from the archive alone.
+
     Asked only of the provider actually in use, and only kept when the answer
     looks like a version: `ollama --version` answers "could not connect to a
     running Ollama instance" when the server is down, and reporting that as a
     version reads as though the binary is missing when it is merely idle.
+    `omlx --version` prints a bare version and never contacts the server.
     """
-    binaries = {"ollama": ("ollama", "--version")}
+    binaries = {"ollama": ("ollama", "--version"), "omlx": ("omlx", "--version")}
     argv = binaries.get(provider.lower())
     if not argv:
         return []
