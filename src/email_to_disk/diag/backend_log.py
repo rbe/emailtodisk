@@ -242,3 +242,15 @@ def crash_log() -> str:
         return path if os.path.getsize(path) > 0 else ""
     except OSError:
         return ""
+
+
+def service_logs() -> list[str]:
+    """Launchd stdout for a backend run under `brew services`.
+
+    A server that fails to *start* never writes its structured log at all - the
+    bind error goes to the service's stdout and nowhere else. That is exactly
+    when someone runs `diag`, so "no log found" would be the least useful thing
+    it could say. Not a digest candidate: this stream is startup noise plus the
+    occasional fatal line, not metrics.
+    """
+    return [p for p in ("/opt/homebrew/var/log/omlx.log", "/opt/homebrew/var/log/ollama.log") if os.path.isfile(p)]

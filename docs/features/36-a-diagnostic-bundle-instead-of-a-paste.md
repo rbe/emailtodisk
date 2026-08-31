@@ -62,6 +62,10 @@ The owner runs both Ollama and oMLX, and their logs have nothing in common but `
 | format | free text, `srv update_slots: …` | Python `logging`, with a level field |
 | metrics | `tg = 11.2 t/s` — one **sample** per batch | `boundary_snapshot_save=10946.3ms/1553` — a **cumulative counter** |
 | severity | inferred from wording | stated by the record |
+| rotation | none seen | daily, live file unsuffixed |
+
+Both paths were found empirically rather than assumed: the running `omlx-server` named its own at
+`~/.omlx/logs/server.log` on fd 6, and the guessed `~/.cache/omlx/` was wrong.
 
 Both differences changed the code, and the second one nearly shipped a lie. A counter only ever
 rises, so summarising it as min/median/p90/max describes *how long the log is*, not how the server
@@ -83,6 +87,9 @@ The 7.05 ms figure is still the finding: every other cache phase on that archive
   there, the fix belongs in the stage, not here.
 - **No log location guessing beyond the known paths.** `--log PATH` reaches a rotated file or a
   redirect; when nothing is found the bundle says so rather than implying the backend is silent.
-- **No service log.** Neither backend is registered with `brew services` on this machine, so
-  neither has a launchd-managed log to read. That is why the paths above are the ones that matter.
+- **It does not digest the service log.** oMLX now runs under `brew services`, whose launchd
+  stdout goes to `/opt/homebrew/var/log/omlx.log`. That stream is startup noise, not metrics, so
+  it is not a digest candidate — but it is the *only* place a server that fails to bind says so,
+  and the structured log does not exist at all in that case. When no log is found, the bundle
+  names it rather than reporting silence.
 - **It does not upload, and it does not offer to.** It writes a file and tells you to read it.

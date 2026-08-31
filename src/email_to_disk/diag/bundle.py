@@ -71,7 +71,11 @@ def _facts_block(title: str, facts: list[machine.Fact]) -> list[str]:
 def _log_block(digest: backend_log.LogDigest) -> list[str]:
     lines = [f"## Backend log — {digest.source}", ""]
     if digest.empty and not digest.errors:
-        lines += ["    no log found; pass --log PATH to point at one", ""]
+        lines += ["    no log found; pass --log PATH to point at one"]
+        # A server that never started has no structured log to find, and this is
+        # the moment someone is looking. Say where the bind error went.
+        lines += [f"    a server that failed to start logs here instead: {p}" for p in backend_log.service_logs()]
+        lines.append("")
         return lines
     lines.append(f"    {digest.lines} lines read{' (tail only)' if digest.truncated else ''}")
     if digest.idle_markers:
