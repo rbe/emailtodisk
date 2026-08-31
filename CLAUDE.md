@@ -50,7 +50,9 @@ uv run email-pipeline budget | control | dedupe | diag | index | query | relate
 default. `make diag` writes a redacted bundle describing a run — send that
 rather than a pasted log ([feature 36](docs/features/36-a-diagnostic-bundle-instead-of-a-paste.md)).
 
-Prompts are files under `src/email_to_disk/prompts/` (`--prompt-dir` overrides). An edit changes `prompt_id` and stale-marks every analysis — bench first.
+Prompts are files under `src/email_to_disk/prompts/` (`--prompt-dir` overrides). An edit changes `prompt_id` and stale-marks every analysis — bench first, with [`bench-a-change`](.claude/skills/bench-a-change/SKILL.md).
+
+Skills in `.claude/skills/` carry *procedures*; rules stay in `.claude/memory/`.
 
 ## Style
 

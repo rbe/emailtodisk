@@ -66,7 +66,15 @@ prompts — with nothing to carry it, the briefing is rebuilt every time.
   The docs-in-the-same-change nag, the measure-don't-claim demands, and the
   commit-per-unit cadence are now carried by the agent definitions and the
   global working agreements rather than by new code.
-- **A skills directory.** The sibling project's 25 skills are loaded by its
-  agents as files. This repository's equivalent is `.claude/memory/` plus the
-  docs map, and the agent definitions point at those. A second mechanism for
+- **A skills directory for *rules*.** The sibling project's 25 skills are loaded
+  by its agents as files. This repository's equivalent is `.claude/memory/` plus
+  the docs map, and the agent definitions point at those. A second mechanism for
   the same prose would be the duplication `update-docs-after-work` forbids.
+
+  **Superseded in part, on the owner's instruction:** `.claude/skills/` now
+  exists, holding `bench-a-change`. The distinction that survives is what a
+  skill is *for*. A skill that restated the local-only rule would be the
+  duplication this bullet refuses; a skill that carries a **procedure** — take
+  the baseline before the edit, run both arms in one session, read the stamp
+  block before the numbers — is not prose that lives anywhere else. The rules
+  stay in `.claude/memory/`; the procedures go here.
