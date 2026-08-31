@@ -8,15 +8,18 @@ Pipeline: `acquire → convert → summarize → render` (translate is opt-in).
 Stages take one frozen `PipelineSettings`. Commands come from one
 `cli.COMMANDS` registry.
 
-Docs map: [docs/README.md](../../docs/README.md). Next is L5 then I4/I5/I6
-([docs/DECISIONS.md](../../docs/DECISIONS.md)). Phase 2 (L1/I7, I1) is
-[wave 24](../../docs/waves/24-the-export-already-knew-who-spoke.md). Phase 1
+Docs map: [docs/README.md](../../docs/README.md). Next is
+[feature 34](../../docs/features/34-pdf-comment-anchoring.md) (eligible);
+Phase 3 of the 22 August audit is instruments
+([docs/DECISIONS.md](../../docs/DECISIONS.md)). Phase 2 product is
+[waves 24](../../docs/waves/24-the-export-already-knew-who-spoke.md) and
+[26](../../docs/waves/26-a-task-is-not-an-obligation.md). Phase 1
 seams are [wave 23](../../docs/waves/23-the-suite-could-not-see-a-seam.md).
 The package-layout pass is [wave 22](../../docs/waves/22-packages-at-the-top.md);
 [docs/REFACTORING.md](../../docs/REFACTORING.md) is the map of what moved.
 [docs/AUDIT-2026-08-22.md](../../docs/AUDIT-2026-08-22.md) is a dated snapshot;
 Phase 0 data-loss Criticals were closed in waves 20–21, Phase 1 seams in
-wave 23, Phase 2 in wave 24 — treat its present tense as audit-day state,
+wave 23, Phase 2 in waves 24 and 26 — treat its present tense as audit-day state,
 not live defects.
 
 ## Acquisition

@@ -32,7 +32,8 @@ already writes, stop keying `relations.json` on a position) were left for later,
 in that order. I1, B1 and C1 are not data-loss paths and were not part of this
 pass. The package-layout pass is [wave 22](22-packages-at-the-top.md); Phase 1
 seams are [wave 23](23-the-suite-could-not-see-a-seam.md). Phase 2 (L1/I7, I1)
-landed as [wave 24](24-the-export-already-knew-who-spoke.md).
+landed as [wave 24](24-the-export-already-knew-who-spoke.md); L5 and I4/I5/I6 as
+[wave 26](26-a-task-is-not-an-obligation.md).
 
 Wave 20's `--refresh` refused a pre-fingerprint archive outright. That was the
 safety. Wave 21 relaxes it: empty fingerprints may be reconstructed from stored

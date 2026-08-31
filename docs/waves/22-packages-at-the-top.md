@@ -69,4 +69,5 @@ Hermetic suite after the pass: 1540 passed, 17 skipped.
 
 Product work from that audit (L16/L3/L2) waited on this pass and landed as
 [wave 23](23-the-suite-could-not-see-a-seam.md). Phase 2 (L1/I7, I1) landed as
-[wave 24](24-the-export-already-knew-who-spoke.md).
+[wave 24](24-the-export-already-knew-who-spoke.md); L5 and I4/I5/I6 as
+[wave 26](26-a-task-is-not-an-obligation.md).

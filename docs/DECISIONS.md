@@ -26,7 +26,7 @@ here.
 | Timeline sharding | **Built.** Month shards under `timeline/`, keyed on the *event* date, undated events in their own file, and `MASTER_TIMELINE.md` kept as the index above them. See [feature 14](features/14-scale-sqlite-state-and-sharding.md) |
 | Chase the OCR provenance collapse | **Done** — it was [bug 53](bugs/extraction.md), fixed |
 | Time of day on dates | **Built.** See [feature 30](features/30-time-of-day-on-records.md) |
-| What to build after phase D | **Tier 3 built** as `relate`. 14b is still not urgent. Layout was [wave 22](waves/22-packages-at-the-top.md); audit Phase 1 seams are [wave 23](waves/23-the-suite-could-not-see-a-seam.md); Phase 2 (L1/I7, I1) landed as [wave 24](waves/24-the-export-already-knew-who-spoke.md) |
+| What to build after phase D | **Tier 3 built** as `relate`. 14b is still not urgent. Layout was [wave 22](waves/22-packages-at-the-top.md); audit Phase 1 seams are [wave 23](waves/23-the-suite-could-not-see-a-seam.md); Phase 2 product (L1/I7, I1, L5, I4/I5/I6) landed as [waves 24](waves/24-the-export-already-knew-who-spoke.md) and [26](waves/26-a-task-is-not-an-obligation.md) |
 | Telegram reply edges | **Built.** [Feature 33](features/33-chat-replies-and-repeated-messages.md) / [wave 19](waves/19-the-edge-the-export-already-knew.md). `--refresh` and the fingerprint backfill are [waves 20–21](waves/README.md) |
 | Linked citations in the timeline | **Done.** [Feature 31](features/31-linked-citations-in-the-timeline.md) |
 | OpenDocument extraction | **Done.** [Feature 32](features/32-opendocument-extraction.md) |
@@ -43,10 +43,12 @@ here.
 | How to read a benchmark diff | **Compare arms taken in the same session.** A one-event difference against an older record is noise until a same-session pair confirms it |
 | Tighten tier 2 / the 240 pre-fix verdicts / `--refresh` of pre-33 chat | **Done or withdrawn.** See [feature 17](features/17-query-and-navigation-ui.md) and [feature 33](features/33-chat-replies-and-repeated-messages.md); the 240 verdicts were renamed aside, not deleted |
 | Python package layout | **Follow [`REFACTORING.md`](REFACTORING.md).** **Done** as [wave 22](waves/22-packages-at-the-top.md). Independent of 14b |
+| Should `ActionItem` be a relation endpoint? | **No.** It is the per-unit summary list. Dual-write would double obligations if both were endpoints. See [feature 17](features/17-query-and-navigation-ui.md) / [wave 26](waves/26-a-task-is-not-an-obligation.md) |
+| `people.json` vs a demotion | **Override wins.** Domain demotion counts addresses. `index` reports unique names the edit cost, without printing them. [wave 26](waves/26-a-task-is-not-an-obligation.md) |
 
 ## Next
 
-Remaining Phase 2 of the 22 August audit: L5 (whether `ActionItem` belongs on the relation graph — a decision before code), then I4/I5/I6. L1/I7 and I1 landed as [wave 24](waves/24-the-export-already-knew-who-spoke.md). Phase 1 seams are [wave 23](waves/23-the-suite-could-not-see-a-seam.md). The package-layout pass is [wave 22](waves/22-packages-at-the-top.md). [Feature 29](features/29-naming-what-this-became.md)'s CLI and artifact rename waits on 14b. PDF comment anchoring ([feature 34](features/34-pdf-comment-anchoring.md)) is eligible.
+Phase 2 of the 22 August audit has landed ([wave 24](waves/24-the-export-already-knew-who-spoke.md), [wave 26](waves/26-a-task-is-not-an-obligation.md)). [Feature 34](features/34-pdf-comment-anchoring.md) is eligible. Phase 3 is instruments. [Feature 29](features/29-naming-what-this-became.md)'s CLI and artifact rename waits on 14b. The package-layout pass is [wave 22](waves/22-packages-at-the-top.md); Phase 1 seams are [wave 23](waves/23-the-suite-could-not-see-a-seam.md).
 
 ## Open
 
@@ -84,7 +86,7 @@ which is exactly the collateral damage the fixtures catch. The two instruments a
 
 ## Raised, not yet scheduled
 
-These wait on L5 / I4–I6, on 14b, or on a decision the owner has not made. They are not the next wave.
+These wait on 14b, or on a decision the owner has not made. They are not the next wave.
 
 | # | item | recommendation |
 |---|---|---|
@@ -93,7 +95,6 @@ These wait on L5 / I4–I6, on 14b, or on a decision the owner has not made. The
 | 25 | [PDF comment anchoring](features/34-pdf-comment-anchoring.md) | **Worth doing; eligible.** No new dependency, and recovering the anchor for an existing archive is `convert --force --only pdf` — no model calls |
 | 26 | [Remote models on request](features/35-remote-models-on-explicit-request.md) | **The owner's call, and made.** Build it as five refusals rather than a flag; `CLAUDE.md`'s hard rule gets replaced *with* the implementation, not before, and the proposed wording is on the page |
 | 30 | Was tightening tier 2 still right? | **Partly.** The chat cut is structural — "a shared resolved person" is true of every pair inside a conversation by construction — and survives regardless. The `appointment` cut rests only on the argument that a scheduled meeting is a thing arranged rather than a discharge; its supporting measurement is withdrawn, it is labelled a judgement in the code, and it is cheap to reverse |
-| 31 | Should `ActionItem` be a relation endpoint? (audit L5) | **Decide, then code.** `relations.from_event`/`to_event` reference `events` only. The record type that carries an explicit `owner` and `due` is inert for the whole relation stack. If the two representations stay, the graph needs to reach both |
 
 ## How to read the recommendations
 

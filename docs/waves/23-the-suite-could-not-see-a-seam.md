@@ -89,7 +89,8 @@ area file. Status often shares the Severity line; the recount reads it there.
 ## What it deliberately left alone
 
 - **Phase 2.** L1/I7 and I1 landed as
-  [wave 24](24-the-export-already-knew-who-spoke.md). L5 and I4/I5/I6 remain.
+  [wave 24](24-the-export-already-knew-who-spoke.md); L5 and I4/I5/I6 as
+  [wave 26](26-a-task-is-not-an-obligation.md).
 - **14b** and the [feature 29](../features/29-naming-what-this-became.md) CLI /
   artifact rename.
 - **[Feature 34](../features/34-pdf-comment-anchoring.md)** — worth doing, and

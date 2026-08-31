@@ -70,10 +70,10 @@ apply: there is nothing to disagree with.
 ## What it deliberately left alone
 
 - **L5** — whether `ActionItem` and obligation-kind `Event` should remain two
-  representations. A design decision; belongs in `DECISIONS.md` before it
-  becomes code.
+  representations. Settled as [wave 26](26-a-task-is-not-an-obligation.md):
+  the task list stays a summary projection.
 - **I4 / I5 / I6** — `people.json` overriding a demotion, and reporting what a
-  hand edit changed in both directions.
+  hand edit changed in both directions. Settled in the same wave.
 - **14b** and the [feature 29](../features/29-naming-what-this-became.md) CLI /
   artifact rename.
 - **[Feature 34](../features/34-pdf-comment-anchoring.md)** is no longer blocked
@@ -82,5 +82,6 @@ apply: there is nothing to disagree with.
   wave does not rewrite it and does not fold its findings into `docs/bugs/`.
 - No mailbox is pointed at. No network. No re-summarise of a live archive.
 
-Next is L5 (a decision), then I4/I5/I6. Feature 34 is eligible. Not prompt
-work, not a better tier-2 heuristic, not the rename pass.
+L5 and I4/I5/I6 landed as [wave 26](26-a-task-is-not-an-obligation.md).
+Feature 34 is eligible. Not prompt work, not a better tier-2 heuristic, not
+the rename pass.

@@ -102,7 +102,7 @@ refused rather than silently re-attached.
 **Not next:** prompt work, a better tier-2 heuristic, the CLI rename pass (waiting
 on DECISIONS.md rows 3/5), B1 (`budget` omits carried context). C1
 (`interactive_menu` NameError) is phase 0 of the layout pass, not a product
-slice. Remaining Phase 2 is L5 then I4/I5/I6.
+slice. L5 and I4/I5/I6 landed as [wave 26](26-a-task-is-not-an-obligation.md).
 
 No existing archive is re-exported, re-converted, or re-analysed by this wave.
 Derived artifacts (`MASTER_TIMELINE.md`, `timeline/`, `.index.sqlite3`) are

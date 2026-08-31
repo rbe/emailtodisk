@@ -246,8 +246,9 @@ silently taken to mean "A. Mueller". A name two people answer to returns both an
 says so. Everything else stays an unresolved mention — a visible, counted row —
 and every person query prints how much of the corpus it could not reach, because
 an incomplete answer that does not admit it is worse than none. `people.json`
-at the archive root is the hand-written merge path, and the one thing a rebuild
-reads back instead of regenerating.
+at the archive root is the hand-written merge path — including overriding a
+demoted display name — and the one thing a rebuild reads back instead of
+regenerating.
 
 Unverified records are shown and marked (`~`) rather than hidden, the opposite
 of `threads --absence`: that one makes claims about what is *missing*, where an

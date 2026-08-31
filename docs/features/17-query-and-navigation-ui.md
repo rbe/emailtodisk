@@ -589,6 +589,14 @@ Fourteen display names were demoted, from 26 addresses down to 3. The threshold 
 than tuned in silence, and `index` prints how many strings crossed it, because a threshold applied
 silently is a threshold nobody can check.
 
+**`people.json` can override a demotion** ([wave 26](../waves/26-a-task-is-not-an-obligation.md)).
+Listing the demoted string as that person's name or alias admits it and takes it out of
+`shared_names`. Header copies on other identities stay unwritten, so the override does not
+re-ambiguate the name. Domain demotion counts addresses, not identities — a hand-written row with
+no mailbox cannot push two firm addresses over a line that asked for three. `index` prints how
+many previously unique names the edit made ambiguous, and how many demotions it overrode, without
+printing a name or an address.
+
 ## What shipped: a command, and therefore no socket at all
 
 **Built** as phase C of [feature 14a](14-scale-sqlite-state-and-sharding.md)'s index
@@ -714,6 +722,17 @@ written before those fields existed have empty descriptors and still apply.
   *"we asked and the answer was no"* is worth more than the absence of a row, which is
   indistinguishable from never having asked. `query --unanswered` lists it again and says why.
 - **A reply edge is never adjudicated.** A header fact has nothing for a model to decide about.
+
+### ActionItem is a task extract, not a graph node
+
+**Decided** ([wave 26](../waves/26-a-task-is-not-an-obligation.md)). The prompt dual-writes an
+explicit command as a `request` event *and* an `ActionItem`. Wiring both onto the relation graph
+would mint two obligations for one fact. Folding `ActionItem` into `Event` is a prompt and schema
+change that stale-marks every analysis. So the task list stays on the per-unit summary
+(`## Action Items`); the graph, `--unanswered`, and absence stay Event-only. A task with no
+sibling request is an extraction miss, not a second node type. Bug 42, cited by the 22 August
+audit as facts crossing this boundary, is Event-*kind* confusion — it does not move records into
+`action_items`.
 
 ### Measured before spending anything on it
 
