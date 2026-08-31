@@ -56,5 +56,6 @@ overrode. It still does not print a name or an address.
 - **[`docs/AUDIT-2026-08-22.md`](../AUDIT-2026-08-22.md)** stays a snapshot.
 - No mailbox is pointed at. No network. No re-summarise.
 
-Next is [feature 34](../features/34-pdf-comment-anchoring.md) (eligible). Phase 3
-of the audit is instruments. Not a better tier-2 heuristic, not the rename pass.
+Next is Phase 3 of the audit (instruments). [Feature 34](../features/34-pdf-comment-anchoring.md)
+landed as [wave 27](27-a-comment-needs-the-text-it-was-written-about.md). Not a better
+tier-2 heuristic, not the rename pass.

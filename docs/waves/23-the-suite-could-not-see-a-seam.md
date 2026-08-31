@@ -94,7 +94,8 @@ area file. Status often shares the Severity line; the recount reads it there.
 - **14b** and the [feature 29](../features/29-naming-what-this-became.md) CLI /
   artifact rename.
 - **[Feature 34](../features/34-pdf-comment-anchoring.md)** — worth doing, and
-  no longer waiting on L1/I7 and I1.
+  no longer waiting on L1/I7 and I1. Landed as
+  [wave 27](27-a-comment-needs-the-text-it-was-written-about.md).
 - **[`docs/AUDIT-2026-08-22.md`](../AUDIT-2026-08-22.md)** is a snapshot. This
   wave does not rewrite it and does not fold its findings into `docs/bugs/`.
   That fold is the last item of the audit's own plan.

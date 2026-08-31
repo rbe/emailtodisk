@@ -274,7 +274,7 @@ real mailbox. Do not weaken the local-only gate. Verify by running the suite *an
 
 - [Feature 29](features/29-naming-what-this-became.md) — application name, CLI family, artifact
   names. This document is the Python-layout half of the same vocabulary problem.
-- [DECISIONS.md](DECISIONS.md) — open queue; next is [feature 34](features/34-pdf-comment-anchoring.md).
+- [DECISIONS.md](DECISIONS.md) — open queue; next is Phase 3 of the 22 August audit (instruments). [Feature 34](features/34-pdf-comment-anchoring.md) landed as [wave 27](waves/27-a-comment-needs-the-text-it-was-written-about.md).
 - [waves/README.md](waves/README.md) — why the tree looks like this; this pass is [wave 22](waves/22-packages-at-the-top.md). Wave 2b named `extractors/`.
 - [artifacts.md](artifacts.md) — files on disk, not modules. Unchanged by this pass.
 - [AUDIT-2026-08-22.md](AUDIT-2026-08-22.md) — C1 (`interactive_menu`) was phase 0 of this pass

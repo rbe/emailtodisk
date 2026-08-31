@@ -96,3 +96,7 @@ across 15 annotations, none of which reached the model — recorded at `:33-38`,
 above `COMMENTS_HEADING`. That is the number that turned this from a plausible gap into a funded
 one. Note the shipped heading is an HTML comment rather than the `## Comments` block sketched
 above, so nothing added to the sidecar can be mistaken for a heading of the document's own.
+
+The deferred placement question — a page number is not enough, and the marked text is — landed
+as [feature 34](34-pdf-comment-anchoring.md) / [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md).
+Comments stay in this section; they now quote the span. Inline reflow was not built.

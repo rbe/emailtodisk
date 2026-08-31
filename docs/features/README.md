@@ -27,7 +27,8 @@ proposed separately, so their pages were written after they shipped.
 [wave 23](../waves/23-the-suite-could-not-see-a-seam.md). Phase 2 product
 landed as [wave 24](../waves/24-the-export-already-knew-who-spoke.md) and
 [wave 26](../waves/26-a-task-is-not-an-obligation.md). PDF comment anchors
-([feature 34](34-pdf-comment-anchoring.md)) are eligible.
+([feature 34](34-pdf-comment-anchoring.md)) landed as
+[wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md).
 
 | idea | shipped in | in one line |
 |---|---|---|
@@ -61,6 +62,7 @@ landed as [wave 24](../waves/24-the-export-already-knew-who-spoke.md) and
 | [31. Linked citations](31-linked-citations-in-the-timeline.md) | this pass | Timeline citations resolve to archive-relative paths at `render` time. No schema change; two units sharing a folder name get no link rather than a guessed one. |
 | [33. Chat reply edges](33-chat-replies-and-repeated-messages.md) | this pass | Telegram `reply_to` enters the same graph as mail `In-Reply-To`. WhatsApp quotes are not reconstructed. `--refresh` rewrites bursts in place; `--backfill-fingerprints` stamps identity on a pre-fingerprint archive. |
 | [36. `diag`](36-a-diagnostic-bundle-instead-of-a-paste.md) | [wave 25](../waves/25-the-owner-was-the-instrument.md) | Seven messages had carried 330,432 characters of pasted server log — 1,016 repetitions of one `srv update_slots` line — because nothing here reported on a run in progress. Reduces that log to distributions, states the five numbers `budget` checks, counts the archive, and redacts. Calls no model, and a test asserts it. Its first draft over-redacted and ate its own subject; only path segments are eligible now. The bundle records the configured provider's version, which the archive cannot recover after the fact. |
+| [34. PDF comment anchors](34-pdf-comment-anchoring.md) | [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md) | A review comment quotes the sentence it marks. Text-markup `QuadPoints` intersect word boxes in PDF user space; a sticky note and a scan keep a page and no guessed span. Inline placement is still declined. Recovering it is `convert --force --only pdf`. |
 
 Four are **partly delivered**. [Feature 17](17-query-and-navigation-ui.md) has its store, its
 person model, its query surface, and all three relation tiers — and deliberately not its UI.
@@ -129,7 +131,7 @@ The owner's proposals — originally 7, 8, 10–14, 16, 17 and 22–25, then 29�
 documents they forced out. Most are marked **[BUILT]** or **[PARTLY DELIVERED]** in the list;
 the remaining unbuilt pages are [22](22-off-channel-resolution.md),
 [24](24-explain-artifacts-per-message.md), [29](29-naming-what-this-became.md) (CLI/artifact
-names; waits on 14b), [34](34-pdf-comment-anchoring.md) and
+names; waits on 14b) and
 [35](35-remote-models-on-explicit-request.md). Four of them ([10](10-multiple-accounts-and-folders.md),
 [11](11-directory-as-input-source.md), [12](12-text-and-markdown-as-input.md),
 [13](13-chat-exports-as-a-source.md)) turned out to be one feature wearing four hats, so the
@@ -344,14 +346,15 @@ page because it made decisions of its own.
     could not avoid — the body *is* the unit identity, so an archive imported before this gains
     duplicates unless `import-chat --refresh` is used.
 
-34. [A PDF comment needs the text it was written about](34-pdf-comment-anchoring.md) —
+34. **[BUILT]** [A PDF comment needs the text it was written about](34-pdf-comment-anchoring.md) —
     [16](16-pdf-comment-annotations-not-extracted.md) recovered the comment text and deferred
     placement, correctly. But a page number is not enough: a comment saying "das ist so nicht
     vereinbart" is meaningless without the sentence it points at. Naming the *marked* text is a much
     smaller problem than inline placement — text-markup annotations carry `QuadPoints`, `pdfplumber`
     already gives per-word boxes, and the anchor is their intersection. Records what it cannot do:
     a sticky note has a point and no span, and an annotation over a scanned page has no words to
-    intersect with.
+    intersect with. **Shipped as stated** ([wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md)):
+    the quote sits in the existing comments section; inline reflow was not built.
 35. [Remote models, when the user asks for one](35-remote-models-on-explicit-request.md) — the owner
     amends the local-only hard rule. Most of the machinery is already there and not by accident:
     `allow_remote_providers` exists and fails closed, and schema 6 already records where each
@@ -365,8 +368,10 @@ page because it made decisions of its own.
 
 A recommendation, with the reasoning, not a decided plan.
 
-**Current queue:** PDF comment anchors ([feature 34](34-pdf-comment-anchoring.md)).
-Phase 2 of the 22 August audit landed as
+**Current queue:** Phase 3 of the 22 August audit (instruments).
+[Feature 34](34-pdf-comment-anchoring.md) landed as
+[wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md). Phase 2
+product landed as
 [wave 24](../waves/24-the-export-already-knew-who-spoke.md) and
 [wave 26](../waves/26-a-task-is-not-an-obligation.md). Phase 1 seams
 landed as [wave 23](../waves/23-the-suite-could-not-see-a-seam.md). The

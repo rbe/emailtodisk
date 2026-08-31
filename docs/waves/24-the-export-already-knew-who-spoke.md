@@ -78,10 +78,11 @@ apply: there is nothing to disagree with.
   artifact rename.
 - **[Feature 34](../features/34-pdf-comment-anchoring.md)** is no longer blocked
   by this wave; it was never ahead of L1/I7 and I1, and those have landed.
+  Built as [wave 27](27-a-comment-needs-the-text-it-was-written-about.md).
 - **[`docs/AUDIT-2026-08-22.md`](../AUDIT-2026-08-22.md)** is a snapshot. This
   wave does not rewrite it and does not fold its findings into `docs/bugs/`.
 - No mailbox is pointed at. No network. No re-summarise of a live archive.
 
 L5 and I4/I5/I6 landed as [wave 26](26-a-task-is-not-an-obligation.md).
-Feature 34 is eligible. Not prompt work, not a better tier-2 heuristic, not
-the rename pass.
+Feature 34 landed as [wave 27](27-a-comment-needs-the-text-it-was-written-about.md).
+Not prompt work, not a better tier-2 heuristic, not the rename pass.

@@ -45,10 +45,11 @@ here.
 | Python package layout | **Follow [`REFACTORING.md`](REFACTORING.md).** **Done** as [wave 22](waves/22-packages-at-the-top.md). Independent of 14b |
 | Should `ActionItem` be a relation endpoint? | **No.** It is the per-unit summary list. Dual-write would double obligations if both were endpoints. See [feature 17](features/17-query-and-navigation-ui.md) / [wave 26](waves/26-a-task-is-not-an-obligation.md) |
 | `people.json` vs a demotion | **Override wins.** Domain demotion counts addresses. `index` reports unique names the edit cost, without printing them. [wave 26](waves/26-a-task-is-not-an-obligation.md) |
+| PDF comment anchoring | **Done.** Markup annotations quote the marked text. A sticky note and a scan do not guess a span. [wave 27](waves/27-a-comment-needs-the-text-it-was-written-about.md) |
 
 ## Next
 
-Phase 2 of the 22 August audit has landed ([wave 24](waves/24-the-export-already-knew-who-spoke.md), [wave 26](waves/26-a-task-is-not-an-obligation.md)). [Feature 34](features/34-pdf-comment-anchoring.md) is eligible. Phase 3 is instruments. [Feature 29](features/29-naming-what-this-became.md)'s CLI and artifact rename waits on 14b. The package-layout pass is [wave 22](waves/22-packages-at-the-top.md); Phase 1 seams are [wave 23](waves/23-the-suite-could-not-see-a-seam.md).
+[Feature 34](features/34-pdf-comment-anchoring.md) landed as [wave 27](waves/27-a-comment-needs-the-text-it-was-written-about.md). Phase 3 of the 22 August audit is instruments. [Feature 35](features/35-remote-models-on-explicit-request.md) is the owner's call. [Feature 29](features/29-naming-what-this-became.md)'s CLI and artifact rename waits on 14b. The package-layout pass is [wave 22](waves/22-packages-at-the-top.md); Phase 1 seams are [wave 23](waves/23-the-suite-could-not-see-a-seam.md); Phase 2 product is [waves 24](waves/24-the-export-already-knew-who-spoke.md) and [26](waves/26-a-task-is-not-an-obligation.md).
 
 ## Open
 
@@ -92,7 +93,6 @@ These wait on 14b, or on a decision the owner has not made. They are not the nex
 |---|---|---|
 | 17 | Should a chat display name anchor an identity? | **Yes, scoped to the conversation — and the reader exists.** [Wave 24](waves/24-the-export-already-knew-who-spoke.md) feeds `unit_metadata.json["participants"]` into the person model with `provenance=headers`. The 46% should be re-measured after `index`. Across conversations a display name still names nothing; `people.json` is the merge path |
 | 19 | Link the *message* to its summary rather than its folder | **Worth doing** with the `unit_summary.md` rename — a human wants the rendered summary, not a directory listing. See [feature 31](features/31-linked-citations-in-the-timeline.md) |
-| 25 | [PDF comment anchoring](features/34-pdf-comment-anchoring.md) | **Worth doing; eligible.** No new dependency, and recovering the anchor for an existing archive is `convert --force --only pdf` — no model calls |
 | 26 | [Remote models on request](features/35-remote-models-on-explicit-request.md) | **The owner's call, and made.** Build it as five refusals rather than a flag; `CLAUDE.md`'s hard rule gets replaced *with* the implementation, not before, and the proposed wording is on the page |
 | 30 | Was tightening tier 2 still right? | **Partly.** The chat cut is structural — "a shared resolved person" is true of every pair inside a conversation by construction — and survives regardless. The `appointment` cut rests only on the argument that a scheduled meeting is a thing arranged rather than a discharge; its supporting measurement is withdrawn, it is labelled a judgement in the code, and it is cheap to reverse |
 

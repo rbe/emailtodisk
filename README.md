@@ -140,6 +140,7 @@ that single registry.
 # Re-convert only the PDFs after an extractor improvement, instead of re-running
 # OCR over every scan in the archive. A re-extraction that produces byte-identical
 # text leaves the sidecar untouched, so only genuinely changed documents move.
+# Recovering the sentence a PDF comment was written about is this path too.
 uv run email-pipeline convert --force --only pdf
 
 # Concurrency, for a scan-heavy archive only. Measured here: 1.8x faster over

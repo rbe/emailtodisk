@@ -181,6 +181,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     reports unique names a hand edit cost. The 22 August audit snapshot is
     not rewritten.
 
+28. [`27-a-comment-needs-the-text-it-was-written-about.md`](27-a-comment-needs-the-text-it-was-written-about.md)
+    — Wave 27: a PDF review comment quotes the sentence it marks. Text-markup
+    annotations intersect `QuadPoints` with word boxes in PDF user space; a
+    sticky note and a scan still have a page and no guessed span. Inline
+    placement is still declined. The 22 August audit snapshot is not rewritten.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -190,4 +196,5 @@ the way, built and unbuilt. The package-layout pass is [wave 22](22-packages-at-
 still reading a pre-pass tree. Product leftovers from the 22 August audit
 started as [wave 23](23-the-suite-could-not-see-a-seam.md); Phase 2 landed as
 [wave 24](24-the-export-already-knew-who-spoke.md) and
-[wave 26](26-a-task-is-not-an-obligation.md). Feature 34 is eligible.
+[wave 26](26-a-task-is-not-an-obligation.md). Feature 34 landed as
+[wave 27](27-a-comment-needs-the-text-it-was-written-about.md).

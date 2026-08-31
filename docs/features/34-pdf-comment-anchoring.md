@@ -59,3 +59,29 @@ verdict with the subject removed.
 
 **Prerequisite worth noting:** the anchor text belongs in the sidecar, so recovering it for an
 existing archive is a `convert --force --only pdf`, not a re-analysis. Cheap, and no model calls.
+
+---
+
+## What shipped
+
+**The marked text, not inline placement.** Feature 16's separate-section shape is unchanged;
+each text-markup annotation (`Highlight`, `Underline`, `StrikeOut`, `Squiggly`) now quotes the
+words whose boxes fall inside its `QuadPoints`, in reading order:
+
+```
+> "HEADLINE"
+[Reviewer, page 1] top comment
+```
+
+under the same `<!-- PDF comments (annotations, not page text) -->` heading. A sticky note,
+a `Popup`, and a `FreeText` annotation still have a page and no quoted span — the nearest
+paragraph would be a guess. A comment on a scan is recovered the same way: the page, and
+nothing more, because OCR text has no geometry here.
+
+The intersection is in PDF user space. pdfplumber's `top`/`bottom` grow down the page; treating
+them as PDF y puts a highlight at the top onto words at the bottom. The first fixture is a
+`HEADLINE` near the top of a letter page and a `FOOTNOTE` near the bottom, which is the
+flipped-axis case the page asked for.
+
+No new dependency. Failure is still never fatal. Recovering it for an existing archive is
+`convert --force --only pdf` — no model calls. [Wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md).
