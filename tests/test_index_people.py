@@ -377,6 +377,74 @@ def test_a_manual_merge_still_wins_over_demotion(tmp_path):
     assert conn.execute("SELECT count(*) FROM shared_names").fetchone()[0] == 0
 
 
+def test_people_json_overrides_a_demotion_without_merging_everyone(tmp_path):
+    """I4: listing the demoted string in people.json admits it; other owners stay."""
+    shared_corpus(tmp_path, "Kanzlei Beispiel", 6, domain_each=True)
+    unit(
+        tmp_path,
+        "2024-02-01_0930_z_2001",
+        [Participant("Anna", "anna@example.test", "sender")],
+        [event(actors=("Kanzlei Beispiel",))],
+    )
+    manual(tmp_path, [{"name": "Kanzlei Beispiel", "aliases": ["person0@host0.test"]}])
+
+    conn = indexed(tmp_path)
+
+    assert conn.execute("SELECT count(*) FROM people").fetchone()[0] == 7
+    assert conn.execute("SELECT count(*) FROM shared_names").fetchone()[0] == 0
+    alias = conn.execute(
+        "SELECT evidence, person_id FROM aliases WHERE normalised = 'kanzlei beispiel' AND kind = 'name'"
+    ).fetchone()
+    actor = conn.execute(
+        "SELECT resolution, person_id FROM mentions WHERE value = 'Kanzlei Beispiel' AND origin = 'actor'"
+    ).fetchone()
+    assert alias["evidence"] == "manual"
+    assert actor["resolution"] == "manual"
+    assert actor["person_id"] == alias["person_id"]
+
+
+def test_a_manual_entry_does_not_inflate_domain_demotion(tmp_path):
+    """I5: two addresses on one domain stay below the line; people.json is not a third mailbox."""
+    shared_corpus(tmp_path, "Buchhaltung", 2)
+    manual(tmp_path, [{"name": "Buchhaltung", "aliases": ["the bookkeeping department"]}])
+
+    conn = indexed(tmp_path)
+
+    assert conn.execute("SELECT count(*) FROM shared_names").fetchone()[0] == 0
+
+
+def test_people_json_reports_when_it_costs_a_unique_name(tmp_path):
+    """I6: a new identity that claims an already-unique name is counted, not silent."""
+    unit(tmp_path, "2024-01-15_0930_a_1001", [Participant("Anna", "anna@a.test", "sender")])
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [Participant("Bob", "bob@b.test", "sender")],
+        [event(actors=("Anna",))],
+    )
+    manual(tmp_path, [{"name": "Someone Else", "aliases": ["Anna"]}])
+
+    stats = build_index(ArchiveStorage(tmp_path))
+    printed = format_stats(stats, index_path(tmp_path))
+    conn = sqlite3.connect(index_path(tmp_path))
+    conn.row_factory = sqlite3.Row
+
+    assert mentions(conn)["Anna"][0] == "ambiguous"
+    assert "previously unique" in printed
+    assert "Anna" not in printed
+    conn.close()
+
+
+def test_the_command_reports_a_demotion_override_without_naming_it(tmp_path):
+    shared_corpus(tmp_path, "Kanzlei Beispiel", 6, domain_each=True)
+    manual(tmp_path, [{"name": "Kanzlei Beispiel", "aliases": ["person0@host0.test"]}])
+
+    printed = format_stats(build_index(ArchiveStorage(tmp_path)), index_path(tmp_path))
+
+    assert "overrode" in printed
+    assert "Kanzlei" not in printed
+
+
 def test_the_command_reports_how_many_names_were_demoted(tmp_path):
     shared_corpus(tmp_path, "Kanzlei Beispiel", 6, domain_each=True)
 

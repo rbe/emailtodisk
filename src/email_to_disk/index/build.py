@@ -603,6 +603,15 @@ def format_stats(stats: IndexStats, destination: Path) -> str:
         )
     if people.manual:
         lines.append(f"    from people.json {people.manual:>2}")
+        if people.demotions_overridden:
+            lines.append(
+                f"    people.json overrode {people.demotions_overridden} demotion(s)"
+            )
+        if people.manual_unique_lost:
+            lines.append(
+                f"    people.json made {people.manual_unique_lost} previously unique "
+                "name(s) ambiguous"
+            )
 
     rel = stats.relations
     if rel.obligations:

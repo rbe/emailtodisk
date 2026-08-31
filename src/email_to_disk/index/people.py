@@ -41,7 +41,10 @@ line.
    resolution will not close the last gap and the user is the one who knows
    that two names are the same person. That includes saying two chat identities
    in different conversations are one human, which nothing here will conclude
-   on its own.
+   on its own. It also includes a demoted display name: listing it in
+   ``people.json`` admits it as an alias of that person and takes it out of
+   ``shared_names``. Header copies of the same string on other identities stay
+   unwritten, so the override does not re-ambiguate the name.
 
 What is left over is not swept anywhere: an unresolved mention is a row with a
 NULL `person_id` and a reason, so "how much of this corpus can a person query
@@ -88,8 +91,8 @@ class ManualPerson:
 #: display name on **26** different addresses, another on 19, another on 14 -
 #: firm names, role mailboxes and department labels that headers carry in the
 #: same field a person's name goes in. Below the threshold a name is genuinely
-#: ambiguous and a human could settle it in `people.json`; at or above it, there
-#: is nothing to settle.
+#: ambiguous and a human could settle it in `people.json`; at or above it the
+#: string names an organisation or a role, unless ``people.json`` overrides.
 #:
 #: It is a threshold, so it is declared here and its effect is reported by
 #: `index` - how many strings crossed it - rather than being silently applied.
@@ -113,6 +116,11 @@ class PeopleStats:
     shared: int = 0
     shared_names: int = 0
     manual: int = 0
+    #: Unique corpus-wide keys ``people.json`` added, and unique keys it cost.
+    #: Counts, never the strings: ``index`` does not print a name or address.
+    manual_unique_gained: int = 0
+    manual_unique_lost: int = 0
+    demotions_overridden: int = 0
 
 
 def read_manual_people(archive_root: Path) -> list[ManualPerson]:
@@ -300,25 +308,64 @@ def _demoted(
     Returns ``normalised -> (as written, owner count, shared domain or "")``.
     Addresses are never demoted: an address is the anchor, and one that appeared
     under two identities would be a merge bug rather than a shared label.
+
+    The domain rule counts **addresses**, not identities: three mailboxes at one
+    firm are the signal, and a ``people.json`` row with no address must not
+    push a name over the line. Address-less identities are ignored for both
+    thresholds.
     """
     owners: dict[str, set[int]] = {}
     written_as: dict[str, str] = {}
-    for person_id, value, key, kind, _evidence in candidates:
+    for person_id, value, key, kind, evidence in candidates:
         if kind != "name":
+            continue
+        if not addresses.get(person_id):
             continue
         owners.setdefault(key, set()).add(person_id)
         written_as.setdefault(key, value)
 
     demoted: dict[str, tuple[str, int, str]] = {}
     for key, people in owners.items():
-        if len(people) < SHARED_NAME_DOMAIN_THRESHOLD:
+        addrs = {a for pid in people for a in addresses.get(pid, [])}
+        if len(addrs) < SHARED_NAME_DOMAIN_THRESHOLD:
             continue
-        domains = {_domain(a) for pid in people for a in addresses.get(pid, [])}
+        domains = {_domain(a) for a in addrs}
         domains.discard("")
         one_domain = domains.pop() if len(domains) == 1 else ""
         if len(people) >= SHARED_NAME_THRESHOLD or one_domain:
-            demoted[key] = (written_as[key], len(people), one_domain)
+            demoted[key] = (
+                written_as[key],
+                len(addrs) if one_domain else len(people),
+                one_domain,
+            )
     return demoted
+
+
+def _corpus_unique_keys(identities: dict[str, _Identity]) -> set[str]:
+    """Corpus-wide keys that uniquely resolve, after demotion and override.
+
+    Identity roots are numbered in sorted order so two calls on equivalent
+    identity sets agree. Scoped display names stay out of the map, matching
+    ``_insert_people``. Used to diff ``people.json`` against the unedited
+    corpus without writing a second index.
+    """
+    candidates: list[tuple[int, str, str, str, str]] = []
+    addresses: dict[int, list[str]] = {}
+    scopes: dict[int, str] = {}
+    for person_id, root in enumerate(sorted(identities), start=1):
+        identity = identities[root]
+        addresses[person_id] = list(identity.addresses)
+        scopes[person_id] = identity.conversation
+        candidates.extend(_candidate_rows(identity, person_id))
+    demoted = _demoted([c for c in candidates if not scopes.get(c[0])], addresses)
+    owners: dict[str, set[int]] = {}
+    for person_id, _value, key, kind, evidence in candidates:
+        if scopes.get(person_id) and kind == "name":
+            continue
+        if kind == "name" and key in demoted and evidence != "manual":
+            continue
+        owners.setdefault(key, set()).add(person_id)
+    return {key for key, pids in owners.items() if len(pids) == 1}
 
 
 def _insert_people(
@@ -362,14 +409,7 @@ def _insert_people(
             stats.manual += 1
         addresses[person_id] = list(identity.addresses)
         scopes[person_id] = identity.conversation
-
-        seen: set[tuple[str, str]] = set()
-        for value, kind, evidence in _alias_rows(identity):
-            key = normalise(value)
-            if not key or (key, kind) in seen:
-                continue
-            seen.add((key, kind))
-            candidates.append((person_id, value, key, kind, evidence))
+        candidates.extend(_candidate_rows(identity, person_id))
 
     scoped_owners: dict[tuple[str, str], int] = {}
     for person_id, value, key, kind, _evidence in candidates:
@@ -382,18 +422,27 @@ def _insert_people(
     demoted = _demoted(
         [c for c in candidates if not scopes.get(c[0])], addresses
     )
+    overridden = {
+        key
+        for _pid, _value, key, kind, evidence in candidates
+        if kind == "name" and evidence == "manual" and key in demoted
+    }
     for key, (value, count, domain) in sorted(demoted.items()):
+        if key in overridden:
+            continue
         conn.execute(
             "INSERT INTO shared_names (normalised, value, owners, domain) VALUES (?, ?, ?, ?)",
             (key, value, count, domain),
         )
-    stats.shared_names = len(demoted)
+    stats.shared_names = len(demoted) - len(overridden)
+    stats.demotions_overridden = len(overridden)
 
     alias_owners: dict[str, set[int]] = {}
     for person_id, value, key, kind, evidence in candidates:
-        # A demoted name is not written as an alias at all. Keeping it and
-        # ignoring it would leave a table saying this string names a person.
-        if kind == "name" and key in demoted:
+        # A demoted name is not written as an alias, unless people.json named
+        # it: that is the override. Header copies on other identities stay
+        # unwritten so the override does not re-ambiguate the string.
+        if kind == "name" and key in demoted and evidence != "manual":
             continue
         if scopes.get(person_id) and kind == "name":
             # Written so it is visible, but kept out of the corpus-wide map: a
@@ -421,7 +470,7 @@ def _insert_people(
     # names two is not a weaker signal, it is a different finding - see the
     # `ambiguous` resolution below.
     unique = {key: next(iter(owners)) for key, owners in alias_owners.items() if len(owners) == 1}
-    return unique, set(demoted), scoped_owners
+    return unique, set(demoted) - overridden, scoped_owners
 
 
 def _alias_rows(identity: _Identity):
@@ -433,6 +482,29 @@ def _alias_rows(identity: _Identity):
         yield name, "name", "manual"
     for alias in identity.manual_aliases:
         yield alias, "name", "manual"
+
+
+def _candidate_rows(
+    identity: _Identity, person_id: int
+) -> list[tuple[int, str, str, str, str]]:
+    """One row per (normalised, kind), preferring people.json evidence.
+
+    A header already carries the same display name the human is trying to
+    override. Recording the header first and skipping the duplicate would
+    drop the override.
+    """
+    best: dict[tuple[str, str], tuple[str, str]] = {}
+    for value, kind, evidence in _alias_rows(identity):
+        key = normalise(value)
+        if not key:
+            continue
+        prev = best.get((key, kind))
+        if prev is None or (evidence == "manual" and prev[1] != "manual"):
+            best[(key, kind)] = (value, evidence)
+    return [
+        (person_id, value, key, kind, evidence)
+        for (key, kind), (value, evidence) in best.items()
+    ]
 
 
 def _ambiguous_keys(conn: sqlite3.Connection) -> set[str]:
@@ -530,6 +602,11 @@ def resolve_people(conn: sqlite3.Connection, manual: list[ManualPerson]) -> Peop
         """
     ).fetchall()
     identities = _build_identities(participants, manual)
+    if manual:
+        before = _corpus_unique_keys(_build_identities(participants, []))
+        after = _corpus_unique_keys(identities)
+        stats.manual_unique_gained = len(after - before)
+        stats.manual_unique_lost = len(before - after)
     owners, shared, scoped = _insert_people(conn, identities, stats)
     ambiguous = _ambiguous_keys(conn)
 
