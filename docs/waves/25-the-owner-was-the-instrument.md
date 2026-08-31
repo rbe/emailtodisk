@@ -72,12 +72,13 @@ prompts — with nothing to carry it, the briefing is rebuilt every time.
   the same prose would be the duplication `update-docs-after-work` forbids.
 
   **Superseded in part, on the owner's instruction:** `.claude/skills/` now
-  exists, holding `bench-a-change`. The distinction that survives is what a
-  skill is *for*. A skill that restated the local-only rule would be the
-  duplication this bullet refuses; a skill that carries a **procedure** — take
-  the baseline before the edit, run both arms in one session, read the stamp
-  block before the numbers — is not prose that lives anywhere else. The rules
-  stay in `.claude/memory/`; the procedures go here.
+  exists. The distinction that survives is what a skill is *for*, so this bullet
+  states the rule rather than listing the directory — a list is wrong the first
+  time one is added. A skill that restated the local-only rule would be the
+  duplication this bullet refuses. A skill that carries a **procedure** is not
+  prose that lives anywhere else: an ordering (baseline before the edit, both
+  arms in one session), or a mechanism (which number comes next, and what a test
+  will reject). The rules stay in `.claude/memory/`; the procedures go here.
 
 Later on the same command, the bundle records the configured provider's version.
 Provider and model are already on the analysis; the version is the one of the

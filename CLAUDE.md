@@ -22,7 +22,7 @@ Working agreements (not derivable from code):
 - **No network in code or tests.** No cloud OCR, no hosted LLM, no telemetry. The local-only gate fails closed — do not weaken it.
 - **Do not run `export`, `convert`, `summarize`, or `translate` unless asked.**
 - Domain-neutral vocabulary: no "legal", "case", or "court" in names, docstrings, or defaults.
-- **Update the docs in the same change as the work.** The record is how the project tracks itself — [which file](.claude/memory/update-docs-after-work.md). Do not leave a wave, bug, feature, decision, or artifact describing a world the code no longer is.
+- **Update the docs in the same change as the work.** The record is how the project tracks itself — [which file](.claude/memory/update-docs-after-work.md), and [`wave-doc`](.claude/skills/wave-doc/SKILL.md) for the numbering and the house form. Do not leave a wave, bug, feature, decision, or artifact describing a world the code no longer is.
 
 ## Orientation
 
