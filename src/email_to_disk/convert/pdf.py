@@ -62,6 +62,85 @@ def _decode_pdf_text(value: object) -> str:
     return raw.decode("latin-1", errors="replace")
 
 
+# Text-markup annotations declare the marked region as QuadPoints. A sticky
+# note (/Text) is a point; a Popup or FreeText is a rectangle the author drew
+# — neither is a span of page text, so neither gets a quoted anchor.
+_MARKUP_SUBTYPES = frozenset({"Highlight", "Underline", "StrikeOut", "Squiggly"})
+
+
+def _pdf_name(value: object) -> str:
+    name = getattr(value, "name", None)
+    if isinstance(name, str):
+        return name
+    if isinstance(value, str):
+        return value.lstrip("/")
+    return str(value).lstrip("/") if value is not None else ""
+
+
+def _floats(value: object) -> list[float]:
+    if value is None:
+        return []
+    try:
+        return [float(v) for v in value]
+    except (TypeError, ValueError):
+        return []
+
+
+def _quad_boxes(annot, resolve1) -> list[tuple[float, float, float, float]]:
+    """Axis-aligned boxes of each QuadPoints quadrilateral, in PDF user space."""
+    nums = _floats(resolve1(annot.get("QuadPoints")))
+    if len(nums) < 8 or len(nums) % 8 != 0:
+        return []
+    boxes: list[tuple[float, float, float, float]] = []
+    for i in range(0, len(nums), 8):
+        xs, ys = nums[i:i + 8:2], nums[i + 1:i + 8:2]
+        boxes.append((min(xs), min(ys), max(xs), max(ys)))
+    return boxes
+
+
+def _word_pdf_box(word: dict, page_height: float) -> tuple[float, float, float, float]:
+    """Word box in PDF user space (origin bottom-left).
+
+    pdfplumber's ``top``/``bottom`` are measured from the top of the page.
+    Treating them as PDF y puts a highlight at the top onto words at the
+    bottom, which is a confidently wrong anchor — worse than none.
+    """
+    x0, x1 = float(word["x0"]), float(word["x1"])
+    y_high = page_height - float(word["top"])
+    y_low = page_height - float(word["bottom"])
+    return x0, min(y_low, y_high), x1, max(y_low, y_high)
+
+
+def _anchor_from_words(
+    words: list[dict],
+    boxes: list[tuple[float, float, float, float]],
+    page_height: float,
+) -> str:
+    """Words whose centre falls inside a markup quad, in reading order."""
+    hit: list[str] = []
+    for word in words:
+        x0, y0, x1, y1 = _word_pdf_box(word, page_height)
+        cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+        if any(x0b <= cx <= x1b and y0b <= cy <= y1b for x0b, y0b, x1b, y1b in boxes):
+            hit.append(str(word["text"]))
+    return " ".join(hit)
+
+
+def _page_words(page) -> list[dict]:
+    """Per-word boxes, or empty when there is no text layer (a scan)."""
+    try:
+        return list(page.extract_words() or [])
+    except Exception:
+        return []
+
+
+def _format_comment(who: str, index: int, body: str, anchor: str) -> str:
+    labelled = f"[{who}page {index}] {body}"
+    if not anchor:
+        return labelled
+    return f'> "{anchor}"\n{labelled}'
+
+
 def _annotation_texts(pdf_path: Path) -> list[str]:
     """Text of every annotation carrying content, in page order.
 
@@ -72,6 +151,12 @@ def _annotation_texts(pdf_path: Path) -> list[str]:
     that page - and the enclosing try lost the whole document's. Decoding here
     keeps a damaged comment readable and confines any remaining failure to the
     single annotation that caused it.
+
+    A text-markup annotation also names the marked words, by intersecting its
+    QuadPoints with the page's word boxes. A sticky note does not: it marks a
+    point, and the nearest paragraph would be a guess presented as the author's
+    intent. A scan has no word boxes, so the comment is recovered with its
+    page and nothing more.
 
     Failure is never fatal at any level: a document whose annotations cannot be
     read is still worth extracting for its page text.
@@ -102,6 +187,9 @@ def _page_annotations(page, index: int, resolve1, pdf_path: Path) -> list[str]:
         emit(f"⚠️ Could not read annotations on page {index} of {pdf_path.name}: {e}")
         return found
 
+    words = _page_words(page)
+    height = float(page.height)
+
     for entry in raw:
         try:
             annot = resolve1(entry)
@@ -112,7 +200,12 @@ def _page_annotations(page, index: int, resolve1, pdf_path: Path) -> list[str]:
                 continue
             author = _decode_pdf_text(resolve1(annot.get("T"))).strip()
             who = f"{author}, " if author else ""
-            found.append(f"[{who}page {index}] {body}")
+            anchor = ""
+            if _pdf_name(resolve1(annot.get("Subtype"))) in _MARKUP_SUBTYPES:
+                boxes = _quad_boxes(annot, resolve1)
+                if boxes:
+                    anchor = _anchor_from_words(words, boxes, height)
+            found.append(_format_comment(who, index, body, anchor))
         except Exception as e:
             emit(f"⚠️ Skipping one annotation on page {index} of {pdf_path.name}: {e}")
     return found

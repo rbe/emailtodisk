@@ -887,6 +887,125 @@ def test_unreadable_annotations_never_break_extraction(tmp_path):
     assert _with_comments("recovered page text", broken) == "recovered page text"
 
 
+def _attach_annots(base: bytes, annots: list[bytes]) -> bytes:
+    """Reference extra annotation objects from the first page. xref is left
+    stale on purpose: pdfminer still walks the objects, and the existing
+    comment fixtures already splice this way."""
+    import re
+
+    nums = [int(n) for n in re.findall(rb"(\d+) 0 obj", base)]
+    start = max(nums) + 1
+    refs = " ".join(f"{start + i} 0 R" for i in range(len(annots)))
+    # `/Type /Page` is a prefix of `/Type /Pages`; only the page object gets Annots.
+    if b"/Type /Page " in base:
+        with_ref = base.replace(
+            b"/Type /Page ", f"/Type /Page /Annots [{refs}] ".encode(), 1
+        )
+    elif b"/Type /Page\n" in base:
+        with_ref = base.replace(
+            b"/Type /Page\n", f"/Type /Page /Annots [{refs}]\n".encode(), 1
+        )
+    else:
+        raise AssertionError("no page object to attach annotations to")
+    tail = b"".join(
+        f"\n{start + i} 0 obj\n".encode() + body + b"\nendobj\n"
+        for i, body in enumerate(annots)
+    )
+    return with_ref.replace(b"xref\n", tail + b"xref\n", 1)
+
+
+def _highlight(quads: str, comment: str, author: str = "Reviewer", subtype: str = "Highlight") -> bytes:
+    xs = [float(v) for v in quads.split()][0::2]
+    ys = [float(v) for v in quads.split()][1::2]
+    rect = f"{min(xs)} {min(ys)} {max(xs)} {max(ys)}"
+    return (
+        f"<< /Type /Annot /Subtype /{subtype} /Rect [{rect}] "
+        f"/QuadPoints [{quads}] /T ({author}) /Contents ({comment}) >>"
+    ).encode("latin-1")
+
+
+def _top_and_bottom_page() -> bytes:
+    """HEADLINE at the top of a letter page, FOOTNOTE near the bottom.
+
+    The two tokens are the fixture that catches a flipped axis: PDF y grows
+    up, pdfplumber's top grows down, and swapping them quotes the wrong word.
+    """
+    from tests.fixtures.documents import make_pdf
+
+    return make_pdf(["HEADLINE\n" + ("\n" * 56) + "FOOTNOTE"])
+
+
+def test_a_highlight_quotes_the_marked_text_not_the_other_end_of_the_page(tmp_path):
+    """A comment without its sentence is a verdict with the subject removed.
+    The first fixture is a highlight near the top and another near the bottom,
+    because a flipped coordinate system is confidently wrong."""
+    from email_to_disk.convert.pdf import _annotation_texts
+
+    # Measured against this fixture: HEADLINE at PDF y ~748–758, FOOTNOTE ~64–74.
+    top = _highlight("50 747 101 747 101 759 50 759", "top comment")
+    bottom = _highlight("50 63 106 63 106 75 50 75", "bottom comment")
+    pdf = tmp_path / "reviewed.pdf"
+    pdf.write_bytes(_attach_annots(_top_and_bottom_page(), [top, bottom]))
+
+    found = _annotation_texts(pdf)
+    top_line = next(t for t in found if "top comment" in t)
+    bottom_line = next(t for t in found if "bottom comment" in t)
+
+    assert "HEADLINE" in top_line and "FOOTNOTE" not in top_line, found
+    assert "FOOTNOTE" in bottom_line and "HEADLINE" not in bottom_line, found
+    assert top_line.startswith('> "HEADLINE"')
+    assert bottom_line.startswith('> "FOOTNOTE"')
+
+    from email_to_disk.convert.pdf import COMMENTS_HEADING, _with_comments
+
+    sidecar = _with_comments("Body of the letter.", pdf)
+    assert COMMENTS_HEADING in sidecar
+    assert '> "HEADLINE"' in sidecar
+    assert '> "FOOTNOTE"' in sidecar
+
+
+def test_a_sticky_note_is_not_given_the_nearest_paragraph(tmp_path):
+    """A /Text annotation marks a point. Quoting nearby words would present a
+    guess as the author's intent."""
+    from email_to_disk.convert.pdf import _annotation_texts
+
+    pdf = tmp_path / "reviewed.pdf"
+    pdf.write_bytes(_pdf_with_annotation("HEADLINE payment due", "Frist beachten!"))
+
+    found = _annotation_texts(pdf)
+    assert found and "Frist beachten!" in found[0]
+    assert "HEADLINE" not in found[0]
+    assert not found[0].startswith(">")
+
+
+def test_an_underline_quotes_the_marked_text_too(tmp_path):
+    from email_to_disk.convert.pdf import _annotation_texts
+
+    annot = _highlight("50 747 101 747 101 759 50 759", "unterstrichen", subtype="Underline")
+    pdf = tmp_path / "reviewed.pdf"
+    pdf.write_bytes(_attach_annots(_top_and_bottom_page(), [annot]))
+
+    found = _annotation_texts(pdf)
+    assert found and "unterstrichen" in found[0]
+    assert "HEADLINE" in found[0]
+    assert "FOOTNOTE" not in found[0]
+
+
+def test_a_highlight_on_a_scan_has_a_page_and_no_quoted_anchor(tmp_path):
+    """OCR text has no geometry here. The comment is still recovered."""
+    from tests.fixtures.documents import make_scanned_pdf
+    from email_to_disk.convert.pdf import _annotation_texts
+
+    annot = _highlight("50 1700 200 1700 200 1740 50 1740", "scan comment")
+    pdf = tmp_path / "scanned.pdf"
+    pdf.write_bytes(_attach_annots(make_scanned_pdf("SECRET scanned words"), [annot]))
+
+    found = _annotation_texts(pdf)
+    assert found and "scan comment" in found[0]
+    assert "SECRET" not in found[0]
+    assert not found[0].startswith(">")
+
+
 def test_only_narrows_conversion_to_the_named_suffixes(tmp_path):
     """--force with --only is the cheap path for a format-specific improvement:
     redoing every attachment to pick up a PDF-only change re-runs OCR over the
