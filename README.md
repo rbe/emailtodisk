@@ -118,10 +118,16 @@ make diag ARGS="--log path/to/server.log"
 
 `diag` writes `.bench/diag/diag-<timestamp>.md`: the machine and its power state,
 the five numbers `budget` checks, how much of the archive is analysed, and — the
-part worth having — the local model server's log reduced to distributions rather
-than reproduced. A slow run usually shows up as `tg` falling while `n_past`
-climbs toward the context window, which is one line here and a thousand lines in
-the log itself.
+part worth having — the local model server's log reduced rather than reproduced.
+
+It finds `~/.omlx/logs/server.log` and `~/.ollama/logs/server.log` on its own;
+`--log` reaches a rotated file or a redirect. The two backends log nothing alike,
+so each is read on its own terms: Ollama's `tg`/`pp`/`n_past` are per-batch
+**samples**, reported as distributions, and a slow run shows up as `tg` falling
+while `n_past` climbs toward the context window. oMLX's cache timings are
+**cumulative counters** carrying their own operation count, reported per
+operation — read as a range they would suggest a ten-second operation where the
+truth is seven milliseconds.
 
 It calls no model and runs no stage, so it is safe mid-run. It collapses `$HOME`
 and replaces addresses, account numbers and unit names — but redaction is a

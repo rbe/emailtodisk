@@ -25,9 +25,19 @@ is the instrument that was missing.
 
 **`diag`.** A new package, `email_to_disk/diag/`, and a registry entry beside
 `budget`. Four small modules: `redact` (the part that matters), `machine`,
-`backend_log`, `bundle`. It reduces a server log to distributions, states the
-five numbers that govern a run, counts the archive, and writes the result to
-`.bench/diag/`. It calls no model — asserted by a test, not by intent.
+`backend_log`, `bundle`. It reduces a server log, states the five numbers that
+govern a run, counts the archive, and writes the result to `.bench/diag/`. It
+calls no model — asserted by a test, not by intent.
+
+Reading a *second* backend is what made the digester honest. The owner runs both
+Ollama and oMLX; their logs share `key=value` and agree on nothing else. oMLX
+writes `boundary_snapshot_save=10946.3ms/1553`, a cumulative counter, and the
+first run against a real one reported a median of 9,815 ms — a ten-second
+operation that is really 7.05 ms, because the summary was describing the length
+of the log. Counters are now reported per operation and samples as
+distributions. Severity likewise comes from the level field where the log states
+one: oMLX logs `finish_reason=error_length` at INFO on a request that behaved as
+configured, and a digest that cries wolf on a healthy run is not worth reading.
 
 **Two `PreToolUse` hooks, in a committed `.claude/settings.json`.** A bare
 `git add -A` ran 78 times before 2026-08-18, when one swept a real exported

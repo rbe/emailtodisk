@@ -76,10 +76,13 @@ def _log_block(digest: backend_log.LogDigest) -> list[str]:
     lines.append(f"    {digest.lines} lines read{' (tail only)' if digest.truncated else ''}")
     if digest.idle_markers:
         lines.append(f"    {digest.idle_markers} idle markers")
+    crash = backend_log.crash_log()
+    if crash:
+        lines.append(f"    crash log is NOT empty: {crash}")
     lines.append("")
     named = [digest.series[k] for k in backend_log.INTERESTING if k in digest.series]
     if named:
-        lines += ["    Throughput and context, as distributions:", ""]
+        lines += ["    Metrics — samples as distributions, counters per operation:", ""]
         lines += [f"      {s.line()}" for s in named]
         lines.append("")
     others = sorted(set(digest.series) - set(backend_log.INTERESTING))

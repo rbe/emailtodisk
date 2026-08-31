@@ -52,10 +52,37 @@ came out as `<unit>.json)`. Only path *segments* are eligible now, and the artif
 has — `analysis.json`, `unit_metadata.json`, `email.eml` — are named exempt. Two tests pin that,
 one from each direction.
 
+## Two backends that share a syntax and mean opposite things
+
+The owner runs both Ollama and oMLX, and their logs have nothing in common but `key=value`.
+
+| | Ollama / llama.cpp | oMLX |
+|---|---|---|
+| location | `~/.ollama/logs/server.log` | `~/.omlx/logs/server.log`, rotated daily |
+| format | free text, `srv update_slots: …` | Python `logging`, with a level field |
+| metrics | `tg = 11.2 t/s` — one **sample** per batch | `boundary_snapshot_save=10946.3ms/1553` — a **cumulative counter** |
+| severity | inferred from wording | stated by the record |
+
+Both differences changed the code, and the second one nearly shipped a lie. A counter only ever
+rises, so summarising it as min/median/p90/max describes *how long the log is*, not how the server
+behaved — and the first run against a real oMLX log reported `boundary_snapshot_save` as a
+**median of 9,815 ms**, which reads as a ten-second operation. The trailing `/1553` is the
+operation count, and the honest figure is **7.05 ms per operation**. Counters are now reported per
+operation and samples as distributions, and the section header says which is which.
+
+Severity is taken from the level field when the log states one. oMLX logs
+`finish_reason=error_length` at INFO on a request that behaved exactly as configured; keyword
+matching called that an error, and a digest that cries wolf on a healthy run is not worth reading.
+
+The 7.05 ms figure is still the finding: every other cache phase on that archive runs between
+0.01 ms and 0.13 ms per operation, so snapshot save is fifty to five hundred times the rest.
+
 ## What it deliberately does not do
 
 - **No new telemetry.** It reads a log the backend already writes. If a run's story is not in
   there, the fix belongs in the stage, not here.
-- **No log location guessing beyond three known paths.** `--log PATH` is the answer; this machine
-  has none of the three, and the bundle says so rather than implying the backend is silent.
+- **No log location guessing beyond the known paths.** `--log PATH` reaches a rotated file or a
+  redirect; when nothing is found the bundle says so rather than implying the backend is silent.
+- **No service log.** Neither backend is registered with `brew services` on this machine, so
+  neither has a launchd-managed log to read. That is why the paths above are the ones that matter.
 - **It does not upload, and it does not offer to.** It writes a file and tells you to read it.

@@ -158,3 +158,62 @@ def _write_log(tmp_path: Path, repeat: int = 1) -> Path:
     path = tmp_path / "server.log"
     path.write_text(SERVER_LOG * repeat, encoding="utf-8")
     return path
+
+
+# oMLX logs through Python's `logging` and shares no vocabulary with llama.cpp.
+# Real shapes, taken from ~/.omlx/logs/server.log.
+OMLX_LOG = """\
+2026-08-21 05:34:12,001 - omlx.server - INFO - [-] - Chat completion: model=Qwen3.5-9B-4bit, max_tokens=8192, request_max_tokens=8192
+2026-08-21 05:34:13,114 - omlx.scheduler - INFO - [-] - Cache phase timings: boundary_snapshot_save=7930.5ms/1068, store_cache_main_collect=15.1ms/1202
+2026-08-21 05:34:59,120 - omlx.scheduler - INFO - [-] - Cache phase timings: boundary_snapshot_save=10946.3ms/1553, store_cache_main_collect=21.1ms/1748
+2026-08-21 05:35:01,365 - omlx.server - WARNING - [-] - JSON validation failed: Failed to extract valid JSON from output
+2026-08-21 05:35:02,000 - omlx.server - INFO - [-] - Request finished, finish_reason=error_length after a failed retry
+"""
+
+
+def test_a_cumulative_counter_is_reported_per_operation_not_as_a_range():
+    """oMLX writes `name=<total>ms/<ops>`, a counter that only rises. Summarising
+    it as min/median/max describes how long the log is, and reads as a 10-second
+    operation where the truth is 7 milliseconds."""
+    series = backend_log.digest_text(OMLX_LOG).series["boundary_snapshot_save"]
+    assert series.cumulative
+    assert series.operations == 1553
+    assert "7.05 ms per op" in series.line()
+    assert "median" not in series.line()
+
+
+def test_a_sampled_metric_is_still_reported_as_a_distribution():
+    """The other backend's numbers are samples, and must not be read as counters."""
+    series = backend_log.digest_text(SERVER_LOG).series["tg"]
+    assert not series.cumulative
+    assert "median" in series.line() and "per op" not in series.line()
+
+
+def test_units_survive_into_the_summary():
+    assert backend_log.digest_text(SERVER_LOG).series["tg"].unit == "t/s"
+    assert backend_log.digest_text(OMLX_LOG).series["boundary_snapshot_save"].unit == "ms"
+
+
+def test_severity_comes_from_the_level_field_when_the_log_states_one():
+    """The last oMLX line says "error_length" and "failed" inside an INFO record.
+    Keyword matching called that an error; the level field says it is not, and a
+    digest that cries wolf on a healthy run is not worth reading."""
+    digest = backend_log.digest_text(OMLX_LOG)
+    assert digest.error_total == 0
+    assert digest.warning_total == 1
+    assert "JSON validation failed" in digest.warnings[0]
+
+
+def test_keyword_severity_still_applies_to_a_log_without_levels():
+    digest = backend_log.digest_text("ERROR: failed to decode batch, out of memory")
+    assert digest.error_total == 1
+
+
+def test_the_omlx_and_ollama_log_paths_are_both_candidates():
+    """Both are Homebrew installs here and neither runs as a service, so the
+    bundle has to know where each writes rather than relying on a service log."""
+    import inspect
+
+    source = inspect.getsource(backend_log.candidate_logs)
+    assert '".omlx", "logs", "server.log"' in source
+    assert '".ollama", "logs", "server.log"' in source
