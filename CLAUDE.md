@@ -42,12 +42,25 @@ Pipeline: `acquire → convert → summarize → render` (translate opt-in). Fro
 
 ```bash
 uv run email-pipeline export | import --from DIR | import-chat --from PATH [--refresh | --backfill-fingerprints]
-make test | testdata | test-ocr | test-model | test-relations
-uv run email-pipeline budget | control | dedupe | index | query | relate
+make test | testdata | test-ocr | test-model | test-relations | diag
+uv run email-pipeline budget | control | dedupe | diag | index | query | relate
 ```
 
-Prompts are files under `src/email_to_disk/prompts/` (`--prompt-dir` overrides). An edit changes `prompt_id` and stale-marks every analysis — bench first.
+`make test` is the suite's entry point; the marked targets need a local model
+(`test-model`, `test-relations`) or Tesseract (`test-ocr`) and are skipped by
+default. `make diag` writes a redacted bundle describing a run — send that
+rather than a pasted log ([feature 36](docs/features/36-a-diagnostic-bundle-instead-of-a-paste.md)).
+
+Prompts are files under `src/email_to_disk/prompts/` (`--prompt-dir` overrides). An edit changes `prompt_id` and stale-marks every analysis — bench first, with [`bench-a-change`](.claude/skills/bench-a-change/SKILL.md).
+
+Skills in `.claude/skills/` carry *procedures*; rules stay in `.claude/memory/`.
 
 ## Style
 
 4-space indent, double quotes, type hints on signatures, f-strings, `print()` for user output (no logging framework). Comments explain the non-obvious only. Modules stay small and single-purpose.
+
+Edit files under `src/` and `docs/` with Edit or Write. A `PreToolUse` hook
+refuses a Python heredoc that rewrites them: that pattern reimplements Edit's
+unique-match-or-fail contract without its atomicity, and twice wrote
+successfully and then crashed, leaving a module unimportable. Reading with a
+heredoc is untouched.
