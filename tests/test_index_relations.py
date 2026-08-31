@@ -14,6 +14,7 @@ from pathlib import Path
 from email_to_disk.analysis import store
 from email_to_disk.analysis.schema import (
     SCHEMA_VERSION,
+    ActionItem,
     EmailAnalysis,
     Event,
     EventKind,
@@ -48,7 +49,7 @@ def event(kind, date="2024-01-15", description="a record") -> Event:
     )
 
 
-def unit(base: Path, name: str, events, *, participants=(ANNA, BOB), message_id="", in_reply_to=(), date="2024-01-15T09:30:00") -> Path:
+def unit(base: Path, name: str, events, *, participants=(ANNA, BOB), message_id="", in_reply_to=(), date="2024-01-15T09:30:00", action_items=()) -> Path:
     d = base / name
     d.mkdir(parents=True, exist_ok=True)
     (d / BODY).write_text("the quoted span", encoding="utf-8")
@@ -75,7 +76,7 @@ def unit(base: Path, name: str, events, *, participants=(ANNA, BOB), message_id=
             participants=tuple(participants),
             gist="a gist",
             events=tuple(events),
-            action_items=(),
+            action_items=tuple(action_items),
             model="gemma4:12b",
             generated_at="2024-06-01T00:00:00+00:00",
             folder=name,
@@ -153,6 +154,57 @@ def test_one_obligation_gets_one_edge_not_a_thread_full(tmp_path):
     # The first record that could answer it is the answer; the rest are
     # follow-ups, and a hundred edges is not a stronger answer than one.
     assert len(relations(indexed(tmp_path))) == 1
+
+
+# ---------------------------------------------------------------------------
+# L5: ActionItem is a summary projection, not a graph node
+# ---------------------------------------------------------------------------
+
+
+def _task(description="send the papers") -> ActionItem:
+    return ActionItem(
+        description=description,
+        owner="Bob Muster",
+        due="2024-02-01",
+        source=SourceRef(file=BODY, quote="the quoted span"),
+    )
+
+
+def test_a_dual_written_request_is_one_obligation(tmp_path):
+    """The prompt writes an explicit command as both a request and a task."""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.REQUEST, description="bitte um Frist")],
+        action_items=[_task()],
+    )
+
+    conn = indexed(tmp_path)
+    assert conn.execute("SELECT count(*) FROM action_items").fetchone()[0] == 1
+    assert conn.execute("SELECT count(*) FROM events WHERE kind = 'request'").fetchone()[0] == 1
+
+    qconn = open_index(tmp_path)
+    try:
+        result = search(qconn, QuerySpec(unanswered=True))
+    finally:
+        qconn.close()
+    assert [e.description for u in result.units for e in u.events] == ["bitte um Frist"]
+
+
+def test_an_action_item_alone_is_not_an_obligation(tmp_path):
+    """The graph stays Event-only. A task without a request event is not unanswered."""
+    unit(tmp_path, "2024-01-15_0930_a_1001", [], action_items=[_task()])
+
+    conn = indexed(tmp_path)
+    assert conn.execute("SELECT count(*) FROM action_items").fetchone()[0] == 1
+    assert conn.execute("SELECT count(*) FROM events").fetchone()[0] == 0
+
+    qconn = open_index(tmp_path)
+    try:
+        result = search(qconn, QuerySpec(unanswered=True))
+    finally:
+        qconn.close()
+    assert [e for u in result.units for e in u.events] == []
 
 
 # ---------------------------------------------------------------------------
