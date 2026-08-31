@@ -33,7 +33,7 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from email_to_disk.analysis.analyzers.structured import system_prompt_for
+from email_to_disk.analysis.analyzers.structured import context_overhead_tokens, system_prompt_for
 from email_to_disk.analysis.schema import (
     MAX_ACTION_ITEMS,
     MAX_EVENTS,
@@ -43,6 +43,7 @@ from email_to_disk.analysis.schema import (
     TOKENS_PER_EVENT,
     TOKENS_PER_PARTICIPANT,
 )
+from email_to_disk.analysis.context_block import split_context
 from email_to_disk.llm import compute_chunk_budget, create_provider, estimate_tokens
 from email_to_disk.llm.base import BaseLLMProvider
 from email_to_disk.llm.factory import PROVIDER_REGISTRY
@@ -75,6 +76,12 @@ class Check:
 #: over 20 seconds, so a preflight that enumerates every attachment never
 #: finishes. Reported in the output, so the sample size is never implied.
 MAX_SAMPLED_ANALYSES = 250
+
+#: A few KB of carried context is ordinary for a chat unit — three previous
+#: messages plus up to six pulled reply targets. The 22 August audit's B1
+#: first overflowed at 1100 characters of that block under a tight window,
+#: while ``budget`` stayed green because it only sized the bare wrapper.
+REPRESENTATIVE_CONTEXT = "x" * 1100
 
 
 def _analysis_paths(output_dir) -> "Iterator[str]":
@@ -139,6 +146,47 @@ def measure_record_sizes(output_dir) -> tuple[int, int, int]:
         median(actions, TOKENS_PER_ACTION_ITEM),
         len(events) + len(actions),
     )
+
+
+def _body_paths(output_dir) -> "Iterator[str]":
+    """``message_body.txt`` two levels down, the same walk as analyses."""
+    root = str(output_dir)
+    try:
+        months = sorted(e.path for e in os.scandir(root) if e.is_dir() and e.name[0] != ".")
+    except OSError:
+        return
+    for month in months:
+        try:
+            entries = sorted(e.path for e in os.scandir(month) if e.is_dir() and e.name[0] != ".")
+        except OSError:
+            continue
+        for message_dir in entries:
+            candidate = os.path.join(message_dir, "message_body.txt")
+            if os.path.isfile(candidate):
+                yield candidate
+
+
+def measure_context_tokens(output_dir) -> tuple[int, int]:
+    """Largest wrapped context block in the archive, and how many units had one.
+
+    Falls back to a representative chat block when the archive has none — a
+    planner that only sizes the mail path stays green on the configuration
+    that overflows the first chat unit.
+    """
+    sizes: list[int] = []
+    for path in _body_paths(output_dir):
+        if len(sizes) >= MAX_SAMPLED_ANALYSES:
+            break
+        try:
+            text = open(path, encoding="utf-8", errors="replace").read()
+        except OSError:
+            continue
+        context, _ = split_context(text)
+        if context.strip():
+            sizes.append(context_overhead_tokens(context))
+    if sizes:
+        return max(sizes), len(sizes)
+    return context_overhead_tokens(REPRESENTATIVE_CONTEXT), 0
 
 
 def power_state() -> str:
@@ -296,6 +344,7 @@ def build_checks(
     event_tokens: int,
     action_tokens: int,
     tokens_per_second: float | None,
+    context_tokens: int = 0,
 ) -> tuple[list[Check], int]:
     """``(checks, needed_tokens)`` for the current configuration."""
     needed = (
@@ -390,6 +439,35 @@ def build_checks(
             )
         )
 
+    try:
+        with_context = compute_chunk_budget(
+            settings.llm.num_ctx,
+            system_prompt=system_prompt_for(settings),
+            prompt_overhead_tokens=settings.analysis.prompt_overhead_tokens,
+            response_reserve_tokens=reserve,
+            extra_input_tokens=context_tokens,
+        )
+        checks.append(
+            Check(
+                "context leaves room for a carried block",
+                with_context > 0,
+                f"{with_context} tokens per chunk after a {context_tokens}-token "
+                f"context block, out of num_ctx {settings.llm.num_ctx}",
+                ""
+                if with_context > 0
+                else f"--num-ctx {_round_up(settings.llm.num_ctx * 2)}",
+            )
+        )
+    except ValueError as e:
+        checks.append(
+            Check(
+                "context leaves room for a carried block",
+                False,
+                str(e).splitlines()[0],
+                f"--num-ctx {_round_up(settings.llm.num_ctx * 2)}",
+            )
+        )
+
     return checks, needed
 
 
@@ -429,6 +507,13 @@ def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
     event_tokens, action_tokens, sample = measure_record_sizes(settings.output_dir)
     source = f"measured from {sample} stored records" if sample else "schema defaults, no archive to measure"
     print(f"Records     event ~{event_tokens} tokens, action item ~{action_tokens} ({source})")
+    context_tokens, context_sample = measure_context_tokens(settings.output_dir)
+    context_source = (
+        f"largest of {context_sample} units with a carried block"
+        if context_sample
+        else "representative chat block, none in the archive"
+    )
+    print(f"Carried     context block {context_tokens} tokens ({context_source})")
 
     for note in provider_cls.unsupported_settings(settings.llm):
         print(f"\n⚠️  {note}")
@@ -480,6 +565,7 @@ def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
         event_tokens=event_tokens,
         action_tokens=action_tokens,
         tokens_per_second=tokens_per_second,
+        context_tokens=context_tokens,
     )
 
     print()

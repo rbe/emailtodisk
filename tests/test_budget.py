@@ -15,8 +15,10 @@ import pytest
 
 from email_to_disk.llm.budget import (
     PROBE_TOKENS,
+    REPRESENTATIVE_CONTEXT,
     Throughput,
     build_checks,
+    measure_context_tokens,
     measure_record_sizes,
     measure_throughput,
     report_budget,
@@ -148,6 +150,56 @@ def test_record_sizes_fall_back_to_the_schema_constants(tmp_path):
     assert (event_tokens, action_tokens, sample) == (
         TOKENS_PER_EVENT, TOKENS_PER_ACTION_ITEM, 0
     )
+
+
+def test_a_carried_context_that_eats_the_window_is_reported(tmp_path, settings_for):
+    """budget was green on a configuration that overflowed as soon as a chat
+    unit attached its earlier-context block. The check has to exercise that
+    block, not only the bare wrapper."""
+    settings = settings_for(
+        tmp_path,
+        **{
+            "llm.num_ctx": 4096,
+            "llm.num_predict": 1024,
+            "analysis.response_reserve_tokens": 1024,
+            "analysis.prompt_overhead_tokens": 200,
+        },
+    )
+    checks, _ = build_checks(
+        settings, event_tokens=100, action_tokens=80, tokens_per_second=None,
+        context_tokens=2000,
+    )
+    assert "context leaves room for a carried block" in _failing(checks)
+    bare = build_checks(
+        settings, event_tokens=100, action_tokens=80, tokens_per_second=None,
+        context_tokens=0,
+    )[0]
+    assert "context leaves room for a document" not in _failing(bare)
+
+
+def test_context_tokens_come_from_the_archive_when_a_unit_carries_a_block(tmp_path):
+    from email_to_disk.analysis.context_block import CONTEXT_BEGIN, CONTEXT_END
+    from email_to_disk.analysis.analyzers.structured import context_overhead_tokens
+
+    folder = tmp_path / "2024-01" / "chat_1"
+    folder.mkdir(parents=True)
+    context = "earlier line that a later message refers to"
+    (folder / "message_body.txt").write_text(
+        f"{CONTEXT_BEGIN}\n{context}\n{CONTEXT_END}\nlater line\n",
+        encoding="utf-8",
+    )
+
+    tokens, sample = measure_context_tokens(tmp_path)
+    assert sample == 1
+    assert tokens == context_overhead_tokens(context)
+
+
+def test_context_tokens_fall_back_to_a_representative_chat_block(tmp_path):
+    from email_to_disk.analysis.analyzers.structured import context_overhead_tokens
+
+    tokens, sample = measure_context_tokens(tmp_path)
+    assert sample == 0
+    assert tokens == context_overhead_tokens(REPRESENTATIVE_CONTEXT)
 
 
 def test_superseded_folders_are_not_measured(tmp_path):

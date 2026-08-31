@@ -117,3 +117,42 @@ def test_every_chunk_of_a_long_document_carries_the_context(settings_for, tmp_pa
         assert "die fruehere Nachricht" in prompt
         extractable = prompt.split("--- BEGIN message_body.txt ---")[1]
         assert "die fruehere Nachricht" not in extractable
+
+
+def test_a_chunk_plus_its_context_fits_the_window(settings_for, tmp_path):
+    """The body used to fill the whole budget; the context was then attached
+    on top. Ollama does not refuse an over-long prompt — it shifts the window,
+    so the loss lands on the system prompt."""
+    from email_to_disk.analysis.analyzers.structured import (
+        context_overhead_tokens,
+        system_prompt_for,
+    )
+    from email_to_disk.llm.chunking import estimate_tokens
+
+    body = "\n".join(
+        f"[2018-11-21 16:{i:02d}] N: eine Zeile mit etwas Text und noch mehr Text {i}"
+        for i in range(4000)
+    )
+    context = "x" * 1100
+    text = document([context], [body])
+    settings = settings_for(
+        tmp_path,
+        **{
+            "llm.num_ctx": 8192,
+            "llm.num_predict": 1024,
+            "analysis.response_reserve_tokens": 1024,
+            "analysis.prompt_overhead_tokens": 200,
+        },
+    )
+
+    built = chunk_prompts(Ctx({"message_body.txt": text}), settings)
+    prompts = built[0][1]
+    assert prompts
+    system = system_prompt_for(settings)
+    reserve = settings.analysis.response_reserve_tokens
+    for prompt in prompts:
+        used = estimate_tokens(system) + estimate_tokens(prompt) + reserve
+        assert used <= settings.llm.num_ctx, (
+            f"prompt plus reserve is {used} tokens against num_ctx {settings.llm.num_ctx}"
+        )
+    assert context_overhead_tokens(context) > 0

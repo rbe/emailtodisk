@@ -154,6 +154,17 @@ def _context_section(context: str) -> str:
     )
 
 
+def context_overhead_tokens(context: str) -> int:
+    """Tokens the wrapped context block adds to every chunk of this document.
+
+    ``chunk_prompts`` splits the *body* to the remaining budget and then
+    re-attaches this block in full. If the budget did not subtract it, the
+    first kilobyte of context was free and everything beyond it overflowed
+    the window — silently, because the runtime shifts rather than refuses.
+    """
+    return estimate_tokens(_context_section(context))
+
+
 def chunk_prompts(
     ctx: "AnalysisUnit", settings: "PipelineSettings"
 ) -> list[tuple[str, list[str]]]:
@@ -165,18 +176,18 @@ def chunk_prompts(
     builder, so what the trace explains is what the pipeline runs.
     """
     analysis_settings = settings.analysis
-    budget_tokens = compute_chunk_budget(
-        settings.llm.num_ctx,
-        system_prompt=system_prompt_for(settings),
-        prompt_overhead_tokens=analysis_settings.prompt_overhead_tokens,
-        response_reserve_tokens=analysis_settings.response_reserve_tokens,
-    )
-    overlap = min(analysis_settings.chunk_overlap_tokens, max(0, budget_tokens // 4))
-
     built: list[tuple[str, list[str]]] = []
     for filename, text in ctx.source_documents().items():
         # Before chunking, so the block cannot be cut in half by a boundary.
         context, text = split_context(text)
+        budget_tokens = compute_chunk_budget(
+            settings.llm.num_ctx,
+            system_prompt=system_prompt_for(settings),
+            prompt_overhead_tokens=analysis_settings.prompt_overhead_tokens,
+            response_reserve_tokens=analysis_settings.response_reserve_tokens,
+            extra_input_tokens=context_overhead_tokens(context),
+        )
+        overlap = min(analysis_settings.chunk_overlap_tokens, max(0, budget_tokens // 4))
         chunks = split_text(text, budget_tokens, overlap_tokens=overlap)
         if not chunks:
             continue

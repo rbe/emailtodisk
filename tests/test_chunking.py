@@ -35,6 +35,16 @@ class TestComputeChunkBudget:
         with_sys = compute_chunk_budget(num_ctx=8192, system_prompt="x" * 400)
         assert with_sys < no_sys
 
+    def test_extra_input_tokens_reduce_the_budget(self):
+        """A carried-context block is attached after the body is split. If it
+        is not subtracted, the first kilobyte of context is free and the rest
+        overflows the window."""
+        bare = compute_chunk_budget(num_ctx=8192, system_prompt="")
+        with_ctx = compute_chunk_budget(
+            num_ctx=8192, system_prompt="", extra_input_tokens=300
+        )
+        assert with_ctx == bare - 300
+
     def test_too_small_num_ctx_raises(self):
         with pytest.raises(ValueError):
             compute_chunk_budget(num_ctx=100, prompt_overhead_tokens=200, response_reserve_tokens=1024)

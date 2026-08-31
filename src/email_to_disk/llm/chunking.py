@@ -37,20 +37,30 @@ def compute_chunk_budget(
         system_prompt: str = "",
         prompt_overhead_tokens: int = 200,
         response_reserve_tokens: int = 1024,
+        extra_input_tokens: int = 0,
         chars_per_token: float = DEFAULT_CHARS_PER_TOKEN,
 ) -> int:
     """Token budget left over for the variable "document" part of a prompt.
 
-    budget = num_ctx - tokens(system_prompt) - prompt_overhead_tokens - response_reserve_tokens
+    budget = num_ctx - tokens(system_prompt) - prompt_overhead_tokens
+             - response_reserve_tokens - extra_input_tokens
 
     ``prompt_overhead_tokens`` covers the fixed instructional wrapper text
     around the document (headers, section instructions, etc). ``response_reserve_tokens``
     reserves room for the model's own output so the full context window isn't
-    consumed by input alone. Raises ValueError if num_ctx is too small for the
-    requested overhead - that's a configuration error, not something to
-    silently clamp to zero.
+    consumed by input alone. ``extra_input_tokens`` is anything else that is
+    attached to every chunk after the body is split — a carried-context
+    block, in this pipeline — so filling the budget with body and then
+    re-attaching it cannot overflow the window. Raises ValueError if num_ctx
+    is too small for the requested overhead - that's a configuration error,
+    not something to silently clamp to zero.
     """
-    used = estimate_tokens(system_prompt, chars_per_token) + prompt_overhead_tokens + response_reserve_tokens
+    used = (
+        estimate_tokens(system_prompt, chars_per_token)
+        + prompt_overhead_tokens
+        + response_reserve_tokens
+        + extra_input_tokens
+    )
     budget = num_ctx - used
     if budget <= 0:
         raise ValueError(
