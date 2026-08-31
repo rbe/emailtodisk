@@ -32,10 +32,17 @@ a 1,021-line server log becomes twelve lines:
 which states the failure the paste was carrying: throughput halved as `n_past` pinned at the
 context window, and then a decode ran out of memory.
 
-Four sections: **Machine** (platform, memory, power state, provider binary), **Settings that
+Four sections: **Machine** (platform, memory, power state, provider binary and its version), **Settings that
 govern a run** (the five numbers `budget` checks, plus whether the local-only gate is armed),
 **Archive** (months, units, how many lack `analysis.json`), and **Backend log** (distributions,
 plus a bounded sample of errors and warnings).
+
+The version is asked of the configured provider only (`ollama --version`, `omlx --version`).
+A run is only reproducible against the engine that produced it, the two backends differ in
+ways that change output rather than only speed ([`docs/backends.md`](../backends.md)), and
+the archive cannot say which version that was after the fact. An answer that is not a version
+is reported as such rather than printed as one — `ollama --version` says the server is idle,
+not that the binary is missing. An unknown provider is omitted rather than guessed.
 
 **Decided: it never calls the model.** `budget` probes throughput with a real generation, which is
 right for a preflight and wrong for a diagnostic — a bundle that spends inference changes the

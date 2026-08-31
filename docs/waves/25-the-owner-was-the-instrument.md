@@ -70,3 +70,9 @@ prompts — with nothing to carry it, the briefing is rebuilt every time.
   agents as files. This repository's equivalent is `.claude/memory/` plus the
   docs map, and the agent definitions point at those. A second mechanism for
   the same prose would be the duplication `update-docs-after-work` forbids.
+
+Later on the same command, the bundle records the configured provider's version.
+Provider and model are already on the analysis; the version is the one of the
+three the archive cannot recover after the fact. `omlx --version` prints a bare
+version and does not contact the server, so it joins `ollama` in the provider
+map. An answer that is not a version is still not dressed up as one.

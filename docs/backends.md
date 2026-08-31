@@ -102,7 +102,12 @@ Don't guess, and don't trust this page against your own machine. Ask:
 
 ```bash
 uv run email-pipeline budget
+uv run email-pipeline diag
 ```
+
+`budget` answers whether constrained decoding is actually on. `diag` records which
+binary version produced that answer — the one of provider, model, and version that
+the archive cannot recover after the fact.
 
 The second line answers it directly:
 
