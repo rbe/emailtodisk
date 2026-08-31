@@ -8,9 +8,11 @@ Pipeline: `acquire → convert → summarize → render` (translate is opt-in).
 Stages take one frozen `PipelineSettings`. Commands come from one
 `cli.COMMANDS` registry.
 
-Docs map: [docs/README.md](../../docs/README.md). Next is Phase 3 of the
-22 August audit (instruments,
+Docs map: [docs/README.md](../../docs/README.md). Next is A5/A6 of the
+22 August audit (prompt fingerprint,
 [docs/DECISIONS.md](../../docs/DECISIONS.md)).
+Phase 3 started as
+[wave 28](../../docs/waves/28-the-budget-did-not-count-the-background.md) (B1).
 [Feature 34](../../docs/features/34-pdf-comment-anchoring.md) landed as
 [wave 27](../../docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
 Phase 2 product is

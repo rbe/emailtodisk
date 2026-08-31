@@ -48,5 +48,6 @@ an existing archive is `convert --force --only pdf` — no model calls.
 - **[`docs/AUDIT-2026-08-22.md`](../AUDIT-2026-08-22.md)** stays a snapshot.
 - No mailbox is pointed at. No network. No re-summarise.
 
-Next is Phase 3 of the audit (instruments). Not a better tier-2 heuristic, not
-the rename pass, not folding the audit into `docs/bugs/`.
+Next is Phase 3 of the audit (instruments), started as
+[wave 28](28-the-budget-did-not-count-the-background.md). Not a better tier-2
+heuristic, not the rename pass, not folding the audit into `docs/bugs/`.

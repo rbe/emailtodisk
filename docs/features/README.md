@@ -29,6 +29,8 @@ landed as [wave 24](../waves/24-the-export-already-knew-who-spoke.md) and
 [wave 26](../waves/26-a-task-is-not-an-obligation.md). PDF comment anchors
 ([feature 34](34-pdf-comment-anchoring.md)) landed as
 [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md).
+Phase 3 started as [wave 28](../waves/28-the-budget-did-not-count-the-background.md)
+(B1); next is A5/A6.
 
 | idea | shipped in | in one line |
 |---|---|---|
@@ -56,7 +58,7 @@ landed as [wave 24](../waves/24-the-export-already-knew-who-spoke.md) and
 | [21. Prompts as files](21-prompts-as-files.md) | `b978040`, `bf9609f` | All seven prompts leave Python for `prompts/*.md`, with `string.Template` so their JSON bodies need no brace-doubling. `analysis.prompt_dir` tries a variant without touching the repo; `prompt_hash` in schema 5 plus `--redo-changed-prompt` turn a prompt edit from re-running 434 messages into re-running the stale ones. The hash covers the extraction JSON schema as well as the prose, after [bug 46](../bugs/analysis.md). |
 | [23. Fixtures covering every fact](23-fixtures-covering-every-fact.md) | `70ad2c7` | Seven groups closing measured gaps — `request` and `other` were produced by no fixture, nor were partial dates, nor forwarded messages. Expectations assert facts rather than golden files, so a prompt change does not rewrite them. Found [bug 42](../bugs/analysis.md) on their first run. |
 | [26. `dedupe`](26-dedupe-exported-duplicates.md) | `c1d6674` | Export never compared `message_id` to anything, so 13 of 434 messages were exported, analysed and timelined twice. Two refusals carry it — a Message-ID alone is not enough to act on, and nothing is deleted. Does not stop new duplicates; [feature 5](05-content-addressed-message-identity.md) is the root fix. |
-| [27. `budget`](27-budget-do-the-numbers-agree.md) | `c84ebfc`, `228182f` | Five numbers govern whether a run completes and all five were chosen in isolation: the schema permitted ~4330-token responses against a 4096 cap, so truncation was a *design outcome*. Measures rather than assumes, and flags a reading taken while another run held the server. |
+| [27. `budget`](27-budget-do-the-numbers-agree.md) | `c84ebfc`, `228182f`, [wave 28](../waves/28-the-budget-did-not-count-the-background.md) | Five numbers govern whether a run completes and all five were chosen in isolation: the schema permitted ~4330-token responses against a 4096 cap, so truncation was a *design outcome*. Measures rather than assumes, and flags a reading taken while another run held the server. The chunk budget now subtracts the carried-context block a chat unit attaches after the split; the check that stayed green on that overflow is the one that was only sizing the bare wrapper. |
 | [25. Provider capabilities and inference provenance](25-provider-capabilities-and-inference-provenance.md) | `c9c0825`, schema 6 | Ollama and oMLX do not work the same, and the declarations say so. Schema 6 records *where* each analysis was computed — the gate's own verdict, stamped by the gate, with the host beside it — so the local-only guarantee is auditable rather than merely enforced. Unknown is a third state, never False. |
 | [28. `control`](28-pausing-a-long-run.md) | `128a3a8` | Pause and resume from another terminal. A file, not the daemon that was asked for — this needs one bit of state, and a daemon carries a lifecycle for the same bit. Says the thing most likely to disappoint: pausing frees the GPU, not its memory. |
 | [31. Linked citations](31-linked-citations-in-the-timeline.md) | this pass | Timeline citations resolve to archive-relative paths at `render` time. No schema change; two units sharing a folder name get no link rather than a guessed one. |
@@ -368,8 +370,9 @@ page because it made decisions of its own.
 
 A recommendation, with the reasoning, not a decided plan.
 
-**Current queue:** Phase 3 of the 22 August audit (instruments).
-[Feature 34](34-pdf-comment-anchoring.md) landed as
+**Current queue:** Phase 3 of the 22 August audit, started as
+[wave 28](../waves/28-the-budget-did-not-count-the-background.md) (B1). Next is
+A5/A6 (the prompt fingerprint). [Feature 34](34-pdf-comment-anchoring.md) landed as
 [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md). Phase 2
 product landed as
 [wave 24](../waves/24-the-export-already-knew-who-spoke.md) and

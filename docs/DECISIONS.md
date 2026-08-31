@@ -49,7 +49,7 @@ here.
 
 ## Next
 
-[Feature 34](features/34-pdf-comment-anchoring.md) landed as [wave 27](waves/27-a-comment-needs-the-text-it-was-written-about.md). Phase 3 of the 22 August audit is instruments. [Feature 35](features/35-remote-models-on-explicit-request.md) is the owner's call. [Feature 29](features/29-naming-what-this-became.md)'s CLI and artifact rename waits on 14b. The package-layout pass is [wave 22](waves/22-packages-at-the-top.md); Phase 1 seams are [wave 23](waves/23-the-suite-could-not-see-a-seam.md); Phase 2 product is [waves 24](waves/24-the-export-already-knew-who-spoke.md) and [26](waves/26-a-task-is-not-an-obligation.md).
+Phase 3 of the 22 August audit started as [wave 28](waves/28-the-budget-did-not-count-the-background.md) (B1). Next is A5/A6 (the prompt fingerprint — it marks every analysis stale). [Feature 34](features/34-pdf-comment-anchoring.md) landed as [wave 27](waves/27-a-comment-needs-the-text-it-was-written-about.md). [Feature 35](features/35-remote-models-on-explicit-request.md) is the owner's call. [Feature 29](features/29-naming-what-this-became.md)'s CLI and artifact rename waits on 14b. The package-layout pass is [wave 22](waves/22-packages-at-the-top.md); Phase 1 seams are [wave 23](waves/23-the-suite-could-not-see-a-seam.md); Phase 2 product is [waves 24](waves/24-the-export-already-knew-who-spoke.md) and [26](waves/26-a-task-is-not-an-obligation.md).
 
 ## Open
 

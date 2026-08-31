@@ -68,6 +68,13 @@ model call rather than discovered hours in.
 - **Memory.** It cannot say whether the model will fit, which is the constraint that actually
   stopped the first oMLX attempt.
 
+It **does** now count the carried-context block. The 22 August audit found it green on a
+configuration that overflowed as soon as a chat unit attached its earlier-context section
+([B1](../AUDIT-2026-08-22.md)): the body filled the window, the block was attached after the
+split, and Ollama shifted rather than refused. [Wave 28](../waves/28-the-budget-did-not-count-the-background.md)
+subtracts the wrapped block from the chunk budget and adds a check that exercises one — the
+largest in the archive, or a representative chat block when the archive has none.
+
 ## Open questions
 
 - **Should it refuse rather than report?** It returns a non-zero exit code when anything is
