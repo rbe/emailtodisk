@@ -61,6 +61,7 @@ eligible.
 | [28. `control`](28-pausing-a-long-run.md) | `128a3a8` | Pause and resume from another terminal. A file, not the daemon that was asked for — this needs one bit of state, and a daemon carries a lifecycle for the same bit. Says the thing most likely to disappoint: pausing frees the GPU, not its memory. |
 | [31. Linked citations](31-linked-citations-in-the-timeline.md) | this pass | Timeline citations resolve to archive-relative paths at `render` time. No schema change; two units sharing a folder name get no link rather than a guessed one. |
 | [33. Chat reply edges](33-chat-replies-and-repeated-messages.md) | this pass | Telegram `reply_to` enters the same graph as mail `In-Reply-To`. WhatsApp quotes are not reconstructed. `--refresh` rewrites bursts in place; `--backfill-fingerprints` stamps identity on a pre-fingerprint archive. |
+| [36. `diag`](36-a-diagnostic-bundle-instead-of-a-paste.md) | [wave 25](../waves/25-the-owner-was-the-instrument.md) | Seven messages had carried 330,432 characters of pasted server log — 1,016 repetitions of one `srv update_slots` line — because nothing here reported on a run in progress. Reduces that log to distributions, states the five numbers `budget` checks, counts the archive, and redacts. Calls no model, and a test asserts it. Its first draft over-redacted and ate its own subject; only path segments are eligible now. |
 
 Four are **partly delivered**. [Feature 17](17-query-and-navigation-ui.md) has its store, its
 person model, its query surface, and all three relation tiers — and deliberately not its UI.

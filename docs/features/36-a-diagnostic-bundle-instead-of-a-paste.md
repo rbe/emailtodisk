@@ -1,0 +1,61 @@
+# 36. `diag` — a bounded bundle instead of a pasted log
+
+Built without a prior proposal, so this page was written after the fact — like [19](19-absence-queries.md) and [26](26-dedupe-exported-duplicates.md). Part of the set indexed in [`docs/features/README.md`](README.md).
+
+---
+
+## The problem
+
+The pipeline had no way to say how a run was going, so the owner said it instead. Across the
+sessions on this machine, **seven messages carried 330,432 characters** of pasted terminal output;
+the largest was 152,850 characters on its own, and four of them landed on 2026-08-13 while chasing
+a `max_tokens` failure that took eight days to close.
+
+Reduced to line shapes, that paste was mostly one line repeated: `srv update_slots: id 0 | task N
+| n_past = …, tg = … t/s, pp = … t/s`, **1,016 times**. It is the local model server's own log,
+not this pipeline's output — the owner went to the backend because nothing here answered the
+question. And the question was never any single line. It was the *distribution*: how fast tokens
+were coming out, how far the context had grown, and what failed.
+
+Pasting 1,016 samples is what reading a distribution looks like when you have no instrument for it.
+
+## What shipped
+
+`uv run email-pipeline diag` (or `make diag`) writes a redacted Markdown bundle to
+`.bench/diag/diag-<timestamp>.md` and prints where it is. On the archive that produced the pastes,
+a 1,021-line server log becomes twelve lines:
+
+    tg:     n=1016 min=5.7    median=5.7     p90=6.9     max=11.86
+    pp:     n=1016 min=170.09 median=210.35  p90=247.72  max=255
+    n_past: n=1016 min=358    median=16384   p90=16384   max=16384
+
+which states the failure the paste was carrying: throughput halved as `n_past` pinned at the
+context window, and then a decode ran out of memory.
+
+Four sections: **Machine** (platform, memory, power state, provider binary), **Settings that
+govern a run** (the five numbers `budget` checks, plus whether the local-only gate is armed),
+**Archive** (months, units, how many lack `analysis.json`), and **Backend log** (distributions,
+plus a bounded sample of errors and warnings).
+
+**Decided: it never calls the model.** `budget` probes throughput with a real generation, which is
+right for a preflight and wrong for a diagnostic — a bundle that spends inference changes the
+machine it is describing, and `CLAUDE.md` forbids spending it unasked. `diag` reads files,
+settings, and local commands only. A test asserts it, by making `measure_throughput` raise.
+
+**Decided: redaction is a filter, not a promise,** and the bundle says so in its own footer. It
+collapses `$HOME`, and replaces addresses, account numbers, phone numbers and unit names — a unit
+folder is named from the message it came from, so the name is content. The extension survives,
+because *which artifact failed* is the diagnostic.
+
+The first draft over-redacted and ate its own subject: `Analysed 1384 (0 without analysis.json)`
+came out as `<unit>.json)`. Only path *segments* are eligible now, and the artifacts every archive
+has — `analysis.json`, `unit_metadata.json`, `email.eml` — are named exempt. Two tests pin that,
+one from each direction.
+
+## What it deliberately does not do
+
+- **No new telemetry.** It reads a log the backend already writes. If a run's story is not in
+  there, the fix belongs in the stage, not here.
+- **No log location guessing beyond three known paths.** `--log PATH` is the answer; this machine
+  has none of the three, and the bundle says so rather than implying the backend is silent.
+- **It does not upload, and it does not offer to.** It writes a file and tells you to read it.

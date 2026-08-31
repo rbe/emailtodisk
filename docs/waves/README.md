@@ -164,6 +164,15 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     refuses a mismatch. L5 and I4/I5/I6 are next. The 22 August audit snapshot
     is not rewritten.
 
+26. [`25-the-owner-was-the-instrument.md`](25-the-owner-was-the-instrument.md)
+    — Wave 25: `diag`, from an audit of this machine's Claude Code transcripts
+    rather than of the code. Seven messages had carried 330,432 characters of
+    pasted server log because nothing here reported on a run in progress;
+    `diag` reduces that log to distributions and calls no model. Two
+    `PreToolUse` hooks and three agent definitions carry rules that had been
+    advisory. Backend logging, `budget`'s probe, and a skills directory are
+    deliberately left alone.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves

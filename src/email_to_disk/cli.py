@@ -38,6 +38,7 @@ from email_to_disk.analysis.pipeline import (
     reverify_mailbox,
 )
 from email_to_disk.analysis.explain import MAX_EXPLAIN, explain_mailbox
+from email_to_disk.diag import report_diag
 from email_to_disk.llm.budget import report_budget
 from email_to_disk.archive import control
 from email_to_disk.acquire.duplicates import dedupe_mailbox
@@ -333,6 +334,13 @@ def run_budget(settings: PipelineSettings, args: argparse.Namespace | None = Non
     report_budget(settings, measure=measure)
 
 
+def run_diag(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """Write a bounded, redacted bundle describing this machine and archive."""
+    log_path = getattr(args, "log", None) if args is not None else None
+    echo = bool(getattr(args, "echo", False)) if args is not None else False
+    report_diag(settings, log_path=log_path, echo=echo)
+
+
 def run_dedupe(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
     """Report message folders exported more than once; --apply moves the extras aside."""
     apply = bool(getattr(args, "apply", False)) if args is not None else False
@@ -604,6 +612,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("threads", "Reconstruct conversations from threading headers (no LLM calls, writes nothing)", run_threads),
     Command("control", "Pause, resume or stop a running summarize from another terminal", run_control),
     Command("budget", "Check that the schema, context window, token cap, timeout and machine agree (one short model call)", run_budget),
+    Command("diag", "Write a redacted bundle of machine, settings, archive and backend-log state (no LLM calls, reads only)", run_diag),
     Command("dedupe", "Find messages exported more than once under different UIDs (dry run; --apply moves the extras aside)", run_dedupe),
     Command("translate", "Translate Markdown exports to another language (not part of 'all')", run_translate),
     Command("config", "Write a config.json with every setting at its default value", run_config),
@@ -989,6 +998,22 @@ def build_parser() -> argparse.ArgumentParser:
             "Skip the throughput probe. Without a measured tokens/second the "
             "timeout check and the wall-clock estimate cannot be made"
         ),
+    )
+
+    sub["diag"].add_argument(
+        "--log",
+        metavar="PATH",
+        default=None,
+        help=(
+            "Digest this model-server log instead of searching the usual "
+            "locations. The log is summarised as distributions, never copied"
+        ),
+    )
+    sub["diag"].add_argument(
+        "--echo",
+        action="store_true",
+        default=False,
+        help="Print the whole bundle as well as writing it",
     )
 
     sub["dedupe"].add_argument(

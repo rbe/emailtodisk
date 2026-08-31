@@ -91,6 +91,7 @@ query       ask that index about people, facts, dates and text
 relate      ask the model whether a record answers an obligation   [expensive]
 stats       attachment extraction statistics
 budget      do the schema, context, token cap, timeout and machine agree?
+diag        write a redacted bundle describing this machine, run and archive
 control     pause, resume or stop a long run from another terminal
 dedupe      report messages exported twice under different UIDs
 config      write a config.json with every setting at its default
@@ -107,6 +108,24 @@ The five marked `[expensive]` hit IMAP, the filesystem or a local model, and
 `report`, `reverify`, `threads`, `index` and `query` make **no LLM calls**, and
 of those only `render` and `index` write anything — `index` into a database of
 its own, never into the mailbox.
+
+### When a run misbehaves
+
+```bash
+make diag                        # or: uv run email-pipeline diag
+make diag ARGS="--log path/to/server.log"
+```
+
+`diag` writes `.bench/diag/diag-<timestamp>.md`: the machine and its power state,
+the five numbers `budget` checks, how much of the archive is analysed, and — the
+part worth having — the local model server's log reduced to distributions rather
+than reproduced. A slow run usually shows up as `tg` falling while `n_past`
+climbs toward the context window, which is one line here and a thousand lines in
+the log itself.
+
+It calls no model and runs no stage, so it is safe mid-run. It collapses `$HOME`
+and replaces addresses, account numbers and unit names — but redaction is a
+filter, not a promise: **read the file before you send it.**
 
 Adding a command means one entry in `cli.COMMANDS` — the argparse subparsers are generated from
 that single registry.

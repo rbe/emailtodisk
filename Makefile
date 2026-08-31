@@ -1,4 +1,4 @@
-.PHONY: help setup config run clean check-deps testdata test test-ocr test-model test-relations
+.PHONY: help setup config run clean check-deps testdata test test-ocr test-model test-relations diag
 
 # Default target when running `make`
 help:
@@ -76,3 +76,6 @@ test-model:
 
 test-relations:
 	uv run pytest -q -m relation_facts --run-model
+
+diag:
+	@uv run email-pipeline diag $(ARGS)

@@ -53,6 +53,7 @@ It is proposed for retirement rather than repair.
 | `people.json` | index | hand-written identity merges. **The one file a rebuild reads back rather than regenerating** | no — user-authored |
 | `relations.json` | relate | tier-3 verdicts: whether one record answers another, keyed on `<unit path>#<ordinal>` so a rebuild cannot invalidate them, plus each record's kind and quote so a re-summarise cannot silently re-attach a `yes` to a different obligation ([wave 24](waves/24-the-export-already-knew-who-spoke.md)). Read back by `index`, never regenerated | no — costs local inference |
 | `.run-control.json` | control | pause/resume/stop, written by `control` and read between messages by a running `summarize` | transient |
+| `.bench/diag/diag-<timestamp>.md` | diag | a redacted snapshot of machine, settings, archive counts and backend-log distributions ([feature 36](features/36-a-diagnostic-bundle-instead-of-a-paste.md)). Written outside the archive, under the gitignored `.bench/` root, because it is a thing to send rather than a thing the pipeline reads | yes — regenerate with `make diag`; each run is a new file, none are read back |
 
 ## What "derived" costs
 

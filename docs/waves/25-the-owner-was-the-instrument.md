@@ -1,0 +1,62 @@
+# The owner was the instrument
+
+Wave 25: a diagnostic command, and two harness rules that stopped being advisory.
+The pipeline gains `diag`; the repository gains hooks and agent definitions that
+carry rules the owner had been re-typing. Part of the development log split
+described in [`docs/waves/README.md`](README.md).
+
+---
+
+This wave came out of an audit of the Claude Code transcripts on this machine
+rather than of the code: 83 transcripts, 9,785 assistant turns, 223 messages
+from the owner, deduplicated by message UUID because resuming a session forks
+its history and the raw counts run about 3× high.
+
+The largest finding was not a defect. It was that **the owner was the
+observability layer.** Seven messages carried 330,432 characters of pasted
+terminal output, and the shape of that output says why: 1,016 repetitions of one
+`srv update_slots` line from the local model server. The pipeline could not
+report on a run in progress, so the owner pasted the backend's log, and the
+answer being sought — a distribution — was spread one sample at a time across
+all of it. [Feature 36](../features/36-a-diagnostic-bundle-instead-of-a-paste.md)
+is the instrument that was missing.
+
+## What changed
+
+**`diag`.** A new package, `email_to_disk/diag/`, and a registry entry beside
+`budget`. Four small modules: `redact` (the part that matters), `machine`,
+`backend_log`, `bundle`. It reduces a server log to distributions, states the
+five numbers that govern a run, counts the archive, and writes the result to
+`.bench/diag/`. It calls no model — asserted by a test, not by intent.
+
+**Two `PreToolUse` hooks, in a committed `.claude/settings.json`.** A bare
+`git add -A` ran 78 times before 2026-08-18, when one swept a real exported
+message into a commit. The rule written that afternoon held, but it lived in
+machine-local memory that worktree sessions never load — all three EmailToDisk
+worktrees had none. It now lives in `.claude/memory/`, and a hook refuses the
+bare forms. The second hook redirects Python heredocs that rewrite `src/` or
+`docs/` to `Edit`; that pattern reimplements `Edit`'s unique-match-or-fail
+contract without its atomicity, and twice wrote successfully and then crashed on
+the verification import, leaving a module unimportable.
+
+**Three agent definitions** in `.claude/agents/`. Of 118 agent dispatches in this
+repository, none used a purpose-built definition; the sibling project used one
+for 32 of its 35. That is why the local-only rule had to be re-typed into task
+prompts — with nothing to carry it, the briefing is rebuilt every time.
+
+## What it deliberately left alone
+
+- **The backend's logging.** `diag` reads what the server already writes. Adding
+  telemetry to the stages to feed a diagnostic would be the wrong direction.
+- **`budget`'s probe.** The two commands answer different questions: `budget`
+  asks whether a run *can* complete and pays a generation to find out; `diag`
+  asks what the machine and archive *are* and pays nothing.
+- **The four remaining friction clusters.** Turn death and manual resume
+  (`Erneut versuchen`, 13 times) is a platform matter, not a repository one.
+  The docs-in-the-same-change nag, the measure-don't-claim demands, and the
+  commit-per-unit cadence are now carried by the agent definitions and the
+  global working agreements rather than by new code.
+- **A skills directory.** The sibling project's 25 skills are loaded by its
+  agents as files. This repository's equivalent is `.claude/memory/` plus the
+  docs map, and the agent definitions point at those. A second mechanism for
+  the same prose would be the duplication `update-docs-after-work` forbids.
