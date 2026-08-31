@@ -228,3 +228,30 @@ def test_a_missing_log_points_at_where_a_failed_start_would_have_logged(tmp_path
     text = bundle.build_bundle(settings_for(tmp_path / "archive"))
     assert "no log found" in text
     assert "failed to start logs here instead: /opt/homebrew/var/log/omlx.log" in text
+
+
+def test_the_configured_provider_is_asked_for_its_version(monkeypatch):
+    """A run is only reproducible against the engine that produced it, and the
+    archive does not record which one that was."""
+    from email_to_disk.diag import machine
+
+    monkeypatch.setattr(machine, "_run", lambda *argv: "0.5.7" if argv[0] == "omlx" else "")
+    facts = machine.provider_facts("omlx")
+    assert [f.value for f in facts] == ["0.5.7"]
+    assert facts[0].label == "omlx binary"
+
+
+def test_a_provider_with_no_known_binary_says_nothing(monkeypatch):
+    from email_to_disk.diag import machine
+
+    assert machine.provider_facts("some-future-backend") == []
+
+
+def test_a_non_version_answer_is_not_reported_as_a_version(monkeypatch):
+    """`ollama --version` answers "could not connect to a running Ollama
+    instance" when the server is merely idle, which read as a missing binary."""
+    from email_to_disk.diag import machine
+
+    monkeypatch.setattr(machine, "_run", lambda *argv: "Warning: could not connect")
+    facts = machine.provider_facts("ollama")
+    assert facts and "not answering a version query" in facts[0].value
