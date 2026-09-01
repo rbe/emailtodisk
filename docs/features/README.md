@@ -30,7 +30,9 @@ landed as [wave 24](../waves/24-the-export-already-knew-who-spoke.md) and
 ([feature 34](34-pdf-comment-anchoring.md)) landed as
 [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md).
 Phase 3 started as [wave 28](../waves/28-the-budget-did-not-count-the-background.md)
-(B1); next is A5/A6 (pickup on that page).
+(B1); A5/A6 landed as
+[wave 29](../waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md);
+next is A1/A2/A8.
 
 | idea | shipped in | in one line |
 |---|---|---|
@@ -55,7 +57,7 @@ Phase 3 started as [wave 28](../waves/28-the-budget-did-not-count-the-background
 | [18. A conversation graph from threading headers](18-conversation-graph-from-threading-headers.md) | `422ad17` | A `threads` command: grouping that survives subject drift, reply latency, and who went quiet — all deterministic. Backfills from the stored `.eml`, so no re-export. |
 | [19. Absence queries](19-absence-queries.md) | `b197c17` | `threads --absence`: the graph joined to `analysis.json`, so an obligation with no reply is a row. Two refusals carry it — a finding may not rest on an unverified quote, and a gap in the archive is not silence. |
 | [20. Reading the model's reasoning](20-reading-the-models-reasoning.md) | `052b376`, `48976d8` | `summarize --explain N`: stop inferring why a prompt rule misfires and read the model's own deliberation. Explains the *prompt*, not a run — under the schema grammar there is no deliberation to read. Found two prompt gaps in its first message that no statistic could show. |
-| [21. Prompts as files](21-prompts-as-files.md) | `b978040`, `bf9609f` | All seven prompts leave Python for `prompts/*.md`, with `string.Template` so their JSON bodies need no brace-doubling. `analysis.prompt_dir` tries a variant without touching the repo; `prompt_hash` in schema 5 plus `--redo-changed-prompt` turn a prompt edit from re-running 434 messages into re-running the stale ones. The hash covers the extraction JSON schema as well as the prose, after [bug 46](../bugs/analysis.md). |
+| [21. Prompts as files](21-prompts-as-files.md) | `b978040`, `bf9609f`, [wave 29](../waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md) | All seven prompts leave Python for `prompts/*.md`, with `string.Template` so their JSON bodies need no brace-doubling. `analysis.prompt_dir` tries a variant without touching the repo; `prompt_hash` in schema 5 plus `--redo-changed-prompt` turn a prompt edit from re-running 434 messages into re-running the stale ones. The hash covers the schema, the extraction template, the context instruction, the chunking and decoding settings, and the rendered prompt. |
 | [23. Fixtures covering every fact](23-fixtures-covering-every-fact.md) | `70ad2c7` | Seven groups closing measured gaps — `request` and `other` were produced by no fixture, nor were partial dates, nor forwarded messages. Expectations assert facts rather than golden files, so a prompt change does not rewrite them. Found [bug 42](../bugs/analysis.md) on their first run. |
 | [26. `dedupe`](26-dedupe-exported-duplicates.md) | `c1d6674` | Export never compared `message_id` to anything, so 13 of 434 messages were exported, analysed and timelined twice. Two refusals carry it — a Message-ID alone is not enough to act on, and nothing is deleted. Does not stop new duplicates; [feature 5](05-content-addressed-message-identity.md) is the root fix. |
 | [27. `budget`](27-budget-do-the-numbers-agree.md) | `c84ebfc`, `228182f`, [wave 28](../waves/28-the-budget-did-not-count-the-background.md) | Five numbers govern whether a run completes and all five were chosen in isolation: the schema permitted ~4330-token responses against a 4096 cap, so truncation was a *design outcome*. Measures rather than assumes, and flags a reading taken while another run held the server. The chunk budget now subtracts the carried-context block a chat unit attaches after the split; the check that stayed green on that overflow is the one that was only sizing the bare wrapper. |
@@ -371,8 +373,12 @@ page because it made decisions of its own.
 A recommendation, with the reasoning, not a decided plan.
 
 **Current queue:** Phase 3 of the 22 August audit, started as
-[wave 28](../waves/28-the-budget-did-not-count-the-background.md) (B1). Next is
-A5/A6 (the prompt fingerprint). [Feature 34](34-pdf-comment-anchoring.md) landed as
+[wave 28](../waves/28-the-budget-did-not-count-the-background.md) (B1). A5/A6
+landed as
+[wave 29](../waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md).
+Next is A1/A2/A8 (near-miss on the render path; a verbatim low-confidence quote
+must not be labelled "paraphrased").
+[Feature 34](34-pdf-comment-anchoring.md) landed as
 [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md). Phase 2
 product landed as
 [wave 24](../waves/24-the-export-already-knew-who-spoke.md) and

@@ -46,12 +46,11 @@ here.
 | Should `ActionItem` be a relation endpoint? | **No.** It is the per-unit summary list. Dual-write would double obligations if both were endpoints. See [feature 17](features/17-query-and-navigation-ui.md) / [wave 26](waves/26-a-task-is-not-an-obligation.md) |
 | `people.json` vs a demotion | **Override wins.** Domain demotion counts addresses. `index` reports unique names the edit cost, without printing them. [wave 26](waves/26-a-task-is-not-an-obligation.md) |
 | PDF comment anchoring | **Done.** Markup annotations quote the marked text. A sticky note and a scan do not guess a span. [wave 27](waves/27-a-comment-needs-the-text-it-was-written-about.md) |
+| A5/A6 — context instruction and chunking settings in `prompt_id` | **Done.** Five ingredients: schema, extraction template, context instruction, chunking inputs and decoding switches, rendered prompt. [wave 29](waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md) |
 
 ## Next
 
-Phase 3 of the 22 August audit started as [wave 28](waves/28-the-budget-did-not-count-the-background.md) (B1). **Next is A5/A6** — fold the substituted context section, the four chunking inputs and the decoding switches into `prompt_id` (audit §6.3). The pickup — code pointers, fix shape, and the stale-mark — is on that wave page's "left alone". It starts the new prompt batch below, not an item on the spent one.
-
-Then A1/A2/A8 (near-miss on the render path; a verbatim low-confidence quote must not be labelled "paraphrased"). Then the unaudited areas in the audit's §7.4 (local-only gate re-attack first). [Feature 34](features/34-pdf-comment-anchoring.md) landed as [wave 27](waves/27-a-comment-needs-the-text-it-was-written-about.md). [Feature 35](features/35-remote-models-on-explicit-request.md) is the owner's call. [Feature 29](features/29-naming-what-this-became.md)'s CLI and artifact rename waits on 14b. The package-layout pass is [wave 22](waves/22-packages-at-the-top.md); Phase 1 seams are [wave 23](waves/23-the-suite-could-not-see-a-seam.md); Phase 2 product is [waves 24](waves/24-the-export-already-knew-who-spoke.md) and [26](waves/26-a-task-is-not-an-obligation.md).
+Phase 3 of the 22 August audit started as [wave 28](waves/28-the-budget-did-not-count-the-background.md) (B1). A5/A6 landed as [wave 29](waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md). **Next is A1/A2/A8** — wire `near_miss_threshold` through the render path and `format_event`; the caveat must read `verification_reason` so a verbatim low-confidence quote is not labelled "paraphrased". Then the unaudited areas in the audit's §7.4 (local-only gate re-attack first). [Feature 34](features/34-pdf-comment-anchoring.md) landed as [wave 27](waves/27-a-comment-needs-the-text-it-was-written-about.md). [Feature 35](features/35-remote-models-on-explicit-request.md) is the owner's call. [Feature 29](features/29-naming-what-this-became.md)'s CLI and artifact rename waits on 14b. The package-layout pass is [wave 22](waves/22-packages-at-the-top.md); Phase 1 seams are [wave 23](waves/23-the-suite-could-not-see-a-seam.md); Phase 2 product is [waves 24](waves/24-the-export-already-knew-who-spoke.md) and [26](waves/26-a-task-is-not-an-obligation.md).
 
 ## Open
 
@@ -67,14 +66,8 @@ Then A1/A2/A8 (near-miss on the render path; a verbatim low-confidence quote mus
 
 ## Batched: a prompt change (next)
 
-A5/A6. Every row here changes `prompt_id` and therefore marks every stored analysis stale — one
-archive re-run, not several. Pickup is on
-[wave 28](waves/28-the-budget-did-not-count-the-background.md). Join any other ready prompt or
-schema edit to *this* table; do not start a third batch beside it.
-
-| item | what it changes |
-|---|---|
-| [A5](AUDIT-2026-08-22.md#a5)/[A6](AUDIT-2026-08-22.md#a6) | The substituted earlier-context instruction (`_context_section`); the four chunking inputs (`num_ctx`, overhead, reserve, overlap); the decoding switches (`enable_thinking`, temperature, `num_predict`, provider). Folded into `prompt_id` centrally. Does not change prompt wording unless something else on this table does |
+The next prompt batch has not started. Join any prompt or schema edit that changes `prompt_id`
+to a single table here — one archive re-run, not several.
 
 ## Batched: a prompt change (complete)
 
@@ -90,6 +83,7 @@ batch above, not this spent one.
 | ~~The `statement` subtype question~~ | **Dropped by the owner.** It regressed `other` on the fixture corpus when tried, and feature 30's prompt work then took `other` from 6.2% to 4.8% with every fixture passing — so the mechanism [bug 39](bugs/analysis.md) was about is no longer visibly misfiring. Revisit only if a measurement says otherwise |
 | ~~Relations tier 3~~ | **Built** as `relate`, and it needed no prompt change to the extraction path — it has a prompt of its own, so it never belonged in this batch |
 | ~~[Bug 54](bugs/analysis.md) — `maxLength`~~ | **Done**, and measured as no behaviour change |
+| ~~[A5](AUDIT-2026-08-22.md#a5)/[A6](AUDIT-2026-08-22.md#a6)~~ | **Done** ([wave 29](waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md)). Context instruction and chunking inputs/decoding switches folded into `prompt_id`. Fingerprint-only; no wording change. Every stored analysis stale |
 
 **`--only-kind` is built.** A `summarize` restriction flag - re-analyse only units whose stored
 analysis already holds a given kind, reuse the rest - is what makes the archive half of the

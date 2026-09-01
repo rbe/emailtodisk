@@ -151,7 +151,9 @@ def _prompt_changed_since_analysis(settings: PipelineSettings, analysis: EmailAn
     if settings.analysis.strategy != "structured":
         return False
     return analysis.prompt_hash != prompt_id(
-        system_prompt_for(settings), settings.analysis.prompt_dir or None
+        system_prompt_for(settings),
+        settings.analysis.prompt_dir or None,
+        settings=settings,
     )
 
 

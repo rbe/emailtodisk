@@ -39,7 +39,12 @@ import json
 from typing import TYPE_CHECKING
 
 from email_to_disk.archive import timestamps
-from email_to_disk.analysis.prompts import load_prompt, prompt_id, render_prompt
+from email_to_disk.analysis.prompts import (
+    load_prompt,
+    prompt_id,
+    render_prompt,
+    wrap_earlier_context,
+)
 from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
 from email_to_disk.analysis.schema import (
     MAX_ACTION_ITEMS,
@@ -136,21 +141,7 @@ def build_extraction_prompt(
         filename=filename,
         part=part,
         chunk=body,
-        context=_context_section(context),
-    )
-
-
-def _context_section(context: str) -> str:
-    """Background, stated as background. Empty when the document carries none."""
-    if not context.strip():
-        return ""
-    return (
-        "\n--- EARLIER CONTEXT (background only) ---\n"
-        f"{context}\n"
-        "--- END EARLIER CONTEXT ---\n"
-        "The block above is for resolving references such as 'wie besprochen'. "
-        "Extract NOTHING from it: no events, no action items, no participants, "
-        "no quotes. It has already been recorded elsewhere.\n"
+        context=wrap_earlier_context(context),
     )
 
 
@@ -162,7 +153,7 @@ def context_overhead_tokens(context: str) -> int:
     first kilobyte of context was free and everything beyond it overflowed
     the window — silently, because the runtime shifts rather than refuses.
     """
-    return estimate_tokens(_context_section(context))
+    return estimate_tokens(wrap_earlier_context(context))
 
 
 def chunk_prompts(
@@ -547,7 +538,9 @@ class StructuredAnalyzer:
             # Which prompt produced this. Lets a later run tell the messages
             # analysed under the current prompt from the ones that are stale,
             # instead of re-running all 434 because one rule changed.
-            prompt_hash=prompt_id(system_prompt, settings.analysis.prompt_dir or None),
+            prompt_hash=prompt_id(
+                system_prompt, settings.analysis.prompt_dir or None, settings=settings
+            ),
             # Where this ran, as the gate judged it when the provider was
             # built. Read off the provider rather than off settings, so a
             # config edited between the run and the question cannot change the

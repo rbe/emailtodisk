@@ -76,13 +76,15 @@ schema edit that left the vocabulary alone changed what the model was asked whil
 stored hash identical. The schema is digested in declaration order rather than sorted, because
 under constrained decoding the order of properties is the order of emission.
 
-It still does not cover the whole question. The extraction template is hashed
-*before* substitution ([bug 55](../bugs/analysis.md)), so the instruction that
-fills `${context}` — a Python string in `_context_section` — is invisible to
-`--redo-changed-prompt`. The four chunking inputs and the decoding switches
-are on no staleness axis at all. That is [A5](../AUDIT-2026-08-22.md#a5)/[A6](../AUDIT-2026-08-22.md#a6),
-left alone by [wave 28](../waves/28-the-budget-did-not-count-the-background.md)
-and next; folding them in marks every stored analysis stale.
+The remaining ingredients are now in the hash. The extraction template is hashed before substitution
+([bug 55](../bugs/analysis.md)), so the instruction that filled `${context}` —
+previously `_context_section` in `structured.py` — was invisible to
+`--redo-changed-prompt`. The four chunking inputs and the decoding switches sat
+on no staleness axis at all. [A5](../AUDIT-2026-08-22.md#a5)/[A6](../AUDIT-2026-08-22.md#a6),
+left alone by [wave 28](../waves/28-the-budget-did-not-count-the-background.md),
+landed as [wave 29](../waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md):
+`prompt_id` now digests five ingredients, and folding them in marked every
+stored analysis stale.
 
 The 4→5 migration leaves `prompt_hash` **empty rather than stamping the current hash**. Empty reads
 as unknown and counts as stale. Guessing "current" would be the one wrong answer available: it

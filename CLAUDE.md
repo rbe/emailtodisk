@@ -28,10 +28,11 @@ Working agreements (not derivable from code):
 
 ## Orientation
 
-Start at [docs/README.md](docs/README.md). Next is A5/A6 of the 22 August audit
-(prompt fingerprint, [docs/DECISIONS.md](docs/DECISIONS.md)). Phase 3 started as
-[wave 28](docs/waves/28-the-budget-did-not-count-the-background.md) (B1); the
-pickup for A5/A6 is that page's "left alone".
+Start at [docs/README.md](docs/README.md). Next is A1/A2/A8 of the 22 August
+audit ([docs/DECISIONS.md](docs/DECISIONS.md)). Phase 3 started as
+[wave 28](docs/waves/28-the-budget-did-not-count-the-background.md) (B1); A5/A6
+landed as
+[wave 29](docs/waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md).
 [Feature 34](docs/features/34-pdf-comment-anchoring.md)
 landed as [wave 27](docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
 Phase 2 product (L1/I7, I1, L5, I4/I5/I6)
@@ -59,7 +60,7 @@ rather than a pasted log ([feature 36](docs/features/36-a-diagnostic-bundle-inst
 current directory is, which is the only reason a scratch probe fails to import
 `email_to_disk` or `tests`.
 
-Prompts are files under `src/email_to_disk/prompts/` (`--prompt-dir` overrides). An edit changes `prompt_id` and stale-marks every analysis — bench first, with [`bench-a-change`](.claude/skills/bench-a-change/SKILL.md).
+Prompts are files under `src/email_to_disk/prompts/` (`--prompt-dir` overrides). An edit changes `prompt_id` and stale-marks every analysis — bench first, with [`bench-a-change`](.claude/skills/bench-a-change/SKILL.md). `prompt_id` covers five ingredients: the extraction JSON schema, the extraction template before substitution, the context instruction (A5), the four chunking inputs and decoding switches (A6), and the rendered system prompt.
 
 Skills in `.claude/skills/` carry *procedures*; rules stay in `.claude/memory/`.
 

@@ -8,9 +8,9 @@ Pipeline: `acquire → convert → summarize → render` (translate is opt-in).
 Stages take one frozen `PipelineSettings`. Commands come from one
 `cli.COMMANDS` registry.
 
-Docs map: [docs/README.md](../../docs/README.md). Next is A5/A6 of the
-22 August audit (prompt fingerprint,
-[docs/DECISIONS.md](../../docs/DECISIONS.md)).
+Docs map: [docs/README.md](../../docs/README.md). Next is A1/A2/A8 of the
+22 August audit ([docs/DECISIONS.md](../../docs/DECISIONS.md)). A5/A6 landed as
+[wave 29](../../docs/waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md).
 Phase 3 started as
 [wave 28](../../docs/waves/28-the-budget-did-not-count-the-background.md) (B1).
 [Feature 34](../../docs/features/34-pdf-comment-anchoring.md) landed as
@@ -112,13 +112,16 @@ A prompt or schema edit changes `prompt_id` and marks **every** stored analysis
 stale. Batch those edits; measure, don't eyeball
 ([docs/DECISIONS.md](../../docs/DECISIONS.md), "Batched: a prompt change").
 
-`prompt_id` currently covers the rendered system prompt, the extraction template
-*before* substitution, and the JSON schema. It does not cover the substituted
-context instruction, the four chunking inputs, or the decoding switches
-([A5](../../docs/AUDIT-2026-08-22.md#a5)/[A6](../../docs/AUDIT-2026-08-22.md#a6)).
-Folding those in is next — pickup on
-[wave 28](../../docs/waves/28-the-budget-did-not-count-the-background.md) — and
-it is a new prompt batch, not four separate re-runs.
+`prompt_id` covers five ingredients: the extraction JSON schema, the extraction
+template before substitution, the context instruction over a sentinel body
+([A5](../../docs/AUDIT-2026-08-22.md#a5) — landed as
+[wave 29](../../docs/waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md)),
+the four chunking inputs and decoding switches
+([A6](../../docs/AUDIT-2026-08-22.md#a6) — same wave), and the rendered system
+prompt. Inverting the context rule, changing `num_ctx`, or flipping
+`enable_thinking` now moves the hash. `--redo-changed-prompt` with `settings=`
+surfaces the staleness; `--redo-changed-model` still compares only the model
+name.
 
 ```bash
 uv run python scripts/bench_prompt.py --label before-my-change   # local model, ~4 min

@@ -104,7 +104,7 @@ def stamp(settings: PipelineSettings) -> dict:
     """What produced a measurement, in enough detail to compare two of them."""
     prompt = system_prompt_for(settings)
     return {
-        "prompt_id": prompt_id(prompt, settings.analysis.prompt_dir or None),
+        "prompt_id": prompt_id(prompt, settings.analysis.prompt_dir or None, settings=settings),
         "extraction_schema_id": extraction_schema_id(),
         "strategy": settings.analysis.strategy,
         "llm": {name: getattr(settings.llm, name, None) for name in STAMPED_SETTINGS},

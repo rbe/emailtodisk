@@ -218,8 +218,12 @@ def _render_report(
 
     header = [
         "# Prompt reasoning traces\n",
-        f"\nPrompt `{source}` · id `{prompt_id(prompt)}` "
-        f"(prompt text + schema `{extraction_schema_id()}`)\n",
+        # The same arguments the analyzer stamps with, or the id printed here
+        # names a question no stored analysis was ever asked.
+        f"\nPrompt `{source}` · id "
+        f"`{prompt_id(prompt, settings.analysis.prompt_dir or None, settings=settings)}` "
+        f"(prompt text, template, context rule, chunking and decoding settings, "
+        f"and schema `{extraction_schema_id()}`)\n",
         f"Generated {datetime.now():%Y-%m-%d %H:%M} · model `{settings.llm.model}` · ",
         f"{traced} message(s) traced, {failed} failed · ",
         f"chunk budget {chunk_budget_for(settings)} tokens, "

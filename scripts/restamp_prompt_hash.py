@@ -90,7 +90,7 @@ def restamp(settings: PipelineSettings, apply: bool = False) -> Report:
     """Walk the mailbox and translate every prose-only hash of the live prompt."""
     prompt = system_prompt_for(settings)
     old = legacy_prompt_id(prompt)
-    new = prompt_id(prompt)
+    new = prompt_id(prompt, settings=settings)
 
     report = Report(restamped=[], already_current=0, other_prompt=[], no_hash=0, unreadable=[])
     storage = ArchiveStorage(settings.output_dir)
@@ -129,7 +129,10 @@ def _print_report(
 ) -> None:
     verb = "Restamped" if apply else "Would restamp"
     print(f"\nMailbox     {settings.output_dir}")
-    print(f"Prompt      {old} (prose only)  ->  {new} (prose + schema {extraction_schema_id()})")
+    print(
+        f"Prompt      {old} (prose only)  ->  {new} "
+        f"(the whole question, incl. schema {extraction_schema_id()})"
+    )
     print(f"Analyses    {report.total} found\n")
 
     print(f"  {verb:<15} {len(report.restamped):>4}  written under the prompt now in force")
@@ -158,8 +161,10 @@ def _print_report(
     elif report.restamped:
         print(
             "\nDRY RUN - nothing was written. Re-run with --apply if, and only if, "
-            "EXTRACTION_JSON_SCHEMA has not changed since these analyses were made. "
-            "This script cannot check that; a wrong yes silently keeps stale analyses."
+            "nothing the fingerprint now covers has changed since these analyses were "
+            "made: EXTRACTION_JSON_SCHEMA, the extraction template, the earlier-context "
+            "rule, and the chunking and decoding settings in force. This script cannot "
+            "check any of that; a wrong yes silently keeps stale analyses."
         )
 
 

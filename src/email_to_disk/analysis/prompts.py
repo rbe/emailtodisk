@@ -28,6 +28,7 @@ import json
 from functools import lru_cache
 from pathlib import Path
 from string import Template
+from typing import TYPE_CHECKING
 
 from email_to_disk.analysis import extraction_schema as _extraction_schema
 from email_to_disk.analysis.schema import (
@@ -35,6 +36,10 @@ from email_to_disk.analysis.schema import (
     MAX_EVENTS,
     event_kind_vocabulary_lines,
 )
+from email_to_disk.settings import AnalysisSettings, LLMSettings
+
+if TYPE_CHECKING:
+    from email_to_disk.settings import PipelineSettings
 
 #: Prompts shipped with the package.
 BUILTIN_PROMPT_DIR = Path(__file__).parent.parent / "prompts"
@@ -186,34 +191,144 @@ def template_id(prompt_dir: str | None = None) -> str:
     return hashlib.sha256("\n\x00\n".join(parts).encode("utf-8")).hexdigest()[:12]
 
 
-def prompt_id(text: str, prompt_dir: str | None = None) -> str:
+# ---------------------------------------------------------------------------
+# The earlier-context section
+#
+# ``structured_extraction.md`` names this section as a bare ``${context}``, so
+# ``template_id`` sees a placeholder and nothing of what fills it. The wrapper
+# lives here, next to the digest that covers it, rather than in the analyzer
+# where inverting it moved no hash at all (audit A5).
+# ---------------------------------------------------------------------------
+
+#: The instruction that makes the carried block background rather than source.
+#: A module global, so a test can invert it and watch the fingerprint move.
+CONTEXT_RULE = (
+    "The block above is for resolving references such as 'wie besprochen'. "
+    "Extract NOTHING from it: no events, no action items, no participants, "
+    "no quotes. It has already been recorded elsewhere.\n"
+)
+
+#: Stands in for a unit's carried text when the wrapper is digested. The
+#: instruction is what the fingerprint is about; hashing a real body would give
+#: every chat unit its own hash and answer nothing.
+_CONTEXT_SENTINEL = "<earlier-context>"
+
+
+def wrap_earlier_context(context: str) -> str:
+    """Background, stated as background. Empty when the document carries none."""
+    if not context.strip():
+        return ""
+    return (
+        "\n--- EARLIER CONTEXT (background only) ---\n"
+        f"{context}\n"
+        "--- END EARLIER CONTEXT ---\n"
+        + CONTEXT_RULE
+    )
+
+
+def context_instruction_id() -> str:
+    """A digest of the wrapping instruction, over a sentinel body.
+
+    Not cached: ``CONTEXT_RULE`` is a module global precisely so it can be
+    swapped, and a cache keyed on nothing would hide the swap.
+    """
+    wrapped = wrap_earlier_context(_CONTEXT_SENTINEL)
+    return hashlib.sha256(wrapped.encode("utf-8")).hexdigest()[:12]
+
+
+#: Settings that decide what the model is asked, in the order they are digested.
+#: The first four set the chunk count - one chunk sees the document, four see
+#: four disjoint windows with the schema's caps applying to each - and the rest
+#: decide what the model may emit into it. ``enable_thinking`` earns its place
+#: on its own: on oMLX it silently drops the sampling grammar
+#: ([docs/backends.md](../../../docs/backends.md)).
+_QUESTION_SETTINGS = (
+    ("llm", "num_ctx"),
+    ("analysis", "prompt_overhead_tokens"),
+    ("analysis", "response_reserve_tokens"),
+    ("analysis", "chunk_overlap_tokens"),
+    ("llm", "enable_thinking"),
+    ("llm", "temperature"),
+    ("llm", "num_predict"),
+    ("llm", "provider"),
+)
+
+
+def question_settings_id(settings: "PipelineSettings | None" = None) -> str:
+    """A digest of the run settings that change what comes back.
+
+    ``None`` means the dataclass defaults rather than "omit this ingredient":
+    a caller that cannot reach a settings object must still produce a complete
+    fingerprint, or the hash it writes is not comparable with the one the
+    pipeline stores.
+    """
+    sections = {
+        "llm": settings.llm if settings is not None else LLMSettings(),
+        "analysis": settings.analysis if settings is not None else AnalysisSettings(),
+    }
+    lines = [
+        f"{section}.{name}={getattr(sections[section], name)}"
+        for section, name in _QUESTION_SETTINGS
+    ]
+    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()[:12]
+
+
+def prompt_id(
+    text: str,
+    prompt_dir: str | None = None,
+    *,
+    settings: "PipelineSettings | None" = None,
+) -> str:
     """A short, stable digest of the whole question a message is asked.
 
     Stored in ``analysis.json`` so a run can tell which messages were analysed
     under which question - the thing that turns "the prompt changed, re-run all
     434 messages" into "re-run the ones that are stale".
 
-    The question is the rendered prompt *and* ``EXTRACTION_JSON_SCHEMA``, and
-    both halves are digested here. Hashing only the prose was bug 46: adding a
-    field, changing a ``maxItems`` or loosening a ``required`` asks the model
-    for something different while leaving the hash identical, so
-    ``--redo-changed-prompt`` had nothing to offer. ``SCHEMA_VERSION`` does not
-    cover this - it governs migration of stored files, not re-analysis.
+    Five ingredients, because the question turned out to have five parts:
 
-    Folding the schema in here rather than asking each caller to combine the
-    two is deliberate: the bug was a forgotten ingredient, and an ingredient
-    that must be remembered at three call sites will be forgotten again. It was
-    forgotten again anyway, one file over - see ``template_id`` - so the
-    extraction template is folded in here too rather than at any call site.
+    - ``extraction_schema_id()`` - what the model may emit. Missing it was
+      bug 46: adding a field, changing a ``maxItems`` or loosening a
+      ``required`` asks for something different while leaving the hash
+      identical. ``SCHEMA_VERSION`` does not cover this; it governs migration
+      of stored files, not re-analysis.
+    - ``template_id(prompt_dir)`` - the extraction template before
+      substitution. Missing it was bug 55, the same bug one file over.
+    - ``context_instruction_id()`` - what fills the template's ``${context}``
+      placeholder. The template is hashed *before* substitution, so the
+      instruction attached to a carried block was invisible: inverting "Extract
+      NOTHING from it" to its opposite left the digest byte-identical (audit
+      A5).
+    - ``question_settings_id(settings)`` - the four chunking inputs and the
+      decoding switches. Chunk count is not cosmetic (one chunk sees the
+      document, four see four windows, and the schema's caps apply to each),
+      and ``enable_thinking`` is documented as defeating constrained decoding
+      outright, yet none of them sat on any staleness axis at all, because
+      ``--redo-changed-model`` compares the model *name* (audit A6).
+    - ``text`` - the rendered system prompt the caller passes in.
+
+    All five are combined here rather than at the call sites, and that is the
+    one lesson every fix above shares: each was a forgotten ingredient, and an
+    ingredient that must be remembered at four call sites will be forgotten
+    again. ``settings`` is keyword-only so the older two-argument form keeps
+    working, and defaults to the dataclass defaults rather than to *nothing*,
+    so a caller without a settings object still produces a comparable hash.
 
     Deliberately over-broad: a strategy that does not use the extraction
-    template still has its analyses marked stale when that template changes.
-    Over-broad costs a re-run; under-broad tells the archive a stale analysis is
-    current, and this codebase has already paid for that twice.
+    template still has its analyses marked stale when that template changes,
+    and a ``num_predict`` raised for headroom marks the archive stale though
+    the question is arguably the same. Over-broad costs a re-run; under-broad
+    tells the archive a stale analysis is current, and this codebase has
+    already paid for that three times.
     """
-    return hashlib.sha256(
-        f"{extraction_schema_id()}\n{template_id(prompt_dir)}\n{text}".encode("utf-8")
-    ).hexdigest()[:12]
+    parts = (
+        extraction_schema_id(),
+        template_id(prompt_dir),
+        context_instruction_id(),
+        question_settings_id(settings),
+        text,
+    )
+    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:12]
 
 
 def reload() -> None:

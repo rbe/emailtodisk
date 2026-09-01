@@ -40,53 +40,26 @@ not.
 
 ## What it deliberately left alone
 
-- **[A5](../AUDIT-2026-08-22.md#a5)/[A6](../AUDIT-2026-08-22.md#a6)** — this is
-  next. `prompt_id` (`analysis/prompts.py`) digests the rendered system prompt,
-  `EXTRACTION_JSON_SCHEMA`, and `structured_extraction.md` **before
-  substitution**. Two ingredients are still outside it, which is [§6.3](../AUDIT-2026-08-22.md#a5)
-  of the audit and sequencing item 18.
-
-  **A5.** `${context}` in the template is a placeholder. The instruction that
-  fills it — *"Extract NOTHING from it: no events, no action items, no
-  participants, no quotes"* — is a Python string in `_context_section`
-  (`analysis/analyzers/structured.py`). Inverting that instruction leaves
-  `prompt_hash` identical; `--redo-changed-prompt` reports nothing stale. That
-  is [bug 55](../bugs/analysis.md)'s shape, one file over: the template *file*
-  is hashed, the substituted section is not.
-
-  **A6.** Chunk count is derived from `llm.num_ctx`,
-  `analysis.prompt_overhead_tokens`, `analysis.response_reserve_tokens` and
-  `analysis.chunk_overlap_tokens`. None is in `prompt_id`.
-  `--redo-changed-model` compares only the model *name*, so
-  `enable_thinking`, temperature, `num_predict` and the provider sit on no
-  staleness axis. Raising `num_ctx` re-chunks every document and nothing is
-  marked stale. `enable_thinking` silently defeats constrained decoding on
-  oMLX ([`docs/backends.md`](../backends.md)).
-
-  **Fix shape** (the audit's, not a new one): fold the substituted context
-  *section* — the instruction, not the per-message body — the four chunking
-  inputs and the decoding switches into `prompt_id`, centrally, for the reason
-  `prompts.py` already gives. Hashing per-message context would make every
-  unit's hash unique and answer nothing.
-
-  **Cost:** every stored analysis is stale. That is a *new* prompt batch in
-  [`docs/DECISIONS.md`](../DECISIONS.md), not an item on the spent one. Batch
-  with any other pending prompt or schema change that is ready; do not start
-  four separate archive re-runs. A fingerprint-only change still wants a test
-  that inverting the instruction, changing `num_ctx`, or flipping
-  `enable_thinking` moves `prompt_hash` and that `--redo-changed-prompt` sees
-  it. Wording in the same batch wants
-  [`bench-a-change`](../../.claude/skills/bench-a-change/SKILL.md).
+- **[A5](../AUDIT-2026-08-22.md#a5)/[A6](../AUDIT-2026-08-22.md#a6)** — landed as
+  [wave 29](29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md).
+  `prompt_id` now digests five ingredients: the schema, the extraction template
+  before substitution, the context instruction (over a sentinel body), the four
+  chunking inputs and decoding switches, and the rendered system prompt. Every
+  stored analysis is stale; `--redo-changed-prompt` with `settings=` surfaces
+  it. `--redo-changed-model` still compares only the model name — settings now
+  ride `--redo-changed-prompt` via the hash.
 
 - **[A1](../AUDIT-2026-08-22.md#a1)/[A2](../AUDIT-2026-08-22.md#a2)/[A8](../AUDIT-2026-08-22.md#a8)**
-  — after A5/A6. Wire `near_miss_threshold` through the render path and
-  `format_event`. The caveat must read `verification_reason` so a verbatim
-  low-confidence quote is not labelled "paraphrased".
+  — next (A5/A6 is [wave 29](29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md)).
+  Wire `near_miss_threshold` through the render path and `format_event`. The
+  caveat must read `verification_reason` so a verbatim low-confidence quote is
+  not labelled "paraphrased".
 - The unaudited areas in the audit's
   [§7.4](../AUDIT-2026-08-22.md#74-not-audited--treat-as-unknown-not-clean)
   (local-only gate re-attack first).
 - **[`docs/AUDIT-2026-08-22.md`](../AUDIT-2026-08-22.md)** stays a snapshot.
 - No mailbox is pointed at. No network. No re-summarise.
 
-Next is A5/A6, and it is a prompt-fingerprint change. Not prompt wording, not
-the rename pass, not folding the audit into `docs/bugs/`.
+A5/A6 landed as
+[wave 29](29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md).
+Next is A1/A2/A8. Not the rename pass, not folding the audit into `docs/bugs/`.

@@ -190,8 +190,18 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
 29. [`28-the-budget-did-not-count-the-background.md`](28-the-budget-did-not-count-the-background.md)
     — Wave 28: start of audit Phase 3. The chunk budget subtracts the
     carried-context block a chat unit attaches after the split, and `budget`
-    checks a window that includes one. A5/A6 is next; the pickup is on that
-    page. The 22 August audit snapshot is not rewritten.
+    checks a window that includes one. A5/A6 landed as
+    [wave 29](29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md).
+    The 22 August audit snapshot is not rewritten.
+
+30. [`29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md`](29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md)
+    — Wave 29: audit Phase 3, A5/A6. `prompt_id` now digests five ingredients:
+    the JSON schema, the extraction template before substitution, the context
+    instruction (A5 — inverting "Extract NOTHING" previously left the hash
+    identical), the four chunking inputs and decoding switches (A6 — raising
+    `num_ctx` previously re-chunked every document while nothing was marked
+    stale), and the rendered system prompt. Fingerprint-only; prompt wording
+    unchanged. Marks every stored analysis stale. Next is A1/A2/A8.
 
 ## See also
 
@@ -204,4 +214,6 @@ started as [wave 23](23-the-suite-could-not-see-a-seam.md); Phase 2 landed as
 [wave 24](24-the-export-already-knew-who-spoke.md) and
 [wave 26](26-a-task-is-not-an-obligation.md). Feature 34 landed as
 [wave 27](27-a-comment-needs-the-text-it-was-written-about.md). Phase 3 started
-as [wave 28](28-the-budget-did-not-count-the-background.md); next is A5/A6.
+as [wave 28](28-the-budget-did-not-count-the-background.md); A5/A6 landed as
+[wave 29](29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md);
+next is A1/A2/A8.

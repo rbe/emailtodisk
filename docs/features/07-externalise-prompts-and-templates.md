@@ -130,11 +130,13 @@ pair — the schema, serialised in declaration order because under constrained d
 is the emission order, and the rendered prompt. The two halves are combined *inside* `prompt_id`
 rather than at its three call sites, since a forgotten ingredient is exactly what this was.
 
-**The same class of gap remains, one file over.** [Bug 55](../bugs/analysis.md) folded the
-extraction template in, still before substitution. The instruction that fills `${context}`, the
-four chunking inputs and the decoding switches are still outside `prompt_id`
-([A5](../AUDIT-2026-08-22.md#a5)/[A6](../AUDIT-2026-08-22.md#a6)). That is next, not a reopening
-of 46 — see [wave 28](../waves/28-the-budget-did-not-count-the-background.md).
+**That class of gap is now closed.** [Bug 55](../bugs/analysis.md) folded the
+extraction template in, still before substitution. The instruction that filled
+`${context}`, the four chunking inputs and the decoding switches were still
+outside `prompt_id` ([A5](../AUDIT-2026-08-22.md#a5)/[A6](../AUDIT-2026-08-22.md#a6)).
+Left alone by [wave 28](../waves/28-the-budget-did-not-count-the-background.md),
+they landed as [wave 29](../waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md):
+`prompt_id` now digests all five ingredients in one place.
 
 **Worth keeping for the next reader of this page:** the gap was found by reading this
 specification against the shipped code, not by running anything. No run could have found it — the

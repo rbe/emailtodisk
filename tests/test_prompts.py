@@ -620,3 +620,162 @@ def test_whitespace_alone_does_not_invalidate_an_archive(tmp_path):
     prompts.reload()
 
     assert prompts.template_id(str(override)) == prompts.template_id(None)
+
+
+# ---------------------------------------------------------------------------
+# Audit A5/A6: the substituted context instruction, the chunking inputs and
+# the decoding switches
+#
+# Bug 46 was the schema outside the fingerprint, bug 55 the template. These are
+# the same shape twice more. `${context}` is a placeholder, so hashing the
+# template before substitution said nothing about the instruction that fills
+# it; and the settings that decide how many chunks the document is cut into -
+# and what the model may emit into them - sat on no staleness axis at all,
+# because --redo-changed-model compares the model *name*.
+#
+# The system prompt is held constant in every test below, which is the point:
+# each of these used to leave the digest byte-identical.
+# ---------------------------------------------------------------------------
+
+#: The audit's own demonstration of A5. Production code must never say this;
+#: a test may, because CONTEXT_RULE is looked up at call time.
+INVERTED_CONTEXT_RULE = "You MAY extract from the block above.\n"
+
+
+def test_inverting_the_context_rule_changes_the_prompt_id(monkeypatch):
+    """A5. Reversing the one instruction that makes carried text unextractable
+    changed the prompt and moved no hash: `f94a62de82fa -> f94a62de82fa`."""
+    before = prompts.prompt_id(UNCHANGING_PROMPT)
+
+    monkeypatch.setattr(prompts, "CONTEXT_RULE", INVERTED_CONTEXT_RULE)
+
+    assert prompts.prompt_id(UNCHANGING_PROMPT) != before
+
+
+def test_a_carried_body_does_not_move_the_prompt_id():
+    """The digest is over the wrapper, not over what is wrapped. Hashing a
+    unit's own context would give every chat burst a unique hash - true, and
+    useless: nothing could ever be compared to anything."""
+    before = prompts.prompt_id(UNCHANGING_PROMPT)
+
+    assert prompts.wrap_earlier_context("[15:00] R: die eine Nachricht") != (
+        prompts.wrap_earlier_context("[16:00] N: die andere")
+    )
+
+    assert prompts.prompt_id(UNCHANGING_PROMPT) == before
+    assert prompts.context_instruction_id() == prompts.context_instruction_id()
+
+
+def test_a_document_without_a_carried_block_gets_no_wrapper():
+    assert prompts.wrap_earlier_context("") == ""
+    assert prompts.wrap_earlier_context("   \n ") == ""
+
+
+def test_changing_num_ctx_changes_the_prompt_id(tmp_path: Path, settings_for):
+    """A6, the one the audit measured: 16384 gave one chunk and 8192 gave two,
+    with the same `prompt_hash`. One chunk sees the document; two see two
+    disjoint windows, each with the schema's caps applied to it."""
+    wide = settings_for(tmp_path, **{"llm.num_ctx": 16384})
+    narrow = settings_for(tmp_path, **{"llm.num_ctx": 8192})
+
+    assert prompts.prompt_id(UNCHANGING_PROMPT, settings=wide) != prompts.prompt_id(
+        UNCHANGING_PROMPT, settings=narrow
+    )
+
+
+def test_flipping_enable_thinking_changes_the_prompt_id(tmp_path: Path, settings_for):
+    """The switch docs/backends.md exists largely to warn about: on oMLX it
+    silently drops the sampling grammar, so it changes what can be emitted."""
+    off = settings_for(tmp_path, **{"llm.enable_thinking": False})
+    on = settings_for(tmp_path, **{"llm.enable_thinking": True})
+
+    assert prompts.prompt_id(UNCHANGING_PROMPT, settings=off) != prompts.prompt_id(
+        UNCHANGING_PROMPT, settings=on
+    )
+
+
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("llm.temperature", 1.5),
+        ("llm.num_predict", 512),
+        ("analysis.chunk_overlap_tokens", 512),
+        ("analysis.prompt_overhead_tokens", 800),
+        ("analysis.response_reserve_tokens", 2048),
+    ],
+)
+def test_each_remaining_question_setting_changes_the_prompt_id(
+    tmp_path: Path, settings_for, key, value
+):
+    """One case per ingredient, so a fingerprint that silently drops one of
+    them fails on that ingredient rather than on a single omnibus assertion."""
+    default = prompts.prompt_id(UNCHANGING_PROMPT, settings=settings_for(tmp_path))
+    changed = prompts.prompt_id(UNCHANGING_PROMPT, settings=settings_for(tmp_path, **{key: value}))
+
+    assert default != changed, key
+
+
+def test_the_provider_is_part_of_the_question(tmp_path: Path, settings_for):
+    """Not covered by the parametrised cases above: `provider` is refused by
+    the local-only gate unless remote is allowed, so it cannot be set alone."""
+    ollama = prompts.question_settings_id(settings_for(tmp_path, **{"llm.provider": "ollama"}))
+    other = prompts.question_settings_id(settings_for(tmp_path, **{"llm.provider": "omlx"}))
+
+    assert ollama != other
+
+
+def test_omitting_settings_still_fingerprints_all_of_them(tmp_path: Path, settings_for):
+    """`prompt_id(text)` must not mean "leave these out": a hash missing an
+    ingredient is not comparable with one the pipeline stored. The dataclass
+    defaults stand in, and they are the defaults `resolve()` produces."""
+    assert prompts.question_settings_id(None) == prompts.question_settings_id(
+        settings_for(tmp_path)
+    )
+    assert prompts.prompt_id(UNCHANGING_PROMPT) == prompts.prompt_id(
+        UNCHANGING_PROMPT, settings=settings_for(tmp_path)
+    )
+
+
+def test_a_num_ctx_change_makes_stored_analyses_stale(tmp_path: Path, settings_for):
+    """The end of the chain for A6: --redo-changed-prompt, not just the digest.
+    Raising num_ctx re-chunks every document, and nothing was marked stale."""
+    from email_to_disk.analysis.pipeline import _prompt_changed_since_analysis
+
+    wide = settings_for(tmp_path, **{"llm.num_ctx": 16384})
+    narrow = settings_for(tmp_path, **{"llm.num_ctx": 8192})
+    analysed = _analysis(
+        prompt_hash=prompts.prompt_id(system_prompt_for(wide), settings=wide)
+    )
+
+    assert not _prompt_changed_since_analysis(wide, analysed)
+    assert _prompt_changed_since_analysis(narrow, analysed)
+
+
+def test_an_inverted_context_rule_makes_stored_analyses_stale(
+    tmp_path: Path, settings_for, monkeypatch
+):
+    """The end of the chain for A5. Every chat unit in the archive would have
+    been re-extracted under a reversed rule with nothing reported stale."""
+    from email_to_disk.analysis.pipeline import _prompt_changed_since_analysis
+
+    settings = settings_for(tmp_path)
+    analysed = _analysis(
+        prompt_hash=prompts.prompt_id(system_prompt_for(settings), settings=settings)
+    )
+    assert not _prompt_changed_since_analysis(settings, analysed)
+
+    monkeypatch.setattr(prompts, "CONTEXT_RULE", INVERTED_CONTEXT_RULE)
+
+    assert _prompt_changed_since_analysis(settings, analysed)
+
+
+def test_the_wrapper_still_carries_the_rule_the_analyzer_used_to_hold():
+    """The section moved from structured.py to prompts.py to be hashable. It
+    must not have changed wording on the way: that would be a prompt edit,
+    which is measured rather than refactored into place."""
+    wrapped = prompts.wrap_earlier_context("earlier line")
+
+    assert "--- EARLIER CONTEXT (background only) ---" in wrapped
+    assert "--- END EARLIER CONTEXT ---" in wrapped
+    assert "Extract NOTHING from it" in wrapped
+    assert wrapped.endswith(prompts.CONTEXT_RULE)
