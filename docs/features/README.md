@@ -30,7 +30,7 @@ landed as [wave 24](../waves/24-the-export-already-knew-who-spoke.md) and
 ([feature 34](34-pdf-comment-anchoring.md)) landed as
 [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md).
 Phase 3 started as [wave 28](../waves/28-the-budget-did-not-count-the-background.md)
-(B1); next is A5/A6.
+(B1); next is A5/A6 (pickup on that page).
 
 | idea | shipped in | in one line |
 |---|---|---|

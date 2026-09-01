@@ -30,7 +30,8 @@ Working agreements (not derivable from code):
 
 Start at [docs/README.md](docs/README.md). Next is A5/A6 of the 22 August audit
 (prompt fingerprint, [docs/DECISIONS.md](docs/DECISIONS.md)). Phase 3 started as
-[wave 28](docs/waves/28-the-budget-did-not-count-the-background.md) (B1).
+[wave 28](docs/waves/28-the-budget-did-not-count-the-background.md) (B1); the
+pickup for A5/A6 is that page's "left alone".
 [Feature 34](docs/features/34-pdf-comment-anchoring.md)
 landed as [wave 27](docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
 Phase 2 product (L1/I7, I1, L5, I4/I5/I6)

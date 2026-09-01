@@ -16,7 +16,7 @@ the loss lands on the front — the system prompt carrying the extraction rules.
 
 This wave does not rewrite the audit snapshot.
 
-## B1 — subtract the block that is attached after the split
+## What changed
 
 `chunk_prompts` lifts the marked context, fills the whole remaining window
 with body, and re-attaches the wrapped block to every chunk. The only slack
@@ -40,14 +40,51 @@ not.
 
 ## What it deliberately left alone
 
-- **[A5](../AUDIT-2026-08-22.md)/[A6](../AUDIT-2026-08-22.md)** — folding the
-  substituted context instruction, the four chunking inputs and the decoding
-  switches into `prompt_id`. That marks every stored analysis stale, so it
-  batches with any other pending prompt change.
-- **[A1](../AUDIT-2026-08-22.md)/[A2](../AUDIT-2026-08-22.md)/[A8](../AUDIT-2026-08-22.md)**
-  — the near-miss threshold on the render path, and a verbatim quote labelled
-  "paraphrased".
-- The unaudited areas in the audit's §7.4 (local-only gate re-attack first).
+- **[A5](../AUDIT-2026-08-22.md#a5)/[A6](../AUDIT-2026-08-22.md#a6)** — this is
+  next. `prompt_id` (`analysis/prompts.py`) digests the rendered system prompt,
+  `EXTRACTION_JSON_SCHEMA`, and `structured_extraction.md` **before
+  substitution**. Two ingredients are still outside it, which is [§6.3](../AUDIT-2026-08-22.md#a5)
+  of the audit and sequencing item 18.
+
+  **A5.** `${context}` in the template is a placeholder. The instruction that
+  fills it — *"Extract NOTHING from it: no events, no action items, no
+  participants, no quotes"* — is a Python string in `_context_section`
+  (`analysis/analyzers/structured.py`). Inverting that instruction leaves
+  `prompt_hash` identical; `--redo-changed-prompt` reports nothing stale. That
+  is [bug 55](../bugs/analysis.md)'s shape, one file over: the template *file*
+  is hashed, the substituted section is not.
+
+  **A6.** Chunk count is derived from `llm.num_ctx`,
+  `analysis.prompt_overhead_tokens`, `analysis.response_reserve_tokens` and
+  `analysis.chunk_overlap_tokens`. None is in `prompt_id`.
+  `--redo-changed-model` compares only the model *name*, so
+  `enable_thinking`, temperature, `num_predict` and the provider sit on no
+  staleness axis. Raising `num_ctx` re-chunks every document and nothing is
+  marked stale. `enable_thinking` silently defeats constrained decoding on
+  oMLX ([`docs/backends.md`](../backends.md)).
+
+  **Fix shape** (the audit's, not a new one): fold the substituted context
+  *section* — the instruction, not the per-message body — the four chunking
+  inputs and the decoding switches into `prompt_id`, centrally, for the reason
+  `prompts.py` already gives. Hashing per-message context would make every
+  unit's hash unique and answer nothing.
+
+  **Cost:** every stored analysis is stale. That is a *new* prompt batch in
+  [`docs/DECISIONS.md`](../DECISIONS.md), not an item on the spent one. Batch
+  with any other pending prompt or schema change that is ready; do not start
+  four separate archive re-runs. A fingerprint-only change still wants a test
+  that inverting the instruction, changing `num_ctx`, or flipping
+  `enable_thinking` moves `prompt_hash` and that `--redo-changed-prompt` sees
+  it. Wording in the same batch wants
+  [`bench-a-change`](../../.claude/skills/bench-a-change/SKILL.md).
+
+- **[A1](../AUDIT-2026-08-22.md#a1)/[A2](../AUDIT-2026-08-22.md#a2)/[A8](../AUDIT-2026-08-22.md#a8)**
+  — after A5/A6. Wire `near_miss_threshold` through the render path and
+  `format_event`. The caveat must read `verification_reason` so a verbatim
+  low-confidence quote is not labelled "paraphrased".
+- The unaudited areas in the audit's
+  [§7.4](../AUDIT-2026-08-22.md#74-not-audited--treat-as-unknown-not-clean)
+  (local-only gate re-attack first).
 - **[`docs/AUDIT-2026-08-22.md`](../AUDIT-2026-08-22.md)** stays a snapshot.
 - No mailbox is pointed at. No network. No re-summarise.
 

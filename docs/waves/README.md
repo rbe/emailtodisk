@@ -190,8 +190,8 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
 29. [`28-the-budget-did-not-count-the-background.md`](28-the-budget-did-not-count-the-background.md)
     — Wave 28: start of audit Phase 3. The chunk budget subtracts the
     carried-context block a chat unit attaches after the split, and `budget`
-    checks a window that includes one. A5/A6 is next. The 22 August audit
-    snapshot is not rewritten.
+    checks a window that includes one. A5/A6 is next; the pickup is on that
+    page. The 22 August audit snapshot is not rewritten.
 
 ## See also
 

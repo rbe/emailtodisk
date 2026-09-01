@@ -49,7 +49,9 @@ here.
 
 ## Next
 
-Phase 3 of the 22 August audit started as [wave 28](waves/28-the-budget-did-not-count-the-background.md) (B1). Next is A5/A6 (the prompt fingerprint — it marks every analysis stale). [Feature 34](features/34-pdf-comment-anchoring.md) landed as [wave 27](waves/27-a-comment-needs-the-text-it-was-written-about.md). [Feature 35](features/35-remote-models-on-explicit-request.md) is the owner's call. [Feature 29](features/29-naming-what-this-became.md)'s CLI and artifact rename waits on 14b. The package-layout pass is [wave 22](waves/22-packages-at-the-top.md); Phase 1 seams are [wave 23](waves/23-the-suite-could-not-see-a-seam.md); Phase 2 product is [waves 24](waves/24-the-export-already-knew-who-spoke.md) and [26](waves/26-a-task-is-not-an-obligation.md).
+Phase 3 of the 22 August audit started as [wave 28](waves/28-the-budget-did-not-count-the-background.md) (B1). **Next is A5/A6** — fold the substituted context section, the four chunking inputs and the decoding switches into `prompt_id` (audit §6.3). The pickup — code pointers, fix shape, and the stale-mark — is on that wave page's "left alone". It starts the new prompt batch below, not an item on the spent one.
+
+Then A1/A2/A8 (near-miss on the render path; a verbatim low-confidence quote must not be labelled "paraphrased"). Then the unaudited areas in the audit's §7.4 (local-only gate re-attack first). [Feature 34](features/34-pdf-comment-anchoring.md) landed as [wave 27](waves/27-a-comment-needs-the-text-it-was-written-about.md). [Feature 35](features/35-remote-models-on-explicit-request.md) is the owner's call. [Feature 29](features/29-naming-what-this-became.md)'s CLI and artifact rename waits on 14b. The package-layout pass is [wave 22](waves/22-packages-at-the-top.md); Phase 1 seams are [wave 23](waves/23-the-suite-could-not-see-a-seam.md); Phase 2 product is [waves 24](waves/24-the-export-already-knew-who-spoke.md) and [26](waves/26-a-task-is-not-an-obligation.md).
 
 ## Open
 
@@ -63,12 +65,23 @@ Phase 3 of the 22 August audit started as [wave 28](waves/28-the-budget-did-not-
 | 9 | `people.json` editing | hand-edit · add a `people merge` command | **Hand-edit** until you have merged a real archive and know what is tedious about it | — |
 | 11 | Separate derived artifacts from inputs on disk | split unit folders into inputs/outputs · leave, and rely on `documents.role` | **Leave for now.** The index already records the role of every file, so the split is mechanical whenever it is wanted; doing it means moving a live archive | 14b / `reorganize` |
 
+## Batched: a prompt change (next)
+
+A5/A6. Every row here changes `prompt_id` and therefore marks every stored analysis stale — one
+archive re-run, not several. Pickup is on
+[wave 28](waves/28-the-budget-did-not-count-the-background.md). Join any other ready prompt or
+schema edit to *this* table; do not start a third batch beside it.
+
+| item | what it changes |
+|---|---|
+| [A5](AUDIT-2026-08-22.md#a5)/[A6](AUDIT-2026-08-22.md#a6) | The substituted earlier-context instruction (`_context_section`); the four chunking inputs (`num_ctx`, overhead, reserve, overlap); the decoding switches (`enable_thinking`, temperature, `num_predict`, provider). Folded into `prompt_id` centrally. Does not change prompt wording unless something else on this table does |
+
 ## Batched: a prompt change (complete)
 
 This batch landed. It is kept here so the next schema or prompt edit is not started as four
 separate archive re-runs: **every one of them changes `prompt_id` and therefore marks every stored
-analysis stale**. A new item that touches the prompt or the extraction schema joins a *new* batch,
-not this spent one.
+analysis stale**. A new item that touches the prompt or the extraction schema joins the *next*
+batch above, not this spent one.
 
 | item | what it changes |
 |---|---|

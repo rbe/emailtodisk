@@ -110,7 +110,15 @@ overrides them without touching the repo.
 
 A prompt or schema edit changes `prompt_id` and marks **every** stored analysis
 stale. Batch those edits; measure, don't eyeball
-([docs/DECISIONS.md](../../docs/DECISIONS.md), "Batched: a prompt change"):
+([docs/DECISIONS.md](../../docs/DECISIONS.md), "Batched: a prompt change").
+
+`prompt_id` currently covers the rendered system prompt, the extraction template
+*before* substitution, and the JSON schema. It does not cover the substituted
+context instruction, the four chunking inputs, or the decoding switches
+([A5](../../docs/AUDIT-2026-08-22.md#a5)/[A6](../../docs/AUDIT-2026-08-22.md#a6)).
+Folding those in is next — pickup on
+[wave 28](../../docs/waves/28-the-budget-did-not-count-the-background.md) — and
+it is a new prompt batch, not four separate re-runs.
 
 ```bash
 uv run python scripts/bench_prompt.py --label before-my-change   # local model, ~4 min
