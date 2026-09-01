@@ -1,4 +1,4 @@
-.PHONY: help setup config run clean check-deps testdata test test-ocr test-model test-relations diag
+.PHONY: help setup config run clean check-deps testdata test test-ocr test-model test-relations diag probe
 
 # Default target when running `make`
 help:
@@ -79,3 +79,6 @@ test-relations:
 
 diag:
 	@uv run email-pipeline diag $(ARGS)
+
+probe:
+	@scripts/probe $(F)

@@ -47,7 +47,7 @@ Pipeline: `acquire → convert → summarize → render` (translate opt-in). Fro
 
 ```bash
 uv run email-pipeline export | import --from DIR | import-chat --from PATH [--refresh | --backfill-fingerprints]
-make test | testdata | test-ocr | test-model | test-relations | diag
+make test | testdata | test-ocr | test-model | test-relations | diag | probe F=…
 uv run email-pipeline budget | control | dedupe | diag | index | query | relate
 ```
 
@@ -55,6 +55,9 @@ uv run email-pipeline budget | control | dedupe | diag | index | query | relate
 (`test-model`, `test-relations`) or Tesseract (`test-ocr`) and are skipped by
 default. `make diag` writes a redacted bundle describing a run — send that
 rather than a pasted log ([feature 36](docs/features/36-a-diagnostic-bundle-instead-of-a-paste.md)).
+`scripts/probe FILE` runs a throwaway script from the repo root whatever your
+current directory is, which is the only reason a scratch probe fails to import
+`email_to_disk` or `tests`.
 
 Prompts are files under `src/email_to_disk/prompts/` (`--prompt-dir` overrides). An edit changes `prompt_id` and stale-marks every analysis — bench first, with [`bench-a-change`](.claude/skills/bench-a-change/SKILL.md).
 
