@@ -201,7 +201,17 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     identical), the four chunking inputs and decoding switches (A6 — raising
     `num_ctx` previously re-chunked every document while nothing was marked
     stale), and the rendered system prompt. Fingerprint-only; prompt wording
-    unchanged. Marks every stored analysis stale. Next is A1/A2/A8.
+    unchanged. Marks every stored analysis stale. A1/A2/A8 landed as
+    [wave 30](30-the-caveat-could-not-see-the-cut-or-the-reason.md).
+
+31. [`30-the-caveat-could-not-see-the-cut-or-the-reason.md`](30-the-caveat-could-not-see-the-cut-or-the-reason.md)
+    — Wave 30: audit Phase 3, A1/A2/A8. `near_miss_threshold` is now wired
+    through `_write_rendered`, `format_event`, and the full timeline path so
+    rendering at a different threshold is no longer byte-identical. `_grade_caveat`
+    reads `verification_reason`: a verbatim quote rejected for low confidence
+    shows `"— ⚠️ low confidence"` rather than "paraphrased". `grade_for` is
+    unchanged; no prompt or schema moved; no stored analysis is stale. Next is
+    the unaudited areas in the audit's §7.4, local-only gate re-attack first.
 
 ## See also
 
@@ -216,4 +226,5 @@ started as [wave 23](23-the-suite-could-not-see-a-seam.md); Phase 2 landed as
 [wave 27](27-a-comment-needs-the-text-it-was-written-about.md). Phase 3 started
 as [wave 28](28-the-budget-did-not-count-the-background.md); A5/A6 landed as
 [wave 29](29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md);
-next is A1/A2/A8.
+A1/A2/A8 landed as [wave 30](30-the-caveat-could-not-see-the-cut-or-the-reason.md);
+next is the unaudited areas in §7.4, local-only gate re-attack first.

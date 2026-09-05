@@ -76,8 +76,10 @@ one; the staleness helper detects a `num_ctx` change and an inverted rule.
 ## What it deliberately left alone
 
 - **[A1](../AUDIT-2026-08-22.md#a1)/[A2](../AUDIT-2026-08-22.md#a2)/[A8](../AUDIT-2026-08-22.md#a8)**
-  — next. Wire `near_miss_threshold` through the render path and `format_event`.
-  The caveat must read `verification_reason` so a verbatim low-confidence quote
+  — landed as
+  [wave 30](30-the-caveat-could-not-see-the-cut-or-the-reason.md).
+  `near_miss_threshold` is now wired through the render path and `format_event`.
+  The caveat reads `verification_reason`, so a verbatim low-confidence quote
   is not labelled "paraphrased".
 - The unaudited areas in the audit's
   [§7.4](../AUDIT-2026-08-22.md#74-not-audited--treat-as-unknown-not-clean)
@@ -91,4 +93,8 @@ one; the staleness helper detects a `num_ctx` change and an inverted rule.
   `--redo-changed-prompt` via the hash; there is still no fifth staleness axis
   for a model-name change that carries a different decoding profile.
 
-Next is A1/A2/A8. Not A5/A6 — that is this wave.
+A1/A2/A8 landed as
+[wave 30](30-the-caveat-could-not-see-the-cut-or-the-reason.md). Next is the
+unaudited areas in the audit's
+[§7.4](../AUDIT-2026-08-22.md#74-not-audited--treat-as-unknown-not-clean),
+local-only gate re-attack first. Not A5/A6 — that is this wave.

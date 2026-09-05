@@ -21,6 +21,7 @@ from email_to_disk.analysis.render import (
     _code_span,
     _date_sort_key,
     _escaped,
+    format_event,
     parse_date,
     render_email_summary,
     render_master_timeline,
@@ -212,6 +213,106 @@ def test_flagged_records_are_marked_in_the_output():
     assert "Fragwuerdig" in render_master_timeline([one], include_unverified=True)
 
 
+# ---------------------------------------------------------------------------
+# One cut for the filter and the caveat, and a caveat that names the check that
+# failed - audit A2 and A8
+# ---------------------------------------------------------------------------
+
+PARAPHRASED = "paraphrased, not found verbatim"
+
+# Distinct from every description below, so a line can be located by its
+# description without matching the source line underneath it.
+QUOTE = SourceRef(file=BODY, quote="der zitierte Satz")
+
+
+def _one(*events) -> EmailAnalysis:
+    return analysis("2024-01-15_0930_X_1001", "2024-01-15T09:30:00+01:00", "X", events)
+
+
+def _line_for(output: str, description: str) -> str:
+    lines = [line for line in output.split("\n") if description in line]
+    assert len(lines) == 1, f"expected one line naming {description!r}, got {lines}"
+    return lines[0]
+
+
+def test_a_verbatim_quote_rejected_for_low_confidence_is_not_called_paraphrased():
+    """`verify_analysis` checks the quote first and `min_confidence` after, so
+    this record's quote was found verbatim - overlap 1.0, the highest-overlap
+    failure there is. Deriving the caveat from the overlap alone captioned it
+    "paraphrased, not found verbatim", the opposite of what the archive knows."""
+    low = event(
+        "2024-02-01",
+        EventKind.PAYMENT,
+        "Wortgleich aber unsicher",
+        verified=False,
+        overlap=1.0,
+        verification_reason="confidence",
+        source=QUOTE,
+    )
+    paraphrase = event(
+        "2024-02-02",
+        EventKind.PAYMENT,
+        "Umformuliert",
+        verified=False,
+        overlap=0.9,
+        verification_reason="quote",
+        source=QUOTE,
+    )
+
+    assert "low confidence" in format_event(low)
+    assert PARAPHRASED not in format_event(low)
+    # Same grade, different reason: the paraphrase keeps the caveat it had.
+    assert PARAPHRASED in format_event(paraphrase)
+
+    both = _one(low, paraphrase)
+    # Both records grade near-miss at the default cut, so they are in the
+    # default view. include_unverified is not what makes the A8 caption reachable.
+    for output in (
+        render_email_summary(both),
+        render_master_timeline([both]),
+        render_email_summary(both, include_unverified=True),
+        render_master_timeline([both], include_unverified=True),
+    ):
+        confidence_line = _line_for(output, "Wortgleich aber unsicher")
+        assert "low confidence" in confidence_line
+        assert PARAPHRASED not in confidence_line
+        assert PARAPHRASED in _line_for(output, "Umformuliert")
+
+
+def test_the_threshold_that_shows_a_record_also_captions_it():
+    """Half of this quote is in the source. At a 0.1 cut that is a near-miss and
+    the record is shown - and the caveat has to be computed at the same cut that
+    showed it, not at the constant."""
+    half = event(
+        "2024-02-01",
+        EventKind.PAYMENT,
+        "Halb belegt",
+        verified=False,
+        overlap=0.5,
+        verification_reason="quote",
+        source=QUOTE,
+    )
+    one = _one(half)
+
+    for output in (
+        render_email_summary(one, near_miss_threshold=0.1),
+        render_master_timeline([one], near_miss_threshold=0.1),
+    ):
+        assert PARAPHRASED in _line_for(output, "Halb belegt")
+
+    # At the default cut the same record is unsupported: hidden by default...
+    assert "Halb belegt" not in render_email_summary(one)
+    assert "Halb belegt" not in render_master_timeline([one])
+    # ...and captioned "unverified" rather than "paraphrased" when asked for.
+    for output in (
+        render_email_summary(one, include_unverified=True),
+        render_master_timeline([one], include_unverified=True),
+    ):
+        line = _line_for(output, "Halb belegt")
+        assert "unverified" in line
+        assert PARAPHRASED not in line
+
+
 def test_domain_neutral_vocabulary_only(corpus):
     output = render_master_timeline(corpus) + render_email_summary(corpus[0])
     lowered = output.lower()
@@ -274,6 +375,52 @@ def test_render_mailbox_is_idempotent(tmp_path: Path, settings_for, monkeypatch,
     render_mailbox(settings_for(root))
 
     assert (root / "MASTER_TIMELINE.md").read_bytes() == first
+
+
+def test_render_mailbox_renders_at_the_configured_near_miss_threshold(
+    tmp_path: Path, settings_for, monkeypatch
+):
+    """The documented knob: `near_miss_threshold` is a presentation cut, so two
+    settings differing only in it must produce different documents from the same
+    analysis.json. Every renderer accepted it and no caller here supplied it, so
+    the two renders below used to be byte-identical."""
+    from email_to_disk.analysis.shards import SHARD_DIRNAME
+
+    monkeypatch.setattr(
+        "email_to_disk.analysis.pipeline.create_provider",
+        lambda *a, **k: ExplodingProvider(),
+    )
+    probe = event(
+        "2024-01-20",
+        EventKind.PAYMENT,
+        "Halb belegt",
+        verified=False,
+        overlap=0.5,
+        verification_reason="quote",
+        source=QUOTE,
+    )
+    item = analysis("2024-01-15_0930_X_1001", "2024-01-15T09:30:00+01:00", "X", [probe])
+    root = tmp_path / "mailbox"
+    unit_dir = root / "2024-01" / item.folder
+    unit_dir.mkdir(parents=True)
+    store.save(unit_dir, item)
+
+    summary = unit_dir / "email_summary.md"
+    # The event and the message it came from share a month, so one shard holds
+    # both and the file exists at either cut.
+    shard = root / SHARD_DIRNAME / "2024-01.md"
+
+    render_mailbox(settings_for(root, **{"analysis.near_miss_threshold": 0.9}))
+    strict = (summary.read_text(encoding="utf-8"), shard.read_text(encoding="utf-8"))
+    render_mailbox(settings_for(root, **{"analysis.near_miss_threshold": 0.1}))
+    loose = (summary.read_text(encoding="utf-8"), shard.read_text(encoding="utf-8"))
+
+    assert strict != loose
+    for text in strict:
+        # Unsupported at 0.9, and drop_unverified is on by default.
+        assert "Halb belegt" not in text
+    for text in loose:
+        assert PARAPHRASED in _line_for(text, "Halb belegt")
 
 
 def test_render_mailbox_says_so_when_there_is_nothing_to_render(

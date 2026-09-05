@@ -68,9 +68,28 @@ def _include_unverified(settings: PipelineSettings) -> bool:
     return not settings.analysis.drop_unverified
 
 
-def _write_rendered(unit_dir: Path, analysis: EmailAnalysis, *, include_unverified: bool) -> None:
+def _write_rendered(
+    unit_dir: Path,
+    analysis: EmailAnalysis,
+    *,
+    include_unverified: bool,
+    near_miss_threshold: float,
+) -> None:
+    """Write one ``email_summary.md`` at the cut the settings ask for.
+
+    ``near_miss_threshold`` is required rather than defaulted: it is documented
+    as a presentation cut that a re-render retunes, and every renderer accepted
+    it while no caller here supplied it, so the constant always won and
+    rendering the same archive at 0.9 and at 0.1 gave identical bytes (audit
+    A1). A default here would let that come back silently.
+    """
     ArchiveStorage.write_email_summary(
-        unit_dir, render_email_summary(analysis, include_unverified=include_unverified)
+        unit_dir,
+        render_email_summary(
+            analysis,
+            include_unverified=include_unverified,
+            near_miss_threshold=near_miss_threshold,
+        ),
     )
 
 
@@ -408,7 +427,12 @@ def process_mailbox_timeline(
 
     # Written even when stopped early, so the artifact matches what is on disk
     # rather than describing a run that was interrupted before it could say so.
-    write_timeline(storage, analyses, include_unverified=_include_unverified(settings))
+    write_timeline(
+        storage,
+        analyses,
+        include_unverified=_include_unverified(settings),
+        near_miss_threshold=settings.analysis.near_miss_threshold,
+    )
     skipped_note = f", {skipped} skipped (unreadable analysis.json)" if skipped else ""
     restricted_note = (
         f", {restricted} left alone by --only-kind" if restricted else ""
@@ -455,7 +479,12 @@ def _analyze_one(
     # Persist before rendering: analysis.json is the artifact that makes a
     # re-run cheap, and it must exist even if rendering somehow fails.
     store.save(ctx.unit_dir, analysis)
-    _write_rendered(ctx.unit_dir, analysis, include_unverified=_include_unverified(settings))
+    _write_rendered(
+        ctx.unit_dir,
+        analysis,
+        include_unverified=_include_unverified(settings),
+        near_miss_threshold=settings.analysis.near_miss_threshold,
+    )
     return analysis
 
 
@@ -534,6 +563,7 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
     """
     storage = ArchiveStorage(settings.output_dir)
     include_unverified = _include_unverified(settings)
+    near_miss_threshold = settings.analysis.near_miss_threshold
     unit_dirs = storage.list_unit_dirs()
 
     analyses: list[EmailAnalysis] = []
@@ -542,7 +572,12 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
         if analysis is None:
             continue
         analyses.append(analysis)
-        _write_rendered(unit_dir, analysis, include_unverified=include_unverified)
+        _write_rendered(
+            unit_dir,
+            analysis,
+            include_unverified=include_unverified,
+            near_miss_threshold=near_miss_threshold,
+        )
 
     if not analyses:
         print(
@@ -553,7 +588,11 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
 
     wanted: list[EventKind] | None = [EventKind.coerce(k) for k in kinds] if kinds else None
     written = write_timeline(
-        storage, analyses, kinds=wanted, include_unverified=include_unverified
+        storage,
+        analyses,
+        kinds=wanted,
+        include_unverified=include_unverified,
+        near_miss_threshold=near_miss_threshold,
     )
     removed = f", removed {len(written.removed)} empty" if written.removed else ""
     print(

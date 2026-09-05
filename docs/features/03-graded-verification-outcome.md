@@ -122,3 +122,17 @@ the original file is therefore still open, and still costs more than the rest of
 **Reported on.** `report` breaks records down by grade, and `report --json` carries the same counts
 (`79f886f`) with a parity test asserting the text and JSON outputs agree — `--json` is what gets
 diffed between runs, so it must not lag.
+
+**What the audit found, and what wave 30 closed.** The 22 August audit found three defects in
+how the threshold and the reason were used after being stored. **A1:** every renderer accepted
+`near_miss_threshold` and no caller on the pipeline render path supplied it, so
+`DEFAULT_NEAR_MISS_THRESHOLD` (0.8) always won and the "presentation cut applied at render time"
+claim above was not yet true. **A2:** where a threshold *was* passed (the library API), the
+show/hide filter used it and `format_event` did not, so a record could be shown by one cut and
+captioned by another. **A8:** `_grade_caveat` used `grade_for` for the bucket but did not read
+`verification_reason`, so a verbatim quote rejected for low confidence (reason `"confidence"`,
+overlap 1.0) was labelled `"— ⚠️ paraphrased, not found verbatim"` — false. All three are
+closed in [wave 30](../waves/30-the-caveat-could-not-see-the-cut-or-the-reason.md):
+`near_miss_threshold` is now wired end-to-end; `_grade_caveat` emits `"— ⚠️ low confidence"`
+for `NEAR_MISS` + reason `"confidence"` and `"— ⚠️ paraphrased, not found verbatim"` for other
+`NEAR_MISS` (typically reason `"quote"`). `grade_for` is unchanged; no schema or prompt moved.

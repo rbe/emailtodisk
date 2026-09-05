@@ -49,6 +49,13 @@ UNDATED_SECTION_NOTE = (
 )
 UNREADABLE_DATE_MARKER = "⚠️ date not recognised"
 
+# One of the ``verification_reason`` values ``verify.py`` writes ("" | quote |
+# missing-source | confidence, as the field's own comment in ``schema.py`` and
+# the extraction schema's enum both say). Named here because it is the only one
+# presentation treats differently: it is the reason a record can fail with its
+# quote intact.
+LOW_CONFIDENCE_REASON = "confidence"
+
 # ---------------------------------------------------------------------------
 # Dates
 # ---------------------------------------------------------------------------
@@ -176,12 +183,32 @@ def _date_bits(value: str | None) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def _grade_caveat(verified: bool, overlap: float, near_miss_threshold: float) -> str:
-    """The visible mark on a record that did not verify, if any."""
+def _grade_caveat(
+    verified: bool,
+    overlap: float,
+    near_miss_threshold: float,
+    verification_reason: str,
+) -> str:
+    """The visible mark on a record that did not verify, if any.
+
+    ``grade_for`` decides the bucket and is not consulted about the wording:
+    the grade stays a function of ``(verified, overlap, near_miss_threshold)``
+    so counts, conversations and ``reverify`` keep agreeing with what is shown.
+
+    Which caveat a *failing* record gets does depend on ``verification_reason``,
+    because a near-miss is not one thing. ``verify_analysis`` checks the quote
+    first and ``min_confidence`` after, so a record whose quote matched verbatim
+    and whose confidence was low is stored ``verified=False`` with overlap near
+    1.0 - the highest-overlap failure there is, and the one the overlap alone
+    reads as "paraphrased". It was not paraphrased. The stored reason is the
+    only thing that can tell those two apart, so the caption reads it.
+    """
     grade = grade_for(verified, overlap, near_miss_threshold)
     if grade is VerificationGrade.VERIFIED:
         return ""
     if grade is VerificationGrade.NEAR_MISS:
+        if verification_reason == LOW_CONFIDENCE_REASON:
+            return " — ⚠️ low confidence"
         return " — ⚠️ paraphrased, not found verbatim"
     return " — ⚠️ unverified"
 
@@ -213,7 +240,9 @@ def format_event(
     line = f"- {' '.join(bits)}"
     if event.actors:
         line += f" — {', '.join(_escaped(actor) for actor in event.actors)}"
-    line += _grade_caveat(event.verified, event.overlap, near_miss_threshold)
+    line += _grade_caveat(
+        event.verified, event.overlap, near_miss_threshold, event.verification_reason
+    )
     line += _source_line(event.source, source_link)
     return line
 
@@ -282,8 +311,8 @@ def render_email_summary(
     def shown(record) -> bool:
         if include_unverified:
             return True
-        # A near-miss is grounded but paraphrased: worth showing, marked.
-        # Only an unsupported record stays hidden.
+        # A near-miss is grounded enough to show, marked. Only unsupported
+        # stays hidden. The caveat, not this filter, says why it failed.
         return grade_for(record.verified, record.overlap, near_miss_threshold) is not VerificationGrade.UNSUPPORTED
 
     lines.append("## Participants")
@@ -315,7 +344,13 @@ def render_email_summary(
     lines.append("")
     if events:
         for event in sorted(events, key=lambda e: (_date_sort_key(e.date), e.description)):
-            lines.append(format_event(event, source_link=_beside(event.source.file)))
+            lines.append(
+                format_event(
+                    event,
+                    near_miss_threshold=near_miss_threshold,
+                    source_link=_beside(event.source.file),
+                )
+            )
     else:
         lines.append("_None recorded._")
     lines.append("")
@@ -391,6 +426,7 @@ def render_timeline_document(
     *,
     title: str = MASTER_TIMELINE_TITLE,
     kinds: Iterable[EventKind | str] | None = None,
+    near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
     summary_lines: Sequence[str] | None = None,
     links: UnitLinks | None = None,
 ) -> str:
@@ -399,6 +435,11 @@ def render_timeline_document(
     The whole corpus produces ``MASTER_TIMELINE.md``; one month's entries
     produce ``timeline/YYYY-MM.md``. Same renderer either way, so a shard cannot
     drift from the document it was split out of.
+
+    ``near_miss_threshold`` is the cut the entries were *selected* at, and it is
+    taken here too so the caveat on a shown record is computed at the same cut
+    that showed it. Passing the entries without it is how a record came to be
+    shown as a near-miss and captioned "unverified" (audit A2).
 
     ``summary_lines`` replaces the two count lines at the top. A shard needs it
     because its two counts are keyed differently - events by their own date,
@@ -427,7 +468,11 @@ def render_timeline_document(
                 current_date = event.date
                 lines.append(f"### {_escaped(current_date)}")
                 lines.append("")
-            lines.append(_timeline_entry(analysis, event, links=links))
+            lines.append(
+                _timeline_entry(
+                    analysis, event, near_miss_threshold=near_miss_threshold, links=links
+                )
+            )
         lines.append("")
     else:
         lines.append("_No dated events._")
@@ -439,7 +484,11 @@ def render_timeline_document(
         lines.append(UNDATED_SECTION_NOTE)
         lines.append("")
         for analysis, event in undated:
-            lines.append(_timeline_entry(analysis, event, links=links))
+            lines.append(
+                _timeline_entry(
+                    analysis, event, near_miss_threshold=near_miss_threshold, links=links
+                )
+            )
         lines.append("")
 
     if not analyses:
@@ -490,7 +539,9 @@ def render_master_timeline(
         include_unverified=include_unverified,
         near_miss_threshold=near_miss_threshold,
     )
-    return render_timeline_document(analyses, dated, undated, kinds=kinds)
+    return render_timeline_document(
+        analyses, dated, undated, kinds=kinds, near_miss_threshold=near_miss_threshold
+    )
 
 
 def _timeline_entry(
@@ -498,6 +549,7 @@ def _timeline_entry(
     event: Event,
     *,
     show_date: bool = True,
+    near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
     links: "UnitLinks | None" = None,
 ) -> str:
     source_link = (
@@ -505,7 +557,12 @@ def _timeline_entry(
         if links is not None and analysis.folder
         else None
     )
-    entry = format_event(event, show_date=show_date, source_link=source_link)
+    entry = format_event(
+        event,
+        show_date=show_date,
+        near_miss_threshold=near_miss_threshold,
+        source_link=source_link,
+    )
     location = analysis.folder or analysis.subject or analysis.message_uid
     if location:
         shown = _code_span(location)

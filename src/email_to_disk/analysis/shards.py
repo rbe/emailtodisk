@@ -34,6 +34,7 @@ from typing import Iterable, Sequence
 
 from email_to_disk.analysis.links import UnitLinks, build_unit_paths
 from email_to_disk.analysis.render import (
+    DEFAULT_NEAR_MISS_THRESHOLD,
     TimelineEntry,
     collect_timeline_entries,
     render_timeline_document,
@@ -167,13 +168,23 @@ def render_shard(
     shard: Shard,
     kinds: Iterable[EventKind | str] | None = None,
     links: UnitLinks | None = None,
+    *,
+    near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
 ) -> str:
+    """One shard as Markdown, at the same cut its entries were selected at.
+
+    ``near_miss_threshold`` is not only ``build_shards``' business: the caveat
+    printed on a shown record is computed from it too, so dropping it here
+    captioned a near-miss "unverified" on the one path the pipeline writes
+    (audit A1/A2).
+    """
     return render_timeline_document(
         shard.messages,
         shard.dated,
         shard.undated,
         title=shard.title,
         kinds=kinds,
+        near_miss_threshold=near_miss_threshold,
         summary_lines=shard.summary_lines,
         links=links,
     )
@@ -248,12 +259,18 @@ def write_timeline(
     the query index is rebuilt whole: the analyses are the source of truth, a
     render costs no model calls, and an incremental path is a second way to be
     wrong about what is stale.
+
+    ``near_miss_threshold`` reaches both halves of the write - which entries a
+    shard holds and how a shown record is captioned. ``None`` means the project
+    default, resolved here rather than left to two leaves to default
+    independently.
     """
+    cut = DEFAULT_NEAR_MISS_THRESHOLD if near_miss_threshold is None else near_miss_threshold
     built = build_shards(
         analyses,
         kinds,
         include_unverified=include_unverified,
-        near_miss_threshold=near_miss_threshold,
+        near_miss_threshold=cut,
     )
     # One directory below the archive root, so every link out of a shard needs
     # a `../` the root index does not.
@@ -261,7 +278,10 @@ def write_timeline(
     written = []
     for shard in built:
         written.append(
-            storage.write_timeline_shard(shard.filename, render_shard(shard, kinds, links))
+            storage.write_timeline_shard(
+                shard.filename,
+                render_shard(shard, kinds, links, near_miss_threshold=cut),
+            )
         )
     removed = storage.prune_timeline_shards({s.filename for s in built}, owns)
     index = storage.write_master_timeline(render_index(built, analyses))

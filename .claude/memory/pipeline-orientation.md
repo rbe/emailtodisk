@@ -8,11 +8,14 @@ Pipeline: `acquire → convert → summarize → render` (translate is opt-in).
 Stages take one frozen `PipelineSettings`. Commands come from one
 `cli.COMMANDS` registry.
 
-Docs map: [docs/README.md](../../docs/README.md). Next is A1/A2/A8 of the
-22 August audit ([docs/DECISIONS.md](../../docs/DECISIONS.md)). A5/A6 landed as
-[wave 29](../../docs/waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md).
-Phase 3 started as
+Docs map: [docs/README.md](../../docs/README.md). Phase 3 of the 22 August
+audit ([docs/DECISIONS.md](../../docs/DECISIONS.md)) started as
 [wave 28](../../docs/waves/28-the-budget-did-not-count-the-background.md) (B1).
+A5/A6 landed as
+[wave 29](../../docs/waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md).
+A1/A2/A8 landed as
+[wave 30](../../docs/waves/30-the-caveat-could-not-see-the-cut-or-the-reason.md).
+Next is the unaudited areas in §7.4, local-only gate re-attack first.
 [Feature 34](../../docs/features/34-pdf-comment-anchoring.md) landed as
 [wave 27](../../docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
 Phase 2 product is

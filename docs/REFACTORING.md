@@ -274,7 +274,7 @@ real mailbox. Do not weaken the local-only gate. Verify by running the suite *an
 
 - [Feature 29](features/29-naming-what-this-became.md) — application name, CLI family, artifact
   names. This document is the Python-layout half of the same vocabulary problem.
-- [DECISIONS.md](DECISIONS.md) — open queue; A5/A6 landed as [wave 29](waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md); next is A1/A2/A8. Phase 3 started as [wave 28](waves/28-the-budget-did-not-count-the-background.md). [Feature 34](features/34-pdf-comment-anchoring.md) landed as [wave 27](waves/27-a-comment-needs-the-text-it-was-written-about.md).
+- [DECISIONS.md](DECISIONS.md) — open queue; A5/A6 landed as [wave 29](waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md); A1/A2/A8 landed as [wave 30](waves/30-the-caveat-could-not-see-the-cut-or-the-reason.md); next is the unaudited areas in the audit's §7.4. Phase 3 started as [wave 28](waves/28-the-budget-did-not-count-the-background.md). [Feature 34](features/34-pdf-comment-anchoring.md) landed as [wave 27](waves/27-a-comment-needs-the-text-it-was-written-about.md).
 - [waves/README.md](waves/README.md) — why the tree looks like this; this pass is [wave 22](waves/22-packages-at-the-top.md). Wave 2b named `extractors/`.
 - [artifacts.md](artifacts.md) — files on disk, not modules. Unchanged by this pass.
 - [AUDIT-2026-08-22.md](AUDIT-2026-08-22.md) — C1 (`interactive_menu`) was phase 0 of this pass

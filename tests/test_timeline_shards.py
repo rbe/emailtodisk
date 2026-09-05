@@ -35,7 +35,7 @@ from email_to_disk.archive.storage import ArchiveStorage
 BODY = "message_body.txt"
 
 
-def event(date, kind=EventKind.STATEMENT, description="something happened") -> Event:
+def event(date, kind=EventKind.STATEMENT, description="something happened", **kwargs) -> Event:
     return Event(
         date=date,
         precision="day" if date else "unknown",
@@ -45,6 +45,7 @@ def event(date, kind=EventKind.STATEMENT, description="something happened") -> E
         actors=(),
         source=SourceRef(file=BODY, quote="the quoted span"),
         confidence=0.9,
+        **kwargs,
     )
 
 
@@ -173,6 +174,36 @@ def test_a_shard_says_what_each_of_its_counts_is_keyed_on(tmp_path):
     assert "**Events dated 2021-03:** 1" in march
     assert "**Messages sent 2021-03:** 0" in march
     assert "**Messages sent 2021-08:** 1" in august
+
+
+def test_a_shard_is_captioned_at_the_cut_that_selected_its_entries(tmp_path):
+    """`write_timeline` had the threshold for filtering and dropped it before
+    `render_shard`, so on the one path the pipeline actually writes a record
+    shown as a near-miss was captioned "unverified" instead."""
+    one = analysis(
+        "2021-08-11_0930_a_1001",
+        "2021-08-11T09:30:00",
+        [
+            event(
+                "2021-08-11",
+                description="halb belegt",
+                verified=False,
+                overlap=0.5,
+                verification_reason="quote",
+            )
+        ],
+    )
+    storage = archive(tmp_path, [one])
+    shard = tmp_path / SHARD_DIRNAME / "2021-08.md"
+
+    write_timeline(storage, [one], near_miss_threshold=0.1)
+    loose = shard.read_text(encoding="utf-8")
+    write_timeline(storage, [one])
+    default = shard.read_text(encoding="utf-8")
+
+    assert "paraphrased, not found verbatim" in loose
+    # Unsupported at the default 0.8, so it is not in the shard at all.
+    assert "halb belegt" not in default
 
 
 def test_a_shard_that_empties_is_removed(tmp_path):

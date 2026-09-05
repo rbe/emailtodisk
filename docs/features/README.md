@@ -32,7 +32,9 @@ landed as [wave 24](../waves/24-the-export-already-knew-who-spoke.md) and
 Phase 3 started as [wave 28](../waves/28-the-budget-did-not-count-the-background.md)
 (B1); A5/A6 landed as
 [wave 29](../waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md);
-next is A1/A2/A8.
+A1/A2/A8 landed as
+[wave 30](../waves/30-the-caveat-could-not-see-the-cut-or-the-reason.md);
+next is the unaudited areas in the audit's §7.4, local-only gate re-attack first.
 
 | idea | shipped in | in one line |
 |---|---|---|
@@ -376,8 +378,10 @@ A recommendation, with the reasoning, not a decided plan.
 [wave 28](../waves/28-the-budget-did-not-count-the-background.md) (B1). A5/A6
 landed as
 [wave 29](../waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md).
-Next is A1/A2/A8 (near-miss on the render path; a verbatim low-confidence quote
-must not be labelled "paraphrased").
+A1/A2/A8 landed as
+[wave 30](../waves/30-the-caveat-could-not-see-the-cut-or-the-reason.md).
+Next is the unaudited areas in the audit's §7.4, local-only gate re-attack
+first.
 [Feature 34](34-pdf-comment-anchoring.md) landed as
 [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md). Phase 2
 product landed as

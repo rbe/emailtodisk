@@ -50,10 +50,13 @@ not.
   ride `--redo-changed-prompt` via the hash.
 
 - **[A1](../AUDIT-2026-08-22.md#a1)/[A2](../AUDIT-2026-08-22.md#a2)/[A8](../AUDIT-2026-08-22.md#a8)**
-  — next (A5/A6 is [wave 29](29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md)).
-  Wire `near_miss_threshold` through the render path and `format_event`. The
-  caveat must read `verification_reason` so a verbatim low-confidence quote is
-  not labelled "paraphrased".
+  — landed as
+  [wave 30](30-the-caveat-could-not-see-the-cut-or-the-reason.md).
+  `near_miss_threshold` is now wired through `_write_rendered`, `format_event`,
+  and the full timeline path; `_grade_caveat` reads `verification_reason` so a
+  verbatim low-confidence quote shows `"— ⚠️ low confidence"` rather than
+  "paraphrased". A5/A6 is
+  [wave 29](29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md).
 - The unaudited areas in the audit's
   [§7.4](../AUDIT-2026-08-22.md#74-not-audited--treat-as-unknown-not-clean)
   (local-only gate re-attack first).
@@ -62,4 +65,9 @@ not.
 
 A5/A6 landed as
 [wave 29](29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md).
-Next is A1/A2/A8. Not the rename pass, not folding the audit into `docs/bugs/`.
+A1/A2/A8 landed as
+[wave 30](30-the-caveat-could-not-see-the-cut-or-the-reason.md). Next is the
+unaudited areas in the audit's
+[§7.4](../AUDIT-2026-08-22.md#74-not-audited--treat-as-unknown-not-clean),
+local-only gate re-attack first. Not the rename pass, not folding the audit
+into `docs/bugs/`.
