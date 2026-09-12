@@ -42,7 +42,7 @@ from email_to_disk.analysis.schema import VerificationGrade, grade_for
 from email_to_disk.settings import AnalysisSettings
 from email_to_disk.analysis.schema import EmailAnalysis, EventKind, ParticipantSource, parse_date
 from email_to_disk.settings import PipelineSettings
-from email_to_disk.archive.provenance import read_manifest, sidecar_shows_ocr
+from email_to_disk.archive.provenance import sidecar_shows_ocr, written_sidecars
 from email_to_disk.archive.storage import (
     BODY_FILENAME,
     ArchiveStorage,
@@ -234,7 +234,7 @@ def has_analysable_text(unit_dir: Path, translation_languages: Iterable[str] = (
         names = [p.name for p in unit_dir.iterdir()]
     except OSError:
         return False
-    recorded = read_manifest(unit_dir)
+    recorded = written_sidecars(unit_dir)
     return any(
         name.lower().endswith(".md")
         and not is_generated_markdown(name, names, translation_languages, recorded)
@@ -299,10 +299,12 @@ def _ocr_derived_sources(unit_dir: Path) -> set[str]:
 
     The two cannot contradict each other in a way that matters: a recorded
     ``used_ocr`` is authoritative, and a sidecar the manifest does not mention
-    is scanned exactly as it always was.
+    is scanned exactly as it always was - including one the manifest mentions
+    only as a *failed* attempt, which measured nothing (see
+    ``provenance.written_sidecars``).
     """
     ocr: set[str] = set()
-    recorded = read_manifest(unit_dir)
+    recorded = written_sidecars(unit_dir)
     for name, record in recorded.items():
         if record.used_ocr:
             ocr.add(name)

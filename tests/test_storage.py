@@ -1,4 +1,9 @@
-"""Sidecar naming, attachment discovery, and conversion-history persistence.
+"""Sidecar naming, attachment discovery, and the reconstructed conversion history.
+
+``conversion_history.json`` is retired ([bug 52](../docs/bugs/extraction.md)):
+`convert` writes no such file, and `stats` reconstructs what it used to say from
+the attachments on disk and each folder's ``.sidecars.json``. The tests below
+are what holds that closed - a leftover file must not be written, read, or win.
 
 Everything runs against ``tmp_path``. No network, no real mailbox.
 """
@@ -16,6 +21,7 @@ from email_to_disk.settings import PipelineSettings
 from email_to_disk.archive.provenance import (
     SIDECAR_MANIFEST_NAME,
     SidecarRecord,
+    read_manifest,
     render_manifest,
 )
 from email_to_disk.archive.storage import (
@@ -23,10 +29,8 @@ from email_to_disk.archive.storage import (
     UnitKind,
     UNIT_METADATA_FILENAME,
     BODY_FILENAME,
-    CONVERSION_HISTORY_SCHEMA_VERSION,
     HISTORY_FILENAME,
     LEGACY_HISTORY_FILENAME,
-    ConversionHistory,
     ConversionRecord,
     ArchiveStorage,
     is_generated_markdown,
@@ -270,108 +274,190 @@ def test_resolve_full_path_and_alias(tmp_path):
     assert storage.resolve_full_pdf_path("2024-01/a.pdf") == storage.resolve_full_path("2024-01/a.pdf")
 
 
+def test_relative_to_root_names_a_file_inside_the_archive(tmp_path):
+    storage = ArchiveStorage(tmp_path)
+    unit_dir = tmp_path / "2024-01" / "msg"
+    unit_dir.mkdir(parents=True)
+
+    assert storage.relative_to_root(unit_dir / "a.pdf") == "2024-01/msg/a.pdf"
+    # Outside the archive there is nothing to be relative to, and an absolute
+    # path is the one answer this must never give.
+    assert storage.relative_to_root(Path("/elsewhere/b.pdf")) == "b.pdf"
+
+
+def test_a_broken_symlink_resolves_to_itself_not_its_missing_target(tmp_path):
+    """`stats --verbose` prints `resolve_full_path` of each failed record, and
+    resolving a dangling link reports the target - a name that exists nowhere,
+    rather than the attachment sitting in the mailbox."""
+    storage = ArchiveStorage(tmp_path)
+    unit_dir = tmp_path / "2024-01" / "msg"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "gone.pdf").symlink_to(unit_dir / "never_existed.pdf")
+
+    assert storage.resolve_full_path("2024-01/msg/gone.pdf").name == "gone.pdf"
+
+
 # ---------------------------------------------------------------------------
 # Conversion history
 # ---------------------------------------------------------------------------
 
 
-LEGACY_HISTORY = {
+LEFTOVER_HISTORY = {
+    "schema_version": 1,
     "last_run": "2024-02-01T10:00:00",
     "total_found": 2,
-    "converted": 1,
+    "converted": 2,
     "skipped": 0,
-    "failed": 1,
+    "failed": 0,
     "records": [
         {
-            "pdf_path": "/mailbox/2024-01/a/report.pdf",
-            "md_path": "/mailbox/2024-01/a/report.md",
+            "source_path": "/Users/someone-else/Mailbox_v3/2024-01/a/ghost.pdf",
+            "sidecar_path": "/Users/someone-else/Mailbox_v3/2024-01/a/ghost.pdf.md",
             "status": "converted",
             "timestamp": "2024-02-01T10:00:00",
-            "error_message": None,
-        },
-        {
-            "pdf_path": "/mailbox/2024-01/a/broken.pdf",
-            "md_path": "/mailbox/2024-01/a/broken.md",
-            "status": "failed",
-            "timestamp": "2024-02-01T10:00:01",
-            "error_message": "OCR Error: boom",
+            "extractor": "pdf",
         },
     ],
 }
 
 
-def test_history_migrates_from_the_legacy_file(tmp_path, capsys):
+def _archive_with_one_converted_attachment(tmp_path: Path) -> Path:
+    unit_dir = tmp_path / "2024-04" / "2024-04-01_0800_S_3"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "done.pdf").write_bytes(make_text_pdf())
+    run_extraction(make_settings(tmp_path))
+    return unit_dir
+
+
+def test_convert_writes_no_history_file(tmp_path):
+    """The retirement itself. Neither name is created, and the record of the
+    conversion is the manifest in the folder it happened in."""
+    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
+
+    history = run_extraction(make_settings(tmp_path))
+
+    assert not (tmp_path / HISTORY_FILENAME).exists()
+    assert not (tmp_path / LEGACY_HISTORY_FILENAME).exists()
+    assert history.converted == 1
+    assert read_manifest(tmp_path)["report.pdf.md"].extractor == "pdf"
+
+
+def test_a_leftover_history_file_is_ignored_rather_than_read(tmp_path):
+    """An archive converted by an older version still has the file in it. It is
+    left on disk - nothing in this pipeline deletes from a mailbox - and it
+    decides nothing: `load_history` asks the attachments and the manifests."""
+    unit_dir = _archive_with_one_converted_attachment(tmp_path)
+    (tmp_path / HISTORY_FILENAME).write_text(json.dumps(LEFTOVER_HISTORY), encoding="utf-8")
+    (tmp_path / LEGACY_HISTORY_FILENAME).write_text(json.dumps(LEFTOVER_HISTORY), encoding="utf-8")
+
+    history = ArchiveStorage(tmp_path).load_history()
+
+    assert history.total_found == 1
+    assert [r.source_path for r in history.records] == ["2024-04/2024-04-01_0800_S_3/done.pdf"]
+    assert (tmp_path / HISTORY_FILENAME).exists(), "never delete from a mailbox"
+    assert (unit_dir / "done.pdf.md").exists()
+
+
+def test_a_leftover_history_file_cannot_win_over_the_sidecars(tmp_path):
+    """Bug 52's absolute paths are the reason: the leftover names files on
+    another machine, and reading it would make `stats` describe that machine."""
+    _archive_with_one_converted_attachment(tmp_path)
+    (tmp_path / HISTORY_FILENAME).write_text(json.dumps(LEFTOVER_HISTORY), encoding="utf-8")
+
+    history = ArchiveStorage(tmp_path).load_history()
+
+    assert history.converted == 1
+    assert all("someone-else" not in r.source_path for r in history.records)
+    assert all("ghost.pdf" not in r.source_path for r in history.records)
+
+
+def test_a_leftover_history_file_is_still_not_an_attachment(tmp_path):
+    """It stays in PIPELINE_OUTPUT_NAMES, so retiring it did not turn every
+    existing archive's copy into something an extractor is offered."""
+    (tmp_path / HISTORY_FILENAME).write_text(json.dumps(LEFTOVER_HISTORY), encoding="utf-8")
+    (tmp_path / LEGACY_HISTORY_FILENAME).write_text("{}", encoding="utf-8")
+
+    assert ArchiveStorage(tmp_path).find_convertible_attachments() == []
+
+
+def test_the_history_names_files_inside_the_archive_not_on_this_machine(tmp_path):
+    """The acceptance check for bug 52. A record naming an absolute location is
+    silently about nothing once the mailbox is copied or mounted elsewhere."""
+    _archive_with_one_converted_attachment(tmp_path)
+    (tmp_path / "2024-04" / "2024-04-01_0800_S_3" / "todo.pdf").write_bytes(make_text_pdf())
     storage = ArchiveStorage(tmp_path)
-    storage.legacy_history_file.write_text(json.dumps(LEGACY_HISTORY), encoding="utf-8")
 
     history = storage.load_history()
 
-    assert history.total_found == 2
-    assert history.converted == 1
+    assert history.records, "nothing asserted otherwise"
+    for record in history.records:
+        assert not Path(record.source_path).is_absolute(), record.source_path
+        assert not Path(record.sidecar_path).is_absolute(), record.sidecar_path
+        # And still resolvable to something a human can open.
+        assert storage.resolve_full_path(record.source_path).parent.is_dir()
+
+
+def test_the_manifest_carries_the_status_and_a_relative_source(tmp_path):
+    """What `conversion_history.json` uniquely held now lives on the record that
+    replaced it - keyed by a filename, which is relative by construction.
+
+    ``page_count`` stays None here because the text-layer path does not measure
+    one; the extractor that does is covered in test_extractors."""
+    unit_dir = tmp_path / "2024-06" / "2024-06-01_0900_S_5"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "report.pdf").write_bytes(make_text_pdf("Page one MARKER-0001"))
+
+    run_extraction(make_settings(tmp_path))
+    recorded = read_manifest(unit_dir)["report.pdf.md"]
+
+    assert recorded.source_file == "report.pdf"
+    assert not Path(recorded.source_file).is_absolute()
+    assert recorded.status == "converted"
+    assert recorded.error_message == ""
+    assert recorded.page_count is None
+
+
+def test_a_failed_attempt_keeps_its_reason_where_stats_can_find_it(tmp_path):
+    """The error message was the other thing only the retired file held. A
+    broken symlink is the failure that has no sidecar to hold provenance, so
+    the record is keyed by the name the attempt meant to write."""
+    unit_dir = tmp_path / "2024-07" / "2024-07-01_0900_S_6"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "broken.pdf").symlink_to(unit_dir / "never_existed.pdf")
+
+    run_extraction(make_settings(tmp_path))
+    recorded = read_manifest(unit_dir)["broken.pdf.md"]
+
+    assert recorded.status == "failed"
+    assert "Broken symlink" in recorded.error_message
+
+    history = ArchiveStorage(tmp_path).load_history()
     assert history.failed == 1
-    assert [r.source_path for r in history.records] == [
-        "/mailbox/2024-01/a/report.pdf",
-        "/mailbox/2024-01/a/broken.pdf",
-    ]
-    assert history.records[0].sidecar_path == "/mailbox/2024-01/a/report.md"
-    assert history.records[1].error_message == "OCR Error: boom"
-
-    # The new file now exists and the old one is kept as a backup.
-    assert storage.history_file.exists()
-    assert storage.legacy_history_file.exists()
-    written = json.loads(storage.history_file.read_text(encoding="utf-8"))
-    assert written["schema_version"] == CONVERSION_HISTORY_SCHEMA_VERSION
-    assert [r["source_path"] for r in written["records"]] == [
-        "/mailbox/2024-01/a/report.pdf",
-        "/mailbox/2024-01/a/broken.pdf",
-    ]
-
-    out = capsys.readouterr().out
-    assert LEGACY_HISTORY_FILENAME in out and HISTORY_FILENAME in out
-    assert "backup" in out
+    assert "Broken symlink" in (history.records[0].error_message or "")
+    assert not (tmp_path / HISTORY_FILENAME).exists()
 
 
-def test_migration_happens_once_and_the_new_file_then_wins(tmp_path):
-    storage = ArchiveStorage(tmp_path)
-    storage.legacy_history_file.write_text(json.dumps(LEGACY_HISTORY), encoding="utf-8")
-    storage.load_history()
+def test_a_failed_record_does_not_make_a_later_file_of_that_name_a_sidecar(tmp_path):
+    """The hazard the failed row introduces, and the guard for it: nothing was
+    written under that name, so the row cannot decide what a file appearing
+    under it later is."""
+    unit_dir = tmp_path / "2024-08" / "2024-08-01_0900_S_7"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "broken.pdf").symlink_to(unit_dir / "never_existed.pdf")
+    run_extraction(make_settings(tmp_path))
 
-    storage.legacy_history_file.write_text(
-        json.dumps({**LEGACY_HISTORY, "total_found": 999}), encoding="utf-8"
-    )
-    assert storage.load_history().total_found == 2
+    from email_to_disk.archive.provenance import written_sidecars
 
-
-def test_history_round_trips_provenance(tmp_path):
-    storage = ArchiveStorage(tmp_path)
-    history = ConversionHistory(
-        total_found=1,
-        converted=1,
-        records=[
-            ConversionRecord(
-                source_path="/m/scan.pdf",
-                sidecar_path="/m/scan.pdf.md",
-                status="converted",
-                timestamp="2024-05-05T00:00:00",
-                extractor="pdf",
-                used_ocr=True,
-                page_count=4,
-            )
-        ],
-    )
-    storage.save_history(history)
-
-    reloaded = storage.load_history()
-    assert reloaded.schema_version == CONVERSION_HISTORY_SCHEMA_VERSION
-    assert reloaded.records[0].extractor == "pdf"
-    assert reloaded.records[0].used_ocr is True
-    assert reloaded.records[0].page_count == 4
-    assert reloaded.counts_by_extractor() == {
-        "pdf": {"converted": 1, "skipped": 0, "failed": 0, "ocr": 1}
-    }
+    assert "broken.pdf.md" in read_manifest(unit_dir)
+    assert written_sidecars(unit_dir) == {}
+    (unit_dir / "broken.pdf.md").write_text("something else entirely", encoding="utf-8")
+    assert written_sidecars(unit_dir) == {}
 
 
-def test_history_falls_back_to_a_disk_scan(tmp_path):
+def test_the_reconstructed_history_reads_a_sidecar_with_no_record_as_converted(tmp_path):
+    """An archive converted before manifests existed. The sidecar is there,
+    which is the fact; the extractor and the page count are not known, and are
+    left empty rather than invented."""
     unit_dir = tmp_path / "2024-04" / "2024-04-01_0800_S_3"
     unit_dir.mkdir(parents=True)
     (unit_dir / "done.pdf").write_bytes(make_text_pdf())
@@ -380,69 +466,47 @@ def test_history_falls_back_to_a_disk_scan(tmp_path):
 
     history = ArchiveStorage(tmp_path).load_history()
 
-    assert history.last_run == "Dynamic Disk Scan"
+    assert history.last_run == "Archive scan"
     assert history.total_found == 2
     assert history.converted == 1
     assert history.failed == 1
+    assert history.records[0].extractor is None
+    failed = [r for r in history.records if r.status == "failed"]
+    assert failed[0].error_message == "No valid Markdown sidecar found"
 
 
-def test_unparseable_history_falls_back_without_raising(tmp_path, capsys):
-    storage = ArchiveStorage(tmp_path)
-    storage.history_file.write_text("{not json", encoding="utf-8")
+def test_the_reconstructed_history_keeps_what_the_extractor_knew(tmp_path):
+    unit_dir = _archive_with_one_converted_attachment(tmp_path)
 
-    history = storage.load_history()
-    assert history.last_run == "Dynamic Disk Scan"
-    assert "Failed to parse" in capsys.readouterr().out
+    history = ArchiveStorage(tmp_path).load_history()
+
+    assert history.converted == 1
+    assert history.records[0].extractor == "pdf"
+    assert history.records[0].timestamp == read_manifest(unit_dir)["done.pdf.md"].generated_at
+    assert history.last_run == history.records[0].timestamp
+    assert history.counts_by_extractor() == {
+        "pdf": {"converted": 1, "skipped": 0, "failed": 0, "ocr": 0}
+    }
 
 
-def test_save_pdf_history_alias_writes_the_new_file(tmp_path):
-    storage = ArchiveStorage(tmp_path)
-    storage.save_pdf_history(ConversionHistory(total_found=3))
+def test_a_skip_is_reported_as_a_skip_not_a_conversion(tmp_path):
+    _archive_with_one_converted_attachment(tmp_path)
+    run_extraction(make_settings(tmp_path))
 
-    assert storage.history_file.name == HISTORY_FILENAME
-    assert not storage.legacy_history_file.exists()
-    assert storage.load_pdf_history().total_found == 3
+    history = ArchiveStorage(tmp_path).load_history()
+
+    assert (history.converted, history.skipped, history.failed) == (0, 1, 0)
 
 
 def test_conversion_record_legacy_property_reads():
     rec = ConversionRecord(
-        source_path="/m/a.pdf",
-        sidecar_path="/m/a.pdf.md",
+        source_path="2024-01/a/a.pdf",
+        sidecar_path="2024-01/a/a.pdf.md",
         status="converted",
         timestamp="now",
     )
-    assert rec.pdf_path == "/m/a.pdf"
-    assert rec.md_path == "/m/a.pdf.md"
-
-
-def test_conversion_record_from_dict_accepts_both_shapes():
-    legacy = ConversionRecord.from_dict(
-        {"pdf_path": "/m/a.pdf", "md_path": "/m/a.md", "status": "converted", "timestamp": "t"}
-    )
-    current = ConversionRecord.from_dict(
-        {
-            "source_path": "/m/a.pdf",
-            "sidecar_path": "/m/a.pdf.md",
-            "status": "converted",
-            "timestamp": "t",
-            "extractor": "pdf",
-            "used_ocr": True,
-        }
-    )
-    assert legacy.source_path == "/m/a.pdf" and legacy.sidecar_path == "/m/a.md"
-    assert legacy.extractor is None and legacy.used_ocr is False
-    assert current.extractor == "pdf" and current.used_ocr is True
-
-
-def test_run_extraction_writes_the_new_history_file(tmp_path):
-    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
-    run_extraction(make_settings(tmp_path))
-
-    assert (tmp_path / HISTORY_FILENAME).exists()
-    assert not (tmp_path / LEGACY_HISTORY_FILENAME).exists()
-    data = json.loads((tmp_path / HISTORY_FILENAME).read_text(encoding="utf-8"))
-    assert data["schema_version"] == CONVERSION_HISTORY_SCHEMA_VERSION
-    assert data["records"][0]["extractor"] == "pdf"
+    assert rec.pdf_path == "2024-01/a/a.pdf"
+    assert rec.md_path == "2024-01/a/a.pdf.md"
 
 
 # ---------------------------------------------------------------------------
@@ -751,7 +815,10 @@ def test_atomic_write_replaces_content_on_success(tmp_path):
 
 def test_every_json_writer_is_atomic(tmp_path):
     """Bug 14: save_export_state was atomic and the other three were not.
-    Asserts the property for all of them rather than for the one that had it."""
+    Asserts the property for all of them rather than for the one that had it.
+
+    ``save_history`` was the fourth and is gone with the file it wrote (bug 52);
+    the manifest writer it was replaced by is covered in test_provenance."""
     from email_to_disk.archive.storage import ArchiveStorage
 
     storage = ArchiveStorage(tmp_path)
@@ -767,13 +834,11 @@ def test_every_json_writer_is_atomic(tmp_path):
 
     with mock.patch.object(Path, "replace", tracking_replace):
         storage.save_export_state(storage.load_export_state())
-        storage.save_history(storage.load_history())
         storage.write_master_timeline("# Timeline")
         storage.write_email_summary(unit_dir, "# Summary")
 
     assert writes == [
         "export_state.json",
-        "conversion_history.json",
         "MASTER_TIMELINE.md",
         "email_summary.md",
     ]

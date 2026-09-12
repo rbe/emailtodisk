@@ -13,7 +13,14 @@ import os
 from pathlib import Path
 
 from email_to_disk.archive.email_tools import EmailTools
-from email_to_disk.archive.provenance import read_manifest
+from email_to_disk.archive.provenance import (
+    STATUS_CONVERTED,
+    STATUS_FAILED,
+    STATUS_SKIPPED,
+    SidecarRecord,
+    read_manifest,
+    written_sidecars,
+)
 from email_to_disk.archive import timestamps
 
 # ── Re-exports (keep every public name importable from this path) ──────────
@@ -56,7 +63,6 @@ from email_to_disk.archive.units import (  # noqa: F401
     recorded_header_participants,
 )
 from email_to_disk.archive.conversion import (  # noqa: F401
-    CONVERSION_HISTORY_SCHEMA_VERSION,
     HISTORY_FILENAME,
     LEGACY_HISTORY_FILENAME,
     ConversionHistory,
@@ -74,8 +80,6 @@ class ArchiveStorage:
     def __init__(self, base_dir: str | Path):
         self.base_path = Path(base_dir).resolve()
         self.base_path.mkdir(parents=True, exist_ok=True)
-        self.history_file = self.base_path / HISTORY_FILENAME
-        self.legacy_history_file = self.base_path / LEGACY_HISTORY_FILENAME
         self.export_state_file = self.base_path / "export_state.json"
 
     # ── Export state ───────────────────────────────────────────────────
@@ -126,6 +130,29 @@ class ArchiveStorage:
             return str(Path(path).resolve().relative_to(self.base_path))
         except ValueError:
             return str(path)
+
+    def relative_to_root(self, path: Path) -> str:
+        """A file named *inside* the archive, for any record that outlives the run.
+
+        The mailbox is designed to be movable - ``SourceRef`` says outright that
+        a source reference is a filename inside the folder and never an absolute
+        path - and a record naming a location on the machine that wrote it is
+        silently about nothing once the tree is copied
+        ([bug 52](../../../docs/bugs/extraction.md)).
+        ``ArchiveStorage.resolve_full_path`` is the way back to something a human
+        can open.
+
+        Unlike ``relative_dir`` this does not ``resolve()``: attachment
+        discovery already resolved what could be resolved, and resolving a
+        broken symlink reports the missing target rather than the entry sitting
+        in the mailbox. A path from outside the archive falls back to its
+        filename - still not an absolute location.
+        """
+        path = Path(path)
+        try:
+            return str(path.relative_to(self.base_path))
+        except ValueError:
+            return path.name
 
     def unit_dir_is_populated(self, relative_dir: str) -> bool:
         """True when a previously exported message directory still exists and has content."""
@@ -260,7 +287,7 @@ class ArchiveStorage:
         )
 
         sibling_names = {p.name for p in unit_dir.iterdir()}
-        recorded = read_manifest(unit_dir)
+        recorded = written_sidecars(unit_dir)
         metadata = self.load_unit_metadata(unit_dir)
         brought_in = _recorded_input_names(metadata)
         documents = {}
@@ -350,8 +377,10 @@ class ArchiveStorage:
         discoverable - there is no second list to update.
 
         Pipeline outputs (``*.md`` sidecars, ``email.eml``, ``export_state.json``,
-        ``conversion_history.json``, ``MASTER_TIMELINE.md``, dotfiles, ...) are
-        excluded unconditionally; see ``is_pipeline_output``.
+        ``MASTER_TIMELINE.md``, dotfiles, ...) are excluded unconditionally; see
+        ``is_pipeline_output``. That list still names the retired
+        ``conversion_history.json``, so a leftover copy in an existing archive
+        is not offered to an extractor.
         """
         if suffixes is None:
             # Imported lazily: convert.registry imports this module, so a
@@ -439,10 +468,22 @@ class ArchiveStorage:
         return self.get_unconverted_or_failed_attachments(suffixes={".pdf"})
 
     def resolve_full_path(self, record_path: str) -> Path:
+        """A recorded name turned back into a path on this machine.
+
+        The inverse of ``relative_to_root``, and what makes a relative record
+        printable: ``stats --verbose`` has to name a file the user can open. An
+        already-absolute value is returned untouched, so a record written by an
+        older version still resolves.
+
+        A broken symlink is returned as itself: ``resolve()`` reports the target
+        it points at, which exists nowhere, and ``stats --verbose`` would then
+        name something that is not the attachment the user has to go and fix.
+        """
         p = Path(record_path)
         if p.is_absolute():
             return p
-        return (self.base_path / p).resolve()
+        full = self.base_path / p
+        return full if is_broken_symlink(full) else full.resolve()
 
     def resolve_full_pdf_path(self, record_path: str) -> Path:
         """Deprecated alias for ``resolve_full_path``."""
@@ -510,98 +551,97 @@ class ArchiveStorage:
     # ── Conversion history ────────────────────────────────────────────
 
     def load_history(self) -> ConversionHistory:
-        """Load the conversion history, migrating the legacy file if needed.
+        """What conversion has done to this archive, reconstructed from the archive.
 
-        Order: the current ``conversion_history.json``, then a transparent
-        migration of a legacy ``pdf_conversion_history.json``, then a dynamic
-        scan of what is already on disk.
+        There is no history *file* any more. ``conversion_history.json`` stored
+        absolute paths, so copying the mailbox left every record naming a
+        location on the machine that wrote it, and it was cleared and rebuilt on
+        every run, so it only ever described the latest one
+        ([bug 52](../../../docs/bugs/extraction.md), DECISIONS #4). Both are
+        properties of being one file at the archive root, which is why it was
+        retired rather than repaired: ``.sidecars.json`` already records the same
+        event per folder, relatively, merged.
+
+        So this walks the attachments and asks each folder's manifest. A
+        leftover ``conversion_history.json`` or ``pdf_conversion_history.json``
+        in an existing archive is **ignored** - and left alone, because nothing
+        in this pipeline deletes from a mailbox. It stays in
+        ``PIPELINE_OUTPUT_NAMES``, so it is still not mistaken for an attachment.
+
+        The reconstruction is honest about what it cannot know. A sidecar with
+        no record reads as converted, because the sidecar is there; a missing
+        sidecar reads as failed, with the recorded reason when a failed attempt
+        left one and the generic finding when it did not.
         """
-        if self.history_file.exists():
-            history = self._read_history_file(self.history_file)
-            if history is not None:
-                return history
-
-        if self.legacy_history_file.exists():
-            history = self._read_history_file(self.legacy_history_file)
-            if history is not None:
-                self.save_history(history)
-                print(
-                    f"Migrated {len(history.records)} record(s) from"
-                    f" {LEGACY_HISTORY_FILENAME} to {HISTORY_FILENAME}."
-                    f" The old file is kept as a backup and can be deleted once"
-                    f" you are happy with the new one."
-                )
-                return history
-
-        return self._scan_history_from_disk()
-
-    def _read_history_file(self, path: Path) -> ConversionHistory | None:
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            records = [ConversionRecord.from_dict(r) for r in data.get("records", [])]
-            return ConversionHistory(
-                schema_version=int(data.get("schema_version", 0)),
-                last_run=data.get("last_run"),
-                total_found=data.get("total_found", 0),
-                converted=data.get("converted", 0),
-                skipped=data.get("skipped", 0),
-                failed=data.get("failed", 0),
-                records=records,
-            )
-        except Exception as e:
-            print(f"Warning: Failed to parse {path.name}: {e}")
-            return None
-
-    def _scan_history_from_disk(self) -> ConversionHistory:
         attachments = self.find_convertible_attachments()
-        converted_count = 0
-        failed_count = 0
-        records = []
+        manifests: dict[Path, dict[str, SidecarRecord]] = {}
+        counts = {STATUS_CONVERTED: 0, STATUS_SKIPPED: 0, STATUS_FAILED: 0}
+        records: list[ConversionRecord] = []
 
-        for p in attachments:
-            existing = self.existing_sidecar_for(p)
-            if existing is not None:
-                status, err_msg = "converted", None
-                sidecar = existing
-                converted_count += 1
-            else:
-                status = "failed"
-                err_msg = "No valid Markdown sidecar found"
-                sidecar = self.sidecar_path_for(p)
-                failed_count += 1
+        for path in attachments:
+            directory = path.parent
+            if directory not in manifests:
+                manifests[directory] = read_manifest(directory)
+            record = self._reconstructed_record(path, manifests[directory])
+            counts[record.status] += 1
+            records.append(record)
 
-            records.append(
-                ConversionRecord(
-                    source_path=str(p),
-                    sidecar_path=str(sidecar),
-                    status=status,
-                    timestamp="Dynamic Scan",
-                    error_message=err_msg,
-                )
-            )
-
+        recorded_at = [r.timestamp for r in records if r.timestamp != self.SCAN_LABEL]
         return ConversionHistory(
-            last_run="Dynamic Disk Scan",
+            last_run=max(recorded_at, default=self.SCAN_LABEL),
             total_found=len(attachments),
-            converted=converted_count,
-            skipped=0,
-            failed=failed_count,
+            converted=counts[STATUS_CONVERTED],
+            skipped=counts[STATUS_SKIPPED],
+            failed=counts[STATUS_FAILED],
             records=records,
         )
 
-    def load_pdf_history(self) -> ConversionHistory:
-        """Deprecated alias for ``load_history``."""
-        return self.load_history()
+    #: Stands in for the timestamp a manifest did not record, which is every
+    #: sidecar in an archive converted before the manifest existed.
+    SCAN_LABEL = "Archive scan"
 
-    def save_history(self, history: ConversionHistory) -> None:
-        history.schema_version = CONVERSION_HISTORY_SCHEMA_VERSION
-        history.last_run = timestamps.now()
-        data = asdict(history)
-        atomic_write_text(self.history_file, json.dumps(data, indent=2))
+    def _reconstructed_record(
+        self, path: Path, manifest: dict[str, SidecarRecord]
+    ) -> ConversionRecord:
+        """One attachment's outcome, from the sidecar on disk and the folder's record.
 
-    def save_pdf_history(self, history: ConversionHistory) -> None:
-        """Deprecated alias for ``save_history``."""
-        self.save_history(history)
+        Whether the sidecar is *there* is the outcome; the manifest only says
+        more about it. A record of a **failed** attempt is not read as
+        describing a file that now exists under that name - nothing was written
+        under it - which is the rule ``provenance.written_sidecars`` applies
+        everywhere else.
+        """
+        existing = self.existing_sidecar_for(path)
+        sidecar = existing if existing is not None else self.sidecar_path_for(path)
+        recorded = manifest.get(sidecar.name)
+
+        if existing is None:
+            status = STATUS_FAILED
+            error_message = (
+                recorded.error_message
+                if recorded is not None and recorded.error_message
+                else "No valid Markdown sidecar found"
+            )
+        else:
+            if recorded is not None and recorded.status == STATUS_FAILED:
+                recorded = None
+            status = (
+                recorded.status
+                if recorded is not None and recorded.status in (STATUS_CONVERTED, STATUS_SKIPPED)
+                else STATUS_CONVERTED
+            )
+            error_message = None
+
+        return ConversionRecord(
+            source_path=self.relative_to_root(path),
+            sidecar_path=self.relative_to_root(sidecar),
+            status=status,
+            timestamp=recorded.generated_at if recorded is not None else self.SCAN_LABEL,
+            error_message=error_message,
+            extractor=(recorded.extractor or None) if recorded is not None else None,
+            used_ocr=recorded.used_ocr if recorded is not None else False,
+            page_count=recorded.page_count if recorded is not None else None,
+        )
 
     # ── Timeline writes ───────────────────────────────────────────────
 

@@ -1057,8 +1057,12 @@ def test_convert_command_passes_only_through_from_the_cli(tmp_path):
     )
     run_convert(settings, args)
 
-    history = ArchiveStorage(tmp_path).load_history()
-    assert history.total_found == 1
+    # Observed on the archive, not through `stats`: since bug 52, `stats` reads
+    # every attachment on disk rather than the last run, so it is no longer the
+    # place a restriction on one run shows up.
+    assert (unit_dir / "a.pdf.md").exists()
+    assert not (unit_dir / "b.txt.md").exists()
+    assert set(read_manifest(unit_dir)) == {"a.pdf.md"}
 
 
 def test_threads_command_is_registered_with_its_json_flag():
@@ -1126,7 +1130,9 @@ def test_changed_extraction_does_rewrite_the_sidecar(tmp_path):
 # Every attachment is independent and the expensive part (Tesseract, Poppler)
 # runs in a subprocess, so worker threads wait on those rather than contending
 # for the GIL. The property that must survive is determinism: two runs over the
-# same mailbox produce byte-identical history, whatever order workers finish in.
+# same mailbox produce the same records, in the same order, whatever order
+# workers finish in - and each `.sidecars.json` is keyed and sorted by filename,
+# so nor can a manifest row land against the wrong file.
 
 
 def _mailbox_with_attachments(root: Path, count: int) -> Path:
@@ -1186,8 +1192,12 @@ def test_each_record_describes_its_own_file_under_concurrency(tmp_path):
 
 def test_parallel_conversion_produces_the_same_records_as_sequential(tmp_path):
     """Records are collected into a dict and read back in discovery order, never
-    in completion order - otherwise conversion_history.json differs between
-    runs and a diff of it stops meaning anything."""
+    in completion order.
+
+    The invariant survived retiring `conversion_history.json` (bug 52) - what
+    moved is where it is observed. It is now the order of the in-memory records
+    this run returns; there is no file to diff, and `stats` reads the archive
+    rather than the last run."""
     sequential_root = _mailbox_with_attachments(tmp_path / "seq", 12)
     parallel_root = _mailbox_with_attachments(tmp_path / "par", 12)
 
@@ -1308,14 +1318,54 @@ def test_a_second_run_records_the_sidecars_it_skipped(tmp_path):
     assert set(read_manifest(tmp_path)) == {"report.pdf.md"}
 
 
-def test_a_failed_conversion_records_nothing(tmp_path):
-    """There is no sidecar to have provenance about, and inventing an entry for
-    one would make the manifest claim a file that is not there."""
+def test_a_failed_conversion_records_the_attempt_and_why(tmp_path):
+    """It has no sidecar to carry provenance, and the archive-wide file that
+    used to carry the reason is retired (bug 52) - so the row is keyed by the
+    name the attempt meant to write, in the folder it happened in.
+
+    A row is not a claim that the name is ours: nothing was written under it,
+    which is what `written_sidecars` enforces for every classifier."""
     (tmp_path / "corrupt.pdf").write_bytes(make_corrupt_pdf())
 
     run_extraction(make_settings(tmp_path))
+    recorded = read_manifest(tmp_path)["corrupt.pdf.md"]
 
-    assert read_manifest(tmp_path) == {}
+    assert recorded.status == "failed"
+    assert recorded.source_file == "corrupt.pdf"
+    assert recorded.error_message
+    assert provenance.written_sidecars(tmp_path) == {}
+
+
+def test_a_fixed_conversion_overwrites_the_failure_it_recorded(tmp_path):
+    """The reason must not outlive the failure: `merged_manifest` already
+    replaces a row for the same name, which is why a failed row is safe to
+    write in the first place."""
+    (tmp_path / "corrupt.pdf").write_bytes(make_corrupt_pdf())
+    run_extraction(make_settings(tmp_path))
+    assert read_manifest(tmp_path)["corrupt.pdf.md"].status == "failed"
+
+    (tmp_path / "corrupt.pdf").write_bytes(make_text_pdf("Now readable MARKER-0001"))
+    run_extraction(make_settings(tmp_path))
+
+    recorded = read_manifest(tmp_path)["corrupt.pdf.md"]
+    assert recorded.status == "converted"
+    assert recorded.error_message == ""
+    assert set(provenance.written_sidecars(tmp_path)) == {"corrupt.pdf.md"}
+
+
+def test_the_page_count_is_recorded_when_the_extractor_measured_one(tmp_path, mock_pdf_ocr):
+    """The third thing only `conversion_history.json` held. OCR counts the pages
+    it rendered; the text-layer path measures none and leaves it unrecorded
+    rather than estimating one."""
+    mock_pdf_ocr(["Scanned page one MARKER-0001", "Scanned page two MARKER-0002"])
+    (tmp_path / "scan.pdf").write_bytes(make_scanned_pdf("Scanned MARKER-0001"))
+    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
+
+    run_extraction(make_settings(tmp_path))
+    recorded = read_manifest(tmp_path)
+
+    assert recorded["scan.pdf.md"].page_count == 2
+    assert recorded["report.pdf.md"].page_count is None
 
 
 def test_the_manifest_is_not_itself_an_attachment(tmp_path):

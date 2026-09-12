@@ -24,7 +24,7 @@ severity govern order, not the number.
 | area | file | Open | Partially fixed | Fixed | Closed | Total |
 |---|---|---|---|---|---|---|
 | Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 0 | 0 | 11 | 0 | **11** |
-| Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 1 | 0 | 6 | 0 | **7** |
+| Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 7 | 0 | **7** |
 | Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 1 | 15 | 2 | **18** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 8 | 1 | **9** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 7 | 0 | **7** |
@@ -35,19 +35,19 @@ severity govern order, not the number.
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 0 | 1 | 0 | **1** |
+| **Open** | 0 | 0 | 0 | 0 | **0** |
 | **Partially fixed** | 0 | 0 | 1 | 0 | **1** |
-| **Fixed** | 10 | 20 | 16 | 6 | **52** |
+| **Fixed** | 10 | 20 | 17 | 6 | **53** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
 | **Total** | 10 | 20 | 21 | 6 | **57** |
 
-One entry is Open: [52](extraction.md) — `conversion_history.json` records absolute paths, so
-moving the archive silently invalidates every record in it. [54](analysis.md) is now fixed: the
-extraction schema bounded how many records could come back and not how long any of them could be,
-so constrained decoding could not stop a model repeating itself inside one string. One entry is Partially fixed: the `kind` vocabulary's catch-all is closed as a
-*mechanism* ([39](analysis.md), [42](analysis.md)) but its numbers still come from a corpus of
-seven synthetic messages.
+[54](analysis.md) is now fixed: the extraction schema bounded how many records could come back
+and not how long any of them could be, so constrained decoding could not stop a model repeating
+itself inside one string. [52](extraction.md) closed as wave 31 — retired rather than
+repaired; its unique fields moved to `.sidecars.json`. One entry is Partially fixed: the `kind`
+vocabulary's catch-all is closed as a *mechanism* ([39](analysis.md), [42](analysis.md)) but
+its numbers still come from a corpus of seven synthetic messages.
 
 [Bug 49](llm.md) closed on the owner's own run and was **raised** to High on the way, because the
 run showed the entry had understated it. It reads as a recall trade between two fixtures; on a real
@@ -197,7 +197,7 @@ and [19](../features/19-absence-queries.md)), not fixes.
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
 against a table showing 39, which is what hand-counting buys. Current tally: **57** entries,
-**1** Open ([52](extraction.md)), **1** Partially fixed ([39](analysis.md)), **52** Fixed,
+**0** Open, **1** Partially fixed ([39](analysis.md)), **53** Fixed,
 **3** Closed, severity totals 10 Critical / 20 High / 21 Medium / 6 Low.
 
 The 22 August 2026 audit's data-loss Criticals (EXT-1, A1-chat, A3, ACQ-2, EXT-4, ACQ-1, …) were

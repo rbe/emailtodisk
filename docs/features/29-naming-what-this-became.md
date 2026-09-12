@@ -119,7 +119,7 @@ is the summary of all of the above. What exists now, and where it should land:
 | acquisition | `unit_metadata.json` | per unit | correct already |
 | acquisition | `export_state.json` | per archive | mail-shaped name for state that now covers three sources → `acquisition_state.json` |
 | conversion | `.sidecars.json` | per folder | correct already |
-| conversion | `conversion_history.json` | per archive | see [bug 52](../bugs/extraction.md) — absolute paths, rebuilt wholesale every run, and duplicates what the manifest already records. Retire rather than rename. |
+| conversion | `conversion_history.json` | per archive | **retired** ([wave 31](../waves/31-the-history-named-a-machine-not-an-archive.md)). Unique fields (`page_count`, `error_message`) moved to `.sidecars.json`. |
 | analysis | `analysis.json` | per unit | correct already |
 | render | `email_summary.md` | per unit | → `unit_summary.md` |
 | render | `MASTER_TIMELINE.md` | per archive | → month shards plus an index ([feature 14](14-scale-sqlite-state-and-sharding.md)) |
@@ -163,8 +163,8 @@ means the documentation describes a surface that never existed at any single mom
 
 **Not before [feature 14b](14-scale-sqlite-state-and-sharding.md).** Renaming `export_state.json`
 while a decision is pending about whether that file survives at all as SQLite state is work done
-twice. `conversion_history.json` is the same: bug 52 proposes retiring it, and a retired file needs
-no name.
+twice. `conversion_history.json` has been retired ([wave 31](../waves/31-the-history-named-a-machine-not-an-archive.md))
+and needs no name.
 
 ## Python layout is a different pass
 

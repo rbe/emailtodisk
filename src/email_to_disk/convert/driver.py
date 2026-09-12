@@ -1,4 +1,4 @@
-"""Batch orchestration: walk the mailbox, dispatch per-file conversion, record history.
+"""Batch orchestration: walk the mailbox, dispatch per-file conversion, record provenance.
 
 Sidecars are written next to the attachment as ``<original name>.md``
 (``report.pdf`` -> ``report.pdf.md``). A legacy ``report.md`` from before that
@@ -77,9 +77,9 @@ def run_extraction(
             print(f"Warning: no extractor is registered for {', '.join(sorted(unknown))}")
         known_suffixes = known_suffixes & only_suffixes
         print(
-            f"Only processing {', '.join(sorted(known_suffixes))} - this run's history "
-            f"will describe those formats alone, so 'stats' will under-report until a "
-            f"full 'convert' rebuilds it. Nothing on disk is removed."
+            f"Only processing {', '.join(sorted(known_suffixes))} - the summary below "
+            f"describes those formats alone. 'stats' reads the archive itself, so it "
+            f"still reports every format. Nothing on disk is removed."
         )
 
     all_files = storage.find_convertible_attachments(known_suffixes)
@@ -93,13 +93,13 @@ def run_extraction(
     else:
         targets = all_files
 
-    history = storage.load_history()
-    history.total_found = len(all_files)
-    history.records.clear()
+    # This run, and nothing else. Nothing is loaded first and nothing is
+    # written afterwards: the durable record is each folder's `.sidecars.json`,
+    # and `stats` reconstructs the archive-wide view from those (bug 52).
+    history = ConversionHistory(last_run=timestamps.now(), total_found=len(all_files))
 
     if not targets:
         print("No attachments to process.")
-        storage.save_history(history)
         print_stats_summary(history, storage=storage, verbose=verbose)
         return history
 
@@ -149,9 +149,10 @@ def run_extraction(
         with ThreadPoolExecutor(max_workers=workers) as pool:
             # Results are collected into a dict and read back below in
             # `all_files` order, never in completion order. Two runs over the
-            # same mailbox must produce byte-identical conversion_history.json,
-            # or `stats` starts varying between runs for no reason and a diff
-            # of the history stops meaning anything.
+            # same mailbox must produce the same records in the same order, or
+            # the printed summary varies between runs for no reason - and a
+            # record read back against the wrong file would write a manifest
+            # row naming another folder's attachment.
             outcomes = dict(zip(all_files, pool.map(process_with_control, all_files)))
     else:
         outcomes = {path: process_with_control(path) for path in all_files}
@@ -179,13 +180,15 @@ def run_extraction(
             continue
         history.records.append(
             ConversionRecord(
-                # Not path.resolve(): discovery already resolved what could be
-                # resolved, and re-resolving a broken symlink here reports the
-                # missing *target* instead of the attachment sitting in the
-                # mailbox - the exact misnaming that admitting broken symlinks
-                # to discovery was meant to fix.
-                source_path=str(path),
-                sidecar_path=str(sidecar),
+                # Named inside the archive, never as a location on this
+                # machine (bug 52). `relative_to_root` does not resolve:
+                # discovery already resolved what could be resolved, and
+                # re-resolving a broken symlink here reports the missing
+                # *target* instead of the attachment sitting in the mailbox -
+                # the exact misnaming that admitting broken symlinks to
+                # discovery was meant to fix.
+                source_path=storage.relative_to_root(path),
+                sidecar_path=storage.relative_to_root(sidecar),
                 status=status,
                 timestamp=timestamps.now(),
                 error_message=result.error_message,
@@ -215,7 +218,30 @@ def run_extraction(
                 extractor=result.extractor or "",
                 used_ocr=used_ocr,
                 generated_at=timestamps.now(),
+                status=status,
+                page_count=result.page_count,
             )
+        elif status == "failed":
+            # Keyed by the sidecar this attempt *meant* to write, which is where
+            # the reason now lives: the archive-wide history that used to hold it
+            # is retired (bug 52). A failed row is not a claim that the name is
+            # ours - see `provenance.written_sidecars`, which every classifier
+            # goes through.
+            #
+            # Except when acquisition recorded that name as a document it
+            # brought in. Then the failure *is* the refusal to write over the
+            # user's file, and a row naming it is the false claim that once let
+            # `--force` drop their document as a superseded sidecar.
+            intended = ArchiveStorage.sidecar_path_for(path)
+            if intended.name not in ArchiveStorage.recorded_input_names(intended.parent):
+                manifest_records.setdefault(intended.parent, {})[intended.name] = SidecarRecord(
+                    source_file=path.name,
+                    extractor=result.extractor or "",
+                    generated_at=timestamps.now(),
+                    status=status,
+                    error_message=result.error_message or "",
+                    page_count=result.page_count,
+                )
 
         if status == "converted":
             converted += 1
@@ -230,7 +256,6 @@ def run_extraction(
     history.skipped = skipped
     history.failed = failed
 
-    storage.save_history(history)
     print_stats_summary(history, storage=storage, verbose=verbose)
     return history
 
@@ -256,6 +281,13 @@ def print_stats_summary(
         storage: ArchiveStorage | None = None,
         verbose: bool = False,
 ):
+    """Print one ``ConversionHistory``, whichever produced it.
+
+    ``run_extraction`` passes what it just did; `stats` passes
+    ``ArchiveStorage.load_history``'s reconstruction of the whole archive. Both
+    name their files inside the archive, so ``resolve_full_path`` is what turns
+    a record back into something a human can open.
+    """
     print("\n" + "=" * 45)
     print("    ATTACHMENT EXTRACTION STATISTICS HISTORY  ")
     print("=" * 45)

@@ -17,7 +17,7 @@ export  →  convert  →  summarize  →  render        (translate is opt-in)
 | stage | what it does | output |
 |---|---|---|
 | `export` | UID-based incremental IMAP download | `YYYY-MM/<date>_<time>_<subject>_<uid>/` with `email.eml`, `message_body.txt`, `message_body.html`, `unit_metadata.json`, attachments |
-| `convert` | registry-driven text extraction | `<attachment>.<ext>.md` sidecars, `conversion_history.json` |
+| `convert` | registry-driven text extraction | `<attachment>.<ext>.md` sidecars, `.sidecars.json` per-folder manifest |
 | `summarize` | typed fact extraction via a local LLM | `analysis.json` per unit |
 | `render` | pure, deterministic rendering — **no LLM calls** | `email_summary.md`, `timeline/YYYY-MM.md`, `MASTER_TIMELINE.md` |
 | `translate` | translate Markdown to another language | `*_<Language>.md` |

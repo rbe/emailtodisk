@@ -31,8 +31,12 @@ taste:
 
 So the record is a small manifest per directory. It travels with the folder if
 the folder is copied - the failure this idea's page specifically worried about -
-which a mailbox-root file would not, and unlike `conversion_history.json` it is
-merged rather than rebuilt, so it can answer a question about a past extraction.
+which a mailbox-root file would not, and unlike the retired
+`conversion_history.json` it is merged rather than rebuilt, so it can answer a
+question about a past extraction. It is now the *only* record of one: that file
+named absolute paths and was rewritten wholesale every run, and everything it
+uniquely held (`status`, `error_message`, `page_count`) lives on the record
+below ([bug 52](../../../docs/bugs/extraction.md), DECISIONS #4).
 
 **Only a positive, recognised record counts as proof.** A directory with no
 manifest, a malformed one, or one written by something else are treated
@@ -63,6 +67,12 @@ GENERATOR = "email-to-disk.convert"
 
 MANIFEST_VERSION = 1
 
+#: What one attempt ended as. An empty ``status`` is a record written before
+#: the field existed: it says nothing, and must not be read as a failure.
+STATUS_CONVERTED = "converted"
+STATUS_SKIPPED = "skipped"
+STATUS_FAILED = "failed"
+
 
 #: The marker the OCR fallback writes into a sidecar it produced, matching both
 #: the plain form and the one recording a corrected rotation ("(OCR, rotated
@@ -88,22 +98,41 @@ def sidecar_shows_ocr(path: Path) -> bool:
 
 @dataclass(frozen=True)
 class SidecarRecord:
-    """What one extraction recorded about the file it wrote.
+    """What one extraction recorded about the file it wrote - or tried to.
 
     ``used_ocr`` is the field with a reader waiting for it: `report` currently
     re-derives OCR provenance by scanning each sidecar's text for the
     ``<!-- Page N (OCR) -->`` markers the OCR path leaves behind, which works
     but asks the artifact to remember something the extractor knew outright.
+
+    ``status``, ``error_message`` and ``page_count`` are what the retired
+    `conversion_history.json` held that nothing else did. Every field has a
+    default, so a manifest written before they existed still reads - and an
+    empty ``status`` is exactly that case, not a claim of any outcome.
+
+    A **failed** attempt is recorded under the name it *meant* to write, so the
+    reason survives in the folder it happened in rather than in one file at the
+    archive root. That is a record of an attempt and not a claim that the name
+    is ours: ``written_sidecars`` is what turns a record into such a claim.
     """
 
     source_file: str
     extractor: str = ""
     used_ocr: bool = False
     generated_at: str = ""
+    status: str = ""
+    error_message: str = ""
+    page_count: int | None = None
 
 
 def render_manifest(records: dict[str, SidecarRecord]) -> str:
-    """Serialise a directory's records. Sorted, so a rewrite is a real diff."""
+    """Serialise a directory's records. Sorted, so a rewrite is a real diff.
+
+    ``manifest_version`` is unchanged by the three fields added for
+    [bug 52](../../../docs/bugs/extraction.md): extra keys are what every
+    reader here already tolerates, and ``read_manifest`` has never gated on the
+    version - bumping it would only invite one to start.
+    """
     return json.dumps(
         {
             "generated_by": GENERATOR,
@@ -114,6 +143,9 @@ def render_manifest(records: dict[str, SidecarRecord]) -> str:
                     "extractor": record.extractor,
                     "used_ocr": record.used_ocr,
                     "generated_at": record.generated_at,
+                    "status": record.status,
+                    "error_message": record.error_message,
+                    "page_count": record.page_count,
                 }
                 for name, record in sorted(records.items())
             },
@@ -146,13 +178,45 @@ def read_manifest(directory: Path) -> dict[str, SidecarRecord]:
     for name, entry in entries.items():
         if not isinstance(name, str) or not isinstance(entry, dict):
             continue
+        pages = entry.get("page_count")
         records[name] = SidecarRecord(
             source_file=str(entry.get("source_file", "")),
             extractor=str(entry.get("extractor", "")),
             used_ocr=bool(entry.get("used_ocr", False)),
             generated_at=str(entry.get("generated_at", "")),
+            status=str(entry.get("status", "")),
+            error_message=str(entry.get("error_message", "")),
+            # A page count is a measurement or it is absent; a bool is neither,
+            # and `isinstance(True, int)` would otherwise let one through.
+            page_count=pages if isinstance(pages, int) and not isinstance(pages, bool) else None,
         )
     return records
+
+
+def written_sidecars(directory: Path) -> dict[str, SidecarRecord]:
+    """The records that are proof this directory holds a sidecar we wrote.
+
+    Two narrowings of ``read_manifest``, and every reader that classifies a
+    file wants both:
+
+    - **A failure is not a claim.** It is keyed by the name the attempt meant
+      to write, and nothing was written under it. Counting it would let a
+      failed `broken.pdf` decide what a later, unrelated `broken.pdf.md` is -
+      and the failure may be precisely that the name was already the user's own
+      document, which is the false manifest row that once made `--force`
+      entitled to delete it.
+    - **The file has to be there.** A record of a path that does not exist
+      cannot make anything an input.
+
+    ``read_manifest`` stays the raw reading, for the one caller that wants the
+    failures: reconstructing the archive-wide view `stats` prints.
+    """
+    directory = Path(directory)
+    return {
+        name: record
+        for name, record in read_manifest(directory).items()
+        if record.status != STATUS_FAILED and (directory / name).exists()
+    }
 
 
 def merged_manifest(
@@ -163,8 +227,11 @@ def merged_manifest(
     Merged rather than replaced because a run converts what it was asked to
     convert: a manifest that dropped every sidecar this run did not touch would
     lose provenance each time someone converted a single file, which is exactly
-    the "rebuilt from scratch" property that makes `conversion_history.json`
+    the "rebuilt from scratch" property that left `conversion_history.json`
     unable to answer a question about a past extraction.
+
+    A later success therefore merges over the failed row it left behind, which
+    is how the reason for a failure stops being reported once it is fixed.
     """
     merged = read_manifest(directory)
     merged.update(records)

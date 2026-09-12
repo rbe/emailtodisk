@@ -34,8 +34,12 @@ Start at [docs/README.md](docs/README.md). Phase 3 of the 22 August audit
 landed as
 [wave 29](docs/waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md);
 A1/A2/A8 landed as
-[wave 30](docs/waves/30-the-caveat-could-not-see-the-cut-or-the-reason.md).
-Next is the unaudited areas in §7.4 (local-only gate re-attack first).
+[wave 30](docs/waves/30-the-caveat-could-not-see-the-cut-or-the-reason.md);
+bug 52 / DECISIONS #4 landed as
+[wave 31](docs/waves/31-the-history-named-a-machine-not-an-archive.md).
+Next product slice is DECISIONS #8 — fold `threads --absence` into
+`query --unanswered`. §7.4 remains the audit-spine item before the local-only
+gate is treated as proven; it is not the next product slice.
 [Feature 34](docs/features/34-pdf-comment-anchoring.md)
 landed as [wave 27](docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
 Phase 2 product (L1/I7, I1, L5, I4/I5/I6)

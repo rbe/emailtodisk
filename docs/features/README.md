@@ -34,7 +34,9 @@ Phase 3 started as [wave 28](../waves/28-the-budget-did-not-count-the-background
 [wave 29](../waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md);
 A1/A2/A8 landed as
 [wave 30](../waves/30-the-caveat-could-not-see-the-cut-or-the-reason.md);
-next is the unaudited areas in the audit's §7.4, local-only gate re-attack first.
+bug 52 / DECISIONS #4 landed as
+[wave 31](../waves/31-the-history-named-a-machine-not-an-archive.md); next
+product slice is DECISIONS #8.
 
 | idea | shipped in | in one line |
 |---|---|---|
@@ -380,8 +382,12 @@ landed as
 [wave 29](../waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md).
 A1/A2/A8 landed as
 [wave 30](../waves/30-the-caveat-could-not-see-the-cut-or-the-reason.md).
-Next is the unaudited areas in the audit's §7.4, local-only gate re-attack
-first.
+Bug 52 / DECISIONS #4 landed as
+[wave 31](../waves/31-the-history-named-a-machine-not-an-archive.md).
+**Next product slice is DECISIONS #8** — fold `threads --absence` into
+`query --unanswered`. §7.4 remains the audit-spine item before the local-only
+gate is treated as proven; it is not the next product slice. Feature 35
+(remote models) is **held** — it amends a hard rule.
 [Feature 34](34-pdf-comment-anchoring.md) landed as
 [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md). Phase 2
 product landed as

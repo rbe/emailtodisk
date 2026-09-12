@@ -210,8 +210,19 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     rendering at a different threshold is no longer byte-identical. `_grade_caveat`
     reads `verification_reason`: a verbatim quote rejected for low confidence
     shows `"— ⚠️ low confidence"` rather than "paraphrased". `grade_for` is
-    unchanged; no prompt or schema moved; no stored analysis is stale. Next is
-    the unaudited areas in the audit's §7.4, local-only gate re-attack first.
+    unchanged; no prompt or schema moved; no stored analysis is stale. Bug 52
+    landed as [wave 31](31-the-history-named-a-machine-not-an-archive.md);
+    product next is DECISIONS #8.
+
+32. [`31-the-history-named-a-machine-not-an-archive.md`](31-the-history-named-a-machine-not-an-archive.md)
+    — Wave 31: `conversion_history.json` retired (DECISIONS #4 / bug 52).
+    `SidecarRecord` gains `status`, `error_message`, and `page_count`; failed
+    attempts are now recorded under the intended sidecar name; `written_sidecars()`
+    is the classifier. `ArchiveStorage.load_history` reconstructs from
+    attachments + manifests, paths archive-relative. Both old names remain in
+    `PIPELINE_OUTPUT_NAMES` so a leftover is not an attachment. `stats` now
+    walks the archive rather than reading one file. Next product slice is
+    DECISIONS #8 — fold `threads --absence` into `query --unanswered`.
 
 ## See also
 
@@ -227,4 +238,7 @@ started as [wave 23](23-the-suite-could-not-see-a-seam.md); Phase 2 landed as
 as [wave 28](28-the-budget-did-not-count-the-background.md); A5/A6 landed as
 [wave 29](29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md);
 A1/A2/A8 landed as [wave 30](30-the-caveat-could-not-see-the-cut-or-the-reason.md);
-next is the unaudited areas in §7.4, local-only gate re-attack first.
+bug 52 / DECISIONS #4 landed as
+[wave 31](31-the-history-named-a-machine-not-an-archive.md). Next product slice
+is DECISIONS #8 — fold `threads --absence` into `query --unanswered`. §7.4
+remains the audit-spine item before the local-only gate is treated as proven.

@@ -74,6 +74,10 @@ PIPELINE_OUTPUT_NAMES = frozenset(
         UNIT_METADATA_FILENAME,
         LEGACY_UNIT_METADATA_FILENAME,
         "export_state.json",
+        # Retired ([bug 52](../../../docs/bugs/extraction.md)) and kept here on
+        # purpose: nothing writes either name any more, but an archive
+        # converted by an older version still has the file in it, and dropping
+        # the name would offer that leftover to an extractor as an attachment.
         HISTORY_FILENAME,
         LEGACY_HISTORY_FILENAME,
         *ANALYSIS_OUTPUT_NAMES,

@@ -21,6 +21,7 @@ from email_to_disk.archive.provenance import (
     read_manifest,
     recorded_sidecar,
     render_manifest,
+    written_sidecars,
 )
 
 
@@ -54,6 +55,62 @@ class TestRoundTrip:
 
         assert recorded_sidecar(tmp_path, "report.pdf.md").used_ocr is True
         assert recorded_sidecar(tmp_path, "never-written.md") is None
+
+    def test_the_fields_that_replaced_the_retired_history_round_trip(self, tmp_path):
+        """`status`, `error_message` and `page_count` are what
+        conversion_history.json held that nothing else did (bug 52)."""
+        original = {
+            "scan.pdf.md": record(status="converted", page_count=4),
+            "broken.pdf.md": record(
+                source_file="broken.pdf", status="failed", error_message="OCR Error: boom"
+            ),
+        }
+        write_manifest(tmp_path, original)
+
+        assert read_manifest(tmp_path) == original
+
+    def test_a_manifest_written_before_those_fields_still_reads(self, tmp_path):
+        """Defaults, not a version bump: an archive converted last month has
+        rows with three keys missing, and they must read as "not recorded"."""
+        (tmp_path / SIDECAR_MANIFEST_NAME).write_text(
+            json.dumps(
+                {
+                    "generated_by": GENERATOR,
+                    "manifest_version": 1,
+                    "sidecars": {
+                        "report.pdf.md": {
+                            "source_file": "report.pdf",
+                            "extractor": "pdf",
+                            "used_ocr": True,
+                            "generated_at": "2026-08-18T10:00:00",
+                        }
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        recorded = read_manifest(tmp_path)["report.pdf.md"]
+
+        assert recorded.used_ocr is True
+        assert recorded.status == ""
+        assert recorded.error_message == ""
+        assert recorded.page_count is None
+
+    @pytest.mark.parametrize("pages", ["4", True, None, [4]])
+    def test_a_page_count_that_is_not_a_measurement_reads_as_absent(self, tmp_path, pages):
+        """`isinstance(True, int)` is why the bool is in this list."""
+        (tmp_path / SIDECAR_MANIFEST_NAME).write_text(
+            json.dumps(
+                {
+                    "generated_by": GENERATOR,
+                    "sidecars": {"report.pdf.md": {"source_file": "r.pdf", "page_count": pages}},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        assert read_manifest(tmp_path)["report.pdf.md"].page_count is None
 
 
 class TestNothingIsProofButARecord:
@@ -119,3 +176,52 @@ class TestMerging:
         merged = merged_manifest(tmp_path, {"report.pdf.md": record(used_ocr=False)})
 
         assert merged["report.pdf.md"].used_ocr is False
+
+    def test_a_later_success_merges_over_the_failure_it_left(self, tmp_path):
+        """Which is how a fixed failure stops being reported."""
+        write_manifest(
+            tmp_path, {"report.pdf.md": record(status="failed", error_message="boom")}
+        )
+
+        merged = merged_manifest(tmp_path, {"report.pdf.md": record(status="converted")})
+
+        assert merged["report.pdf.md"].status == "converted"
+        assert merged["report.pdf.md"].error_message == ""
+
+
+class TestOnlyAWrittenFileIsAClaim:
+    """``written_sidecars`` is what every classifier goes through, and it is
+    narrower than the manifest in exactly two ways."""
+
+    def test_a_recorded_sidecar_that_is_there_is_a_claim(self, tmp_path):
+        (tmp_path / "report.pdf.md").write_text("extracted text", encoding="utf-8")
+        write_manifest(tmp_path, {"report.pdf.md": record(status="converted")})
+
+        assert set(written_sidecars(tmp_path)) == {"report.pdf.md"}
+
+    def test_a_failed_attempt_is_not_a_claim(self, tmp_path):
+        """It is keyed by the name the attempt *meant* to write. Nothing was
+        written under it, and the failure may be that the name was already the
+        user's own document - the false row that once let `--force` drop it."""
+        (tmp_path / "report.pdf.md").write_text("the user's own notes", encoding="utf-8")
+        write_manifest(
+            tmp_path,
+            {"report.pdf.md": record(status="failed", error_message="refused: recorded document")},
+        )
+
+        assert written_sidecars(tmp_path) == {}
+        assert "report.pdf.md" in read_manifest(tmp_path), "the reason is still recorded"
+
+    def test_a_record_of_a_file_that_is_not_there_is_not_a_claim(self, tmp_path):
+        write_manifest(tmp_path, {"deleted.pdf.md": record(status="converted")})
+
+        assert written_sidecars(tmp_path) == {}
+
+    def test_an_older_record_with_no_status_is_still_a_claim(self, tmp_path):
+        """An empty status means the field did not exist when it was written.
+        Reading that as a failure would drop provenance for every sidecar
+        recorded before bug 52's fields were added."""
+        (tmp_path / "report.pdf.md").write_text("extracted text", encoding="utf-8")
+        write_manifest(tmp_path, {"report.pdf.md": record()})
+
+        assert set(written_sidecars(tmp_path)) == {"report.pdf.md"}

@@ -1,11 +1,17 @@
-"""Conversion records, history, and symlink helpers for attachment discovery."""
+"""Conversion records, the in-memory history, and symlink helpers for discovery.
+
+Nothing here is serialised. ``conversion_history.json`` was retired in favour of
+the per-folder ``.sidecars.json`` ([bug 52](../../../docs/bugs/extraction.md),
+DECISIONS #4); the two filenames below are kept because an archive converted by
+an older version still has the file sitting in it, and ``PIPELINE_OUTPUT_NAMES``
+is what stops a leftover from being offered to an extractor as an attachment.
+"""
 
 from dataclasses import dataclass, field
 from pathlib import Path
 
 
-CONVERSION_HISTORY_SCHEMA_VERSION = 1
-
+#: Read by ``is_pipeline_output`` only. Never written, never read as a record.
 HISTORY_FILENAME = "conversion_history.json"
 LEGACY_HISTORY_FILENAME = "pdf_conversion_history.json"
 
@@ -18,6 +24,10 @@ class ConversionRecord:
     ``email_to_disk.convert.registry``) and ``used_ocr`` says whether the
     text came from OCR rather than a real text layer - later stages care,
     because OCR output is much less trustworthy.
+
+    ``source_path`` and ``sidecar_path`` are names **inside the archive**, not
+    locations on this machine: see ``ArchiveStorage.relative_to_root``, and
+    ``resolve_full_path`` for the way back to a path a human can open.
 
     The field order matches the old PDF-only record so positional
     construction still works; ``pdf_path``/``md_path`` remain readable as
@@ -43,24 +53,18 @@ class ConversionRecord:
         """Deprecated alias for ``sidecar_path``."""
         return self.sidecar_path
 
-    @classmethod
-    def from_dict(cls, data: dict) -> "ConversionRecord":
-        """Build a record from either the current or the legacy JSON shape."""
-        return cls(
-            source_path=str(data.get("source_path") or data.get("pdf_path") or ""),
-            sidecar_path=str(data.get("sidecar_path") or data.get("md_path") or ""),
-            status=str(data.get("status", "failed")),
-            timestamp=str(data.get("timestamp", "")),
-            error_message=data.get("error_message"),
-            extractor=data.get("extractor"),
-            used_ocr=bool(data.get("used_ocr", False)),
-            page_count=data.get("page_count"),
-        )
-
 
 @dataclass
 class ConversionHistory:
-    schema_version: int = CONVERSION_HISTORY_SCHEMA_VERSION
+    """The summary of one ``convert`` run, or of one reading of the archive.
+
+    An in-memory object with two producers and one consumer:
+    ``run_extraction`` builds it as it goes and ``ArchiveStorage.load_history``
+    reconstructs it from the tree, and ``print_stats_summary`` prints whichever
+    it is given. It is not a file - there is no ``schema_version`` here because
+    there is nothing to version.
+    """
+
     last_run: str | None = None
     total_found: int = 0
     converted: int = 0

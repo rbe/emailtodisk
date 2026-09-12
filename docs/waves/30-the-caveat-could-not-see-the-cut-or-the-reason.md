@@ -90,10 +90,14 @@ This wave does not rewrite the audit snapshot.
   exists in settings and config; the gap was the render path ignoring it.
 - The unaudited areas in the audit's
   [§7.4](../AUDIT-2026-08-22.md#74-not-audited--treat-as-unknown-not-clean) are
-  next, local-only gate re-attack first.
+  the audit-spine item before the local-only gate is treated as proven; they are
+  not the next product slice.
 - The rename pass and folding the audit into `docs/bugs/` are not this wave.
 - Offsets on [feature 03](../features/03-graded-verification-outcome.md) are
   still unshipped.
 - [Feature 35](../features/35-remote-models-on-explicit-request.md) is the
   owner's call. [Feature 29](../features/29-naming-what-this-became.md) rename
   waits on 14b.
+- **Bug 52** (`conversion_history.json` absolute paths) landed as
+  [wave 31](31-the-history-named-a-machine-not-an-archive.md). Product next
+  is DECISIONS #8 — fold `threads --absence` into `query --unanswered`.

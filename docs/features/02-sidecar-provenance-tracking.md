@@ -157,3 +157,31 @@ reintroduced by the fix for it.
 The lesson is the one already in this project's notes and worth restating: a green suite is not
 evidence when the test and the code were written from the same assumption. The check that found
 this was the cheapest possible one — run the pipeline and look at what came out.
+
+---
+
+## The divergence this page did not anticipate: the history file's unique fields
+
+This page's cost section predicted that "whatever `conversion_history.json` still uniquely
+provides (`page_count`, `error_message`, run-level counts for `stats`) moves onto the manifest or
+into the derived index." That is what happened, and it is worth recording the direction it took.
+
+**`page_count` and `error_message` moved to `SidecarRecord` in `.sidecars.json`.** Both are now
+optional fields on the per-folder manifest record, written at conversion time and present wherever
+a conversion ran. `MANIFEST_VERSION` was not bumped — `status` and `error_message` default to
+`""`, `page_count` to `None`, so every manifest written before this change is still valid.
+
+**Failed attempts are now recorded** under the intended sidecar name with `status: "failed"`.
+`written_sidecars()` is the classifier: a `"failed"` row is not a claim, and the sidecar file
+must also exist before a row counts as a successful conversion. `read_manifest` stays raw so
+`stats` (and any other reader that wants the full picture) can see the failures alongside the
+successes.
+
+**`stats` now walks the archive** rather than reading `conversion_history.json`. The trade: more
+honest about the current state of the archive, O(n) rather than O(1) on a large volume.
+
+**`conversion_history.json` is retired.** `save_history` / legacy migration /
+`ConversionRecord.from_dict` / `schema_version` are gone from `storage.py`. Leftover files in
+an existing archive are ignored, not deleted, and both old names remain in `PIPELINE_OUTPUT_NAMES`
+so they are not treated as attachments. See [wave 31](../waves/31-the-history-named-a-machine-not-an-archive.md)
+and [bug 52](../bugs/extraction.md).

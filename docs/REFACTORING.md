@@ -254,7 +254,7 @@ real mailbox. Do not weaken the local-only gate. Verify by running the suite *an
   JSON and `prompt_id` / staleness. Do not sneak it in here.
 - `settings.py` dual flat/nested merge: 14b or the feature-29 CLI rename, not a third time.
 - `validate_against_schema` on the load path: worth doing, separate from layout.
-- Retiring `conversion_history.json`: [bug 52](bugs/extraction.md) / DECISIONS #4.
+- Retiring `conversion_history.json`: **done** as [wave 31](waves/31-the-history-named-a-machine-not-an-archive.md) / [bug 52](bugs/extraction.md).
 - Incremental index, `people merge`, auto-`index` after summarize: already decided no.
 
 ---

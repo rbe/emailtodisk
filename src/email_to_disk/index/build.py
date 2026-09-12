@@ -33,7 +33,7 @@ from email_to_disk.index.schema import (
     create_schema,
     index_path,
 )
-from email_to_disk.archive.provenance import SIDECAR_MANIFEST_NAME, read_manifest
+from email_to_disk.archive.provenance import SIDECAR_MANIFEST_NAME, written_sidecars
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.archive.storage import (
     ANALYSIS_OUTPUT_NAMES,
@@ -212,8 +212,13 @@ def _insert_documents(
     metadata: dict | None,
     translation_languages: tuple[str, ...],
 ) -> dict[str, int]:
-    """Every file in the unit folder, with its role. Returns filename -> id."""
-    manifest = read_manifest(unit_dir)
+    """Every file in the unit folder, with its role. Returns filename -> id.
+
+    ``written_sidecars`` rather than the raw manifest: a *failed* attempt is
+    recorded under the name it meant to write, and a row that never became a
+    file must not decide the role of one that exists under that name later.
+    """
+    manifest = written_sidecars(unit_dir)
     recorded = frozenset(manifest)
     declared = frozenset(str(n) for n in (metadata or {}).get("documents", []) or [])
     names = sorted(p.name for p in unit_dir.iterdir() if p.is_file())

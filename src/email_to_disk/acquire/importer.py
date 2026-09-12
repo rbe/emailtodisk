@@ -49,7 +49,7 @@ from pathlib import Path
 
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive.identity import digest_file, identity_for_documents
-from email_to_disk.archive.provenance import SIDECAR_MANIFEST_NAME, read_manifest
+from email_to_disk.archive.provenance import SIDECAR_MANIFEST_NAME, written_sidecars
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.storage import (
     LEGACY_UNIT_METADATA_FILENAME,
@@ -151,7 +151,7 @@ def _unit_files(directory: Path) -> list[Path]:
         for path in sorted(directory.rglob("*"))
         if path.is_file()
         and _is_importable(
-            path, frozenset(read_manifest(path.parent)), _is_our_own_folder(path.parent)
+            path, frozenset(written_sidecars(path.parent)), _is_our_own_folder(path.parent)
         )
     ]
 
@@ -177,7 +177,7 @@ def plan_import(source_root: Path, max_files: int = MAX_FILES_PER_UNIT) -> Impor
                 continue
             plan.units.append(UnitPlan(title=entry.name, source=entry, files=files))
         elif entry.is_file() and _is_importable(
-            entry, frozenset(read_manifest(source_root)), _is_our_own_folder(source_root)
+            entry, frozenset(written_sidecars(source_root)), _is_our_own_folder(source_root)
         ):
             plan.units.append(UnitPlan(title=entry.stem, source=entry, files=[entry]))
     return plan

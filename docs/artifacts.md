@@ -14,12 +14,11 @@ convert its own bookkeeping. `.index.sqlite3` and `.run-control.json` are dotfil
 reason. The rule is: **anything this pipeline writes into a folder it also scans is a dotfile unless
 a human is meant to open it.**
 
-**Why is it per folder, and `conversion_history.json` per archive?** Because the manifest was
-designed after the history and learnt from it. A per-folder record names its files relatively, is
-merged rather than rewritten, and describes every conversion that ever happened there. The archive-
-wide history does none of those: it records absolute paths ([bug 52](bugs/extraction.md)), and
-`convert_attachments` clears and rebuilds it on every run, so it only ever describes the latest one.
-It is proposed for retirement rather than repair.
+**Why was `conversion_history.json` per archive?** Because the manifest was designed after the
+history and learnt from it: per-folder, relative filenames, merged rather than rewritten. The
+archive-wide history did none of those — it recorded absolute paths ([bug 52](bugs/extraction.md))
+and was rebuilt wholesale every run. It is now retired ([wave 31](waves/31-the-history-named-a-machine-not-an-archive.md));
+its unique fields (`page_count`, `error_message`) moved to `SidecarRecord` in `.sidecars.json`.
 
 ## Inside a unit folder
 
@@ -33,7 +32,7 @@ It is proposed for retirement rather than repair.
 | `<name>_<Language>.md` | translation | a translation of a sidecar or summary. Never an input | yes |
 | `unit_metadata.json` | acquisition | what this unit *is*: kind, subject, date, identity, the account or source path it came from, threading headers, and the documents acquisition brought in. For a chat segment the threading fields are the export's own reply edges ([feature 33](features/33-chat-replies-and-repeated-messages.md)): `message_id`/`in_reply_to` namespaced `chat:`, plus `reply_edges` keeping the message-level evidence. Chat units also carry `participants` (the export's speaker list — [wave 24](waves/24-the-export-already-knew-who-spoke.md) reads them as header participants) and `conversation_fingerprint`: a digest of the first eight `(timestamp, sender, text)` triples from the opening messages, which is what `import-chat --refresh` checks before overwriting a unit. On an archive imported before fingerprints were added, `import-chat --backfill-fingerprints` reconstructs it from `message_body.txt` | no — records facts only acquisition knew |
 | `export_metadata.json` | acquisition | the former name of the above. **Read, never written** | — |
-| `.sidecars.json` | conversion | which `.md` files this folder's conversions wrote, from what, with which extractor, and whether OCR was used | yes, but see [bug 53](bugs/extraction.md) |
+| `.sidecars.json` | conversion | which `.md` files this folder's conversions wrote, from what, with which extractor, whether OCR was used, the outcome (`status`: `"ok"` / `"failed"`), any `error_message`, and the `page_count` for PDF conversions | yes, but see [bug 53](bugs/extraction.md) |
 | `analysis.json` | analysis | the typed records: events, participants, action items, verification, and the model/prompt/provider stamps | yes — rebuild costs local inference |
 | `email_summary.md` | render | the per-unit summary a human reads | yes — `render` rebuilds it with no model calls |
 
@@ -46,8 +45,8 @@ It is proposed for retirement rather than repair.
 | `timeline/undated.md` | render | events whose date the model could not produce or write readably — a file of their own rather than an invented position in the chronology | yes |
 | `export_state.json` | acquisition | what has already been downloaded, per account and folder, so an export resumes instead of starting over | reconstructible from `unit_metadata.json`, which is what makes [feature 14](features/14-scale-sqlite-state-and-sharding.md)'s "derived, not authoritative" claim testable |
 | `chat_state.json` | acquisition | the silence threshold each imported conversation was segmented at, frozen on first import. Re-deriving it against a longer conversation would move boundaries in history and orphan analyses already paid for, so it is stored and reused. Each conversation entry also carries `conversation_fingerprint` beside the frozen threshold; `import-chat --backfill-fingerprints` fills that field when the entry already exists, and never creates a new entry | no — regenerating it would change where units begin |
-| `conversion_history.json` | conversion | the outcome of the **latest** conversion run only | yes, and see [bug 52](bugs/extraction.md) |
-| `pdf_conversion_history.json` | conversion | the former name of the above. Migrated on read | — |
+| `conversion_history.json` | conversion | **retired** ([wave 31](waves/31-the-history-named-a-machine-not-an-archive.md)). No longer written. A leftover in an existing archive is ignored, not deleted; both names remain in `PIPELINE_OUTPUT_NAMES` so they are not treated as attachments. | — |
+| `pdf_conversion_history.json` | conversion | **retired** — the former name of the above, also no longer written or read. | — |
 | `EXPLAIN.md` | analysis | `summarize --explain`'s trace of the model's own reasoning. At the root deliberately: a `.md` beside the sources becomes a source on the next run | yes |
 | `.index.sqlite3` | index | the derived query index — units, documents, events, people, reply edges, FTS5 | yes, entirely |
 | `people.json` | index | hand-written identity merges, including overriding a demoted display name ([wave 26](waves/26-a-task-is-not-an-obligation.md)). **The one file a rebuild reads back rather than regenerating** | no — user-authored |
@@ -75,7 +74,6 @@ magnitude apart:
 ## The naming, and where it is going
 
 Three of these names are mail-shaped for a pipeline that now also ingests directories and chats.
-[Feature 29](features/29-naming-what-this-became.md) proposes the rename and
-[`docs/DECISIONS.md`](DECISIONS.md) tracks what is still undecided:
+[Feature 29](features/29-naming-what-this-became.md) tracks what is still undecided:
 `email_summary.md` → `unit_summary.md` or `summary.md`, `export_state.json` →
-`acquisition_state.json`, and `conversion_history.json` retired rather than renamed.
+`acquisition_state.json`. `conversion_history.json` has been retired ([wave 31](waves/31-the-history-named-a-machine-not-an-archive.md)).
