@@ -166,15 +166,20 @@ feature from this one; it is the denominator this one needs.
 
 **Built** (`422ad17`, `b197c17`): [feature 18](18-conversation-graph-from-threading-headers.md)
 reconstructs the reply graph from headers, and [feature 19](19-absence-queries.md) joins that graph
-to `analysis.json`. `email-pipeline threads --absence [--grade G] [--as-of DATE]` answers the first
+to `analysis.json`. `email-pipeline query --unanswered [--grade G] [--as-of DATE]` answers the first
 of the questions in the block above — *which obligations had nothing come after them* — with no
-model call, no ranking and no store to build first.
+model call. The first shipping command was `threads --absence`;
+[wave 32](../waves/32-the-older-absence-was-the-weaker-of-two-commands.md) folded it onto `query`,
+which already answered the same question at the record level (relation edges, not only "no
+children in the reply graph") and could carry the two refusals.
 
-It is a narrow slice, and worth being precise about which one. **"Nothing answers it" is
-implemented as "the message has no children in the reply graph"**: a header fact, not a judgement
-about intent. That is the cheapest of this document's three derivation tiers and it does exactly
-what the tiering argument predicted — it resolves the clean cases for free and leaves a much
-smaller field for anything expensive.
+It is a narrow slice, and worth being precise about which one. The first command implemented
+**"nothing answers it" as "the message has no children in the reply graph"** — a header fact, not
+a judgement about intent. `query --unanswered` keeps that honesty and tightens the subtraction:
+an obligation is unanswered when it has no outgoing relation edge, so a reply that does not
+actually answer the record does not close it, and a candidate or `relate` verdict can. That is
+the cheapest of this document's three derivation tiers, now sitting on the store the later
+tiers already write.
 
 What it delivers of the list above: *which commitments were never fulfilled* and *which deadlines
 passed with nothing recorded afterwards*, restricted to the four `EventKind`s that create an
@@ -213,6 +218,8 @@ embeddings, per-person absence, and "says attached, nothing attached")*:
 - **Persistence.** No `relations` table, because there is no derived store: both `threads` and
   `--absence` recompute from a local scan on every invocation. Fast at this corpus size, and it
   cannot go stale, but it is not the "computed once offline and stored" model argued for below.
+  *(Later: 14a stored reply edges; wave 32 stores the gap reason on `threads.uncertain_because`
+  so `query --unanswered` does not rebuild the graph.)*
 
 ### Contradiction and consistency
 

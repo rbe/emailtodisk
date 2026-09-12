@@ -19,12 +19,6 @@ from email_to_disk.settings import (
     default_config_document,
 )
 from email_to_disk.archive.storage import ArchiveStorage, atomic_write_text
-from email_to_disk.analysis.conversations import (
-    build_conversations,
-    format_absence,
-    summarise_absence,
-    unanswered_obligations,
-)
 from email_to_disk.analysis.schema import VerificationGrade
 from email_to_disk.analysis.threads import (
     build_thread_graph,
@@ -181,43 +175,20 @@ def run_threads(settings: PipelineSettings, args: argparse.Namespace | None = No
 
     Reads ``export_metadata.json`` where it exists and falls back to the stored
     ``email.eml``, so an archive exported before those headers were captured is
-    covered by the same local scan - no re-export, no network.
+    covered by the same local scan - no re-export, no network. Unanswered
+    obligations live on ``query --unanswered``: that command already answers at
+    the record level what a header-only "no children" scan answers at the
+    message level.
     """
     storage = ArchiveStorage(settings.output_dir)
     graph = build_thread_graph(load_thread_messages(storage))
-
-    # Absence needs the extracted facts as well as the headers, so it is opt-in:
-    # `threads` alone stays a pure header scan that works on an archive with no
-    # analyses at all.
-    grade = VerificationGrade.coerce(getattr(args, "grade", None) or "verified")
-    as_of = getattr(args, "as_of", None) or "" if args is not None else ""
-    want_absence = bool(getattr(args, "absence", False)) if args is not None else False
-
     payload = summarise(graph)
-    conversations = None
-    if want_absence:
-        conversations = build_conversations(graph, storage)
-        payload["absence"] = summarise_absence(
-            graph,
-            conversations,
-            near_miss_threshold=settings.analysis.near_miss_threshold,
-            minimum_grade=grade,
-            as_of=as_of,
-        )
 
     if args is not None and getattr(args, "json", False):
         print(json.dumps(payload, indent=2, ensure_ascii=False))
         return
 
     print(format_report(graph))
-    if conversations is not None:
-        findings = unanswered_obligations(
-            graph,
-            conversations,
-            near_miss_threshold=settings.analysis.near_miss_threshold,
-            minimum_grade=grade,
-        )
-        print(format_absence(findings, as_of=as_of))
 
 
 def run_config(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -839,10 +810,28 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help=(
             "Obligations with nothing after them: a request, commitment, deadline "
-            "or payment that no later record answers. Reports what it is computed "
-            "against - units with no analysis, and how much of the person model "
-            "the candidate tier cannot reach"
+            "or payment that no later record answers. Defaults to verified records "
+            "only - an unconfirmed quote must not invent a silence. Reports what "
+            "it is computed against - units with no analysis, incomplete threads, "
+            "and how much of the person model the candidate tier cannot reach"
         ),
+    )
+    sub["query"].add_argument(
+        "--grade",
+        choices=[g.value for g in VerificationGrade],
+        default=None,
+        help=(
+            "Weakest verification grade an unanswered finding may rest on "
+            "(default: verified). Only applies with --unanswered. "
+            "Lowering it trades precision for recall"
+        ),
+    )
+    sub["query"].add_argument(
+        "--as-of",
+        type=str,
+        default=None,
+        metavar="ISO8601",
+        help="With --unanswered, also mark obligations already past this date",
     )
     sub["query"].add_argument(
         "--limit", type=int, default=25, metavar="N", help="Show at most N units (default 25)"
@@ -934,31 +923,6 @@ def build_parser() -> argparse.ArgumentParser:
     _add_json(sub["report"])
 
     _add_json(sub["threads"])
-    sub["threads"].add_argument(
-        "--absence",
-        action="store_true",
-        default=False,
-        help=(
-            "Also report obligations nothing in the archive answers. Needs "
-            "analysis.json files; plain 'threads' is a header-only scan"
-        ),
-    )
-    sub["threads"].add_argument(
-        "--grade",
-        choices=[g.value for g in VerificationGrade],
-        default=None,
-        help=(
-            "Weakest verification grade an absence finding may rest on "
-            "(default: verified). Lowering it trades precision for recall"
-        ),
-    )
-    sub["threads"].add_argument(
-        "--as-of",
-        type=str,
-        default=None,
-        metavar="ISO8601",
-        help="Also count and mark unanswered obligations already past this date",
-    )
 
     # The LLM options are the whole point here: a planner exists to be asked
     # "what if num_predict were 8k", and answering that must not require

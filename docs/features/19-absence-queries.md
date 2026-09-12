@@ -1,6 +1,7 @@
 # 19. Absence queries: joining the conversation graph to the facts
 
-**Status: built** (commit `b197c17`) — `email-pipeline threads --absence`. Part of the set indexed
+**Status: built** (commit `b197c17`; surface folded to `query --unanswered` in
+[wave 32](../waves/32-the-older-absence-was-the-weaker-of-two-commands.md)). Part of the set indexed
 in [`docs/features/README.md`](README.md).
 
 Unlike the other pages here, this one was written **after** the capability shipped rather than as a
@@ -26,16 +27,15 @@ are almost all about **absence**:
 [Feature 17](17-query-and-navigation-ui.md) argues at length why no search engine can answer these:
 search finds what exists, and a missing thing has no text to match. The structural answer is to
 enumerate what *should* exist and subtract what does — and the subtraction is what needed the
-edges. `analysis/conversations.py:159`, `unanswered_obligations`, is that subtraction:
+edges. `analysis/conversations.py`'s `unanswered_obligations` is that subtraction at
+message level:
 
 > "Nothing answers it" is precisely: the message has no children in the reply graph.
 
-That sentence is the whole reason this belongs on the deterministic tier. "No children" is a fact
-about `In-Reply-To` and `References` (`conversations.py:173` builds the answered set from
-`graph.parents`), not a judgement about whether a human felt answered. No model is consulted, no
-confidence is scored, and the same archive produces the same rows every time — there is a test
-that asserts exactly that (`test_absence_is_deterministic`), and another that fails the run if any
-model call happens at all (`test_absence_makes_no_model_calls`).
+That sentence is why the join belonged on the deterministic tier. [Wave 32](../waves/32-the-older-absence-was-the-weaker-of-two-commands.md)
+kept it as the library's definition and moved the CLI to `query --unanswered`, which subtracts
+outgoing relation edges instead — the same four kinds, the same two refusals, a stronger notion
+of "answered". The rest of this page is the refusals; they did not move.
 
 The shape on disk is: `Conversation` (`conversations.py:86`) is one thread with every message's
 stored analysis attached in time order; `Finding` (`conversations.py:65`) is one obligation with
@@ -127,13 +127,14 @@ both branches now carry a test that fails without the ordering
   `messages_without_analysis` as its own number so the denominator is visible, which is the caveat
   [feature 17](17-query-and-navigation-ui.md#absence-questions-about-what-is-not-there) insists on:
   an absence answer is only as good as the coverage behind it.
-- **`--absence` is opt-in.** Plain `threads` stays a pure header scan that works on an archive with
-  no analyses at all; only `--absence` reads `analysis.json`. Two different prerequisites, two
-  different commands' worth of behaviour, one flag apart.
+- **`threads` stays a header scan.** Absence needs the extracted facts as well as the
+  headers, so it lives on `query --unanswered` (which already required the index). Two different
+  prerequisites, two commands, not one flag apart.
 
 ## Measured on the fixture mailbox
 
-`uv run email-pipeline threads --dir .testdata --absence` over the synthetic 24-message mailbox:
+`uv run email-pipeline threads --dir .testdata --absence` over the synthetic 24-message mailbox
+(the command as measured when this page was written; the surface is now `query --unanswered`):
 
 ```
  Unanswered obligations: 1
@@ -166,17 +167,34 @@ The fixture is also monotonous in a second way: every finding at every grade is 
 86 events in the fixture analyses are `payment` or `appointment`, and `appointment` is not an
 obligation kind, so `by_kind` cannot vary there. It is a synthetic mailbox, not a corpus.
 
+## Decided: one absence surface
+
+**Decided** ([wave 32](../waves/32-the-older-absence-was-the-weaker-of-two-commands.md)).
+`query --unanswered` answers at the *record* level what `threads --absence` answered at the
+message level, so the older command was the weaker of two overlapping surfaces. The CLI is
+`query --unanswered [--grade G] [--as-of DATE]`. `threads` no longer joins to `analysis.json`.
+
+The two refusals move with the flag. Default grade is still `verified`. A thread gap is stored on
+the index (`threads.uncertain_because`, schema 6) so a finding can be marked uncertain without
+rebuilding the graph. Presence search is unchanged: unverified records are still shown and marked.
+
+Folding also gives absence the person model it did not have: `--unanswered` already intersected
+with `--person` / `--from` / `--to`.
+
+The message-level join (`unanswered_obligations`) remains as a library. Nothing in the CLI calls
+it. The tests that pin the refusals still run against it, and now have a sibling on the index path.
+
 ## What is not built
 
-- **Request → response *pairing*.** This answers "did anything come after this message", which is
-  the coarse version. "Did the reply actually answer the question" is
-  [feature 17](17-query-and-navigation-ui.md)'s LLM-adjudicated tier — **since built** as `relate`.
+- **Request → response *pairing*.** The original `--absence` answered "did anything come after this
+  message", which is the coarse version. "Did the reply actually answer the question" is
+  [feature 17](17-query-and-navigation-ui.md)'s LLM-adjudicated tier — **since built** as `relate`,
+  and it is why the surviving surface is the record-level query rather than the message-level scan.
 - **The other absence questions from 17.** "Says attached, nothing attached", "the same thing asked
   again in different words", contradiction and consistency — none of these is here. This is one
   question class out of several.
-- **Persistence of this join.** Like `threads` itself, `--absence` is computed on demand from a
-  local scan. 14a later stored reply edges for `query`; 14b (state store / `reorganize`) is still
-  unbuilt. Fast at this corpus size, and it cannot go stale.
-- **No person model on this command.** Findings are per message, not per correspondent, so "who
-  went quiet" in the sense 17 means it — per *person*, across threads — still needs the entity
-  resolution that page calls the hard part. The person model itself shipped on `query`.
+- **Per-person last-seen.** `--unanswered --person` filters obligations that mention someone. "Who
+  went quiet" as a last-seen date across threads is still the harder question this page deferred
+  to 17's entity resolution.
+- **Off-channel resolution.** An obligation settled by phone is still listed as unanswered.
+  [Feature 22](22-off-channel-resolution.md) is the missing half.

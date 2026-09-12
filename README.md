@@ -196,17 +196,19 @@ name.
 
 ```bash
 uv run email-pipeline threads              # add --json for the machine-readable form
-uv run email-pipeline threads --absence    # also join the graph to analysis.json
+uv run email-pipeline query --unanswered   # obligations nothing later answers
+uv run email-pipeline query --unanswered --grade near_miss --as-of 2024-06-01
 ```
 
-`--absence` answers the question the typed records exist for: **which obligations
-had nothing come after them.** A deadline, request, commitment or payment in a
-message with no children in the reply graph is a row, not a judgement call. Two
-rules keep it honest — a finding may not rest on a record whose quote could not be
+`query --unanswered` answers the question the typed records exist for: **which
+obligations had nothing come after them.** A deadline, request, commitment or
+payment that no later record answers is a row, not a judgement call. Two rules
+keep it honest — a finding may not rest on a record whose quote could not be
 confirmed (`--grade` defaults to `verified`; lowering it trades precision for
 recall), and a thread the archive knows is incomplete produces findings marked
 *uncertain* and counted separately rather than dropped or asserted. `--as-of DATE`
-additionally counts the ones already past their own date.
+additionally marks the ones already past their own date. `threads` itself stays a
+header scan: who replied to whom, with no join to the extracted facts.
 
 **The timeline is sharded.** `MASTER_TIMELINE.md` is an index — how many events
 each month holds and a link to it — and the events themselves live in
@@ -251,10 +253,11 @@ at the archive root is the hand-written merge path — including overriding a
 demoted display name — and the one thing a rebuild reads back instead of
 regenerating.
 
-Unverified records are shown and marked (`~`) rather than hidden, the opposite
-of `threads --absence`: that one makes claims about what is *missing*, where an
-unconfirmed quote can invent a silence, while a search reports what is present.
-`--verified-only` is one flag away.
+Unverified records are shown and marked (`~`) rather than hidden. That is a
+search reporting what is present. `query --unanswered` is the opposite kind of
+claim — what is *missing*, where an unconfirmed quote can invent a silence — so
+it defaults to verified records only. `--verified-only` is the presence-search
+flag; `--grade` lowers the unanswered floor.
 
 **Dates carry a time when the text names one.** `DatePrecision` runs
 `minute | day | month | year | unknown`, and a time is recorded only when the

@@ -17,8 +17,10 @@ A1/A2/A8 landed as
 [wave 30](../../docs/waves/30-the-caveat-could-not-see-the-cut-or-the-reason.md).
 Bug 52 / DECISIONS #4 landed as
 [wave 31](../../docs/waves/31-the-history-named-a-machine-not-an-archive.md).
-Next product slice is DECISIONS #8 — fold `threads --absence` into
-`query --unanswered`. §7.4 remains the audit-spine item before the local-only
+DECISIONS #8 landed as
+[wave 32](../../docs/waves/32-the-older-absence-was-the-weaker-of-two-commands.md).
+Next product slice is the wave 30 leftover — graded caveats on action items
+and participant markers. §7.4 remains the audit-spine item before the local-only
 gate is treated as proven; it is not the next product slice.
 [Feature 34](../../docs/features/34-pdf-comment-anchoring.md) landed as
 [wave 27](../../docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
@@ -102,8 +104,10 @@ uv run email-pipeline query --person "..." --kind payment --since 2021-01
 
 `query` answers feature 17's four example queries from that index and opens
 **no socket**. Filters intersect. Unverified records are shown and marked, not
-hidden (a search reports what is present; only absence claims may be strict).
-A query through the person model prints how many mentions it cannot reach.
+hidden — a search reports what is present. `query --unanswered` is an absence
+claim, so it defaults to verified records (`--grade` lowers that; `--as-of`
+marks overdue). A query through the person model prints how many mentions it
+cannot reach.
 
 `relate` is the one command that costs model calls without producing an
 analysis: it asks whether a candidate record answers an obligation, stores the

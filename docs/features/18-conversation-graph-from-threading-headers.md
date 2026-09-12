@@ -136,8 +136,9 @@ and a UI were never this page's job.
 **The join to `analysis.json` landed immediately afterwards** (`b197c17`), so
 "this deadline was never acknowledged" is now a query rather than two halves
 waiting to be brought together: `analysis/conversations.py` attaches each
-message's stored facts to its thread, and `threads --absence` reports the
-obligations with no children in the reply graph. It is written up as
+message's stored facts to its thread. `threads --absence` was the first command that reported
+the obligations with no children in the reply graph; [wave 32](../waves/32-the-older-absence-was-the-weaker-of-two-commands.md)
+folded that surface onto `query --unanswered`. It is written up as
 [feature 19](19-absence-queries.md). Two things this page's design turned out to
 determine there, worth noting because they were not obvious in advance: the
 per-edge `present=False` marking makes "the archive has a gap here" a reportable

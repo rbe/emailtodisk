@@ -35,8 +35,11 @@ Phase 3 started as [wave 28](../waves/28-the-budget-did-not-count-the-background
 A1/A2/A8 landed as
 [wave 30](../waves/30-the-caveat-could-not-see-the-cut-or-the-reason.md);
 bug 52 / DECISIONS #4 landed as
-[wave 31](../waves/31-the-history-named-a-machine-not-an-archive.md); next
-product slice is DECISIONS #8.
+[wave 31](../waves/31-the-history-named-a-machine-not-an-archive.md);
+DECISIONS #8 landed as
+[wave 32](../waves/32-the-older-absence-was-the-weaker-of-two-commands.md);
+next product slice is the wave 30 leftover (graded caveats on action items
+and participant markers).
 
 | idea | shipped in | in one line |
 |---|---|---|
@@ -59,7 +62,7 @@ product slice is DECISIONS #8.
 | [15. A `report` command](15-report-command.md) | `75ef5fb`, `0ba9373` | Terminal-only plus `--json`; distribution rather than one number, aggregate-only by test, and which facts rest on OCR text. |
 | [16. PDF review comments](16-pdf-comment-annotations-not-extracted.md) | `b3015db` | Recovered via `pdfplumber` (already present transitively) under a provenance heading; the separate-section shape won over inline placement. |
 | [18. A conversation graph from threading headers](18-conversation-graph-from-threading-headers.md) | `422ad17` | A `threads` command: grouping that survives subject drift, reply latency, and who went quiet — all deterministic. Backfills from the stored `.eml`, so no re-export. |
-| [19. Absence queries](19-absence-queries.md) | `b197c17` | `threads --absence`: the graph joined to `analysis.json`, so an obligation with no reply is a row. Two refusals carry it — a finding may not rest on an unverified quote, and a gap in the archive is not silence. |
+| [19. Absence queries](19-absence-queries.md) | `b197c17`, [wave 32](../waves/32-the-older-absence-was-the-weaker-of-two-commands.md) | `query --unanswered`: an obligation with nothing after it is a row. Two refusals carry it — a finding may not rest on an unverified quote (`--grade` defaults to `verified`), and a gap in the archive is not silence. `threads --absence` was the weaker message-level join and is gone. |
 | [20. Reading the model's reasoning](20-reading-the-models-reasoning.md) | `052b376`, `48976d8` | `summarize --explain N`: stop inferring why a prompt rule misfires and read the model's own deliberation. Explains the *prompt*, not a run — under the schema grammar there is no deliberation to read. Found two prompt gaps in its first message that no statistic could show. |
 | [21. Prompts as files](21-prompts-as-files.md) | `b978040`, `bf9609f`, [wave 29](../waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md) | All seven prompts leave Python for `prompts/*.md`, with `string.Template` so their JSON bodies need no brace-doubling. `analysis.prompt_dir` tries a variant without touching the repo; `prompt_hash` in schema 5 plus `--redo-changed-prompt` turn a prompt edit from re-running 434 messages into re-running the stale ones. The hash covers the schema, the extraction template, the context instruction, the chunking and decoding settings, and the rendered prompt. |
 | [23. Fixtures covering every fact](23-fixtures-covering-every-fact.md) | `70ad2c7` | Seven groups closing measured gaps — `request` and `other` were produced by no fixture, nor were partial dates, nor forwarded messages. Expectations assert facts rather than golden files, so a prompt change does not rewrite them. Found [bug 42](../bugs/analysis.md) on their first run. |
@@ -267,14 +270,16 @@ page because it made decisions of its own.
 19. **[BUILT]** [Absence queries: joining the conversation graph to the facts](19-absence-queries.md) —
     **Built** (`b197c17`), and written up after the fact rather than proposed: it is
     [17](17-query-and-navigation-ui.md)'s absence section restricted to what 18's edges make
-    deterministic. `threads --absence` reports obligations with no children in the reply graph —
-    a header fact, not a judgement about intent. The design is two refusals: a finding may not rest
+    deterministic. `query --unanswered` reports obligations with nothing after them
+    in the relation graph — a record-level fact, not a judgement about intent.
+    The design is two refusals: a finding may not rest
     on a record whose quote was never confirmed (`--grade` defaults to `verified`; **1 finding
     versus 41** on the fixture mailbox at the lowest grade), and a gap in the archive is not
     silence (a thread the archive knows is incomplete yields findings marked uncertain and counted
     separately, never dropped and never asserted). Only kinds that create an expectation count, an
     unreadable date is never overdue, and an unrecognised `--grade` coerces to the *strictest*
-    value so a typo cannot widen an alarm.
+    value so a typo cannot widen an alarm. `threads --absence` was the earlier, coarser surface
+    and folded here in [wave 32](../waves/32-the-older-absence-was-the-weaker-of-two-commands.md).
 
 22. [Recording what happened away from the archive](22-off-channel-resolution.md) — questions
     raised in an email and settled in a phone call, noted against the records they answer. Not an
@@ -384,8 +389,10 @@ A1/A2/A8 landed as
 [wave 30](../waves/30-the-caveat-could-not-see-the-cut-or-the-reason.md).
 Bug 52 / DECISIONS #4 landed as
 [wave 31](../waves/31-the-history-named-a-machine-not-an-archive.md).
-**Next product slice is DECISIONS #8** — fold `threads --absence` into
-`query --unanswered`. §7.4 remains the audit-spine item before the local-only
+DECISIONS #8 landed as
+[wave 32](../waves/32-the-older-absence-was-the-weaker-of-two-commands.md).
+**Next product slice is the wave 30 leftover** — graded caveats on action
+items and participant markers. §7.4 remains the audit-spine item before the local-only
 gate is treated as proven; it is not the next product slice. Feature 35
 (remote models) is **held** — it amends a hard rule.
 [Feature 34](34-pdf-comment-anchoring.md) landed as

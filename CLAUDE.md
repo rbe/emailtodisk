@@ -36,9 +36,11 @@ landed as
 A1/A2/A8 landed as
 [wave 30](docs/waves/30-the-caveat-could-not-see-the-cut-or-the-reason.md);
 bug 52 / DECISIONS #4 landed as
-[wave 31](docs/waves/31-the-history-named-a-machine-not-an-archive.md).
-Next product slice is DECISIONS #8 — fold `threads --absence` into
-`query --unanswered`. §7.4 remains the audit-spine item before the local-only
+[wave 31](docs/waves/31-the-history-named-a-machine-not-an-archive.md);
+DECISIONS #8 landed as
+[wave 32](docs/waves/32-the-older-absence-was-the-weaker-of-two-commands.md).
+Next product slice is the wave 30 leftover — graded caveats on action items
+and participant markers. §7.4 remains the audit-spine item before the local-only
 gate is treated as proven; it is not the next product slice.
 [Feature 34](docs/features/34-pdf-comment-anchoring.md)
 landed as [wave 27](docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).

@@ -221,8 +221,17 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     is the classifier. `ArchiveStorage.load_history` reconstructs from
     attachments + manifests, paths archive-relative. Both old names remain in
     `PIPELINE_OUTPUT_NAMES` so a leftover is not an attachment. `stats` now
-    walks the archive rather than reading one file. Next product slice is
-    DECISIONS #8 — fold `threads --absence` into `query --unanswered`.
+    walks the archive rather than reading one file. Absence folded onto
+    `query --unanswered` as
+    [wave 32](32-the-older-absence-was-the-weaker-of-two-commands.md).
+
+33. [`32-the-older-absence-was-the-weaker-of-two-commands.md`](32-the-older-absence-was-the-weaker-of-two-commands.md)
+    — Wave 32: DECISIONS #8. `query --unanswered` is the absence surface and
+    carries `--grade` (default `verified`) and `--as-of`. A thread gap is stored
+    on the index (`threads.uncertain_because`, schema 6) so a finding can be
+    marked uncertain without rebuilding the graph. `threads` is a header scan
+    again. Next product slice is the wave 30 leftover: graded caveats on
+    action items and participant markers.
 
 ## See also
 
@@ -239,6 +248,9 @@ as [wave 28](28-the-budget-did-not-count-the-background.md); A5/A6 landed as
 [wave 29](29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md);
 A1/A2/A8 landed as [wave 30](30-the-caveat-could-not-see-the-cut-or-the-reason.md);
 bug 52 / DECISIONS #4 landed as
-[wave 31](31-the-history-named-a-machine-not-an-archive.md). Next product slice
-is DECISIONS #8 — fold `threads --absence` into `query --unanswered`. §7.4
+[wave 31](31-the-history-named-a-machine-not-an-archive.md); DECISIONS #8
+landed as
+[wave 32](32-the-older-absence-was-the-weaker-of-two-commands.md). Next
+product slice is the wave 30 leftover: graded caveats on action items and
+participant markers. §7.4
 remains the audit-spine item before the local-only gate is treated as proven.

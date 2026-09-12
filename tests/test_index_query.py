@@ -50,16 +50,32 @@ def event(**kwargs) -> Event:
         amount=kwargs.pop("amount", None),
         currency=kwargs.pop("currency", ""),
         verified=kwargs.pop("verified", True),
+        overlap=kwargs.pop("overlap", -1.0),
     )
 
 
-def unit(base: Path, name: str, participants=(), events=(), subject="a subject", date="2024-01-15T09:30:00") -> Path:
+def unit(
+    base: Path,
+    name: str,
+    participants=(),
+    events=(),
+    subject="a subject",
+    date="2024-01-15T09:30:00",
+    message_id="",
+    in_reply_to=(),
+    references=(),
+) -> Path:
     d = base / name
     d.mkdir(parents=True, exist_ok=True)
     (d / BODY).write_text("the quoted span", encoding="utf-8")
-    (d / "unit_metadata.json").write_text(
-        json.dumps({"kind": "mail", "subject": subject, "date": date}), encoding="utf-8"
-    )
+    payload = {"kind": "mail", "subject": subject, "date": date}
+    if message_id:
+        payload["message_id"] = message_id
+    if in_reply_to:
+        payload["in_reply_to"] = list(in_reply_to)
+    if references:
+        payload["references"] = list(references)
+    (d / "unit_metadata.json").write_text(json.dumps(payload), encoding="utf-8")
     store.save(
         d,
         EmailAnalysis(
@@ -297,3 +313,148 @@ def test_nothing_matched_is_a_sentence_not_an_empty_screen(tmp_path):
     printed = render_text(ask(root, text="nothing like this exists"), QuerySpec(text="x"))
 
     assert printed.startswith("Nothing matched.")
+
+
+# ---------------------------------------------------------------------------
+# Absence: --unanswered carries feature 19's two refusals
+# ---------------------------------------------------------------------------
+
+
+def test_unanswered_defaults_to_verified_and_says_what_empty_means(tmp_path):
+    """An unconfirmed quote is not evidence a promise went unanswered."""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [ANNA],
+        [event(kind=EventKind.REQUEST, description="bitte um Frist", verified=False, overlap=0.1)],
+    )
+    build_index(ArchiveStorage(tmp_path))
+
+    result = ask(tmp_path, unanswered=True)
+    printed = render_text(result, QuerySpec(unanswered=True))
+
+    assert result.matched_units == 0
+    assert "grade verified" in printed
+    assert "lower --grade" in printed
+
+
+def test_lowering_the_grade_admits_an_unverified_obligation(tmp_path):
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [ANNA],
+        [event(kind=EventKind.REQUEST, description="bitte um Frist", verified=False, overlap=0.1)],
+    )
+    build_index(ArchiveStorage(tmp_path))
+
+    at_verified = ask(tmp_path, unanswered=True)
+    at_unsupported = ask(tmp_path, unanswered=True, grade="unsupported")
+
+    assert at_verified.matched_units == 0
+    assert [e.description for u in at_unsupported.units for e in u.events] == ["bitte um Frist"]
+    assert [e.grade for u in at_unsupported.units for e in u.events] == ["unsupported"]
+
+
+def test_a_near_miss_is_admitted_at_near_miss_but_not_at_verified(tmp_path):
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [ANNA],
+        [event(kind=EventKind.DEADLINE, description="Frist", verified=False, overlap=0.9)],
+    )
+    build_index(ArchiveStorage(tmp_path))
+
+    assert ask(tmp_path, unanswered=True).matched_units == 0
+    result = ask(tmp_path, unanswered=True, grade="near_miss")
+    assert [e.grade for u in result.units for e in u.events] == ["near_miss"]
+
+
+def test_as_of_marks_only_the_records_already_past_their_date(tmp_path):
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [ANNA],
+        [event(kind=EventKind.DEADLINE, description="past", date="2024-02-01")],
+    )
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [ANNA],
+        [event(kind=EventKind.DEADLINE, description="future", date="2099-01-01")],
+        date="2024-01-16T09:30:00",
+    )
+    build_index(ArchiveStorage(tmp_path))
+
+    spec = QuerySpec(unanswered=True, as_of="2024-06-01")
+    result = ask(tmp_path, unanswered=True, as_of="2024-06-01")
+    printed = render_text(result, spec)
+    overdue = [e.description for u in result.units for e in u.events if e.overdue]
+
+    assert result.overdue == 1
+    assert overdue == ["past"]
+    assert printed.count("⏰ overdue") == 1
+    assert "as of 2024-06-01: 1" in printed
+
+
+def test_an_unreadable_as_of_marks_nothing_and_says_so(tmp_path):
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [ANNA],
+        [event(kind=EventKind.DEADLINE, description="past", date="2024-02-01")],
+    )
+    build_index(ArchiveStorage(tmp_path))
+
+    result = ask(tmp_path, unanswered=True, as_of="whenever")
+    printed = render_text(result, QuerySpec(unanswered=True, as_of="whenever"))
+
+    assert result.overdue == 0
+    assert "not a readable date" in printed
+
+
+def test_a_dangling_parent_marks_the_finding_uncertain(tmp_path):
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [ANNA],
+        [event(kind=EventKind.REQUEST, description="bitte um Frist")],
+        message_id="<a@example.test>",
+        in_reply_to=["<gone@example.test>"],
+    )
+    build_index(ArchiveStorage(tmp_path))
+
+    result = ask(tmp_path, unanswered=True)
+    printed = render_text(result, QuerySpec(unanswered=True))
+    hit = result.units[0].events[0]
+
+    assert hit.uncertain_because
+    assert "outside the archive" in hit.uncertain_because
+    assert "⚠️ uncertain" in printed
+    assert "outside the archive" in printed
+
+
+def test_a_gap_elsewhere_in_the_thread_still_makes_a_finding_uncertain(tmp_path):
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [ANNA],
+        [],
+        message_id="<a@example.test>",
+        in_reply_to=["<gone@example.test>"],
+    )
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [ANNA],
+        [event(kind=EventKind.COMMITMENT, description="I will send it")],
+        date="2024-01-16T09:30:00",
+        message_id="<b@example.test>",
+        in_reply_to=["<a@example.test>"],
+    )
+    build_index(ArchiveStorage(tmp_path))
+
+    result = ask(tmp_path, unanswered=True)
+    hit = result.units[0].events[0]
+
+    assert "thread references" in hit.uncertain_because
+    assert "outside the archive" not in hit.uncertain_because

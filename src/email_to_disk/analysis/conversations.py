@@ -61,6 +61,25 @@ GRADE_ORDER = (
     VerificationGrade.VERIFIED,
 )
 
+# Why a finding might be an artifact of an incomplete archive rather than silence.
+# The strings are the user-facing reason; the index stores them on `threads`.
+UNCERTAIN_DANGLING_PARENT = "this message replies to something outside the archive"
+UNCERTAIN_MISSING_ANCESTORS = "this thread references messages the archive does not hold"
+
+
+def gap_reason(*, dangling_parent: bool, thread_incomplete: bool) -> str:
+    """Why "nothing came after this" might be an artifact rather than a fact.
+
+    Most specific reason first. A dangling parent is *also* a missing ancestor
+    of its thread, so checking the thread first would make the message-level
+    reason unreachable and report the vaguer of two true statements.
+    """
+    if dangling_parent:
+        return UNCERTAIN_DANGLING_PARENT
+    if thread_incomplete:
+        return UNCERTAIN_MISSING_ANCESTORS
+    return ""
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -142,18 +161,13 @@ def build_conversations(
 
 
 def _uncertainty(graph: ThreadGraph, conversation: AnalysedConversation, message_key: str) -> str:
-    """Why "nothing came after this" might be an artifact rather than a fact.
-
-    Most specific reason first. A dangling parent is *also* a missing ancestor
-    of its thread, so checking the thread first would make the message-level
-    reason unreachable and report the vaguer of two true statements.
-    """
+    """Why "nothing came after this" might be an artifact rather than a fact."""
     link = graph.parents.get(message_key)
-    if link is not None and not link.present and link.parent_id:
-        return "this message replies to something outside the archive"
-    if conversation.missing_ancestors:
-        return "this thread references messages the archive does not hold"
-    return ""
+    dangling = link is not None and not link.present and bool(link.parent_id)
+    return gap_reason(
+        dangling_parent=dangling,
+        thread_incomplete=bool(conversation.missing_ancestors),
+    )
 
 
 def unanswered_obligations(

@@ -14,12 +14,14 @@ so any query that goes through the person model reports how many name mentions
 in the corpus could not be resolved. The answer is incomplete either way; the
 difference is whether the reader knows.
 
-**Unverified records are shown, marked, not hidden.** The opposite of
-[feature 19](../../../docs/features/19-absence-queries.md), deliberately: that
-one makes claims about what is *absent*, where an unconfirmed quote can invent a
-silence. A search reports what is present, and silently dropping records the
+**Unverified records are shown, marked, not hidden — except on an absence
+query.** A search reports what is present, and silently dropping records the
 model produced would make the corpus look emptier than it is - the exact failure
 [bug 39](../../../docs/bugs/analysis.md) was. `--verified-only` is one flag away.
+`--unanswered` is the opposite kind of claim: it reports what is *missing*,
+where an unconfirmed quote can invent a silence, so it defaults to verified
+records only ([feature 19](../../../docs/features/19-absence-queries.md)).
+`--grade` lowers that floor; `--as-of` marks the ones already past their date.
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass, field
 
+from email_to_disk.analysis.schema import VerificationGrade, grade_for, parse_date
 from email_to_disk.index.people import normalise
 from email_to_disk.index.relations import OBLIGATION_KINDS
 
@@ -45,6 +48,11 @@ class QuerySpec:
     source_kinds: tuple[str, ...] = ()
     verified_only: bool = False
     unanswered: bool = False
+    # Weakest grade an unanswered finding may rest on. Empty means verified —
+    # the feature 19 default. Ignored unless `unanswered` is set.
+    grade: str = ""
+    as_of: str = ""
+    near_miss_threshold: float = 0.8
     limit: int = 25
 
     @property
@@ -76,6 +84,9 @@ class EventHit:
     currency: str
     verified: bool
     source_file: str
+    grade: str = ""
+    uncertain_because: str = ""
+    overdue: bool = False
 
 
 @dataclass
@@ -106,6 +117,8 @@ class QueryResult:
     matched_events: int = 0
     coverage: Coverage = field(default_factory=Coverage)
     notes: list[str] = field(default_factory=list)
+    uncertain: int = 0
+    overdue: int = 0
 
 
 def _people_for(conn: sqlite3.Connection, value: str) -> list[int]:
@@ -230,7 +243,38 @@ def _event_clauses(spec: QuerySpec) -> tuple[str, list]:
             "SELECT from_event FROM relations WHERE derivation <> 'rejected')"
         )
         params.extend(sorted(OBLIGATION_KINDS))
+        grade_sql, grade_params = _minimum_grade_clause(spec)
+        if grade_sql:
+            clauses.append(grade_sql)
+            params.extend(grade_params)
     return (" AND ".join(clauses), params)
+
+
+def _minimum_grade_clause(spec: QuerySpec) -> tuple[str, list]:
+    """SQL for feature 19's floor: a finding may not rest on a weaker grade.
+
+    Empty `--grade` is verified. An unrecognised string coerces to verified
+    rather than widening the alarm.
+    """
+    minimum = VerificationGrade.coerce(spec.grade or "verified")
+    if minimum is VerificationGrade.VERIFIED:
+        return "verified = 1", []
+    if minimum is VerificationGrade.NEAR_MISS:
+        return "(verified = 1 OR overlap >= ?)", [spec.near_miss_threshold]
+    return "", []
+
+
+def _is_overdue(date: str, as_of: str) -> bool:
+    """True only when both dates are readable and the record's date is already past.
+
+    Cannot-tell is not overdue: an unparseable `--as-of` marks nothing rather
+    than everything, and an unreadable event date is excluded rather than guessed.
+    """
+    now = parse_date(as_of)
+    if now is None:
+        return False
+    stamp = parse_date(date)
+    return stamp is not None and stamp[:3] < now[:3]
 
 
 def _units_for_events(conn: sqlite3.Connection, spec: QuerySpec) -> set[int] | None:
@@ -341,6 +385,15 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
 
     if spec.unanswered:
         _note_absence_denominator(conn, result)
+    elif spec.grade or spec.as_of:
+        result.notes.append(
+            "--grade and --as-of apply to --unanswered; this query did not filter by them."
+        )
+
+    if spec.unanswered and spec.as_of and parse_date(spec.as_of) is None:
+        result.notes.append(
+            f"--as-of {spec.as_of!r} is not a readable date, so nothing was marked overdue."
+        )
 
     if (spec.since or spec.until) and not spec.verified_only:
         undated = conn.execute("SELECT count(*) FROM events WHERE date IS NULL").fetchone()[0]
@@ -364,6 +417,14 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     ).fetchall()
 
     where, params = _event_clauses(spec)
+    uncertain_by_unit: dict[int, str] = {}
+    if spec.unanswered:
+        uncertain_by_unit = {
+            int(uid): reason
+            for uid, reason in conn.execute(
+                "SELECT unit_id, uncertain_because FROM threads WHERE uncertain_because <> ''"
+            )
+        }
     for row in order:
         events = conn.execute(
             "SELECT * FROM events WHERE unit_id = ?"
@@ -371,7 +432,31 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
             + " ORDER BY COALESCE(date, ''), ordinal",
             [row["id"], *params],
         ).fetchall()
-        result.matched_events += len(events)
+        hits: list[EventHit] = []
+        for e in events:
+            hit = EventHit(
+                date=e["date"] or "",
+                kind=e["kind"],
+                subtype=e["subtype"],
+                description=e["description"],
+                amount=e["amount"],
+                currency=e["currency"],
+                verified=bool(e["verified"]),
+                source_file=e["source_file"],
+                grade=grade_for(
+                    bool(e["verified"]),
+                    float(e["overlap"]),
+                    spec.near_miss_threshold,
+                ).value,
+                uncertain_because=uncertain_by_unit.get(int(row["id"]), ""),
+                overdue=spec.unanswered and _is_overdue(e["date"] or "", spec.as_of),
+            )
+            if hit.uncertain_because:
+                result.uncertain += 1
+            if hit.overdue:
+                result.overdue += 1
+            hits.append(hit)
+        result.matched_events += len(hits)
         if len(result.units) < spec.limit:
             result.units.append(
                 UnitHit(
@@ -379,19 +464,7 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
                     date=row["date"] or "",
                     subject=row["subject"] or "",
                     source_kind=row["source_kind"],
-                    events=[
-                        EventHit(
-                            date=e["date"] or "",
-                            kind=e["kind"],
-                            subtype=e["subtype"],
-                            description=e["description"],
-                            amount=e["amount"],
-                            currency=e["currency"],
-                            verified=bool(e["verified"]),
-                            source_file=e["source_file"],
-                        )
-                        for e in events
-                    ],
+                    events=hits,
                 )
             )
     result.shown_units = len(result.units)
@@ -406,7 +479,15 @@ def _amount(hit: EventHit) -> str:
 
 def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
     if not result.matched_units:
-        lines = ["Nothing matched."]
+        if spec.unanswered:
+            grade = VerificationGrade.coerce(spec.grade or "verified").value
+            lines = [
+                f"Nothing matched at grade {grade}.",
+                "(Nothing here means nothing at this grade went unanswered - "
+                "lower --grade to include records whose quote could not be confirmed.)",
+            ]
+        else:
+            lines = ["Nothing matched."]
         return "\n".join(lines + [""] + [f"note: {n}" for n in result.notes]).rstrip()
 
     lines: list[str] = []
@@ -422,9 +503,17 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
             label = hit.subtype if hit.kind == "other" and hit.subtype else hit.kind
             money = _amount(hit)
             body = f"{hit.description} ({money})" if money else hit.description
+            extra = ""
+            if spec.unanswered:
+                if hit.uncertain_because:
+                    extra += "  ⚠️ uncertain"
+                if hit.overdue:
+                    extra += "  ⏰ overdue"
             lines.append(
-                f"  {mark} {hit.date[:10] or '?':<10} {label:<11} {body[:width - 28]}"
+                f"  {mark} {hit.date[:10] or '?':<10} {label:<11} {body[:width - 28]}{extra}"
             )
+            if spec.unanswered and hit.uncertain_because:
+                lines.append(f"             {hit.uncertain_because}")
         lines.append("")
 
     summary = f"{result.matched_units} unit(s) matched"
@@ -432,6 +521,14 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
         summary += f", {result.shown_units} shown (--limit {spec.limit})"
     summary += f" · {result.matched_events} record(s)"
     lines.append(summary)
+    if spec.unanswered and spec.as_of:
+        lines.append(
+            f"Of those, already past their own date as of {spec.as_of}: {result.overdue}"
+        )
+    if spec.unanswered and result.uncertain:
+        lines.append(
+            f"{result.uncertain} marked uncertain because the thread graph is incomplete."
+        )
     if any(not hit.verified for unit in result.units for hit in unit.events):
         lines.append("~ marks a record whose quote did not verify. --verified-only excludes them.")
 
@@ -449,10 +546,12 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
 
 
 def render_json(result: QueryResult, spec: QuerySpec) -> dict:
-    return {
+    payload = {
         "matched_units": result.matched_units,
         "shown_units": result.shown_units,
         "matched_records": result.matched_events,
+        "uncertain": result.uncertain,
+        "overdue": {"as_of": spec.as_of, "total": result.overdue},
         "people_coverage": {
             "mentions": result.coverage.mentions,
             "resolved": result.coverage.resolved,
@@ -476,7 +575,10 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
                         "amount": hit.amount,
                         "currency": hit.currency,
                         "verified": hit.verified,
+                        "grade": hit.grade,
                         "source": hit.source_file,
+                        "uncertain_because": hit.uncertain_because,
+                        "overdue": hit.overdue,
                     }
                     for hit in unit.events
                 ],
@@ -484,9 +586,12 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
             for unit in result.units
         ],
     }
+    if spec.unanswered:
+        payload["minimum_grade"] = VerificationGrade.coerce(spec.grade or "verified").value
+    return payload
 
 
-def spec_from_args(args) -> QuerySpec:
+def spec_from_args(args, *, near_miss_threshold: float = 0.8) -> QuerySpec:
     def many(name: str) -> tuple[str, ...]:
         return tuple(getattr(args, name, None) or ())
 
@@ -501,6 +606,9 @@ def spec_from_args(args) -> QuerySpec:
         source_kinds=many("source_kinds"),
         verified_only=bool(getattr(args, "verified_only", False)),
         unanswered=bool(getattr(args, "unanswered", False)),
+        grade=str(getattr(args, "grade", "") or ""),
+        as_of=str(getattr(args, "as_of", "") or ""),
+        near_miss_threshold=float(near_miss_threshold),
         limit=int(getattr(args, "limit", 25) or 25),
     )
 
@@ -542,7 +650,9 @@ def run_query(settings, args=None) -> None:
     if conn is None:
         return
     try:
-        spec = spec_from_args(args)
+        spec = spec_from_args(
+            args, near_miss_threshold=settings.analysis.near_miss_threshold
+        )
         result = search(conn, spec)
     finally:
         conn.close()

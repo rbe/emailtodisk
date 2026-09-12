@@ -353,8 +353,8 @@ def test_absence_makes_no_model_calls(tmp_path, monkeypatch):
 def test_as_of_changes_the_text_report_not_only_the_json(tmp_path):
     """A flag that changes nothing a reader can see is indistinguishable from
     a flag that is broken. --as-of was computed for the JSON summary and never
-    reached format_absence, so `threads --absence --as-of X` printed output
-    byte-identical to `threads --absence`."""
+    reached format_absence, so the dated report printed output byte-identical
+    to the undated one."""
     write_message(tmp_path, "msg_a", "id-a", events=(event(date="2024-02-01"),))
     findings = findings_for(tmp_path)
 

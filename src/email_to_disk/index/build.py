@@ -47,6 +47,7 @@ from email_to_disk.archive.storage import (
     is_generated_markdown,
     recorded_header_participants,
 )
+from email_to_disk.analysis.conversations import gap_reason
 from email_to_disk.analysis.threads import build_thread_graph, load_thread_messages
 from email_to_disk.archive import timestamps
 
@@ -438,15 +439,20 @@ def _insert_threads(
     they are decided.
     """
     graph = build_thread_graph(load_thread_messages(storage))
+    thread_of = {key: thread for thread in graph.threads for key in thread.message_keys}
     rows = edges = dangling = 0
     for key, link in graph.parents.items():
         unit_id = unit_ids.get(key)
         if unit_id is None:
             continue
+        thread = thread_of.get(key)
         conn.execute(
             """
-            INSERT INTO threads (unit_id, parent_unit_id, parent_id, reason, parent_present)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO threads (
+                unit_id, parent_unit_id, parent_id, reason, parent_present,
+                uncertain_because
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
             (
                 unit_id,
@@ -454,6 +460,10 @@ def _insert_threads(
                 link.parent_id,
                 link.reason,
                 int(link.present),
+                gap_reason(
+                    dangling_parent=not link.present and bool(link.parent_id),
+                    thread_incomplete=bool(thread.missing_ancestors) if thread else False,
+                ),
             ),
         )
         rows += 1

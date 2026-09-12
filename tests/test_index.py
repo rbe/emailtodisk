@@ -425,6 +425,35 @@ def test_the_reported_reply_edge_count_counts_edges_not_units(tmp_path):
     assert stats.dangling_edges == 1
 
 
+def test_a_thread_gap_is_stored_so_query_does_not_rebuild_the_graph(tmp_path):
+    """Feature 19's two reasons, most specific first, recorded on the row.
+
+    A dangling parent is also a missing ancestor of its thread; storing the
+    vaguer reason on that message would make the specific branch unreachable.
+    """
+    parent = unit(tmp_path, "2024-01-15_0930_a_1001")
+    metadata(parent, message_id="<one@example.test>", in_reply_to=["<gone@example.test>"])
+    child = unit(tmp_path, "2024-01-16_0930_b_1002")
+    metadata(child, message_id="<two@example.test>", in_reply_to=["<one@example.test>"])
+    root = unit(tmp_path, "2024-01-17_0930_c_1003")
+    metadata(root, message_id="<three@example.test>")
+
+    conn = indexed(tmp_path)
+    reasons = dict(
+        conn.execute(
+            """
+            SELECT u.path, t.uncertain_because
+            FROM threads t JOIN units u ON u.id = t.unit_id
+            """
+        )
+    )
+
+    assert "outside the archive" in reasons["2024-01-15_0930_a_1001"]
+    assert "thread references" in reasons["2024-01-16_0930_b_1002"]
+    assert "outside the archive" not in reasons["2024-01-16_0930_b_1002"]
+    assert reasons["2024-01-17_0930_c_1003"] == ""
+
+
 def test_full_text_search_finds_a_quote_and_a_description(tmp_path):
     u = unit(tmp_path, "2024-01-15_0930_a_1001")
     store.save(

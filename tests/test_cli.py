@@ -164,3 +164,14 @@ def test_all_forwards_only_to_convert(monkeypatch, tmp_path, settings_for):
     args = build_parser().parse_args(["all", "--only", "pdf"])
     run_all(settings_for(tmp_path), args)
     assert list(seen["only"] or []) == ["pdf"]
+
+
+def test_absence_flags_live_on_query_not_threads():
+    """DECISIONS #8: one absence surface. A dest on threads would be a second
+    command answering the same question at the weaker message-level join."""
+    query = _parser_dests("query")
+    threads = _parser_dests("threads")
+    assert {"unanswered", "grade", "as_of"} <= query
+    assert "absence" not in threads
+    assert "grade" not in threads
+    assert "as_of" not in threads

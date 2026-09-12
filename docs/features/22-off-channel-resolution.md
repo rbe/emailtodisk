@@ -26,13 +26,13 @@ with its own provenance, and never let it launder itself into the verified set.*
 
 ## It also fixes a correctness bug we already ship
 
-[`threads --absence`](19-absence-queries.md) reports an obligation that received no reply. Its
+[`query --unanswered`](19-absence-queries.md) reports an obligation that received no reply. Its
 governing refusal is that *a gap in the archive is not silence* — but right now the only thing it
 can do about that is decline to overclaim. An obligation settled in a phone call is, today,
 reported as unanswered, and there is no way to tell the tool otherwise.
 
 That makes this feature the missing half of feature 19 rather than a new capability beside it.
-An annotation that says "resolved by phone, 14 August" is exactly the evidence `--absence` lacks,
+An annotation that says "resolved by phone, 14 August" is exactly the evidence `--unanswered` lacks,
 and once it exists the report can distinguish three states rather than two:
 
 | state | today | with annotations |

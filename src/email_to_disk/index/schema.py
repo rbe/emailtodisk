@@ -37,7 +37,7 @@ from pathlib import Path
 #: Bumped when the DDL below changes. A database built under an older version is
 #: rebuilt rather than migrated: it is derived, so migration would be work done
 #: to preserve something that costs seconds to recreate.
-INDEX_VERSION = 5
+INDEX_VERSION = 6
 
 #: A dotfile, for the same reason `.sidecars.json` is one: `is_pipeline_output`
 #: excludes every name starting with a dot, so the index cannot be mistaken for
@@ -149,12 +149,16 @@ CREATE TABLE action_items (
 -- feature 18's reply graph, materialised. `parent_unit_id` is NULL when the
 -- parent is not in this corpus; `parent_id` keeps the identifier that was
 -- pointed at, so a dangling edge stays visible rather than becoming a root.
+-- `uncertain_because` is feature 19's gap reason, stored so `query --unanswered`
+-- can mark a finding without rebuilding the graph: empty when the graph is
+-- intact here, otherwise why "nothing came after" might be an export gap.
 CREATE TABLE threads (
-    unit_id        INTEGER PRIMARY KEY REFERENCES units (id),
-    parent_unit_id INTEGER REFERENCES units (id),
-    parent_id      TEXT NOT NULL DEFAULT '',
-    reason         TEXT NOT NULL DEFAULT '',
-    parent_present INTEGER NOT NULL DEFAULT 0
+    unit_id            INTEGER PRIMARY KEY REFERENCES units (id),
+    parent_unit_id     INTEGER REFERENCES units (id),
+    parent_id          TEXT NOT NULL DEFAULT '',
+    reason             TEXT NOT NULL DEFAULT '',
+    parent_present     INTEGER NOT NULL DEFAULT 0,
+    uncertain_because  TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX threads_parent ON threads (parent_unit_id);
 
