@@ -94,13 +94,23 @@ class KeychainSecretProvider:
 
 
 class EnvSecretProvider:
-    """Reads the password from an environment variable (default IMAP_PASS)."""
+    """Reads the password from an environment variable (default IMAP_PASS).
+
+    ``IMAP_PASS`` is one value. When ``IMAP_USER`` names an account, the
+    variable answers only for that account — otherwise a second mailbox
+    would inherit the first password (audit C10). With ``IMAP_USER`` unset
+    the variable still answers for any account: that is the single-account
+    script case, and it is the leftover this class does not close.
+    """
 
     def __init__(self, env: dict | None = None, var_name: str = "IMAP_PASS") -> None:
         self._env = env if env is not None else os.environ
         self._var_name = var_name
 
     def get(self, service: str, account: str) -> str | None:
+        pinned = (self._env.get("IMAP_USER") or "").strip()
+        if pinned and pinned != account:
+            return None
         return self._env.get(self._var_name) or None
 
 
@@ -168,14 +178,106 @@ def get_imap_password(
     return password
 
 
+def _imap_section(data: dict) -> dict:
+    section = data.get("imap")
+    return section if isinstance(section, dict) else {}
+
+
+def _primary_username(data: dict) -> str:
+    """The account ``get_imap_password`` will be called with for the primary.
+
+    Settings lets a legacy ``USERNAME`` win over ``imap.username``, so the
+    Keychain slot has to use the same winner or the secret lands where the
+    later lookup will not look.
+    """
+    username = data.get("USERNAME")
+    if isinstance(username, str) and username.strip():
+        return username.strip()
+    nested = _imap_section(data).get("username")
+    if isinstance(nested, str) and nested.strip():
+        return nested.strip()
+    return ""
+
+
+def _plaintext_slots(data: dict) -> list[tuple[str, str, str]]:
+    """``(username, password, slot)`` for every plaintext password in *data*.
+
+    *slot* is a path used only to clear that copy after a successful
+    Keychain write: ``PASSWORD``, ``imap.password``, or
+    ``imap.accounts.N.password``.
+    """
+    slots: list[tuple[str, str, str]] = []
+    primary = _primary_username(data)
+    password = data.get("PASSWORD")
+    if isinstance(password, str) and password:
+        slots.append((primary, password, "PASSWORD"))
+
+    imap = _imap_section(data)
+    nested_password = imap.get("password")
+    if isinstance(nested_password, str) and nested_password:
+        slots.append((primary, nested_password, "imap.password"))
+
+    accounts = imap.get("accounts")
+    if not isinstance(accounts, list):
+        return slots
+    for index, entry in enumerate(accounts):
+        if not isinstance(entry, dict):
+            continue
+        extra_password = entry.get("password")
+        if not isinstance(extra_password, str) or not extra_password:
+            continue
+        extra_user = entry.get("username")
+        username = extra_user.strip() if isinstance(extra_user, str) else ""
+        slots.append((username, extra_password, f"imap.accounts.{index}.password"))
+    return slots
+
+
+def _clear_slot(data: dict, slot: str) -> None:
+    if slot == "PASSWORD":
+        data["PASSWORD"] = ""
+        return
+    imap = data.get("imap")
+    if not isinstance(imap, dict):
+        return
+    if slot == "imap.password":
+        imap.pop("password", None)
+        return
+    prefix = "imap.accounts."
+    suffix = ".password"
+    if not (slot.startswith(prefix) and slot.endswith(suffix)):
+        return
+    middle = slot[len(prefix) : -len(suffix)]
+    try:
+        index = int(middle)
+    except ValueError:
+        return
+    accounts = imap.get("accounts")
+    if isinstance(accounts, list) and 0 <= index < len(accounts) and isinstance(accounts[index], dict):
+        accounts[index].pop("password", None)
+
+
+def _passwords_by_username(slots: list[tuple[str, str, str]]) -> dict[str, set[str]]:
+    grouped: dict[str, set[str]] = {}
+    for username, password, _slot in slots:
+        if not username:
+            continue
+        grouped.setdefault(username, set()).add(password)
+    return grouped
+
+
 def migrate_plaintext_password(config_file: Path, keychain: KeychainSecretProvider | None = None) -> bool:
-    """Move a plaintext PASSWORD out of config.json into the macOS Keychain.
+    """Move plaintext IMAP passwords out of config.json into the macOS Keychain.
+
+    Reads the legacy top-level ``PASSWORD``, nested ``imap.password``, and
+    each ``imap.accounts[].password``. The Keychain account is the username
+    that later lookup will use (legacy ``USERNAME`` winning over
+    ``imap.username``, matching settings). A password with no username is
+    left in place rather than filed under an empty account.
 
     Only rewrites config.json after the Keychain write has succeeded, and
-    preserves the rest of the file's contents/key order/indentation.
-    Returns True if a migration was performed. If the Keychain write succeeds
-    but rewriting config.json then fails (permissions, read-only mount, a
-    sync lock), the secret is left safely in the Keychain, a warning
+    preserves the rest of the file's key order. Returns True if a migration
+    was performed. If the Keychain write succeeds but rewriting config.json
+    then fails, the secret is left safely in the Keychain, a warning
     explains the mixed state, and this returns False rather than raising -
     this runs unconditionally before every command, so an uncaught exception
     here would otherwise break the whole tool.
@@ -188,18 +290,44 @@ def migrate_plaintext_password(config_file: Path, keychain: KeychainSecretProvid
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return False
-
-    password = data.get("PASSWORD")
-    if not password:
+    if not isinstance(data, dict):
         return False
 
-    username = data.get("USERNAME") or ""
+    slots = _plaintext_slots(data)
+    if not slots:
+        return False
+
+    grouped = _passwords_by_username(slots)
+    conflicts = {username for username, passwords in grouped.items() if len(passwords) > 1}
+    unnamed = [slot for username, _password, slot in slots if not username]
+    migratable = [
+        (username, password, slot)
+        for username, password, slot in slots
+        if username and username not in conflicts
+    ]
+
     print(
         f"\nWARNING: '{path}' stores your IMAP password in plaintext.\n"
         "It is strongly recommended to move it into the macOS Keychain instead."
     )
+    if unnamed:
+        print(
+            "A password is stored with no account name (no USERNAME / "
+            "imap.username). It will be left in place rather than filed "
+            "in the Keychain under an empty account."
+        )
+    if conflicts:
+        named = ", ".join(repr(name) for name in sorted(conflicts))
+        print(
+            f"Two different passwords are stored for {named}; those copies "
+            "will be left in place rather than guessing which one to keep."
+        )
+    if not migratable:
+        return False
+
+    names = ", ".join(repr(name) for name in sorted({username for username, _pw, _slot in migratable}))
     if not _prompt_yes_no(
-        f"Move the password for '{username}' into the Keychain and remove it from {path.name}?",
+        f"Move the password for {names} into the Keychain and remove it from {path.name}?",
         default=True,
     ):
         return False
@@ -209,11 +337,22 @@ def migrate_plaintext_password(config_file: Path, keychain: KeychainSecretProvid
         print("Keychain is not available on this system; leaving config.json unchanged.")
         return False
 
-    if not keychain.set(SERVICE_NAME, username, password):
-        print("Failed to write to Keychain; leaving config.json unchanged.")
+    moved: list[str] = []
+    seen_users: set[str] = set()
+    for username, password, slot in migratable:
+        if username in seen_users:
+            _clear_slot(data, slot)
+            continue
+        if not keychain.set(SERVICE_NAME, username, password):
+            print(f"Failed to write to Keychain for '{username}'; leaving that copy in config.json.")
+            continue
+        seen_users.add(username)
+        moved.append(username)
+        _clear_slot(data, slot)
+
+    if not moved:
         return False
 
-    data["PASSWORD"] = ""
     try:
         path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     except OSError as e:
@@ -222,14 +361,19 @@ def migrate_plaintext_password(config_file: Path, keychain: KeychainSecretProvid
         # This runs unconditionally before every command, so a bare exception
         # here would make the whole tool unusable until the file is writable
         # again; report the mixed state precisely and let the caller carry on.
+        named = ", ".join(repr(name) for name in moved)
         print(
-            f"\nWARNING: password for '{username}' was saved to the Keychain, but "
+            f"\nWARNING: password for {named} was saved to the Keychain, but "
             f"{path} could not be updated to remove the plaintext copy: {e}\n"
             f"Both copies are now active - the Keychain one will be used going "
-            f"forward. Remove the \"PASSWORD\" value from {path.name} by hand "
+            f"forward. Remove the leftover password from {path.name} by hand "
             f"once it is writable again."
         )
         return False
 
-    print(f"Password moved to Keychain (service='{SERVICE_NAME}', account='{username}'). config.json updated.")
+    named = ", ".join(repr(name) for name in moved)
+    print(
+        f"Password moved to Keychain (service='{SERVICE_NAME}', account={named}). "
+        f"{path.name} updated."
+    )
     return True

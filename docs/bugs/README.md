@@ -27,7 +27,7 @@ severity govern order, not the number.
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 9 | 0 | **9** |
 | Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 1 | 15 | 2 | **18** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 11 | 1 | **12** |
-| Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 7 | 0 | **7** |
+| Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 9 | 0 | **9** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 5 | 0 | **5** |
 | Index & chat acquisition (the derived index, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 0 | 0 | 2 | 0 | **2** |
 
@@ -37,10 +37,10 @@ severity govern order, not the number.
 |---|---|---|---|---|---|
 | **Open** | 0 | 0 | 0 | 0 | **0** |
 | **Partially fixed** | 0 | 0 | 1 | 0 | **1** |
-| **Fixed** | 10 | 23 | 20 | 7 | **60** |
+| **Fixed** | 10 | 24 | 20 | 8 | **62** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
-| **Total** | 10 | 23 | 24 | 7 | **64** |
+| **Total** | 10 | 24 | 24 | 8 | **66** |
 
 [54](analysis.md) is now fixed: the extraction schema bounded how many records could come back
 and not how long any of them could be, so constrained decoding could not stop a model repeating
@@ -204,13 +204,18 @@ and [19](../features/19-absence-queries.md)), not fixes.
 
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
-against a table showing 39, which is what hand-counting buys. Current tally: **64** entries,
-**0** Open, **1** Partially fixed ([39](analysis.md)), **60** Fixed,
-**3** Closed, severity totals 10 Critical / 23 High / 24 Medium / 7 Low.
+against a table showing 39, which is what hand-counting buys. Current tally: **66** entries,
+**0** Open, **1** Partially fixed ([39](analysis.md)), **62** Fixed,
+**3** Closed, severity totals 10 Critical / 24 High / 24 Medium / 8 Low.
 Bugs 63 and 64 are the last §7.4 cluster ([wave 40](../waves/40-a-recorded-no-hid-the-page-that-said-otherwise.md)):
 63 is the recurring "unknown written as a negative" shape in the *reader* (bug 53 was the
 writer); 64 is NFC-vs-NFD lookup at the filename boundary, now closed by normalising to NFC
 before any manifest key is formed.
+Bugs 65 and 66 are the start of audit Phase 4 ([wave 41](../waves/41-the-password-was-filed-under-no-one.md)):
+65 (High) is `migrate_plaintext_password` filing a plaintext password under Keychain account
+`""` when the config used the nested shape `email-pipeline config` generates — the secret was
+erased from the file and stored where the later lookup could not find it; 66 (Low) is
+`EnvSecretProvider.get` ignoring `account` when `IMAP_USER` was set.
 
 The 22 August 2026 audit's data-loss Criticals (EXT-1, A1-chat, A3, ACQ-2, EXT-4, ACQ-1, …) were
 closed in code by [waves 20–21](../waves/README.md) and have not been folded into these files

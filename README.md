@@ -397,8 +397,15 @@ Environment: `IMAP_SERVER`, `IMAP_USER`, `IMAP_FOLDER`, `IMAP_OUTPUT_DIR`,
 
 The IMAP password is never a settings field, never printed, and never written to
 any file the pipeline produces. It is read lazily at connect time from the Keychain,
-falling back to `IMAP_PASS` and then an interactive prompt. A plaintext `PASSWORD`
-left in `config.json` triggers a one-time offer to move it into the Keychain.
+falling back to `IMAP_PASS` and then an interactive prompt. A plaintext password
+left in `config.json` triggers a one-time offer to move it into the Keychain — the
+migration reads `PASSWORD` (legacy flat key), `imap.password`, and each
+`imap.accounts[].password`. The Keychain account is `USERNAME` if present, otherwise
+`imap.username`; a password with no resolvable account name is left in place with a
+warning rather than stored under an empty key. `IMAP_PASS` is pinned to `IMAP_USER`
+when that variable is set, so a second account's lookup does not silently return the
+first account's secret; with `IMAP_USER` unset, `IMAP_PASS` still answers any
+account (single-account scripts need no change).
 
 ## Requirements
 

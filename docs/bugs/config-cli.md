@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 7 · **Total: 7**
+**In this file:** Fixed: 9 · **Total: 9**
 
 ---
 
@@ -61,6 +61,37 @@ config.json = 42               -> ... got int. Ignoring it and using defaults.
 
 All three now leave the pipeline running on defaults instead of aborting. Probe:
 `probe-extract/probe1_config_shape.py`.
+
+#### 65. `migrate_plaintext_password` filed a plaintext password under Keychain account `""` when the config used the nested shape
+
+**Severity:** High · **Status:** Fixed, verified in current source
+
+`email-pipeline config` generates `imap.username`, not the legacy flat `USERNAME`, and
+deliberately no password field. The migration still read only `PASSWORD` / `USERNAME`. A
+nested file with a top-level `PASSWORD` therefore used `data.get("USERNAME") or ""` as the
+Keychain account, stored the secret under `""`, and blanked `PASSWORD`.
+`get_imap_password(account.username)` later looked up `imap.username` and found nothing.
+The password was filed under no one and silently lost. A nested `imap.password` was never
+seen, so that copy was never offered a move.
+
+Current source (`secrets.py`) collects plaintext from all three locations: top-level
+`PASSWORD`, nested `imap.password`, and each `imap.accounts[].password`. The Keychain
+account is whichever username the later lookup will use — legacy `USERNAME` wins over
+`imap.username`, matching the precedence `settings.py` already uses; an extra account entry
+uses that entry's own `username`. Three deliberate refusals: a password with no resolvable
+username is left in place with a warning (not filed under `""`); two different passwords for
+the same username are both left in place with a warning; nested `password` keys are removed
+after a successful write, while legacy `PASSWORD` is still blanked to `""`.
+
+Pinned by `test_nested_username_is_the_keychain_account`,
+`test_legacy_username_wins_over_nested_for_the_keychain_account`,
+`test_nested_imap_password_is_migrated_and_removed`,
+`test_password_with_no_username_is_left_in_place`,
+`test_extra_account_password_uses_that_entry_username`,
+`test_conflicting_passwords_for_one_username_are_left_in_place`. Closed as
+[wave 41](../waves/41-the-password-was-filed-under-no-one.md) (audit C9).
+
+See also [bug 10](#10-migrate_plaintext_password-crashes-uncaught-if-writing-configjson-fails-after-the-keychain-write-already-succeeded) — same function, filesystem-error path.
 
 ### Medium
 
@@ -157,3 +188,22 @@ the summary artifact was, which is the harder kind to notice. The first `Ctrl-C`
 current message and writes the timeline; a second is immediate. Found while building
 [feature 28](../features/28-pausing-a-long-run.md), on an archive that had been interrupted often
 enough that it had almost certainly already happened.
+
+### Low
+
+#### 66. `EnvSecretProvider.get` ignored `account`, so `IMAP_PASS` answered for every username when `IMAP_USER` was set
+
+**Severity:** Low · **Status:** Fixed, verified in current source
+
+`EnvSecretProvider.get` accepted an `account` argument and never used it. `IMAP_PASS` therefore
+answered for any account regardless of which username was being looked up, even when `IMAP_USER`
+was explicitly set — a second account's password lookup could silently return the first account's
+secret.
+
+Current source checks: if `IMAP_USER` is set, `IMAP_PASS` answers only when the requested
+account matches that username. If `IMAP_USER` is unset, `IMAP_PASS` still answers for any account
+— a deliberate leftover, so a single-account script using only `IMAP_PASS` does not need to also
+set `IMAP_USER`. Pinned by `test_imap_user_pins_imap_pass_to_that_account`; the leftover
+by `test_imap_pass_without_imap_user_still_answers_any_account`. Closed
+as [wave 41](../waves/41-the-password-was-filed-under-no-one.md) (audit C10, partial — the
+account-blind path remains when `IMAP_USER` is unset).

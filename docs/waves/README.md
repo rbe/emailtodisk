@@ -301,6 +301,18 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     or casefolding. The two-process `merged_manifest` race is characterised and
     pinned, not locked. After this wave §7.4 has no remaining unknown items.
 
+42. [`41-the-password-was-filed-under-no-one.md`](41-the-password-was-filed-under-no-one.md)
+    — Wave 41: start of audit Phase 4. `migrate_plaintext_password` read only the
+    legacy flat keys (`PASSWORD` / `USERNAME`), so a user whose `config.json` used
+    the nested shape `email-pipeline config` generates had the plaintext filed under
+    Keychain account `""` and then erased — unretrievable. Bug 65 (High, C9): the
+    migration now collects plaintext from top-level `PASSWORD`, `imap.password`, and
+    `imap.accounts[].password`; Keychain account is the username the later lookup
+    uses; a password with no username is left in place, not filed under `""`. Bug 66
+    (Low, C10 partial): `EnvSecretProvider.get` now checks `account` when `IMAP_USER`
+    is set; `IMAP_PASS` without `IMAP_USER` still answers any account (single-account
+    scripts). The rest of Phase 4 (C4–C8, ACQ-4–ACQ-8, I3, A4, A9, L7) not started.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -334,7 +346,9 @@ overlap landed as
 re-attack (bugs 61–62) landed as
 [wave 39](39-the-prefix-made-a-translation-look-like-a-source.md); the last §7.4 cluster
 (OCR reader gap, NFC/NFD lookup, concurrency characterisation — bugs 63–64) landed as
-[wave 40](40-a-recorded-no-hid-the-page-that-said-otherwise.md). There is no queued
+[wave 40](40-a-recorded-no-hid-the-page-that-said-otherwise.md); audit Phase 4 started
+as [wave 41](41-the-password-was-filed-under-no-one.md) (C9/C10 partial — the nested
+config shape that filed a password under Keychain account `""`). There is no queued
 next product slice. Remaining unbuilt product is 14b, then
 [feature 29](../features/29-naming-what-this-became.md) (last; it migrates a
 live archive); [feature 35](../features/35-remote-models-on-explicit-request.md)

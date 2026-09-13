@@ -256,3 +256,164 @@ class TestMigratePlaintextPassword:
         # The message must make the mixed state unambiguous: secret is safe,
         # only the file is stale.
         assert "saved" in message.lower() or "stored" in message.lower()
+
+    def test_nested_username_is_the_keychain_account(self, tmp_path: Path):
+        """C9: the generated nested shape has imap.username, not USERNAME."""
+        config_file = tmp_path / "config.json"
+        config_file.write_text(
+            json.dumps(
+                {
+                    "imap": {
+                        "server": "imap.example.invalid",
+                        "username": "alice@example.invalid",
+                    },
+                    "PASSWORD": "plaintext-secret",
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        keychain = KeychainSecretProvider()
+
+        with patch("subprocess.run", return_value=_completed(0)) as mock_run:
+            with patch("builtins.input", return_value="y"):
+                result = migrate_plaintext_password(config_file, keychain=keychain)
+
+        assert result is True
+        updated = json.loads(config_file.read_text())
+        assert updated["PASSWORD"] == ""
+        assert updated["imap"]["username"] == "alice@example.invalid"
+        args = mock_run.call_args[0][0]
+        assert args[args.index("-a") + 1] == "alice@example.invalid"
+
+    def test_legacy_username_wins_over_nested_for_the_keychain_account(self, tmp_path: Path):
+        config_file = tmp_path / "config.json"
+        config_file.write_text(
+            json.dumps(
+                {
+                    "USERNAME": "alice@legacy.invalid",
+                    "PASSWORD": "plaintext-secret",
+                    "imap": {"username": "bob@nested.invalid"},
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        with patch("subprocess.run", return_value=_completed(0)) as mock_run:
+            with patch("builtins.input", return_value="y"):
+                assert migrate_plaintext_password(
+                    config_file, keychain=KeychainSecretProvider()
+                ) is True
+        args = mock_run.call_args[0][0]
+        assert args[args.index("-a") + 1] == "alice@legacy.invalid"
+
+    def test_nested_imap_password_is_migrated_and_removed(self, tmp_path: Path):
+        config_file = tmp_path / "config.json"
+        config_file.write_text(
+            json.dumps(
+                {
+                    "imap": {
+                        "username": "alice@example.invalid",
+                        "password": "hidden-in-nested",
+                    }
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        keychain = KeychainSecretProvider()
+
+        with patch("subprocess.run", return_value=_completed(0)) as mock_run:
+            with patch("builtins.input", return_value="y"):
+                result = migrate_plaintext_password(config_file, keychain=keychain)
+
+        assert result is True
+        updated = json.loads(config_file.read_text())
+        assert "password" not in updated["imap"]
+        args = mock_run.call_args[0][0]
+        assert args[args.index("-a") + 1] == "alice@example.invalid"
+
+    def test_password_with_no_username_is_left_in_place(self, tmp_path: Path, capsys):
+        """C9: filing under account '' then erasing the plaintext is how the secret was lost."""
+        config_file = tmp_path / "config.json"
+        original = {"PASSWORD": "orphan-secret"}
+        config_file.write_text(json.dumps(original, indent=2), encoding="utf-8")
+
+        with patch("subprocess.run") as mock_run:
+            with patch("builtins.input") as mock_input:
+                result = migrate_plaintext_password(config_file, keychain=KeychainSecretProvider())
+
+        assert result is False
+        mock_run.assert_not_called()
+        mock_input.assert_not_called()
+        assert json.loads(config_file.read_text()) == original
+        message = capsys.readouterr().out
+        assert "empty account" in message.lower() or "no account name" in message.lower()
+
+    def test_extra_account_password_uses_that_entry_username(self, tmp_path: Path):
+        config_file = tmp_path / "config.json"
+        config_file.write_text(
+            json.dumps(
+                {
+                    "imap": {
+                        "username": "work@example.invalid",
+                        "accounts": [
+                            {
+                                "username": "home@example.invalid",
+                                "password": "home-secret",
+                            }
+                        ],
+                    }
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        keychain = KeychainSecretProvider()
+
+        with patch("subprocess.run", return_value=_completed(0)) as mock_run:
+            with patch("builtins.input", return_value="y"):
+                result = migrate_plaintext_password(config_file, keychain=keychain)
+
+        assert result is True
+        updated = json.loads(config_file.read_text())
+        assert "password" not in updated["imap"]["accounts"][0]
+        args = mock_run.call_args[0][0]
+        assert args[args.index("-a") + 1] == "home@example.invalid"
+
+    def test_conflicting_passwords_for_one_username_are_left_in_place(self, tmp_path: Path):
+        config_file = tmp_path / "config.json"
+        original = {
+            "USERNAME": "alice",
+            "PASSWORD": "first-secret",
+            "imap": {"password": "second-secret"},
+        }
+        config_file.write_text(json.dumps(original, indent=2), encoding="utf-8")
+
+        with patch("subprocess.run") as mock_run:
+            with patch("builtins.input") as mock_input:
+                result = migrate_plaintext_password(config_file, keychain=KeychainSecretProvider())
+
+        assert result is False
+        mock_run.assert_not_called()
+        mock_input.assert_not_called()
+        assert json.loads(config_file.read_text()) == original
+
+
+class TestEnvSecretProvider:
+    def test_imap_user_pins_imap_pass_to_that_account(self):
+        """C10: a second account must not inherit the first password from IMAP_PASS."""
+        provider = EnvSecretProvider(
+            env={
+                "IMAP_PASS": "alice-password",
+                "IMAP_USER": "alice@example.invalid",
+            }
+        )
+        assert provider.get(SERVICE_NAME, "alice@example.invalid") == "alice-password"
+        assert provider.get(SERVICE_NAME, "bob@example.invalid") is None
+
+    def test_imap_pass_without_imap_user_still_answers_any_account(self):
+        """Single-account scripts set only IMAP_PASS; that leftover is documented."""
+        provider = EnvSecretProvider(env={"IMAP_PASS": "shared-password"})
+        assert provider.get(SERVICE_NAME, "alice@example.invalid") == "shared-password"
+        assert provider.get(SERVICE_NAME, "bob@example.invalid") == "shared-password"
