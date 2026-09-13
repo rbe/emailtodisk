@@ -274,3 +274,42 @@ def test_thinking_is_still_suppressed_by_default():
 
     sent = json.loads(urlopen.call_args[0][0].data.decode("utf-8"))
     assert sent["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+def test_top_k_is_reported_as_ignored_when_set():
+    """OpenAI chat-completions has no top_k. A non-zero value is a knob only
+    Ollama turns; staying quiet about that is a second, silent configuration.
+    """
+    silent = LLMSettings(provider="omlx", top_k=0)
+    loud = LLMSettings(provider="omlx", top_k=40)
+    assert OMLXProvider.unsupported_settings(silent) == []
+    notes = OMLXProvider.unsupported_settings(loud)
+    assert len(notes) == 1
+    assert "top_k" in notes[0]
+    assert "40" in notes[0]
+
+
+def test_free_form_wrong_shape_names_this_backend_not_ollama():
+    """The shared fence-stripper used to hard-code backend='Ollama', so an
+    oMLX free-form TypeError blamed the other provider.
+    """
+    provider = _provider()
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
+        urlopen.side_effect = [
+            _http_error(400, "json_schema not supported"),
+            _http_error(400, "json_object not supported"),
+            _ok(_completion("[1, 2, 3]")),
+        ]
+        with pytest.raises(TypeError, match="localhost:8000") as raised:
+            provider.generate_structured("p", schema={"type": "object"})
+    assert "Ollama" not in str(raised.value)
+
+
+def test_payload_has_no_top_k_field():
+    provider = _provider()
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
+        urlopen.return_value = _ok(_completion("ok"))
+        provider.generate("p")
+    sent = json.loads(urlopen.call_args[0][0].data.decode("utf-8"))
+    assert "top_k" not in sent
+    assert "options" not in sent

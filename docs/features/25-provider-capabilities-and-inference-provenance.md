@@ -156,3 +156,64 @@ should relax for fixtures, for one stage, or for an archive marked non-sensitive
 relaxes it. And the translator still names the stage and the language pair in its front matter
 without naming the provider; same argument, smaller blast radius.
 
+**Capability leftovers this page named and that still have not shipped:** `--explain` refusing on
+`thinking_channel: none` (the OpenAI stub already raises `NotImplementedError`); defaulting
+`enable_thinking` on where the grammar is real and deliberation is in `content`. Both are
+measurement or product, not parity.
+
+---
+
+## Asymmetry inventory
+
+Produced as [wave 37](../waves/37-the-backends-differed-in-more-places-than-the-table.md). The
+table at the top of this page is the differences that had already hurt. This is both files,
+method by method. Protocol differences stay. Accidental ones closed in that wave.
+
+### Shared on purpose
+
+Locality is `is_loopback_host` on both. The HTTP hop is `transport.urlopen` on both
+([wave 36](../waves/36-the-gate-checked-the-name-not-the-hop.md)). The fallback ladder is three
+tiers for the same failure (the server not honouring the format), stopped by `ResponseTruncated`
+and by `parse_object` raising `TypeError` on a well-formed non-object. Timeouts are not retried
+and sit above `OSError` because `TimeoutError` subclasses it. A 400 that is "this model has no
+thinking switch" is checked **before** the schema branch on both (`think` vs
+`chat_template_kwargs`). `generate_explained` is a separate method, grammar off, not a flag on
+the production path.
+
+`generate_structured` has two callers besides the stub: `analyzers/structured.py` (raises) and
+`index/adjudicate.py` (counts `failed`). Neither swallows a bad payload into `{}`. That is
+[bug 29](../bugs/llm.md)'s survivor, enumerated.
+
+### Protocol — leave them
+
+| | Ollama | oMLX |
+|---|---|---|
+| HTTP | `/api/generate`, `/api/tags`, unload via `keep_alive: 0` | `/chat/completions`, `/models`, `/models/{id}/unload` |
+| constrained decoding | GBNF in `format` | `response_format: json_schema` (then `json_object`) |
+| thinking switch | `think: false` (dropped if the model has none) | `chat_template_kwargs.enable_thinking` |
+| where deliberation lands | `thinking` field; `response` empty until it ends | inside `content` (optional `reasoning_content`) |
+| truncation | `done_reason`, `eval_count` | `finish_reason`, `usage.completion_tokens` |
+| `num_ctx` | sent to the server **and** used to size our chunks | used to size our chunks; the server has its own window |
+| sampling extras | `top_k`, `repeat_penalty`, `presence_penalty`, `frequency_penalty` always sent | OpenAI chat-completions: `temperature`, `top_p`, `seed`, `max_tokens`. No `top_k`, no `repeat_penalty` |
+| credentials | none | env, then Keychain; never `config.json` |
+| `enable_thinking` | refused (`unsupported_settings`); sending it emptied the answer | honoured; defeats xgrammar, so `effective_constrained_decoding` reports `none` |
+
+### Accidental — closed in wave 37
+
+- **`llm.top_k` on oMLX was ignored with no note.** Default 0 is the same cutoff on both. A
+  non-zero value was a knob only Ollama turned. `unsupported_settings` now says so
+  ([bug 59](../bugs/llm.md)).
+- **`_lenient_json_parse` named Ollama** even when oMLX's free-form tier called it. It takes
+  `backend=` now.
+- **Ollama re-probed a rejected JSON-Schema `format` on every chunk.** oMLX already remembered
+  `_send_schema = False` for the session. Ollama does too ([bug 60](../bugs/llm.md)).
+
+### Looked at and left
+
+- **Repetition penalties on oMLX.** Not sent. OpenAI defaults them to 0; Ollama's Modelfile does
+  not, which is why [bug 41](../bugs/llm.md) exists. An extra field here is a new 400-ordering
+  trap.
+- **Constructor `num_predict` (8192 vs 4096).** `from_settings` uses the setting.
+- **Defaulting `enable_thinking` on for oMLX.** This page suggested it. It is a measurement.
+
+

@@ -137,11 +137,24 @@ def test_a_setting_a_provider_ignores_is_reported_not_swallowed():
     assert OMLXProvider.unsupported_settings(wants_thinking) == []
 
 
+def test_omlx_reports_a_top_k_it_cannot_send():
+    from email_to_disk.llm.ollama import OllamaProvider
+    from email_to_disk.llm.omlx import OMLXProvider
+    from email_to_disk.settings import LLMSettings
+
+    knobs = LLMSettings(top_k=40)
+    assert OllamaProvider.unsupported_settings(knobs) == []
+    notes = OMLXProvider.unsupported_settings(knobs)
+    assert any("top_k" in note for note in notes)
+
+
 def test_nothing_is_reported_when_the_setting_is_off():
     from email_to_disk.llm.ollama import OllamaProvider
+    from email_to_disk.llm.omlx import OMLXProvider
     from email_to_disk.settings import LLMSettings
 
     assert OllamaProvider.unsupported_settings(LLMSettings()) == []
+    assert OMLXProvider.unsupported_settings(LLMSettings()) == []
 
 
 def test_each_provider_declares_where_deliberation_goes():

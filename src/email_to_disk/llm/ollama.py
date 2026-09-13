@@ -38,7 +38,7 @@ def _error_body(e: urllib.error.HTTPError) -> str:
         return raw or str(e)
 
 
-def _lenient_json_parse(raw: str) -> dict:
+def _lenient_json_parse(raw: str, *, backend: str) -> dict:
     """Parse JSON, stripping a ```json ... ``` (or bare ```) fence if present."""
     text = raw.strip()
     if text.startswith("```"):
@@ -46,10 +46,10 @@ def _lenient_json_parse(raw: str) -> dict:
         text = re.sub(r"\s*```\s*$", "", text)
     text = text.strip()
     try:
-        return parse_object(text, backend="Ollama")
+        return parse_object(text, backend=backend)
     except json.JSONDecodeError as e:
         raise RuntimeError(
-            f"Could not parse a structured JSON response from Ollama: {e}\n"
+            f"Could not parse a structured JSON response from {backend}: {e}\n"
             f"Raw response (truncated): {raw[:500]!r}"
         ) from e
 
@@ -134,6 +134,10 @@ class OllamaProvider(BaseLLMProvider):
         # We ask for the answer, not the deliberation. Cleared on the first
         # server that rejects the field, for models that have no thinking mode.
         self._send_think = True
+        # Same memory as oMLX: a server that cannot take a JSON-Schema
+        # `format` will keep rejecting it, and re-learning that on every
+        # chunk costs a request each time.
+        self._send_schema = True
 
     @classmethod
     def is_local_for(cls, settings: "LLMSettings") -> bool:
@@ -175,20 +179,22 @@ class OllamaProvider(BaseLLMProvider):
         # ResponseTruncated now stops at the first one.
 
         # 1) Best case: constrain sampling with the full JSON Schema.
-        try:
-            done = self._call(
-                prompt, system_prompt, format_spec=schema,
-                caller="generate_structured[1/3 schema]",
-            )
-            return self._parsed_or_refuse(done)
-        except _SchemaFormatUnsupported:
-            print("   schema format rejected by the server, retrying in loose JSON mode")
-        except json.JSONDecodeError as e:
-            # Worth saying out loud: sampling was grammar-constrained here, so
-            # unparseable output means the grammar was not applied at all. The
-            # ladder used to climb this silently, and one email paid for three
-            # full generations with nothing on screen to say why.
-            print(f"   schema-constrained output did not parse ({e}), retrying in loose JSON mode")
+        if self._send_schema:
+            try:
+                done = self._call(
+                    prompt, system_prompt, format_spec=schema,
+                    caller="generate_structured[1/3 schema]",
+                )
+                return self._parsed_or_refuse(done)
+            except _SchemaFormatUnsupported:
+                self._send_schema = False
+                print("   schema format rejected by the server, retrying in loose JSON mode")
+            except json.JSONDecodeError as e:
+                # Worth saying out loud: sampling was grammar-constrained here, so
+                # unparseable output means the grammar was not applied at all. The
+                # ladder used to climb this silently, and one email paid for three
+                # full generations with nothing on screen to say why.
+                print(f"   schema-constrained output did not parse ({e}), retrying in loose JSON mode")
 
         # 2) Older servers / models that choke on a full schema: loose JSON mode.
         try:
@@ -208,7 +214,7 @@ class OllamaProvider(BaseLLMProvider):
             caller="generate_structured[3/3 free-form]",
         )
         try:
-            return _lenient_json_parse(done.text)
+            return _lenient_json_parse(done.text, backend="Ollama")
         except json.JSONDecodeError:
             self._refuse_if_truncated(done)
             raise

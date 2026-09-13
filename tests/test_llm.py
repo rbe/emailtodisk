@@ -413,6 +413,23 @@ class TestGenerateStructured:
         sent = json.loads(second_req.data.decode("utf-8"))
         assert sent["format"] == "json"
 
+    def test_a_rejected_schema_is_remembered_for_the_session(self):
+        """oMLX already remembered this. Ollama re-probed every chunk."""
+        provider = _provider()
+        schema = {"type": "object"}
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
+            mock_urlopen.side_effect = [
+                _http_error(400, "unknown field 'format' schema"),
+                _ok_response({"response": json.dumps({"a": 1})}),
+                _ok_response({"response": json.dumps({"a": 2})}),
+            ]
+            assert provider.generate_structured("p", schema=schema) == {"a": 1}
+            assert provider.generate_structured("p", schema=schema) == {"a": 2}
+
+        second = json.loads(mock_urlopen.call_args_list[2][0][0].data.decode("utf-8"))
+        assert second["format"] == "json", "schema was retried"
+        assert mock_urlopen.call_count == 3, "the second call must not re-probe the schema"
+
     def test_falls_back_to_lenient_parse_stripping_code_fence(self):
         provider = _provider()
         with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:

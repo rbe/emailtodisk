@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 0 · Fixed: 9 · Closed by decision: 1 · **Total: 10**
+**In this file:** Open: 0 · Fixed: 11 · Closed by decision: 1 · **Total: 12**
 
 ---
 
@@ -173,14 +173,11 @@ generate_structured returns a list -> parse_extraction -> RAISED TypeError: Mode
 same for a bare string / number / null -> all four now raise instead of returning {}
 ```
 
-**What's still open:** the fix landed one layer up, at the sole real consumer, not at the
-function whose docstring and type signature promise `dict`. `generate_structured` in both
-`llm/ollama.py` and `llm/openai_provider.py` still returns whatever `json.loads` produced with no
-`isinstance` check — the interface itself still lies about its return type. Today this is
-harmless because `analyzers/structured.py` is the only caller in the codebase, but any future
-caller of `generate_structured` that trusts its declared `-> dict` return type (the same
-reasonable assumption the original `parse_extraction` made) would reproduce the exact silent-loss
-bug this entry describes.
+**Callers, enumerated ([wave 37](../waves/37-the-backends-differed-in-more-places-than-the-table.md)):**
+the 22 August audit asked whether any still swallow a bad payload into `{}`. None do.
+`analyzers/structured.py` raises; `index/adjudicate.py` counts `failed` and continues so a
+provider error cannot lose the decided pairs; `OpenAIProvider.generate_structured` raises
+`NotImplementedError`. `parse_object` is the boundary.
 
 **Fix:** have `generate_structured` itself raise (or unwrap a single-element array) when the
 parsed payload isn't a dict, so the contract holds at the boundary and not just at today's one
@@ -293,6 +290,22 @@ port still delivers the body to a local server; a 302 to `example.invalid` raise
 matching `refusing redirect`; a default `build_opener()` under the same env would have routed
 `http` through that proxy. [Wave 36](../waves/36-the-gate-checked-the-name-not-the-hop.md).
 
+### Medium
+
+#### 59. A non-zero `top_k` was a second, silent configuration on oMLX
+
+**Severity:** Medium · **Status:** Fixed · **Location:** `src/email_to_disk/llm/omlx.py` (`unsupported_settings`)
+
+`llm.top_k` is a real setting. Ollama sends it. The OpenAI chat-completions protocol has no such
+field, so `OMLXProvider._call` never put it on the payload. Default `0` is "no cutoff" on Ollama,
+so a quiet default was the same on both. A non-zero value was a knob only one backend turned, and
+`unsupported_settings` did not say so — the failure class [feature 25](../features/25-provider-capabilities-and-inference-provenance.md)
+exists to stop: a setting that silently does nothing, selected by a provider the user did change.
+
+`OMLXProvider.unsupported_settings` now reports a non-zero `top_k`. `budget` and `summarize`
+already print that list. Default `0` stays quiet. The payload still has no `top_k` field — the
+protocol has none to send. [Wave 37](../waves/37-the-backends-differed-in-more-places-than-the-table.md).
+
 ### Low
 
 #### 15. `is_loopback_host` raises `ValueError` instead of returning `False`
@@ -324,8 +337,21 @@ Probe: `probe-analysis/p9_llm.py`.
 
 `generate_structured`/`generate` sent no `options` to Ollama, so the model's own defaults (`temperature=1, top_k=64, top_p=0.95`) governed a task whose entire value proposition is exact, checkable transcription of quotes from source text.
 
-Current source (`llm/ollama.py:186-199`) sends `temperature=0.0, top_p=1.0, top_k=0, seed=0` by default, configurable via `LLMSettings`. The same `options` dict now also carries `num_predict`
-(`:193-194`) — see entry 31 below, which is where the reason for that lives.
+Current source (`llm/ollama.py`) sends `temperature=0.0, top_p=1.0, top_k=0, seed=0` by default, configurable via `LLMSettings`. The same `options` dict now also carries `num_predict`
+and the repetition penalties — see entry 31 below, which is where the reason for the cap lives.
+
+#### 60. Ollama re-probed a rejected JSON schema on every chunk
+
+**Severity:** Low · **Status:** Fixed · **Location:** `src/email_to_disk/llm/ollama.py` (`_send_schema`)
+
+oMLX remembers `_send_schema = False` for the session after a 400 that means "this server has no
+`json_schema`". Ollama did not: every `generate_structured` started at tier 1, paid for a 400, and
+fell back. On a modern Ollama that accepts a schema this never fires. On an older one it was one
+wasted request per chunk, which is why the oMLX comment exists.
+
+Ollama now drops the schema tier for the rest of the session the same way. A `JSONDecodeError` on
+tier 1 still climbs — that is "grammar not applied", not "server cannot take a schema", and must
+not be remembered. [Wave 37](../waves/37-the-backends-differed-in-more-places-than-the-table.md).
 
 ## Closed — by decision
 

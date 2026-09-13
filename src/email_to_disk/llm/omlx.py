@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 
 from .base import BaseLLMProvider, parse_object
 from .debug import describe_payload
-from .ollama import Completion, ResponseTruncated, _backoff_delay
+from .ollama import Completion, ResponseTruncated, _backoff_delay, _lenient_json_parse
 from .transport import is_loopback_host, urlopen
 
 if TYPE_CHECKING:
@@ -151,6 +151,19 @@ class OMLXProvider(BaseLLMProvider):
         return cls.constrained_decoding, ""
 
     @classmethod
+    def unsupported_settings(cls, settings: "LLMSettings") -> list[str]:
+        ignored = super().unsupported_settings(settings)
+        # OpenAI chat-completions has no top_k. Default 0 is "no cutoff" on
+        # Ollama, so a quiet default is the same on both; a non-zero value is
+        # a knob only Ollama turns.
+        if settings.top_k:
+            ignored.append(
+                f"llm.top_k is {settings.top_k}, but {cls.__name__} speaks the "
+                "OpenAI chat-completions protocol, which has no top_k field, so it is ignored"
+            )
+        return ignored
+
+    @classmethod
     def is_local_for(cls, settings: "LLMSettings") -> bool:
         return is_loopback_host(settings.host)
 
@@ -209,14 +222,12 @@ class OMLXProvider(BaseLLMProvider):
         except json.JSONDecodeError as e:
             print(f"   JSON mode did not parse either ({e}), retrying free-form")
 
-        from .ollama import _lenient_json_parse
-
         done = self._call(
             prompt, system_prompt, response_format=None,
             caller="generate_structured[3/3 free-form]",
         )
         try:
-            return _lenient_json_parse(done.text)
+            return _lenient_json_parse(done.text, backend=self.host)
         except json.JSONDecodeError:
             self._refuse_if_truncated(done)
             raise

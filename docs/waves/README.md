@@ -269,6 +269,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     `HTTP_PROXY` and would follow a 302 off the machine. `transport.urlopen`
     ignores env proxies and refuses an off-machine redirect. The rest of
     §7.4 stays unknown.
+38. [`37-the-backends-differed-in-more-places-than-the-table.md`](37-the-backends-differed-in-more-places-than-the-table.md)
+    — Wave 37: §7.4's Ollama/oMLX parity inventory. Protocol differences
+    stay on feature 25. Three accidental ones closed: oMLX now reports a
+    non-zero `top_k` it cannot send, the shared fence-stripper names the
+    backend that called it, and Ollama remembers a rejected schema for the
+    session the way oMLX already did.
 
 ## See also
 
@@ -295,10 +301,12 @@ leftover (graded caveats on action items and participant markers) landed as
 (off-channel resolution notes) landed as
 [wave 35](35-a-phone-call-is-not-a-quote.md); §7.4's local-only gate
 re-attack landed as
-[wave 36](36-the-gate-checked-the-name-not-the-hop.md). There is no queued
+[wave 36](36-the-gate-checked-the-name-not-the-hop.md); the Ollama/oMLX
+parity inventory landed as
+[wave 37](37-the-backends-differed-in-more-places-than-the-table.md). There is no queued
 next product slice. Remaining unbuilt product is 14b, then
 [feature 29](../features/29-naming-what-this-became.md) (last; it migrates a
 live archive); [feature 35](../features/35-remote-models-on-explicit-request.md)
-is held. Remaining §7.4 items (Ollama/oMLX parity, `chunking.py` overlap,
-`translator.py`, bug 29's survivor, OCR/sidecars/NFC-NFD) are still
+is held. Remaining §7.4 items (`chunking.py` overlap,
+`translator.py`, OCR/sidecars/NFC-NFD) are still
 unknown, not clean; they are not a product slice.

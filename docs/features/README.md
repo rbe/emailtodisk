@@ -48,12 +48,13 @@ landed as
 [wave 35](../waves/35-a-phone-call-is-not-a-quote.md).
 §7.4's local-only gate re-attack landed as
 [wave 36](../waves/36-the-gate-checked-the-name-not-the-hop.md).
+The Ollama/oMLX parity inventory landed as
+[wave 37](../waves/37-the-backends-differed-in-more-places-than-the-table.md).
 There is no queued next product slice. Remaining unbuilt product is 14b, then
 [feature 29](29-naming-what-this-became.md) (last; it migrates a live archive);
 [feature 35](35-remote-models-on-explicit-request.md) is held. Remaining §7.4
-items (Ollama/oMLX parity, `chunking.py` overlap, `translator.py`, bug 29's
-survivor, OCR/sidecars/NFC-NFD) are still unknown, not clean; they are not a
-product slice.
+items (`chunking.py` overlap, `translator.py`, OCR/sidecars/NFC-NFD) are still
+unknown, not clean; they are not a product slice.
 
 | idea | shipped in | in one line |
 |---|---|---|
@@ -82,7 +83,7 @@ product slice.
 | [23. Fixtures covering every fact](23-fixtures-covering-every-fact.md) | `70ad2c7` | Seven groups closing measured gaps — `request` and `other` were produced by no fixture, nor were partial dates, nor forwarded messages. Expectations assert facts rather than golden files, so a prompt change does not rewrite them. Found [bug 42](../bugs/analysis.md) on their first run. |
 | [26. `dedupe`](26-dedupe-exported-duplicates.md) | `c1d6674` | Export never compared `message_id` to anything, so 13 of 434 messages were exported, analysed and timelined twice. Two refusals carry it — a Message-ID alone is not enough to act on, and nothing is deleted. Does not stop new duplicates; [feature 5](05-content-addressed-message-identity.md) is the root fix. |
 | [27. `budget`](27-budget-do-the-numbers-agree.md) | `c84ebfc`, `228182f`, [wave 28](../waves/28-the-budget-did-not-count-the-background.md) | Five numbers govern whether a run completes and all five were chosen in isolation: the schema permitted ~4330-token responses against a 4096 cap, so truncation was a *design outcome*. Measures rather than assumes, and flags a reading taken while another run held the server. The chunk budget now subtracts the carried-context block a chat unit attaches after the split; the check that stayed green on that overflow is the one that was only sizing the bare wrapper. |
-| [25. Provider capabilities and inference provenance](25-provider-capabilities-and-inference-provenance.md) | `c9c0825`, schema 6 | Ollama and oMLX do not work the same, and the declarations say so. Schema 6 records *where* each analysis was computed — the gate's own verdict, stamped by the gate, with the host beside it — so the local-only guarantee is auditable rather than merely enforced. Unknown is a third state, never False. |
+| [25. Provider capabilities and inference provenance](25-provider-capabilities-and-inference-provenance.md) | `c9c0825`, schema 6, [wave 37](../waves/37-the-backends-differed-in-more-places-than-the-table.md) | Ollama and oMLX do not work the same, and the declarations say so. Schema 6 records *where* each analysis was computed. The §7.4 inventory is on the page; three accidental silences closed (a `top_k` only one backend heard, a fence-stripper that named the other provider, a rejected schema Ollama re-probed every chunk). |
 | [28. `control`](28-pausing-a-long-run.md) | `128a3a8` | Pause and resume from another terminal. A file, not the daemon that was asked for — this needs one bit of state, and a daemon carries a lifecycle for the same bit. Says the thing most likely to disappoint: pausing frees the GPU, not its memory. |
 | [31. Linked citations](31-linked-citations-in-the-timeline.md) | this pass | Timeline citations resolve to archive-relative paths at `render` time. No schema change; two units sharing a folder name get no link rather than a guessed one. |
 | [33. Chat reply edges](33-chat-replies-and-repeated-messages.md) | this pass | Telegram `reply_to` enters the same graph as mail `In-Reply-To`. WhatsApp quotes are not reconstructed. `--refresh` rewrites bursts in place; `--backfill-fingerprints` stamps identity on a pre-fingerprint archive. |
@@ -418,10 +419,12 @@ landed as
 [wave 35](../waves/35-a-phone-call-is-not-a-quote.md).
 §7.4's local-only gate re-attack landed as
 [wave 36](../waves/36-the-gate-checked-the-name-not-the-hop.md).
+The Ollama/oMLX parity inventory landed as
+[wave 37](../waves/37-the-backends-differed-in-more-places-than-the-table.md).
 There is no queued next product slice. Remaining unbuilt product is 14b, then
 [feature 29](29-naming-what-this-became.md) (last; it migrates a live archive).
-Remaining §7.4 items (Ollama/oMLX parity, `chunking.py` overlap,
-`translator.py`, bug 29's survivor, OCR/sidecars/NFC-NFD) are still unknown,
+Remaining §7.4 items (`chunking.py` overlap,
+`translator.py`, OCR/sidecars/NFC-NFD) are still unknown,
 not clean; they are not a product slice. Feature 35
 (remote models) is **held** — it amends a hard rule.
 [Feature 34](34-pdf-comment-anchoring.md) landed as
