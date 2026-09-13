@@ -16,6 +16,7 @@ upgrade turned off, so pointing `index` at a mailbox never changes a byte of it.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sqlite3
 from dataclasses import dataclass, field
@@ -35,9 +36,11 @@ from email_to_disk.index.schema import (
 )
 from email_to_disk.archive.provenance import SIDECAR_MANIFEST_NAME, written_sidecars
 from email_to_disk.settings import PipelineSettings
+from email_to_disk.archive.annotations import load as load_annotations
 from email_to_disk.archive.storage import (
     ANALYSIS_OUTPUT_NAMES,
     ANALYSIS_OUTPUT_PREFIXES,
+    ANNOTATIONS_FILENAME,
     BODY_FILENAME,
     LEGACY_UNIT_METADATA_FILENAME,
     UNIT_METADATA_FILENAME,
@@ -54,7 +57,12 @@ from email_to_disk.archive import timestamps
 #: Files this pipeline writes for its own bookkeeping. They are not evidence and
 #: not model input, so they are `generated` even though they carry no `.md`.
 _BOOKKEEPING = frozenset(
-    {UNIT_METADATA_FILENAME, LEGACY_UNIT_METADATA_FILENAME, SIDECAR_MANIFEST_NAME}
+    {
+        UNIT_METADATA_FILENAME,
+        LEGACY_UNIT_METADATA_FILENAME,
+        SIDECAR_MANIFEST_NAME,
+        ANNOTATIONS_FILENAME,
+    }
 )
 
 ROLE_INPUT = "input"
@@ -76,6 +84,7 @@ class IndexStats:
     actors: int = 0
     participants: int = 0
     action_items: int = 0
+    annotations: int = 0
     #: One `threads` row per unit - every unit gets one, parent or not. Counted
     #: separately from the edges because printing this as "reply edges" is what
     #: [bug 56](../../../docs/bugs/index-and-chat.md) was: the number equalled the unit
@@ -394,6 +403,48 @@ def _insert_participants(
         stats.participants += 1
 
 
+def _cited_pairs(analysis: EmailAnalysis | None) -> set[tuple[str, str]]:
+    if analysis is None:
+        return set()
+    cited = {(event.source.file, event.source.quote) for event in analysis.events}
+    cited.update((item.source.file, item.source.quote) for item in analysis.action_items)
+    return cited
+
+
+def _insert_annotations(
+    conn: sqlite3.Connection,
+    unit_dir: Path,
+    unit_id: int,
+    analysis: EmailAnalysis | None,
+    stats: IndexStats,
+) -> None:
+    """Rows from ``annotations.json``. Unreadable files warn and skip."""
+    notes = load_annotations(unit_dir)
+    cited = _cited_pairs(analysis)
+    for note in notes:
+        dangling = (note.source_file, note.quote) not in cited
+        conn.execute(
+            """
+            INSERT INTO annotations (
+                unit_id, source_file, quote, on_date, medium, participants,
+                note, created_at, dangling
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                unit_id,
+                note.source_file,
+                note.quote,
+                note.on,
+                note.medium,
+                json.dumps(list(note.participants), ensure_ascii=False),
+                note.note,
+                note.created_at,
+                int(dangling),
+            ),
+        )
+        stats.annotations += 1
+
+
 def _actors_for(event, *, kind: UnitKind, body: str) -> tuple[str, ...]:
     """Who this event is attributed to.
 
@@ -547,6 +598,7 @@ def build_index(
                 _insert_participants(
                     conn, unit_id, recorded_header_participants(metadata), stats
                 )
+            _insert_annotations(conn, unit_dir, unit_id, analysis, stats)
 
         stats.thread_rows, stats.reply_edges, stats.dangling_edges = _insert_threads(
             conn, storage, unit_ids
@@ -589,6 +641,7 @@ def format_stats(stats: IndexStats, destination: Path) -> str:
         f"  actor mentions   {stats.actors:>6}",
         f"  participants     {stats.participants:>6}",
         f"  action items     {stats.action_items:>6}",
+        f"  annotations      {stats.annotations:>6}",
         f"  reply edges      {stats.reply_edges:>6}  (of {stats.thread_rows} unit(s))",
         *(
             [f"    dangling       {stats.dangling_edges:>6}  (a stated reply whose parent is not here)"]

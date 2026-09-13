@@ -24,10 +24,10 @@ export  →  convert  →  summarize  →  render        (translate is opt-in)
 
 (`export_metadata.json` is the former name of `unit_metadata.json`. It is still read and never written, so an older archive keeps working.)
 
-More commands read what those stages wrote and **make no model calls at all**: `report`,
-`reverify`, `threads`, `index` and `query`. They are effectively free and safe to run repeatedly —
-only `export`, `convert`, `summarize`, `relate` and `translate` cost network, disk or local
-inference.
+More commands make **no model calls at all**: `report`,
+`reverify`, `threads`, `index`, `query` and `annotate`. They are effectively free and safe to run
+repeatedly — only `export`, `convert`, `summarize`, `relate` and `translate` cost network, disk or
+local inference.
 
 ## Quick start
 
@@ -88,6 +88,7 @@ reverify    re-check stored records against their sources, and repair them
 threads     reconstruct conversations from the threading headers
 index       build the derived SQLite index over the archive
 query       ask that index about people, facts, dates and text
+annotate    note an off-channel resolution against a quoted span (no LLM; writes annotations.json)
 relate      ask the model whether a record answers an obligation   [expensive]
 stats       attachment extraction statistics
 budget      do the schema, context, token cap, timeout and machine agree?
@@ -105,9 +106,10 @@ whichever one ran.
 
 The five marked `[expensive]` hit IMAP, the filesystem or a local model, and
 `all` chains three of them. The rest read what is already on disk: `render`,
-`report`, `reverify`, `threads`, `index` and `query` make **no LLM calls**, and
-of those only `render` and `index` write anything — `index` into a database of
-its own, never into the mailbox.
+`report`, `reverify`, `threads`, `index`, `query` and `annotate` make **no LLM calls**.
+Of those, `render` rewrites summaries and the timeline, `index` writes a database of
+its own (never the mailbox), and `annotate` writes `annotations.json` into the unit
+folder.
 
 ### When a run misbehaves
 
@@ -196,6 +198,8 @@ name.
 
 ```bash
 uv run email-pipeline threads              # add --json for the machine-readable form
+uv run email-pipeline annotate UNIT --quote "..." --note "Resolved by phone."
+uv run email-pipeline index                # so --unanswered sees the note
 uv run email-pipeline query --unanswered   # obligations nothing later answers
 uv run email-pipeline query --unanswered --grade near_miss --as-of 2024-06-01
 ```
@@ -207,7 +211,10 @@ keep it honest — a finding may not rest on a record whose quote could not be
 confirmed (`--grade` defaults to `verified`; lowering it trades precision for
 recall), and a thread the archive knows is incomplete produces findings marked
 *uncertain* and counted separately rather than dropped or asserted. `--as-of DATE`
-additionally marks the ones already past their own date. `threads` itself stays a
+additionally marks the ones already past their own date. An off-channel note
+(`annotate`, then `index`) closes a matching obligation: `query --unanswered`
+excludes that `(source_file, quote)` and reports how many were closed that way
+instead of listing them. `threads` itself stays a
 header scan: who replied to whom, with no join to the extracted facts.
 
 **The timeline is sharded.** `MASTER_TIMELINE.md` is an index — how many events
@@ -224,7 +231,8 @@ shard that no longer has content is removed rather than left behind claiming
 events that are gone.
 
 **Asking the archive questions.** `index` builds `.index.sqlite3` from the tree —
-units, documents, events, actors, participants, reply edges, and FTS5 over
+units, documents, events, actors, participants, reply edges, off-channel notes,
+and FTS5 over
 subjects, gists, descriptions and quotes. It is *derived*: delete it and rebuild,
 and a schema mistake costs seconds rather than a re-run of local inference. It
 only ever reads the mailbox, which is asserted by a test rather than intended.

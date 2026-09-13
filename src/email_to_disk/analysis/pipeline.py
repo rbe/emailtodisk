@@ -47,6 +47,7 @@ from email_to_disk.analysis.verify import summary_line, verify_analysis
 from email_to_disk.archive import control
 from email_to_disk.llm import create_provider
 from email_to_disk.settings import PipelineSettings, build_overrides
+from email_to_disk.archive.annotations import load as load_annotations
 from email_to_disk.archive.storage import (
     ANALYSIS_OUTPUT_NAMES,
     BODY_FILENAME,
@@ -89,6 +90,7 @@ def _write_rendered(
             analysis,
             include_unverified=include_unverified,
             near_miss_threshold=near_miss_threshold,
+            annotations=load_annotations(unit_dir),
         ),
     )
 

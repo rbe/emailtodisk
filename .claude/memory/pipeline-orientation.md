@@ -24,10 +24,15 @@ landed as
 [wave 33](../../docs/waves/33-the-caveat-stopped-at-the-event.md).
 Feature 24 (`EXPLAIN.json` / `EXPLAIN.md` beside the unit) landed as
 [wave 34](../../docs/waves/34-the-trace-lived-at-the-root-away-from-the-records.md).
-Next product slice is
-[feature 22](../../docs/features/22-off-channel-resolution.md) —
-off-channel resolution notes. §7.4 remains the audit-spine item before the
-local-only gate is treated as proven; it is not the next product slice.
+[Feature 22](../../docs/features/22-off-channel-resolution.md)
+(off-channel resolution notes) landed as
+[wave 35](../../docs/waves/35-a-phone-call-is-not-a-quote.md).
+There is no queued next product slice. Remaining unbuilt product is 14b then
+[feature 29](../../docs/features/29-naming-what-this-became.md) (last; it
+migrates a live archive);
+[feature 35](../../docs/features/35-remote-models-on-explicit-request.md) is
+held. §7.4 remains the audit-spine item before the
+local-only gate is treated as proven; it is not a product slice.
 [Feature 34](../../docs/features/34-pdf-comment-anchoring.md) landed as
 [wave 27](../../docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
 Phase 2 product is
@@ -92,8 +97,16 @@ off — it explains the prompt, not a run).
 ## Index, query, relate
 
 `index` builds a derived SQLite view of the archive (`.index.sqlite3`): units,
-documents, events, actors, participants, reply edges, FTS5. It reads and never
-writes the mailbox (asserted). Disposable: delete it and rebuild.
+documents, events, actors, participants, reply edges, human off-channel notes,
+FTS5. It reads and never
+writes the mailbox (asserted). Disposable: delete it and rebuild. `INDEX_VERSION`
+is 7.
+
+`annotations.json` is human-authored per unit. `annotate` writes it (no model
+calls); `index` reads it; `query --unanswered` excludes a matching
+`(source_file, quote)` on the same unit and reports how many obligations were
+closed that way instead of listing them. A stale index after `annotate` is
+visible: rebuild with `index`.
 
 People: an address is an anchor; a chat display name is an anchor inside its
 conversation, fed from the export's speaker list (`unit_metadata.json`) not
@@ -106,6 +119,8 @@ the state store; feature 17 is what the person model refuses to do.
 ```bash
 uv run email-pipeline index
 uv run email-pipeline query --person "..." --kind payment --since 2021-01
+uv run email-pipeline annotate UNIT --quote "..." --note "..."
+uv run email-pipeline query --unanswered
 ```
 
 `query` answers feature 17's four example queries from that index and opens

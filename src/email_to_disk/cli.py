@@ -18,7 +18,7 @@ from email_to_disk.settings import (
     build_overrides,
     default_config_document,
 )
-from email_to_disk.archive.storage import ArchiveStorage, atomic_write_text
+from email_to_disk.archive.storage import ArchiveStorage, BODY_FILENAME, atomic_write_text
 from email_to_disk.analysis.schema import VerificationGrade
 from email_to_disk.analysis.threads import (
     build_thread_graph,
@@ -217,6 +217,67 @@ def run_config(settings: PipelineSettings, args: argparse.Namespace | None = Non
     print(f"Wrote {path} with every setting at its default.")
     print("Edit imap.server, imap.username, imap.folder and output_dir to match your account.")
     print(f"The password is not stored here - run 'email-pipeline secrets' to put it in the Keychain.")
+
+
+def run_annotate(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """``email-pipeline annotate``. Writes annotations.json; no model calls."""
+    from email_to_disk.archive.annotations import (
+        AnnotationError,
+        add,
+        find_unit_dir,
+        is_dangling,
+    )
+
+    token = str(getattr(args, "unit", "") or "") if args is not None else ""
+    source_file = (
+        str(getattr(args, "source_file", None) or BODY_FILENAME)
+        if args is not None
+        else BODY_FILENAME
+    )
+    quote = str(getattr(args, "quote", "") or "") if args is not None else ""
+    note = str(getattr(args, "note", "") or "") if args is not None else ""
+    on = str(getattr(args, "on", "") or "") if args is not None else ""
+    medium = str(getattr(args, "medium", None) or "phone") if args is not None else "phone"
+    with_people = (
+        tuple(
+            str(person).strip()
+            for person in (getattr(args, "with_people", None) or ())
+            if str(person).strip()
+        )
+        if args is not None
+        else ()
+    )
+    if not token:
+        print("annotate needs a unit: email-pipeline annotate UNIT --quote '...' --note '...'")
+        return
+    if not quote:
+        print("annotate needs --quote (the verbatim span the note attaches to).")
+        return
+    if not note:
+        print("annotate needs --note (what was resolved off-channel).")
+        return
+
+    storage = ArchiveStorage(settings.output_dir)
+    try:
+        unit_dir = find_unit_dir(storage, token)
+        add(
+            unit_dir,
+            source_file=source_file,
+            quote=quote,
+            note=note,
+            on=on,
+            medium=medium,
+            participants=with_people,
+        )
+    except AnnotationError as e:
+        print(str(e))
+        return
+
+    relative = storage.relative_dir(unit_dir)
+    print(f"Noted against {relative}.")
+    print("`query --unanswered` will see it after `email-pipeline index`.")
+    if is_dangling(unit_dir, source_file, quote):
+        print("⚠️  No event or action item cites that quote; the note is stored anyway.")
 
 
 def run_stats(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -578,6 +639,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("report", "Report on stored analysis.json files: coverage, verification, event mix (no LLM calls, writes nothing)", run_report),
     Command("index", "Build the derived SQLite query index from the archive (no LLM calls, changes nothing in the mailbox)", run_index),
     Command("query", "Ask the index about people, facts, dates and text (no LLM calls, writes nothing)", run_query),
+    Command("annotate", "Note an off-channel resolution against a quoted span (no LLM calls; writes annotations.json)", run_annotate),
     Command("relate", "Ask the model whether a candidate record answers an obligation (LLM calls; resumable)", run_relate),
     Command("reverify", "Re-check stored records against their sources (no LLM calls)", run_reverify),
     Command("threads", "Reconstruct conversations from threading headers (no LLM calls, writes nothing)", run_threads),
@@ -614,7 +676,8 @@ def build_parser() -> argparse.ArgumentParser:
             "Run 'email-pipeline <command> --help' for a command's own options.\n"
             "\n"
             "export, convert, summarize, translate and relate cost network, disk or\n"
-            "local inference. render, report, reverify, threads, index, query, dedupe,\n"
+            "local inference. annotate writes annotations.json with no model calls.\n"
+            "render, report, reverify, threads, index, query, dedupe,\n"
             "control, stats and config read what is already there and make no model\n"
             "calls. budget makes exactly one short call, to measure this machine's speed."
         ),
@@ -838,6 +901,52 @@ def build_parser() -> argparse.ArgumentParser:
         "--limit", type=int, default=25, metavar="N", help="Show at most N units (default 25)"
     )
     _add_json(sub["query"])
+
+    sub["annotate"].add_argument(
+        "unit",
+        nargs="?",
+        default="",
+        help="Unit folder name, or an archive-relative path when the name is not unique",
+    )
+    sub["annotate"].add_argument(
+        "--file",
+        dest="source_file",
+        default=BODY_FILENAME,
+        metavar="NAME",
+        help=f"Source filename inside the unit (default: {BODY_FILENAME})",
+    )
+    sub["annotate"].add_argument(
+        "--quote",
+        dest="quote",
+        default=None,
+        help="Verbatim span the note attaches to",
+    )
+    sub["annotate"].add_argument(
+        "--note",
+        dest="note",
+        default=None,
+        help="What was resolved off-channel",
+    )
+    sub["annotate"].add_argument(
+        "--on",
+        dest="on",
+        default=None,
+        metavar="ISO",
+        help="Date of the off-channel resolution",
+    )
+    sub["annotate"].add_argument(
+        "--medium",
+        dest="medium",
+        default="phone",
+        help="How it was resolved (phone, meeting, letter, in-person; stored as given)",
+    )
+    sub["annotate"].add_argument(
+        "--with",
+        dest="with_people",
+        action="append",
+        metavar="NAME",
+        help="Someone who took part. Repeatable",
+    )
 
     sub["render"].add_argument(
         "--kinds",

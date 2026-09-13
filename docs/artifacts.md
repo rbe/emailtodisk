@@ -36,7 +36,8 @@ its unique fields (`page_count`, `error_message`) moved to `SidecarRecord` in `.
 | `analysis.json` | analysis | the typed records: events, participants, action items, verification, and the model/prompt/provider stamps | yes — rebuild costs local inference |
 | `EXPLAIN.json` | analysis | `summarize --explain`'s structured trace record: prompt embedded, per-chunk thinking/answer/timing, `analysis_prompt_hash` for the stale check. In `ANALYSIS_OUTPUT_NAMES` so it is never read as a source document | yes — costs unconstrained inference to replace; `prompt_id` is on the record so a history scheme can be added without a format break |
 | `EXPLAIN.md` | analysis | rendered from `EXPLAIN.json` in the same folder: grammar-off caveat, full prompt, per-chunk reasoning. Free to rebuild from the JSON — `render` does not do so yet | yes — rebuild from `EXPLAIN.json` when available |
-| `email_summary.md` | render | the per-unit summary a human reads | yes — `render` rebuilds it with no model calls |
+| `email_summary.md` | render | the per-unit summary a human reads. A matching off-channel note is captioned `*human / off-channel*` here; dangling notes get a trailing section | yes — `render` rebuilds it with no model calls |
+| `annotations.json` | annotate | human-authored off-channel notes, keyed on `(source_file, quote)`. Not analysis output (`PIPELINE_OUTPUT_NAMES`, not `ANALYSIS_OUTPUT_NAMES`); a re-analyse must not destroy it. `annotate` writes it; `index` (v7) reads it; `query --unanswered` excludes a matching span | no — losing it loses those closures; `--unanswered` would list them again |
 
 ## At the archive root
 
@@ -50,7 +51,7 @@ its unique fields (`page_count`, `error_message`) moved to `SidecarRecord` in `.
 | `conversion_history.json` | conversion | **retired** ([wave 31](waves/31-the-history-named-a-machine-not-an-archive.md)). No longer written. A leftover in an existing archive is ignored, not deleted; both names remain in `PIPELINE_OUTPUT_NAMES` so they are not treated as attachments. | — |
 | `pdf_conversion_history.json` | conversion | **retired** — the former name of the above, also no longer written or read. | — |
 | `EXPLAIN.md` | analysis | `summarize --explain`'s run index: the prompt embedded once in the header, per-unit reasoning sections following. Rendered from the in-memory traces of the current run (the per-unit `EXPLAIN.json` files are the durable record). A second `--explain` overwrites this file | yes |
-| `.index.sqlite3` | index | the derived query index — units, documents, events, people, reply edges, FTS5 | yes, entirely |
+| `.index.sqlite3` | index | the derived query index — units, documents, events, people, reply edges, human off-channel notes, FTS5 (`INDEX_VERSION` 7) | yes, entirely |
 | `people.json` | index | hand-written identity merges, including overriding a demoted display name ([wave 26](waves/26-a-task-is-not-an-obligation.md)). **The one file a rebuild reads back rather than regenerating** | no — user-authored |
 | `relations.json` | relate | tier-3 verdicts: whether one record answers another, keyed on `<unit path>#<ordinal>` so a rebuild cannot invalidate them, plus each record's kind and quote so a re-summarise cannot silently re-attach a `yes` to a different obligation ([wave 24](waves/24-the-export-already-knew-who-spoke.md)). Read back by `index`, never regenerated | no — costs local inference |
 | `.run-control.json` | control | pause/resume/stop, written by `control` and read between messages by a running `summarize` | transient |
@@ -68,10 +69,11 @@ magnitude apart:
 - **Expensive:** `analysis.json` — local inference over the corpus. Hours. This is why the four
   `--redo-*` staleness axes exist, and why the index was built as a *read* layer that can be thrown
   away without touching it.
-- **Irreplaceable:** `email.eml`, the attachments, `unit_metadata.json`, `people.json` and
-  `chat_state.json`. Two are the original evidence and three record something no later run can
-  reconstruct — the last of them because a re-derived threshold would put unit boundaries somewhere
-  else, and a unit's identity is its body.
+- **Irreplaceable:** `email.eml`, the attachments, `unit_metadata.json`, `people.json`,
+  `annotations.json` and `chat_state.json`. Two are the original evidence and the rest
+  record something no later run can reconstruct — a re-derived threshold would put unit
+  boundaries somewhere else, a unit's identity is its body, and an off-channel note exists
+  only because someone wrote it.
 
 ## The naming, and where it is going
 

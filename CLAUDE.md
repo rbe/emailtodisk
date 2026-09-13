@@ -44,9 +44,14 @@ landed as
 [wave 33](docs/waves/33-the-caveat-stopped-at-the-event.md).
 Feature 24 (`EXPLAIN.json` / `EXPLAIN.md` beside the unit) landed as
 [wave 34](docs/waves/34-the-trace-lived-at-the-root-away-from-the-records.md).
-Next product slice is [feature 22](docs/features/22-off-channel-resolution.md)
-— off-channel resolution notes. §7.4 remains the audit-spine item before the
-local-only gate is treated as proven; it is not the next product slice.
+[Feature 22](docs/features/22-off-channel-resolution.md) (off-channel resolution
+notes) landed as
+[wave 35](docs/waves/35-a-phone-call-is-not-a-quote.md).
+There is no queued next product slice. Remaining unbuilt product is 14b then
+[feature 29](docs/features/29-naming-what-this-became.md) (last; it migrates a
+live archive); [feature 35](docs/features/35-remote-models-on-explicit-request.md)
+is held. §7.4 remains the audit-spine item before the
+local-only gate is treated as proven; it is not a product slice.
 [Feature 34](docs/features/34-pdf-comment-anchoring.md)
 landed as [wave 27](docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
 Phase 2 product (L1/I7, I1, L5, I4/I5/I6)
@@ -63,7 +68,7 @@ Pipeline: `acquire → convert → summarize → render` (translate opt-in). Fro
 ```bash
 uv run email-pipeline export | import --from DIR | import-chat --from PATH [--refresh | --backfill-fingerprints]
 make test | testdata | test-ocr | test-model | test-relations | diag | probe F=…
-uv run email-pipeline budget | control | dedupe | diag | index | query | relate
+uv run email-pipeline budget | control | dedupe | diag | index | query | annotate | relate
 ```
 
 `make test` is the suite's entry point; the marked targets need a local model

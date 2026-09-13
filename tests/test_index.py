@@ -44,6 +44,7 @@ from email_to_disk.archive.provenance import (
     render_manifest,
 )
 from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from email_to_disk.archive.annotations import Annotation, save as save_annotations
 
 BODY = "message_body.txt"
 
@@ -177,6 +178,19 @@ def test_nothing_in_the_mailbox_changes(tmp_path):
     u = unit(tmp_path, "2024-01-15_0930_a_1001")
     metadata(u)
     store.save(u, analysis(events=[event()]))
+    save_annotations(
+        u,
+        [
+            Annotation(
+                source_file=BODY,
+                quote="the quoted span",
+                note="Resolved by telephone.",
+                on="2024-08-14",
+                medium="phone",
+                created_at="2024-08-15T10:00:00",
+            )
+        ],
+    )
 
     before = {
         p.relative_to(tmp_path): p.read_bytes()
@@ -230,6 +244,7 @@ def test_document_roles_follow_the_records_not_the_filenames(tmp_path):
         encoding="utf-8",
     )
     (u / "email_summary.md").write_text("# summary", encoding="utf-8")
+    (u / "annotations.json").write_text("{}", encoding="utf-8")
     metadata(u)
     store.save(u, analysis())
 
@@ -243,6 +258,7 @@ def test_document_roles_follow_the_records_not_the_filenames(tmp_path):
     assert rows["Bericht.pdf.md"] == ROLE_SIDECAR
     assert rows["email_summary.md"] == ROLE_GENERATED
     assert rows["analysis.json"] == ROLE_GENERATED
+    assert rows["annotations.json"] == ROLE_GENERATED
     assert rows[UNIT_METADATA_FILENAME] == ROLE_GENERATED
     assert rows[SIDECAR_MANIFEST_NAME] == ROLE_GENERATED
 
@@ -500,3 +516,38 @@ def test_the_index_is_stamped_with_its_version(tmp_path):
 
     assert stamped["index_version"] == str(INDEX_VERSION)
     assert conn.execute("PRAGMA user_version").fetchone()[0] == INDEX_VERSION
+
+
+def test_annotations_are_inserted_as_rows(tmp_path):
+    u = unit(tmp_path, "2024-01-15_0930_a_1001")
+    store.save(u, analysis(events=[event()]))
+    save_annotations(
+        u,
+        [
+            Annotation(
+                source_file=BODY,
+                quote="the quoted span",
+                note="Resolved by telephone.",
+                on="2024-08-14",
+                medium="phone",
+                participants=("Anna",),
+                created_at="2024-08-15T10:00:00",
+            ),
+            Annotation(
+                source_file=BODY,
+                quote="a span nobody cited",
+                note="Dangles.",
+                created_at="2024-08-15T10:00:00",
+            ),
+        ],
+    )
+
+    conn = indexed(tmp_path)
+    rows = conn.execute(
+        "SELECT quote, dangling, medium, note FROM annotations ORDER BY quote"
+    ).fetchall()
+
+    assert [(r["quote"], r["dangling"], r["medium"], r["note"]) for r in rows] == [
+        ("a span nobody cited", 1, "", "Dangles."),
+        ("the quoted span", 0, "phone", "Resolved by telephone."),
+    ]

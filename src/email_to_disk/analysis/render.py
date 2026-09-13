@@ -36,6 +36,7 @@ from email_to_disk.analysis.schema import (
     grade_for,
     parse_date,
 )
+from email_to_disk.archive.annotations import Annotation
 from email_to_disk.settings import AnalysisSettings
 
 # Rendering is a pure function and callable without settings, so it carries the
@@ -228,6 +229,7 @@ def format_event(
     show_date: bool = True,
     near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
     source_link: str | None = None,
+    annotations: Sequence[Annotation] = (),
 ) -> str:
     """One event as a Markdown bullet."""
     label = event.kind.value
@@ -244,6 +246,9 @@ def format_event(
     line += _grade_caveat(
         event.verified, event.overlap, near_miss_threshold, event.verification_reason
     )
+    for note in annotations:
+        if note.matches(event.source):
+            line += _annotation_caption(note)
     line += _source_line(event.source, source_link)
     return line
 
@@ -264,6 +269,7 @@ def format_action_item(
     *,
     near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
     source_link: str | None = None,
+    annotations: Sequence[Annotation] = (),
 ) -> str:
     """One action item as a Markdown bullet.
 
@@ -281,6 +287,9 @@ def format_action_item(
     line += _grade_caveat(
         item.verified, item.overlap, near_miss_threshold, item.verification_reason
     )
+    for note in annotations:
+        if note.matches(item.source):
+            line += _annotation_caption(note)
     line += _source_line(item.source, source_link)
     return line
 
@@ -307,11 +316,32 @@ def _document_participant_marker(
     )
 
 
+def _annotation_caption(note: Annotation) -> str:
+    """A human note, labelled so it cannot be read as a verified source."""
+    bits: list[str] = []
+    if note.medium.strip():
+        bits.append(_escaped(note.medium))
+    if note.on.strip():
+        bits.append(_escaped(note.on))
+    names = [_escaped(person) for person in note.participants if person.strip()]
+    if names:
+        bits.append("with " + ", ".join(names))
+    extra = f" ({', '.join(bits)})" if bits else ""
+    return f" — *human / off-channel*{extra}: {_escaped(note.note)}"
+
+
+def _format_dangling_note(note: Annotation) -> str:
+    caption = _annotation_caption(note).removeprefix(" — ")
+    shown = _code_span(note.source_file)
+    return f'- {caption}\n  - against: {shown} — "{_truncate(note.quote)}"'
+
+
 def render_email_summary(
     analysis: EmailAnalysis,
     *,
     include_unverified: bool = False,
     near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
+    annotations: Sequence[Annotation] = (),
 ) -> str:
     """The human-readable ``email_summary.md`` for one message.
 
@@ -377,6 +407,7 @@ def render_email_summary(
                     event,
                     near_miss_threshold=near_miss_threshold,
                     source_link=_beside(event.source.file),
+                    annotations=annotations,
                 )
             )
     else:
@@ -392,11 +423,25 @@ def render_email_summary(
                     item,
                     near_miss_threshold=near_miss_threshold,
                     source_link=_beside(item.source.file),
+                    annotations=annotations,
                 )
             )
     else:
         lines.append("_None recorded._")
     lines.append("")
+
+    shown_records = (*events, *items)
+    dangling = [
+        note
+        for note in annotations
+        if not any(note.matches(record.source) for record in shown_records)
+    ]
+    if dangling:
+        lines.append("## Off-channel notes")
+        lines.append("")
+        for note in dangling:
+            lines.append(_format_dangling_note(note))
+        lines.append("")
 
     summary = analysis.verification
     if summary.total:

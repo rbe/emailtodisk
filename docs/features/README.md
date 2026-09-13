@@ -42,9 +42,15 @@ the wave 30 leftover (graded caveats on action items and participant markers)
 landed as
 [wave 33](../waves/33-the-caveat-stopped-at-the-event.md); feature 24
 (`EXPLAIN.json` / `EXPLAIN.md` beside the unit) landed as
-[wave 34](../waves/34-the-trace-lived-at-the-root-away-from-the-records.md).
-Next product slice is [feature 22](22-off-channel-resolution.md) —
-off-channel resolution notes.
+[wave 34](../waves/34-the-trace-lived-at-the-root-away-from-the-records.md);
+[feature 22](22-off-channel-resolution.md) (off-channel resolution notes)
+landed as
+[wave 35](../waves/35-a-phone-call-is-not-a-quote.md).
+There is no queued next product slice. Remaining unbuilt product is 14b, then
+[feature 29](29-naming-what-this-became.md) (last; it migrates a live archive);
+[feature 35](35-remote-models-on-explicit-request.md) is held. §7.4 remains
+the audit-spine item before the local-only gate is treated as proven; it is
+not a product slice.
 
 | idea | shipped in | in one line |
 |---|---|---|
@@ -80,6 +86,7 @@ off-channel resolution notes.
 | [36. `diag`](36-a-diagnostic-bundle-instead-of-a-paste.md) | [wave 25](../waves/25-the-owner-was-the-instrument.md) | Seven messages had carried 330,432 characters of pasted server log — 1,016 repetitions of one `srv update_slots` line — because nothing here reported on a run in progress. Reduces that log to distributions, states the five numbers `budget` checks, counts the archive, and redacts. Calls no model, and a test asserts it. Its first draft over-redacted and ate its own subject; only path segments are eligible now. The bundle records the configured provider's version, which the archive cannot recover after the fact. |
 | [34. PDF comment anchors](34-pdf-comment-anchoring.md) | [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md) | A review comment quotes the sentence it marks. Text-markup `QuadPoints` intersect word boxes in PDF user space; a sticky note and a scan keep a page and no guessed span. Inline placement is still declined. Recovering it is `convert --force --only pdf`. |
 | [24. Explain traces beside the message, and machine-readable](24-explain-artifacts-per-message.md) | [wave 34](../waves/34-the-trace-lived-at-the-root-away-from-the-records.md) | `EXPLAIN.json` (the structured record, prompt embedded) and `EXPLAIN.md` (rendered from it) beside each traced unit; `EXPLAIN.md` at the archive root as the run index. Stale banner when `analysis.json` carries a different `prompt_hash`. History keyed on prompt id and `report` reading traces are deliberately deferred. |
+| [22. Recording what happened away from the archive](22-off-channel-resolution.md) | [wave 35](../waves/35-a-phone-call-is-not-a-quote.md) | `annotate` writes sibling `annotations.json` against `(source_file, quote)`; `index` (v7) reads it; `query --unanswered` excludes a matching span. Captioned on `email_summary.md`, not the timeline. Does not create events. |
 
 Four are **partly delivered**. [Feature 17](17-query-and-navigation-ui.md) has its store, its
 person model, its query surface, and all three relation tiers — and deliberately not its UI.
@@ -146,8 +153,7 @@ repairs was measured and refuted.
 
 The owner's proposals — originally 7, 8, 10–14, 16, 17 and 22–25, then 29–35 — plus the
 documents they forced out. Most are marked **[BUILT]** or **[PARTLY DELIVERED]** in the list;
-the remaining unbuilt pages are [22](22-off-channel-resolution.md),
-[29](29-naming-what-this-became.md) (CLI/artifact
+the remaining unbuilt pages are [29](29-naming-what-this-became.md) (CLI/artifact
 names; waits on 14b) and
 [35](35-remote-models-on-explicit-request.md). Four of them ([10](10-multiple-accounts-and-folders.md),
 [11](11-directory-as-input-source.md), [12](12-text-and-markdown-as-input.md),
@@ -287,12 +293,14 @@ page because it made decisions of its own.
     value so a typo cannot widen an alarm. `threads --absence` was the earlier, coarser surface
     and folded here in [wave 32](../waves/32-the-older-absence-was-the-weaker-of-two-commands.md).
 
-22. [Recording what happened away from the archive](22-off-channel-resolution.md) — questions
-    raised in an email and settled in a phone call, noted against the records they answer. Not an
-    annotation box: it admits a **second class of evidence**, with no verbatim quote behind it,
-    and the design problem is keeping it from laundering itself into the verified set. It is also
-    the missing half of [19](19-absence-queries.md) — an obligation resolved off-channel is
-    reported as unanswered today, and nothing can tell the tool otherwise.
+22. **[BUILT]** [Recording what happened away from the archive](22-off-channel-resolution.md) —
+    questions raised in an email and settled in a phone call, noted against the records they
+    answer. Not an annotation box: it admits a **second class of evidence**, with no verbatim
+    quote behind it, and the design problem is keeping it from laundering itself into the
+    verified set. It is also the missing half of [19](19-absence-queries.md). Shipped as
+    [wave 35](../waves/35-a-phone-call-is-not-a-quote.md): CLI `annotate` writes sibling
+    `annotations.json`; after `index`, `query --unanswered` excludes a matching
+    `(source_file, quote)`.
 23. **[BUILT]** [Test data covering every fact we claim to extract](23-fixtures-covering-every-fact.md) —
     measured: two of eight `EventKind` values and two of four `DatePrecision` values are never
     produced by any fixture, `other` among them. [Bug 39](../bugs/analysis.md) is entirely about
@@ -399,12 +407,16 @@ DECISIONS #8 landed as
 The wave 30 leftover (graded caveats on action items and participant markers)
 landed as
 [wave 33](../waves/33-the-caveat-stopped-at-the-event.md).
-**Next product slice is [feature 22](22-off-channel-resolution.md)** —
-off-channel resolution notes. [Feature 24](24-explain-artifacts-per-message.md)
+[Feature 24](24-explain-artifacts-per-message.md)
 landed as
 [wave 34](../waves/34-the-trace-lived-at-the-root-away-from-the-records.md).
+[Feature 22](22-off-channel-resolution.md) (off-channel resolution notes)
+landed as
+[wave 35](../waves/35-a-phone-call-is-not-a-quote.md).
+There is no queued next product slice. Remaining unbuilt product is 14b, then
+[feature 29](29-naming-what-this-became.md) (last; it migrates a live archive).
 §7.4 remains the audit-spine item before the
-local-only gate is treated as proven; it is not the next product slice. Feature 35
+local-only gate is treated as proven; it is not a product slice. Feature 35
 (remote models) is **held** — it amends a hard rule.
 [Feature 34](34-pdf-comment-anchoring.md) landed as
 [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md). Phase 2

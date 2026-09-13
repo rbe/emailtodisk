@@ -1,9 +1,9 @@
 """The derived query index: its tables, and the rules they encode.
 
 Nothing here is authoritative. Every row is reconstructed from the archive on
-disk - `unit_metadata.json`, `.sidecars.json`, `analysis.json` and the stored
-`email.eml` - so the database can be deleted at any time and rebuilt by
-`email-pipeline index`. That is the property
+disk - `unit_metadata.json`, `.sidecars.json`, `analysis.json`,
+`annotations.json` and the stored `email.eml` - so the database can be deleted
+at any time and rebuilt by `email-pipeline index`. That is the property
 [feature 14](../../../docs/features/14-scale-sqlite-state-and-sharding.md)
 makes a hard requirement, and building the read index *before* the state store
 is what keeps it true: a schema mistake here costs a rebuild in seconds, not a
@@ -37,7 +37,7 @@ from pathlib import Path
 #: Bumped when the DDL below changes. A database built under an older version is
 #: rebuilt rather than migrated: it is derived, so migration would be work done
 #: to preserve something that costs seconds to recreate.
-INDEX_VERSION = 6
+INDEX_VERSION = 7
 
 #: A dotfile, for the same reason `.sidecars.json` is one: `is_pipeline_output`
 #: excludes every name starting with a dot, so the index cannot be mistaken for
@@ -145,6 +145,23 @@ CREATE TABLE action_items (
     source_file TEXT NOT NULL DEFAULT '',
     quote       TEXT NOT NULL DEFAULT ''
 );
+
+-- Human off-channel notes, keyed on (source_file, quote). Never events.
+-- dangling=1 when analysis is missing or no event/action_item cites that span.
+CREATE TABLE annotations (
+    id           INTEGER PRIMARY KEY,
+    unit_id      INTEGER NOT NULL REFERENCES units (id),
+    source_file  TEXT NOT NULL DEFAULT '',
+    quote        TEXT NOT NULL DEFAULT '',
+    on_date      TEXT NOT NULL DEFAULT '',
+    medium       TEXT NOT NULL DEFAULT '',
+    participants TEXT NOT NULL DEFAULT '[]',  -- JSON array
+    note         TEXT NOT NULL DEFAULT '',
+    created_at   TEXT NOT NULL DEFAULT '',
+    dangling     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX annotations_unit ON annotations (unit_id);
+CREATE INDEX annotations_quote ON annotations (unit_id, source_file, quote);
 
 -- feature 18's reply graph, materialised. `parent_unit_id` is NULL when the
 -- parent is not in this corpus; `parent_id` keeps the identifier that was

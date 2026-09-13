@@ -119,6 +119,7 @@ class QueryResult:
     notes: list[str] = field(default_factory=list)
     uncertain: int = 0
     overdue: int = 0
+    off_channel: int = 0
 
 
 def _people_for(conn: sqlite3.Connection, value: str) -> list[int]:
@@ -214,7 +215,7 @@ def _units_for_text(conn: sqlite3.Connection, text: str, notes: list[str]) -> se
     return {int(r[0]) for r in rows}
 
 
-def _event_clauses(spec: QuerySpec) -> tuple[str, list]:
+def _event_clauses(spec: QuerySpec, *, exclude_annotated: bool = True) -> tuple[str, list]:
     """The event-level filters, shared by selection and by what gets displayed."""
     clauses: list[str] = []
     params: list = []
@@ -247,7 +248,31 @@ def _event_clauses(spec: QuerySpec) -> tuple[str, list]:
         if grade_sql:
             clauses.append(grade_sql)
             params.extend(grade_params)
+        if exclude_annotated:
+            clauses.append(
+                "NOT EXISTS ("
+                "SELECT 1 FROM annotations a "
+                "WHERE a.unit_id = events.unit_id "
+                "AND a.source_file = events.source_file "
+                "AND a.quote = events.quote)"
+            )
     return (" AND ".join(clauses), params)
+
+
+def _count_off_channel(conn: sqlite3.Connection, spec: QuerySpec) -> int:
+    """Obligations at this grade floor that a human note closed."""
+    where, params = _event_clauses(spec, exclude_annotated=False)
+    if not where:
+        return 0
+    row = conn.execute(
+        f"SELECT count(*) FROM events WHERE {where} AND EXISTS ("
+        "SELECT 1 FROM annotations a "
+        "WHERE a.unit_id = events.unit_id "
+        "AND a.source_file = events.source_file "
+        "AND a.quote = events.quote)",
+        params,
+    ).fetchone()
+    return int(row[0])
 
 
 def _minimum_grade_clause(spec: QuerySpec) -> tuple[str, list]:
@@ -385,6 +410,12 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
 
     if spec.unanswered:
         _note_absence_denominator(conn, result)
+        result.off_channel = _count_off_channel(conn, spec)
+        if result.off_channel:
+            result.notes.append(
+                f"{result.off_channel} obligation(s) were closed by an off-channel "
+                "note and are therefore not listed here."
+            )
     elif spec.grade or spec.as_of:
         result.notes.append(
             "--grade and --as-of apply to --unanswered; this query did not filter by them."
@@ -588,6 +619,7 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
     }
     if spec.unanswered:
         payload["minimum_grade"] = VerificationGrade.coerce(spec.grade or "verified").value
+        payload["off_channel"] = result.off_channel
     return payload
 
 

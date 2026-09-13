@@ -93,3 +93,47 @@ than silently dropped.
   absence join this corrects.
 - [2](02-sidecar-provenance-tracking.md) in spirit: this is the same argument — record *why* a
   thing exists rather than inferring it later — applied to facts instead of files.
+
+## What shipped
+
+[Wave 35](../waves/35-a-phone-call-is-not-a-quote.md).
+
+CLI `annotate` writes sibling `annotations.json` (`schema_version` 1) in the unit
+folder, keyed on `(source_file, quote)`. `INDEX_VERSION` is 7: `index` reads the
+file into an `annotations` table; `query --unanswered` excludes a matching span
+on the same unit and reports `off_channel` instead of listing those obligations.
+`email_summary.md` captions a matching event or action item
+` — *human / off-channel*` and lists dangling notes under `## Off-channel notes`.
+The timeline does not show them. The note never becomes an event, never enters
+the verified set, and is not analysis output (`ANNOTATIONS_FILENAME` is in
+`PIPELINE_OUTPUT_NAMES`, not `ANALYSIS_OUTPUT_NAMES`). `annotate` does not
+update SQLite; rebuild with `index`.
+
+**Decided: how does an annotation get written?**
+CLI `annotate` first. `email-pipeline annotate UNIT --quote '...' --note '...'`
+(`--file`, `--on`, `--medium` default `phone`, `--with` repeatable). A later UI
+is a view over the same file; [feature 17](17-query-and-navigation-ui.md) remains
+the UI page.
+
+**Decided: what flows besides a phone call?**
+One record shape. A date (`on`), a medium (stored as given: phone, meeting,
+letter, in-person), participants, and free text (`note`). The help names those
+media; the field is not an enum.
+
+**Decided: does an annotation ever create an event?**
+Not this wave. `provenance: human` on a timeline entry is deferred. A note is a
+caption on someone else's quote, or a dangling section when nothing cites that
+span.
+
+**Decided: what does an annotation attach to?**
+`(source_file, quote)`, as the proposal recommended. Duplicate identity is
+`(source_file, quote, on, note)`: a second note on the same span is a second
+entry; repeating all four is a no-op.
+
+**Decided: where does the file live?**
+Sibling `annotations.json`, not `analysis.json`. It survives re-analyse:
+`store.save` and `_write_rendered` leave its bytes identical.
+
+**Decided: when does the index see it?**
+After `index`. `annotate` writes the mailbox file only. `INDEX_VERSION` 7; no
+live SQLite update.

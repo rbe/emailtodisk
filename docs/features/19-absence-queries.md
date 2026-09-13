@@ -196,5 +196,9 @@ it. The tests that pin the refusals still run against it, and now have a sibling
 - **Per-person last-seen.** `--unanswered --person` filters obligations that mention someone. "Who
   went quiet" as a last-seen date across threads is still the harder question this page deferred
   to 17's entity resolution.
-- **Off-channel resolution.** An obligation settled by phone is still listed as unanswered.
-  [Feature 22](22-off-channel-resolution.md) is the missing half.
+- **Off-channel resolution.** **Shipped** as
+  [feature 22](22-off-channel-resolution.md) /
+  [wave 35](../waves/35-a-phone-call-is-not-a-quote.md): `annotate` writes a
+  sibling `annotations.json` against `(source_file, quote)`; after `index`,
+  `query --unanswered` excludes a matching span instead of listing it. Action
+  items are still not in `--unanswered` (wave 26).

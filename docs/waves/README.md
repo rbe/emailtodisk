@@ -251,9 +251,18 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     per-chunk traces, timings); the Markdown is rendered from it. A stale
     banner appears when `analysis.json` carries a different `prompt_hash`.
     History keyed on prompt id, `report` reading traces, and `render`
-    rebuilding `EXPLAIN.md` are deliberately deferred. Next product slice is
+    rebuilding `EXPLAIN.md` are deliberately deferred. Next product slice was
     [feature 22](../features/22-off-channel-resolution.md) — off-channel
-    resolution notes.
+    resolution notes — which then landed as
+    [wave 35](35-a-phone-call-is-not-a-quote.md).
+
+36. [`35-a-phone-call-is-not-a-quote.md`](35-a-phone-call-is-not-a-quote.md)
+    — Wave 35: feature 22. `annotate` writes `annotations.json` beside the
+    unit, keyed on `(source_file, quote)`, so a phone-call note is a second
+    class of evidence and never a verified quote. `query --unanswered`
+    excludes a matching span after `index` (`INDEX_VERSION` 7). The
+    timeline, action items as obligations, and event creation are left
+    alone.
 
 ## See also
 
@@ -276,8 +285,11 @@ landed as
 leftover (graded caveats on action items and participant markers) landed as
 [wave 33](33-the-caveat-stopped-at-the-event.md); feature 24 (`EXPLAIN.json` /
 `EXPLAIN.md` beside the unit) landed as
-[wave 34](34-the-trace-lived-at-the-root-away-from-the-records.md). Next
-product slice is
-[feature 22](../features/22-off-channel-resolution.md) — off-channel resolution
-notes. §7.4
+[wave 34](34-the-trace-lived-at-the-root-away-from-the-records.md); feature 22
+(off-channel resolution notes) landed as
+[wave 35](35-a-phone-call-is-not-a-quote.md). There is no queued next
+product slice. Remaining unbuilt product is 14b, then
+[feature 29](../features/29-naming-what-this-became.md) (last; it migrates a
+live archive); [feature 35](../features/35-remote-models-on-explicit-request.md)
+is held. §7.4
 remains the audit-spine item before the local-only gate is treated as proven.

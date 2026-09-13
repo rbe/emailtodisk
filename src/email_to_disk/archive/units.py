@@ -34,6 +34,10 @@ UNIT_METADATA_FILENAME = "unit_metadata.json"
 LEGACY_UNIT_METADATA_FILENAME = "export_metadata.json"
 
 ANALYSIS_FILENAME = "analysis.json"
+#: Human-authored off-channel notes, keyed on ``(source_file, quote)``. Lives
+#: beside ``analysis.json`` so a re-analysis cannot destroy it, and is *not*
+#: an analysis output: the model never writes this file.
+ANNOTATIONS_FILENAME = "annotations.json"
 EMAIL_SUMMARY_FILENAME = "email_summary.md"
 MASTER_TIMELINE_FILENAME = "MASTER_TIMELINE.md"
 # Where the per-month timeline shards live, under the archive root. No
@@ -84,6 +88,7 @@ PIPELINE_OUTPUT_NAMES = frozenset(
         # the name would offer that leftover to an extractor as an attachment.
         HISTORY_FILENAME,
         LEGACY_HISTORY_FILENAME,
+        ANNOTATIONS_FILENAME,
         *ANALYSIS_OUTPUT_NAMES,
     }
 )
