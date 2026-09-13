@@ -280,6 +280,15 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     into the next chunk without measuring the two together. Packing now drops
     the overlap when it will not fit; `_enforce_budget` stays the backstop.
     The suspected item moves to Cleared.
+40. [`39-the-prefix-made-a-translation-look-like-a-source.md`](39-the-prefix-made-a-translation-look-like-a-source.md)
+    — Wave 39: §7.4's `translator.py` re-attack. Two false-negatives found by
+    probe: `_looks_like_translation` inverted `_is_analysis_output` so a
+    pre-provenance `summary_German.md` was a source (bug 61, High); a UTF-8
+    BOM before the front-matter dashes hid the provenance block (bug 62, Medium).
+    Priority order in `_looks_like_translation` rewritten; `refusal_reason`
+    reordered; `parse_front_matter` strips the BOM. 19 tests added (56 total).
+    The superseded-legacy-sidecar edge case is now a source, as feature 1
+    intended. Remaining §7.4: OCR/sidecars/NFC-NFD only.
 
 ## See also
 
@@ -310,9 +319,11 @@ re-attack landed as
 parity inventory landed as
 [wave 37](37-the-backends-differed-in-more-places-than-the-table.md); `chunking.py`
 overlap landed as
-[wave 38](38-the-next-chunk-started-with-more-than-it-could-hold.md). There is no queued
+[wave 38](38-the-next-chunk-started-with-more-than-it-could-hold.md); `translator.py`'s
+re-attack (bugs 61–62) landed as
+[wave 39](39-the-prefix-made-a-translation-look-like-a-source.md). There is no queued
 next product slice. Remaining unbuilt product is 14b, then
 [feature 29](../features/29-naming-what-this-became.md) (last; it migrates a
 live archive); [feature 35](../features/35-remote-models-on-explicit-request.md)
-is held. Remaining §7.4 items (`translator.py`, OCR/sidecars/NFC-NFD) are still
+is held. Remaining §7.4 items (OCR/sidecars/NFC-NFD) are still
 unknown, not clean; they are not a product slice.

@@ -8,11 +8,14 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 3 · **Total: 3**
+**In this file:** Fixed: 5 · **Total: 5**
 
-All three closed together, by the rewrite in commit `75ef5fb` rather than by three separate
-patches — which is what [feature 1](../features/01-modernise-translator.md) argued for: the three
-entries were one design gap (a module predating the conventions), not three coding mistakes.
+All three of the original entries closed together, by the rewrite in commit `75ef5fb` rather
+than by three separate patches — which is what [feature 1](../features/01-modernise-translator.md)
+argued for: the three entries were one design gap (a module predating the conventions), not
+three coding mistakes. Bugs 61 and 62 were found during the §7.4 re-attack ([wave 39](../waves/39-the-prefix-made-a-translation-look-like-a-source.md)),
+not by the original rewrite — they surfaced only when the modernised code was probed against
+edge cases the feature 1 test suite had not covered.
 
 ---
 
@@ -34,15 +37,18 @@ extracted text that costs hours of OCR to regenerate.
 Current source closes this at both ends — what may be *read*, and what may be *written*:
 
 - **Discovery** now goes through the shared filter. `_looks_like_translation`
-  (`translator.py:169-181`) delegates to `storage.is_generated_markdown` rather than re-deriving
-  the rules, inheriting its precedence — a file that is demonstrably the sidecar of an attachment
-  on disk is an input whatever its name looks like. Exactly one branch is inverted
-  (`:179-180`): `email_summary.md` and `MASTER_TIMELINE.md` *are* generated, but by a different
-  stage, which makes them legitimate things to translate.
-- **Writing** goes through `refusal_reason` (`:202-227`), whose checks are ordered by how much
-  they prove: this stage's own front matter, then "this is the extracted text of an attachment
-  sitting in the same folder" (`is_attachment_sidecar`, `:220`), then the pipeline's reserved
-  filenames (`:222`), then the filename shape of a pre-provenance translation (`:224`). Anything
+  delegates to `storage.is_generated_markdown` rather than re-deriving the rules, inheriting
+  its precedence — a file that is demonstrably the sidecar of an attachment on disk is an
+  input whatever its name looks like. Analysis output (`email_summary.md`, `MASTER_TIMELINE.md`,
+  a dated `summary_2024.md`) *is* generated, but by a different stage, which makes it a
+  legitimate thing to translate. The language suffix is tested before the `summary_` prefix,
+  so `summary_German.md` is a translation of `summary.md` rather than a dated summary
+  (bug 61 below).
+- **Writing** goes through `refusal_reason`, whose checks are ordered by how much they prove:
+  this stage's own front matter, then "this is the extracted text of an attachment sitting in
+  the same folder" (`is_attachment_sidecar`), then the filename shape of a pre-provenance
+  translation, then the pipeline's reserved filenames. The pre-provenance allowance sits
+  ahead of the reserved names because they overlap on `summary_German.md` (bug 61). Anything
   reaching the end is refused with `"it was not written by the translate stage"` — unknown
   authorship is not permission.
 - **`--inplace` was removed, not restricted** (`:424-436`). The flag only ever meant "write the
@@ -112,6 +118,44 @@ whatever each chunk yielded; a dropped translation chunk is a silently missing p
 that otherwise looks complete, so the file is not written at all and the previous content is left
 as it was (`_translate_one`, `:509-525`).
 
-`tests/test_translator.py` now exists — 37 tests, against zero when this entry was filed —
+`tests/test_translator.py` now exists — 37 tests at feature 1 ship, 56 at wave 39 —
 including `test_a_lost_chunk_leaves_no_partial_file` and
 `test_every_chunk_is_within_the_computed_budget`, which pin the two claims above.
+
+#### 61. `_looks_like_translation` inverted `_is_analysis_output`, so `summary_German.md` was treated as a source
+
+**Severity:** High · **Status:** Fixed
+
+`_is_analysis_output` returns true when a filename starts with `summary_`. `_looks_like_translation`
+inverted that result, so a pre-provenance `summary_German.md` was classified as a source rather
+than a translation. In a folder containing both `summary.md` and `summary_German.md`, `--force`
+refused `summary.md` (it hit the `summary_German.md` analysis-name check before the
+pre-provenance allowance) and retranslated `summary_German.md` into `summary_German_German.md`
+— bug 2's shape, still reachable after the feature 1 rewrite.
+
+Fix: `_looks_like_translation` now tests in priority order — analysis names first (not
+translation), then `is_attachment_sidecar` (not translation), then the `_{language}` stem
+suffix (translation), then `summary_` prefix (source), then `is_generated_markdown`. The
+`refusal_reason` allowance for pre-provenance translations also moves above the reserved-name
+refusal, so `summary_German.md` can be overwritten from its source under `--force`.
+
+Closed as [wave 39](../waves/39-the-prefix-made-a-translation-look-like-a-source.md).
+
+### Medium
+
+#### 62. A UTF-8 BOM before the front-matter dashes hid the provenance block
+
+**Severity:** Medium · **Status:** Fixed
+
+`parse_front_matter` tested `text.startswith("---")`. A file beginning with a UTF-8 BOM
+(`\ufeff`) before the dashes caused the check to fail, so `read_provenance` returned None.
+The filename fallback still caught `*_German.md` by suffix, but a file with a BOM whose stem
+does not end in the configured language (e.g. `Angebot_final.md`, written by an external tool)
+had no provenance record and no language-suffix match — it fell through to a fresh model call
+on content that was already translated.
+
+Fix: `parse_front_matter` strips the BOM with `text.removeprefix("\ufeff")` before the
+`startswith("---")` test. The writer does not emit a BOM; `read_provenance` still opens files
+as `utf-8` (a decoded BOM is U+FEFF, which `removeprefix` then finds).
+
+Closed as [wave 39](../waves/39-the-prefix-made-a-translation-look-like-a-source.md).

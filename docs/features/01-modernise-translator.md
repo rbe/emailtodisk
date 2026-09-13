@@ -84,5 +84,24 @@ writes. `--inplace`, the flag that made the two overlap, was removed rather than
 restricting it to files translation itself produced would have left it with an empty domain, since
 those files are never inputs, and a flag that silently does nothing is worse than one that is gone.
 
-**Coverage**: `tests/test_translator.py` now exists with 37 tests, against zero when this page was
+**Coverage**: `tests/test_translator.py` shipped with 37 tests, against zero when this page was
 written.
+
+## §7.4 re-attack — wave 39
+
+The 22 August audit marked `translator.py` as §7.4 (unknown, not clean). After feature 1 shipped,
+the §7.4 programme probed three other areas (waves 36–38) before returning here. A probe of the
+modernised module found two false-negatives:
+
+- **[Bug 61](../bugs/translator.md) (High, Fixed):** `_looks_like_translation` inverted
+  `_is_analysis_output`, so a pre-provenance `summary_German.md` was treated as a source.
+  `--force` on a folder holding both files retranslated the translation. Fixed by rewriting the
+  priority order in `_looks_like_translation` and promoting the pre-provenance allowance above
+  the reserved-name refusal in `refusal_reason`.
+- **[Bug 62](../bugs/translator.md) (Medium, Fixed):** A UTF-8 BOM before the front-matter
+  dashes caused `parse_front_matter` to return None, hiding a file's provenance record. Fixed
+  by stripping the BOM with `removeprefix("\ufeff")` before the `startswith("---")` test.
+
+The rest of the known claims held and are now pinned. 19 tests added; coverage is now 56 tests.
+Closed as [wave 39](../waves/39-the-prefix-made-a-translation-look-like-a-source.md).
+`translator.py` is no longer §7.4 unknown. Remaining §7.4 items are OCR/sidecars/NFC-NFD.

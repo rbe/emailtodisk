@@ -162,6 +162,15 @@ class TestFrontMatter:
     def test_unrecognised_blocks_are_not_ours(self, text):
         assert parse_front_matter(text) is None
 
+    def test_a_leading_byte_order_mark_does_not_hide_the_block(self):
+        provenance = Provenance(
+            source_file="Angebot.md",
+            source_language="English",
+            target_language="German",
+            generated_at="2026-08-11T09:30:00",
+        )
+        assert parse_front_matter("\ufeff" + format_front_matter(provenance)) == provenance
+
 
 # ---------------------------------------------------------------------------
 # Never translate a translation
@@ -239,6 +248,141 @@ class TestNeverTranslateATranslation:
         assert parse_front_matter(rewritten) is not None
         assert "UEBERSETZT::Source text." in rewritten
 
+    @pytest.mark.parametrize("force", [False, True])
+    def test_an_explicit_file_list_pointed_at_our_own_output_is_skipped(
+        self, tmp_path, provider, settings_for, force
+    ):
+        """`--files notes_German.md` is the other way in, and --force does not open it."""
+        (tmp_path / "notes.md").write_text("Original English text.\n", encoding="utf-8")
+        translate_markdown_exports(settings_for(tmp_path))
+        output = tmp_path / "notes_German.md"
+        before = output.read_bytes()
+
+        provider.prompts.clear()
+        results = translate_files(settings_for(tmp_path, files=(str(output),), force=force))
+
+        assert [r.status for r in results] == [SKIPPED]
+        assert provider.prompts == []
+        assert not (tmp_path / "notes_German_German.md").exists()
+        assert output.read_bytes() == before
+
+    def test_a_directory_of_only_translations_translates_nothing(
+        self, tmp_path, provider, settings_for
+    ):
+        marked = tmp_path / "Angebot_final.md"
+        marked.write_text(
+            format_front_matter(
+                Provenance("Angebot.md", "English", "German", "2026-08-11T09:00:00")
+            )
+            + "Guten Tag.\n",
+            encoding="utf-8",
+        )
+        before = marked.read_bytes()
+
+        results = translate_files(settings_for(tmp_path, force=True))
+
+        assert [r.status for r in results] == [SKIPPED]
+        assert provider.prompts == []
+        assert {p.name for p in tmp_path.iterdir()} == {"Angebot_final.md"}
+        assert marked.read_bytes() == before
+
+    def test_a_byte_order_mark_does_not_turn_output_back_into_a_source(
+        self, tmp_path, provider, settings_for
+    ):
+        """A BOM before the fence hid the block, and this name does not look like ours."""
+        marked = tmp_path / "Angebot_final.md"
+        marked.write_bytes(
+            b"\xef\xbb\xbf"
+            + format_front_matter(
+                Provenance("Angebot.md", "English", "German", "2026-08-11T09:00:00")
+            ).encode("utf-8")
+            + b"Guten Tag.\n"
+        )
+        before = marked.read_bytes()
+
+        assert is_translation_output(marked, LANGUAGES) is True
+
+        results = translate_files(settings_for(tmp_path, force=True))
+
+        assert [r.status for r in results] == [SKIPPED]
+        assert not (tmp_path / "Angebot_final_German.md").exists()
+        assert marked.read_bytes() == before
+        assert provider.prompts == []
+
+    def test_a_legacy_summarys_translation_is_not_translated_again(
+        self, tmp_path, provider, settings_for
+    ):
+        """`summary_German.md` matches the `summary_` analysis prefix; the language wins."""
+        (tmp_path / "summary.md").write_text("An English summary.\n", encoding="utf-8")
+        translation = tmp_path / "summary_German.md"
+        translation.write_text("Alte Uebersetzung.\n", encoding="utf-8")
+
+        results = translate_files(settings_for(tmp_path, force=True))
+        by_name = {r.source.name: r.status for r in results}
+
+        assert by_name == {"summary.md": TRANSLATED, "summary_German.md": SKIPPED}
+        assert not (tmp_path / "summary_German_German.md").exists()
+        assert not any("Alte Uebersetzung" in p for p in provider.prompts)
+
+        rewritten = translation.read_text(encoding="utf-8")
+        assert "UEBERSETZT::An English summary." in rewritten
+        assert "Alte Uebersetzung" not in rewritten
+
+    def test_a_dated_legacy_summary_stays_a_source(self, tmp_path):
+        dated = tmp_path / "summary_2024.md"
+        dated.write_text("# What happened in 2024\n", encoding="utf-8")
+        assert is_translation_output(dated, LANGUAGES) is False
+
+    def test_an_attachment_sidecar_wins_over_the_language_suffix(
+        self, tmp_path, provider, settings_for
+    ):
+        """`report_German.pdf` + `report_German.md` is extracted text, not a translation."""
+        folder = tmp_path / "msg"
+        folder.mkdir()
+        (folder / "report_German.pdf").write_bytes(b"pdf")
+        sidecar = folder / "report_German.md"
+        sidecar.write_text(SIDECAR_TEXT, encoding="utf-8")
+
+        assert is_translation_output(sidecar, LANGUAGES) is False
+
+        results = translate_files(settings_for(tmp_path))
+
+        assert [r.status for r in results] == [TRANSLATED]
+        assert sidecar.read_text(encoding="utf-8") == SIDECAR_TEXT
+        assert "UEBERSETZT::" in (folder / "report_German_German.md").read_text(encoding="utf-8")
+
+    def test_a_doubly_suffixed_name_is_recognised_without_provenance(self, tmp_path):
+        nested = tmp_path / "notes_German_German.md"
+        nested.write_text("Keine Provenienz.\n", encoding="utf-8")
+        assert is_translation_output(nested, LANGUAGES) is True
+
+    def test_a_superseded_legacy_sidecar_is_still_a_source(
+        self, tmp_path, provider, settings_for
+    ):
+        """Analysis drops leftover ``letter.md`` as a duplicate; translation still reads it.
+
+        Both names are extracted text. The old filename fallback inherited
+        ``is_generated_markdown``'s superseded-sidecar verdict and skipped the
+        leftover as if it were already a translation. A sidecar is a source.
+        """
+        folder = tmp_path / "msg"
+        folder.mkdir()
+        (folder / "letter.docx").write_bytes(b"docx")
+        (folder / "letter.docx.md").write_text("New extraction.\n", encoding="utf-8")
+        leftover = folder / "letter.md"
+        leftover.write_text("Old extraction.\n", encoding="utf-8")
+
+        assert is_translation_output(leftover, LANGUAGES) is False
+
+        results = translate_files(settings_for(tmp_path))
+        by_name = {r.source.name: r.status for r in results}
+
+        assert by_name["letter.md"] == TRANSLATED
+        assert by_name["letter.docx.md"] == TRANSLATED
+        assert leftover.read_text(encoding="utf-8") == "Old extraction.\n"
+        assert (folder / "letter_German.md").is_file()
+        assert (folder / "letter.docx_German.md").is_file()
+
 
 # ---------------------------------------------------------------------------
 # Never destroy input
@@ -303,6 +447,12 @@ class TestNeverDestroyInput:
         target = tmp_path / name
         target.write_text("# Generated by another stage\n", encoding="utf-8")
         assert refusal_reason(target, LANGUAGES) is not None
+
+    def test_a_legacy_summarys_translation_may_still_be_rewritten(self, tmp_path):
+        """The write side of the `summary_` overlap: refusing it was a stuck state."""
+        target = tmp_path / "summary_German.md"
+        target.write_text("Alte Uebersetzung.\n", encoding="utf-8")
+        assert refusal_reason(target, LANGUAGES) is None
 
     def test_a_file_of_unknown_authorship_is_refused(self, tmp_path):
         stranger = tmp_path / "handwritten.md"
@@ -458,6 +608,26 @@ class TestBatch:
 
         assert second == 0
         assert len(provider.prompts) == calls, "no model call on an unchanged mailbox"
+        assert {
+            path: path.read_bytes() for path in sorted(tmp_path.rglob("*")) if path.is_file()
+        } == snapshot
+
+    def test_rerunning_an_explicit_file_list_is_idempotent(
+        self, tmp_path, provider, settings_for
+    ):
+        """The traversal case above, for the `--files` path that does not filter."""
+        (tmp_path / "notes.md").write_text("Hello.\n", encoding="utf-8")
+        files = (str(tmp_path / "notes.md"),)
+
+        assert translate_markdown_exports(settings_for(tmp_path, files=files)) == 1
+        snapshot = {
+            path: path.read_bytes() for path in sorted(tmp_path.rglob("*")) if path.is_file()
+        }
+        calls = len(provider.prompts)
+
+        assert translate_markdown_exports(settings_for(tmp_path, files=files)) == 0
+
+        assert len(provider.prompts) == calls, "no model call on an unchanged file list"
         assert {
             path: path.read_bytes() for path in sorted(tmp_path.rglob("*")) if path.is_file()
         } == snapshot
