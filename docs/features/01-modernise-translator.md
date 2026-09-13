@@ -104,4 +104,5 @@ modernised module found two false-negatives:
 
 The rest of the known claims held and are now pinned. 19 tests added; coverage is now 56 tests.
 Closed as [wave 39](../waves/39-the-prefix-made-a-translation-look-like-a-source.md).
-`translator.py` is no longer §7.4 unknown. Remaining §7.4 items are OCR/sidecars/NFC-NFD.
+`translator.py` is no longer §7.4 unknown. The rest of §7.4 closed as
+[wave 40](../waves/40-a-recorded-no-hid-the-page-that-said-otherwise.md).

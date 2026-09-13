@@ -1,10 +1,18 @@
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
+import unicodedata
 
 import pytest
 
 from email_to_disk.archive.email_tools import EmailTools
+
+# Two byte sequences for one visible name: precomposed, and a bare "e" followed
+# by a combining acute. Built rather than typed, so the encoding this file
+# happens to be saved in cannot make the pair equal.
+NFC_NAME = unicodedata.normalize("NFC", "Café.pdf")
+NFD_NAME = unicodedata.normalize("NFD", "Café.pdf")
+NFC_SECOND = NFC_NAME.replace(".pdf", "_2.pdf")
 
 
 def message(date: str | None) -> EmailMessage:
@@ -90,6 +98,36 @@ def test_unique_path_suffixes_collisions_and_keeps_the_extension(tmp_path):
 def test_unique_path_handles_extensionless_names(tmp_path):
     (tmp_path / "notes").write_bytes(b"x")
     assert EmailTools.unique_path(tmp_path, "notes").name == "notes_2"
+
+
+# --------------------------------------------------------------------------
+# Unicode normalisation (bug 64)
+# --------------------------------------------------------------------------
+
+
+def test_sanitize_filename_settles_on_one_normalisation():
+    """A name arriving decomposed and a record keyed composed are the same file
+    and different strings, which is a lookup that misses in silence."""
+    assert NFD_NAME != NFC_NAME, "the fixture must be two distinct strings"
+    assert EmailTools.sanitize_filename(NFD_NAME) == NFC_NAME
+
+
+def test_unique_path_does_not_hand_back_the_file_that_is_already_there(tmp_path):
+    """On a normalising volume both spellings open the same file, so returning
+    the decomposed path unchanged would be an overwrite dressed as a new name."""
+    existing = tmp_path / NFC_NAME
+    existing.write_bytes(b"1")
+
+    candidate = EmailTools.unique_path(tmp_path, NFD_NAME)
+
+    assert not (candidate.exists() and candidate.samefile(existing))
+    assert candidate.name == NFC_SECOND
+
+
+def test_unique_path_composes_a_name_nothing_collides_with(tmp_path):
+    """A volume that does *not* fold the two spellings would otherwise end up
+    holding two visually identical files."""
+    assert EmailTools.unique_path(tmp_path, NFD_NAME).name == NFC_NAME
 
 
 # --------------------------------------------------------------------------

@@ -10,6 +10,7 @@ is how a heuristic gets promoted to a fact.
 from __future__ import annotations
 
 import json
+import unicodedata
 
 import pytest
 
@@ -35,6 +36,12 @@ def record(**kwargs) -> SidecarRecord:
     return SidecarRecord(
         **{"source_file": "report.pdf", "extractor": "pdf", **kwargs}
     )
+
+
+# One visible name, two byte sequences. Built rather than typed, so whatever
+# normalisation this file is saved in cannot make the pair equal.
+NFC_SIDECAR = unicodedata.normalize("NFC", "Café.pdf.md")
+NFD_SIDECAR = unicodedata.normalize("NFD", "Café.pdf.md")
 
 
 class TestRoundTrip:
@@ -188,6 +195,23 @@ class TestMerging:
         assert merged["report.pdf.md"].status == "converted"
         assert merged["report.pdf.md"].error_message == ""
 
+    def test_two_writers_from_one_snapshot_keep_only_the_later_row(self, tmp_path):
+        """Characterisation, not an endorsement. ``merged_manifest`` is a
+        read-modify-write with no lock, so two `convert` *processes* over one
+        directory each merge onto the snapshot they read and the last writer
+        drops the other's new row. In-process this cannot happen - the driver
+        collects worker results and writes each directory's manifest once, after
+        the pool - and a lock is a larger change than the leftover it closes, so
+        the loss is pinned here rather than forgotten."""
+        write_manifest(tmp_path, {"a.pdf.md": record(source_file="a.pdf")})
+
+        first = merged_manifest(tmp_path, {"c.pdf.md": record(source_file="c.pdf")})
+        second = merged_manifest(tmp_path, {"d.pdf.md": record(source_file="d.pdf")})
+        write_manifest(tmp_path, first)
+        write_manifest(tmp_path, second)
+
+        assert set(read_manifest(tmp_path)) == {"a.pdf.md", "d.pdf.md"}
+
 
 class TestOnlyAWrittenFileIsAClaim:
     """``written_sidecars`` is what every classifier goes through, and it is
@@ -216,6 +240,26 @@ class TestOnlyAWrittenFileIsAClaim:
         write_manifest(tmp_path, {"deleted.pdf.md": record(status="converted")})
 
         assert written_sidecars(tmp_path) == {}
+
+    def test_a_decomposed_key_still_claims_the_composed_file(self, tmp_path):
+        """The file is written under one spelling and recorded under the other,
+        which on APFS is the same directory entry and two different strings. The
+        record has to survive the round trip, so the manifest is normalised to
+        NFC on read (bug 64)."""
+        (tmp_path / NFC_SIDECAR).write_text("extracted text", encoding="utf-8")
+        (tmp_path / SIDECAR_MANIFEST_NAME).write_text(
+            json.dumps(
+                {
+                    "generated_by": GENERATOR,
+                    "sidecars": {NFD_SIDECAR: {"source_file": "Café.pdf", "used_ocr": True}},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        assert set(read_manifest(tmp_path)) == {NFC_SIDECAR}
+        assert set(written_sidecars(tmp_path)) == {NFC_SIDECAR}
+        assert written_sidecars(tmp_path)[NFC_SIDECAR].used_ocr is True
 
     def test_an_older_record_with_no_status_is_still_a_claim(self, tmp_path):
         """An empty status means the field did not exist when it was written.

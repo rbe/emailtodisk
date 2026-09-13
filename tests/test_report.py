@@ -594,6 +594,32 @@ def test_ocr_provenance_is_read_from_the_record_when_there_is_one(tmp_path):
     assert data.records_from_text_layer == 0
 
 
+def test_a_recorded_false_does_not_hide_the_markers_in_the_sidecar(tmp_path):
+    """The other direction, and the one an unrepaired archive is full of: bug 53
+    fixed the *writer*, so a manifest written before it can still claim
+    `used_ocr: false` about a sidecar whose own bytes say otherwise. The two
+    sources of evidence union - a negative row is "nothing to add", not a veto,
+    and a report is the wrong place to require a re-convert first (bug 63)."""
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    (d / "scan.pdf.md").write_text("<!-- Page 1 (OCR) -->\ntext", encoding="utf-8")
+    (d / SIDECAR_MANIFEST_NAME).write_text(
+        render_manifest({"scan.pdf.md": SidecarRecord(source_file="scan.pdf", used_ocr=False)}),
+        encoding="utf-8",
+    )
+    store.save(
+        d,
+        analysis(
+            events=[event(source=SourceRef(file="scan.pdf.md", quote="q"))],
+            folder=d.name,
+        ),
+    )
+
+    data = build_report([d])
+
+    assert data.records_from_ocr == 1
+    assert data.records_from_text_layer == 0
+
+
 def test_a_sidecar_the_record_does_not_mention_is_still_scanned(tmp_path):
     """Every sidecar written before there was a manifest. The fallback is not
     optional - it is what the whole existing archive relies on."""

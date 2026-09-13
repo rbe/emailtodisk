@@ -185,3 +185,28 @@ honest about the current state of the archive, O(n) rather than O(1) on a large 
 an existing archive are ignored, not deleted, and both old names remain in `PIPELINE_OUTPUT_NAMES`
 so they are not treated as attachments. See [wave 31](../waves/31-the-history-named-a-machine-not-an-archive.md)
 and [bug 52](../bugs/extraction.md).
+
+---
+
+## §7.4 re-attack — wave 40
+
+[Wave 40](../waves/40-a-recorded-no-hid-the-page-that-said-otherwise.md) closed the remaining
+three §7.4 items that involved this feature.
+
+**OCR reader gap ([bug 63](../bugs/extraction.md)).** Bug 53 (above) repaired the writer.
+`_ocr_derived_sources` in `report.py` still trusted a manifest `used_ocr: false` as grounds to
+skip the marker scan. Wave 40 changed the reader to union: a False with markers is still OCR; a
+False with no markers is not. An unrepaired archive no longer needs `convert` before `report`
+can answer honestly.
+
+**NFC/NFD lookup ([bug 64](../bugs/extraction.md)).** On APFS, an NFD filename and its NFC
+counterpart resolve to the same inode. The manifest key and the `iterdir` result differed in
+decomposition form, making the lookup appear absent. `normalise_filename` now applies NFC at
+every manifest key boundary in `email_tools.py` and `provenance.py`. Nothing on disk is
+renamed; casefolding is not applied.
+
+**Two-process merge left unlocked.** Two concurrent `convert` processes from one snapshot race
+on `merged_manifest`: last writer drops the other's new row. No `flock` was added — this race
+requires two separate processes from one snapshot, which is not a supported workflow. A
+characterisation test pins the known behaviour. After wave 40, §7.4 has no remaining unknown
+items.

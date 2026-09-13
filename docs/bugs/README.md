@@ -24,7 +24,7 @@ severity govern order, not the number.
 | area | file | Open | Partially fixed | Fixed | Closed | Total |
 |---|---|---|---|---|---|---|
 | Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 0 | 0 | 11 | 0 | **11** |
-| Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 7 | 0 | **7** |
+| Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 9 | 0 | **9** |
 | Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 1 | 15 | 2 | **18** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 11 | 1 | **12** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 7 | 0 | **7** |
@@ -37,10 +37,10 @@ severity govern order, not the number.
 |---|---|---|---|---|---|
 | **Open** | 0 | 0 | 0 | 0 | **0** |
 | **Partially fixed** | 0 | 0 | 1 | 0 | **1** |
-| **Fixed** | 10 | 22 | 19 | 7 | **58** |
+| **Fixed** | 10 | 23 | 20 | 7 | **60** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
-| **Total** | 10 | 22 | 23 | 7 | **62** |
+| **Total** | 10 | 23 | 24 | 7 | **64** |
 
 [54](analysis.md) is now fixed: the extraction schema bounded how many records could come back
 and not how long any of them could be, so constrained decoding could not stop a model repeating
@@ -204,12 +204,13 @@ and [19](../features/19-absence-queries.md)), not fixes.
 
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
-against a table showing 39, which is what hand-counting buys. Current tally: **62** entries,
-**0** Open, **1** Partially fixed ([39](analysis.md)), **58** Fixed,
-**3** Closed, severity totals 10 Critical / 22 High / 23 Medium / 7 Low.
-Bugs 61 and 62 are the translator re-attack ([wave 39](../waves/39-the-prefix-made-a-translation-look-like-a-source.md)):
-one analysis-prefix inversion that activated bug 2's shape (High), and one BOM that hid a
-provenance block (Medium).
+against a table showing 39, which is what hand-counting buys. Current tally: **64** entries,
+**0** Open, **1** Partially fixed ([39](analysis.md)), **60** Fixed,
+**3** Closed, severity totals 10 Critical / 23 High / 24 Medium / 7 Low.
+Bugs 63 and 64 are the last §7.4 cluster ([wave 40](../waves/40-a-recorded-no-hid-the-page-that-said-otherwise.md)):
+63 is the recurring "unknown written as a negative" shape in the *reader* (bug 53 was the
+writer); 64 is NFC-vs-NFD lookup at the filename boundary, now closed by normalising to NFC
+before any manifest key is formed.
 
 The 22 August 2026 audit's data-loss Criticals (EXT-1, A1-chat, A3, ACQ-2, EXT-4, ACQ-1, …) were
 closed in code by [waves 20–21](../waves/README.md) and have not been folded into these files
@@ -237,6 +238,9 @@ the other has a single known survivor.
   reordered the guess so the acquisition record and the manifest precede any filename rule
   (EXT-1 / L11 / L12). What remains is the pre-manifest archive and the unproven
   `report.pdf.md` case in [Suspected](#suspected-but-unproven) — corners, not the mechanism.
+  [Bug 64](extraction.md) is the NFC/NFD lookup variant: the manifest key and the `iterdir`
+  result for the same file on APFS differed by Unicode decomposition form. Closed at the
+  filename boundary by normalising to NFC before any key is formed.
 - **Silent, uncounted loss that looks like success. One survivor.** Bugs 17, 18 and 27 on the
   export side ([`export.md`](export.md)), 21 ([`llm.md`](llm.md)) and 28
   ([`analysis.md`](analysis.md)) on the analysis side, and 3, 9 and 11

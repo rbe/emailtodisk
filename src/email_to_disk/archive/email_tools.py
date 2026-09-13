@@ -4,6 +4,7 @@ from email.header import decode_header
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 import re
+import unicodedata
 
 # A trailing ".ext" is only treated as a file extension when it looks like one.
 # This keeps subjects such as "budget v1.2 final" from having "_final" mistaken
@@ -18,6 +19,24 @@ _ILLEGAL_CHARS = re.compile(r'[\\/*?:"<>|\x00-\x1f]')
 # Stem given to an attachment whose name is nothing but an extension (".pdf"),
 # so that stripping the leading dot cannot cost it its suffix.
 EXTENSION_ONLY_STEM = "attachment"
+
+
+def normalise_filename(name: str) -> str:
+    """One canonical Unicode spelling for a filename: NFC.
+
+    ``Café.pdf`` has two byte sequences - one precomposed (NFC), one with a
+    combining acute (NFD) - and both name the same file on APFS, which is why
+    the *writes* here were never at risk. What breaks is *lookup*: a manifest
+    keyed one way is checked against a ``path.name`` from ``iterdir`` spelled
+    the other, the strings differ, and the record silently does not apply
+    ([bug 64](../../../docs/bugs/extraction.md)). Normalising at the filename
+    boundary makes the two comparable.
+
+    Deliberately not a casefold. ``Rechnung`` and ``rechnung`` stay distinct
+    strings: on a case-insensitive volume ``unique_path`` then suffixes ``_2``,
+    which is the conservative outcome. Nothing already on disk is renamed.
+    """
+    return unicodedata.normalize("NFC", name or "")
 
 
 class EmailTools:
@@ -64,6 +83,10 @@ class EmailTools:
         "." or ".." - so it always stays inside the directory it is joined
         to. When the name has to be truncated the extension is preserved
         (the downstream converter dispatches on the file suffix).
+
+        The result is NFC (see ``normalise_filename``), normalised *before* the
+        length check so a decomposed umlaut is not charged two characters for
+        one letter.
         """
         clean = _ILLEGAL_CHARS.sub("", name or "")
         clean = re.sub(r"\s+", "_", clean).strip("_")
@@ -82,7 +105,7 @@ class EmailTools:
         ):
             stripped = f"{EXTENSION_ONLY_STEM}.{stripped}"
 
-        clean = stripped
+        clean = normalise_filename(stripped)
         if not clean:
             return "Untitled"
         if len(clean) <= max_length:
@@ -154,7 +177,13 @@ class EmailTools:
 
         ``report.pdf`` becomes ``report_2.pdf``, ``report_3.pdf``, ... The
         extension is preserved so downstream suffix dispatch keeps working.
+
+        The name is NFC-normalised first, so the path returned for a decomposed
+        name is the one a later lookup will be spelled with - and so a volume
+        that does *not* fold the two spellings cannot end up with two visually
+        identical files.
         """
+        filename = normalise_filename(filename)
         candidate = target_dir / filename
         if not candidate.exists():
             return candidate

@@ -290,6 +290,17 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     The superseded-legacy-sidecar edge case is now a source, as feature 1
     intended. Remaining §7.4: OCR/sidecars/NFC-NFD only.
 
+41. [`40-a-recorded-no-hid-the-page-that-said-otherwise.md`](40-a-recorded-no-hid-the-page-that-said-otherwise.md)
+    — Wave 40: last of §7.4. Bug 63 (High): `_ocr_derived_sources` in `report.py`
+    trusted a manifest `used_ocr: false` as grounds to skip the marker scan; the
+    fix is a union — markers count regardless of what the record says, so a lying
+    False in an old archive no longer suppresses the OCR evidence in the sidecar's
+    own text. Bug 64 (Medium): on APFS, NFC and NFD spellings of one filename
+    resolve to the same inode but compared unequal as manifest keys; `normalise_filename`
+    → NFC at every key boundary closes the hole without renaming anything on disk
+    or casefolding. The two-process `merged_manifest` race is characterised and
+    pinned, not locked. After this wave §7.4 has no remaining unknown items.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -321,9 +332,10 @@ parity inventory landed as
 overlap landed as
 [wave 38](38-the-next-chunk-started-with-more-than-it-could-hold.md); `translator.py`'s
 re-attack (bugs 61–62) landed as
-[wave 39](39-the-prefix-made-a-translation-look-like-a-source.md). There is no queued
+[wave 39](39-the-prefix-made-a-translation-look-like-a-source.md); the last §7.4 cluster
+(OCR reader gap, NFC/NFD lookup, concurrency characterisation — bugs 63–64) landed as
+[wave 40](40-a-recorded-no-hid-the-page-that-said-otherwise.md). There is no queued
 next product slice. Remaining unbuilt product is 14b, then
 [feature 29](../features/29-naming-what-this-became.md) (last; it migrates a
 live archive); [feature 35](../features/35-remote-models-on-explicit-request.md)
-is held. Remaining §7.4 items (OCR/sidecars/NFC-NFD) are still
-unknown, not clean; they are not a product slice.
+is held.

@@ -56,6 +56,8 @@ import json
 import re
 from pathlib import Path
 
+from .email_tools import normalise_filename
+
 #: Hidden on purpose. `storage.is_pipeline_output` already refuses every
 #: dotfile, so the manifest cannot be mistaken for an attachment by the stage
 #: that would otherwise try to convert it.
@@ -162,6 +164,11 @@ def read_manifest(directory: Path) -> dict[str, SidecarRecord]:
     is proof of anything, so the caller must fall back to its heuristic. An
     entry that is not a mapping is dropped individually rather than discarding
     the whole manifest with it.
+
+    Keys come back NFC (``normalise_filename``), whatever spelling the JSON
+    holds, so a caller comparing against a ``path.name`` from ``iterdir`` is
+    comparing the same form. Two keys that differ only in normalisation are one
+    directory entry, so the later row wins rather than both being kept.
     """
     path = Path(directory) / SIDECAR_MANIFEST_NAME
     try:
@@ -179,7 +186,7 @@ def read_manifest(directory: Path) -> dict[str, SidecarRecord]:
         if not isinstance(name, str) or not isinstance(entry, dict):
             continue
         pages = entry.get("page_count")
-        records[name] = SidecarRecord(
+        records[normalise_filename(name)] = SidecarRecord(
             source_file=str(entry.get("source_file", "")),
             extractor=str(entry.get("extractor", "")),
             used_ocr=bool(entry.get("used_ocr", False)),
@@ -234,10 +241,12 @@ def merged_manifest(
     is how the reason for a failure stops being reported once it is fixed.
     """
     merged = read_manifest(directory)
-    merged.update(records)
+    merged.update(
+        {normalise_filename(name): record for name, record in records.items()}
+    )
     return merged
 
 
 def recorded_sidecar(directory: Path, name: str) -> SidecarRecord | None:
     """This directory's record for one Markdown file, if it has one."""
-    return read_manifest(directory).get(name)
+    return read_manifest(directory).get(normalise_filename(name))

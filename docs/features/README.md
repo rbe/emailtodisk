@@ -54,11 +54,12 @@ The Ollama/oMLX parity inventory landed as
 [wave 38](../waves/38-the-next-chunk-started-with-more-than-it-could-hold.md);
 `translator.py`'s re-attack (bugs 61–62) landed as
 [wave 39](../waves/39-the-prefix-made-a-translation-look-like-a-source.md).
+The last §7.4 cluster (OCR reader gap, NFC/NFD lookup, concurrency characterisation —
+bugs 63–64) landed as
+[wave 40](../waves/40-a-recorded-no-hid-the-page-that-said-otherwise.md).
 There is no queued next product slice. Remaining unbuilt product is 14b, then
 [feature 29](29-naming-what-this-became.md) (last; it migrates a live archive);
-[feature 35](35-remote-models-on-explicit-request.md) is held. Remaining §7.4
-items (OCR/sidecars/NFC-NFD) are still
-unknown, not clean; they are not a product slice.
+[feature 35](35-remote-models-on-explicit-request.md) is held.
 
 | idea | shipped in | in one line |
 |---|---|---|
@@ -429,11 +430,12 @@ The Ollama/oMLX parity inventory landed as
 [wave 38](../waves/38-the-next-chunk-started-with-more-than-it-could-hold.md);
 `translator.py`'s re-attack (bugs 61–62) landed as
 [wave 39](../waves/39-the-prefix-made-a-translation-look-like-a-source.md).
+The last §7.4 cluster (OCR reader gap, NFC/NFD lookup, concurrency characterisation —
+bugs 63–64) landed as
+[wave 40](../waves/40-a-recorded-no-hid-the-page-that-said-otherwise.md).
 There is no queued next product slice. Remaining unbuilt product is 14b, then
 [feature 29](29-naming-what-this-became.md) (last; it migrates a live archive).
-Remaining §7.4 items (OCR/sidecars/NFC-NFD) are still unknown,
-not clean; they are not a product slice. Feature 35
-(remote models) is **held** — it amends a hard rule.
+Feature 35 (remote models) is **held** — it amends a hard rule.
 [Feature 34](34-pdf-comment-anchoring.md) landed as
 [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md). Phase 2
 product landed as

@@ -42,6 +42,7 @@ from email_to_disk.analysis.schema import VerificationGrade, grade_for
 from email_to_disk.settings import AnalysisSettings
 from email_to_disk.analysis.schema import EmailAnalysis, EventKind, ParticipantSource, parse_date
 from email_to_disk.settings import PipelineSettings
+from email_to_disk.archive.email_tools import normalise_filename
 from email_to_disk.archive.provenance import sidecar_shows_ocr, written_sidecars
 from email_to_disk.archive.storage import (
     BODY_FILENAME,
@@ -292,33 +293,39 @@ def build_report(
 def _ocr_derived_sources(unit_dir: Path) -> set[str]:
     """Names of this folder's sidecars whose text came from OCR, not a text layer.
 
-    The manifest is asked first, because it is the extractor's own answer
-    recorded at the time; the marker scan below is how this was derived before
-    [feature 2](../../../docs/features/02-sidecar-provenance-tracking.md) and stays
-    as the fallback for every sidecar written before there was a manifest.
+    Two sources of evidence, unioned rather than ranked. A recorded
+    ``used_ocr`` is the extractor's own answer at the time
+    ([feature 2](../../../docs/features/02-sidecar-provenance-tracking.md)) and
+    counts even when the sidecar carries no marker - the markers are a
+    rendering choice. The marker scan is how this was derived before there were
+    manifests, and it counts for every ``.md`` in the folder, including one the
+    manifest mentions.
 
-    The two cannot contradict each other in a way that matters: a recorded
-    ``used_ocr`` is authoritative, and a sidecar the manifest does not mention
-    is scanned exactly as it always was - including one the manifest mentions
-    only as a *failed* attempt, which measured nothing (see
-    ``provenance.written_sidecars``).
+    Including one the manifest mentions is the point: a *presence* test would
+    let a row saying ``used_ocr: false`` suppress markers sitting in the file's
+    own bytes. Only the writer of such a row was repaired
+    ([bug 53](../../../docs/bugs/extraction.md)), so an archive converted
+    before that repair still has them, and a report is the wrong place to
+    require a re-convert first ([bug 63](../../../docs/bugs/extraction.md)).
+    A recorded False therefore does not out-vote the bytes; it only means
+    "nothing to add". Failed rows are excluded upstream by
+    ``provenance.written_sidecars``, which measured nothing either way.
     """
     ocr: set[str] = set()
-    recorded = written_sidecars(unit_dir)
-    for name, record in recorded.items():
+    for name, record in written_sidecars(unit_dir).items():
         if record.used_ocr:
-            ocr.add(name)
+            ocr.add(normalise_filename(name))
 
     try:
         entries = list(unit_dir.iterdir())
     except OSError:
         return ocr
     for path in entries:
-        if path.suffix.lower() != ".md" or path.name in recorded:
+        if path.suffix.lower() != ".md":
             continue
         try:
             if sidecar_shows_ocr(path):
-                ocr.add(path.name)
+                ocr.add(normalise_filename(path.name))
         except OSError:
             continue
     return ocr
@@ -341,7 +348,7 @@ def _fold_analysis(
 
     ocr_sources = ocr_sources or set()
     for record in (*analysis.events, *analysis.action_items):
-        if record.source.file in ocr_sources:
+        if normalise_filename(record.source.file) in ocr_sources:
             data.records_from_ocr += 1
         else:
             data.records_from_text_layer += 1

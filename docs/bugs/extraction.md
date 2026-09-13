@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 0 · Fixed: 7 · **Total: 7**
+**In this file:** Open: 0 · Fixed: 9 · **Total: 9**
 
 ---
 
@@ -51,6 +51,30 @@ no re-OCR, no model calls. Regression test: convert a scanned PDF, delete the ma
 an archive converted before manifests existed, convert again, and assert the skip records `True`.
 It fails without the fix.
 
+The reader half of the same lie — `report` trusting a recorded False and skipping
+the markers — is [bug 63](#63-a-recorded-false-still-hid-the-ocr-markers-in-report).
+
+
+#### 63. A recorded False still hid the OCR markers in `report`
+
+**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/analysis/report.py` — sequel to bug 53; found when re-reading `_ocr_derived_sources` after the wave-17 writer fix
+
+Bug 53 repaired the *writer*: a skip now derives `used_ocr` from
+`sidecar_shows_ocr`. The reader remained broken. `_ocr_derived_sources` treated *presence* in
+the manifest as reason to skip the marker scan — on the sound principle that a recorded value
+beats a heuristic. A lying `used_ocr: false` (any archive converted before the wave-17 fix)
+therefore returned `set()` even when the sidecar contained `<!-- Page 1 (OCR) -->` on every
+page. The bug is the writer half's mirror: bug 53 was an unknown written as a negative in the
+write path; bug 63 is that same negative being trusted unconditionally in the read path.
+
+**The fix is a union.** A manifest row that records True counts without scanning. Markers in
+the sidecar text count regardless of what the row says — a False with markers is still OCR.
+A False with no markers is still not OCR. `record.source.file` is NFC-compared on lookup so
+APFS NFC/NFD ambiguity does not create a second absence. An unrepaired archive no longer needs
+`convert` to re-run before `report` can tell the truth.
+
+Pinned by `test_a_recorded_false_does_not_hide_the_markers_in_the_sidecar`. See
+[wave 40](../waves/40-a-recorded-no-hid-the-page-that-said-otherwise.md).
 
 #### 50. A page scanned sideways is OCR'd into fluent nonsense, and nothing downstream can tell
 
@@ -229,3 +253,28 @@ manifests are valid without migration.
 
 **Not a defect: `unit_metadata.json`'s `source_path`.** It is absolute on purpose — it points
 *outside* the tree at a folder the pipeline does not own and never writes to.
+
+#### 64. Two Unicode spellings of one filename looked up as two different manifest keys
+
+**Severity:** Medium · **Status:** Fixed · **Location:** `src/email_to_disk/archive/email_tools.py`, `src/email_to_disk/archive/provenance.py` — found by probing APFS NFC/NFD behaviour
+
+On APFS, writing NFC `Café.pdf` makes the NFD spelling resolve to the same inode — `exists()`
+returns True, `open()` succeeds. `unique_path` already did not overwrite when called with an
+NFD name (it saw the file as present and produced a `_2` suffix). The hole was lookup:
+the manifest key was NFD while `iterdir` returns NFC, so the two strings compared unequal and
+the manifest row appeared absent. A sidecar whose attachment was written under one form
+therefore reported as unrecorded when the other form was used, defeating the provenance
+record's purpose on affected names.
+
+**The fix is `normalise_filename` → NFC**, applied at six boundaries in `email_tools.py` and
+`provenance.py`: end of `sanitize_filename` (before the length check), start of `unique_path`,
+`read_manifest` keys, `merged_manifest` incoming keys, `recorded_sidecar` lookup, and the
+NFC comparison in `_ocr_derived_sources` (bug 63's fix). Nothing already on disk is renamed.
+
+**Not a casefold.** `Rechnung` and `rechnung` remain distinct. APFS case-insensitivity still
+appends `_2` for a genuine collision; NFC normalisation closes only the visually-identical
+byte-different case. German names and all other names that differ by more than Unicode
+decomposition are unaffected.
+
+Pinned by tests covering round-trip manifest lookup under both NFC and NFD input. See
+[wave 40](../waves/40-a-recorded-no-hid-the-page-that-said-otherwise.md).
