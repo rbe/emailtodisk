@@ -190,9 +190,10 @@ def _enforce_budget(chunks: list[str], budget_chars: int) -> list[str]:
     Every path above tries to respect the budget, but "tries" is not good
     enough for a limit whose breach is silent: an over-budget prompt is
     truncated by the runtime, not rejected. So the guarantee is re-established
-    here unconditionally, splitting whatever is still too large - which also
-    covers the overlap text seeded into a fresh chunk before its first segment
-    is measured.
+    here unconditionally, splitting whatever is still too large. That covers
+    paths other than packing: an oversized fence, a hard-wrapped word, a join
+    that still overflowed. Packing itself re-checks overlap before it seeds,
+    so this is a backstop, not the overlap repair.
     """
     safe: list[str] = []
     for chunk in chunks:
@@ -271,8 +272,17 @@ def split_text(
         if current and current_len + sep_len + len(seg) > budget_chars:
             flush_chunk()
             overlap_text = _tail_overlap(chunks[-1], overlap_chars) if overlap_chars else ""
-            current = [overlap_text] if overlap_text else []
-            current_len = len(overlap_text)
+            # Re-check: a near-budget segment plus the overlap can still
+            # overflow. The previous chunk already holds that tail, so dropping
+            # the overlap keeps both pieces in budget rather than assembling an
+            # over-long prompt and splitting it after the fact.
+            join = 2 if overlap_text else 0
+            if overlap_text and join + len(overlap_text) + len(seg) > budget_chars:
+                current = []
+                current_len = 0
+            else:
+                current = [overlap_text] if overlap_text else []
+                current_len = len(overlap_text)
 
         current.append(seg)
         current_len += (2 if len(current) > 1 else 0) + len(seg)

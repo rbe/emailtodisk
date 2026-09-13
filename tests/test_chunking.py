@@ -1,5 +1,6 @@
 import pytest
 
+from email_to_disk.llm import chunking as chunking_mod
 from email_to_disk.llm.chunking import (
     compute_chunk_budget,
     estimate_tokens,
@@ -232,6 +233,29 @@ class TestBudgetPostCondition:
             chunks = split_text(text, budget_tokens, overlap_tokens=budget_tokens // 2)
             for chunk in chunks:
                 assert len(chunk) <= budget_tokens * 4
+
+    def test_packing_does_not_need_enforce_to_keep_seeded_overlap_in_budget(self, monkeypatch):
+        """A flush used to seed overlap and append the next segment without
+        re-checking. `_enforce_budget` split the overflow afterwards. Packing
+        itself must not assemble it — disable the backstop so that is the
+        thing under test.
+        """
+        monkeypatch.setattr(chunking_mod, "_enforce_budget", lambda chunks, budget: chunks)
+
+        budget_tokens = 30  # 120 chars
+        overlap_tokens = 20  # 80 chars
+        first = "FIRST-" + ("a" * 94)  # 100
+        second = "SECOND-" + ("b" * 93)  # 100
+        chunks = split_text(
+            first + "\n\n" + second,
+            budget_tokens,
+            overlap_tokens=overlap_tokens,
+        )
+        budget_chars = budget_tokens * 4
+        assert chunks
+        for chunk in chunks:
+            assert len(chunk) <= budget_chars
+        assert any(chunk.startswith("SECOND-") for chunk in chunks)
 
 
 class TestReduceAll:

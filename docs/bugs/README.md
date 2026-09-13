@@ -278,9 +278,6 @@ closed the numbered family; this case was never reproduced.
 - **A `text/plain` body part carrying a `name=` parameter is demoted to an attachment.** No
   content loss — the text still reaches analysis, just misattributed as a document rather than
   the body — judged too marginal to file as a numbered bug. (`bugs-export.md`)
-- **Chunk overlap can exceed the configured budget by up to `overlap_chars`** after a flush
-  seeds the next chunk without re-checking the budget. With the default 128-token overlap this
-  is ~512 chars against a 26k budget; no real overflow observed. (`bugs-analysis.md`)
 - **`merge_results` keeps only the first non-empty `gist`**, so a 20-chunk document is
   summarised by its first chunk alone. Looks deliberate rather than accidental — a design
   question, not a bug. (`bugs-analysis.md`)
@@ -308,7 +305,10 @@ IMAP resume/retry after interrupt, path traversal in attachment names, `unique_p
 handling, RFC 2047 decoding, the void-element class of `html_text` bug, the local-only privacy
 gate's hostname check (the 31 crafted bypass attempts were that check; the hop is
 [bug 58](llm.md) / [wave 36](../waves/36-the-gate-checked-the-name-not-the-hop.md)), chunking content-preservation (no lost markers
-at any overlap setting), `reduce_all` termination, JSON round-trip fidelity, rendering
+at any overlap setting), the overlap-seed packing rule
+([wave 38](../waves/38-the-next-chunk-started-with-more-than-it-could-hold.md): a flush no longer
+assembles overlap plus the next segment over budget; `_enforce_budget` remains the backstop),
+`reduce_all` termination, JSON round-trip fidelity, rendering
 determinism, and Unicode/German casefolding in verification. Full lists are in
 `bugs-export.md` and `bugs-analysis.md` under "Probed and found sound" / "What I probed that
 turned out fine."

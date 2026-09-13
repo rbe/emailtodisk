@@ -275,6 +275,11 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     non-zero `top_k` it cannot send, the shared fence-stripper names the
     backend that called it, and Ollama remembers a rejected schema for the
     session the way oMLX already did.
+39. [`38-the-next-chunk-started-with-more-than-it-could-hold.md`](38-the-next-chunk-started-with-more-than-it-could-hold.md)
+    — Wave 38: §7.4's `chunking.py` overlap. A flush seeded the previous tail
+    into the next chunk without measuring the two together. Packing now drops
+    the overlap when it will not fit; `_enforce_budget` stays the backstop.
+    The suspected item moves to Cleared.
 
 ## See also
 
@@ -303,10 +308,11 @@ leftover (graded caveats on action items and participant markers) landed as
 re-attack landed as
 [wave 36](36-the-gate-checked-the-name-not-the-hop.md); the Ollama/oMLX
 parity inventory landed as
-[wave 37](37-the-backends-differed-in-more-places-than-the-table.md). There is no queued
+[wave 37](37-the-backends-differed-in-more-places-than-the-table.md); `chunking.py`
+overlap landed as
+[wave 38](38-the-next-chunk-started-with-more-than-it-could-hold.md). There is no queued
 next product slice. Remaining unbuilt product is 14b, then
 [feature 29](../features/29-naming-what-this-became.md) (last; it migrates a
 live archive); [feature 35](../features/35-remote-models-on-explicit-request.md)
-is held. Remaining §7.4 items (`chunking.py` overlap,
-`translator.py`, OCR/sidecars/NFC-NFD) are still
+is held. Remaining §7.4 items (`translator.py`, OCR/sidecars/NFC-NFD) are still
 unknown, not clean; they are not a product slice.

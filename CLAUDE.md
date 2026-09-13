@@ -51,11 +51,13 @@ notes) landed as
 [wave 36](docs/waves/36-the-gate-checked-the-name-not-the-hop.md).
 The Ollama/oMLX parity inventory landed as
 [wave 37](docs/waves/37-the-backends-differed-in-more-places-than-the-table.md).
+`chunking.py` overlap landed as
+[wave 38](docs/waves/38-the-next-chunk-started-with-more-than-it-could-hold.md).
 There is no queued next product slice. Remaining unbuilt product is 14b then
 [feature 29](docs/features/29-naming-what-this-became.md) (last; it migrates a
 live archive); [feature 35](docs/features/35-remote-models-on-explicit-request.md)
-is held. Remaining §7.4 items (`chunking.py` overlap, `translator.py`,
-OCR/sidecars/NFC-NFD) are still unknown, not clean; they are not a product slice.
+is held. Remaining §7.4 items (`translator.py`, OCR/sidecars/NFC-NFD) are still
+unknown, not clean; they are not a product slice.
 [Feature 34](docs/features/34-pdf-comment-anchoring.md)
 landed as [wave 27](docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
 Phase 2 product (L1/I7, I1, L5, I4/I5/I6)
