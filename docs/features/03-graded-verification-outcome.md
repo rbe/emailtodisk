@@ -136,3 +136,13 @@ closed in [wave 30](../waves/30-the-caveat-could-not-see-the-cut-or-the-reason.m
 `near_miss_threshold` is now wired end-to-end; `_grade_caveat` emits `"— ⚠️ low confidence"`
 for `NEAR_MISS` + reason `"confidence"` and `"— ⚠️ paraphrased, not found verbatim"` for other
 `NEAR_MISS` (typically reason `"quote"`). `grade_for` is unchanged; no schema or prompt moved.
+
+**Wave 30 leftover, closed in wave 33.** Wave 30 wired the threshold and fixed the reason label
+for events, but `format_action_item` still tested `if not item.verified` and the
+document-participant marker built its string the same way. A near-miss action item or participant
+could pass the `shown()` gate and still be captioned "⚠️ unverified".
+[Wave 33](../waves/33-the-caveat-stopped-at-the-event.md) closes this:
+`format_action_item` now calls `_grade_caveat` with the same threshold `shown()` uses, and
+`_document_participant_marker` applies the same pattern — document participants keep
+`_(named in the text)_` with a `_grade_caveat` suffix, empty when verified. No schema, prompt,
+or `prompt_id` change; no stored analysis is stale.

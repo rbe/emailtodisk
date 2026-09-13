@@ -230,8 +230,19 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     carries `--grade` (default `verified`) and `--as-of`. A thread gap is stored
     on the index (`threads.uncertain_because`, schema 6) so a finding can be
     marked uncertain without rebuilding the graph. `threads` is a header scan
-    again. Next product slice is the wave 30 leftover: graded caveats on
-    action items and participant markers.
+    again. The wave 30 leftover (graded caveats on action items and participant
+    markers) landed as [wave 33](33-the-caveat-stopped-at-the-event.md).
+
+34. [`33-the-caveat-stopped-at-the-event.md`](33-the-caveat-stopped-at-the-event.md)
+    — Wave 33: the wave 30 leftover. `format_action_item` now calls
+    `_grade_caveat` instead of testing `item.verified` directly; the same cut
+    `shown()` uses now captions action items. `_document_participant_marker`
+    applies the same pattern: document participants keep `_(named in the text)_`
+    and gain a separate `_grade_caveat` suffix, so a near-miss is labelled
+    "paraphrased" or "low confidence" rather than "unverified". No schema,
+    prompt, or `prompt_id` change; no stored analysis is stale. Next product
+    slice is [feature 24](../features/24-explain-artifacts-per-message.md) —
+    `EXPLAIN.md` beside the unit.
 
 ## See also
 
@@ -250,7 +261,9 @@ A1/A2/A8 landed as [wave 30](30-the-caveat-could-not-see-the-cut-or-the-reason.m
 bug 52 / DECISIONS #4 landed as
 [wave 31](31-the-history-named-a-machine-not-an-archive.md); DECISIONS #8
 landed as
-[wave 32](32-the-older-absence-was-the-weaker-of-two-commands.md). Next
-product slice is the wave 30 leftover: graded caveats on action items and
-participant markers. §7.4
+[wave 32](32-the-older-absence-was-the-weaker-of-two-commands.md); the wave 30
+leftover (graded caveats on action items and participant markers) landed as
+[wave 33](33-the-caveat-stopped-at-the-event.md). Next product slice is
+[feature 24](../features/24-explain-artifacts-per-message.md) — `EXPLAIN.md`
+beside the unit. §7.4
 remains the audit-spine item before the local-only gate is treated as proven.

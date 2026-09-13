@@ -21,6 +21,7 @@ from email_to_disk.analysis.render import (
     _code_span,
     _date_sort_key,
     _escaped,
+    format_action_item,
     format_event,
     parse_date,
     render_email_summary,
@@ -311,6 +312,85 @@ def test_the_threshold_that_shows_a_record_also_captions_it():
         line = _line_for(output, "Halb belegt")
         assert "unverified" in line
         assert PARAPHRASED not in line
+
+
+def _item(description: str, **kwargs) -> ActionItem:
+    return ActionItem(
+        description=description,
+        owner=kwargs.pop("owner", "Ralf"),
+        due=kwargs.pop("due", None),
+        source=kwargs.pop("source", QUOTE),
+        **kwargs,
+    )
+
+
+def test_a_near_miss_action_item_is_not_captioned_unverified():
+    """Wave 30 left `format_action_item` on a boolean. The filter already uses
+    `grade_for`, so a near-miss action item is shown and was labelled unverified."""
+    paraphrase = _item(
+        "Umformulierte Aufgabe",
+        verified=False,
+        overlap=0.9,
+        verification_reason="quote",
+    )
+    low = _item(
+        "Wortgleiche Aufgabe",
+        verified=False,
+        overlap=1.0,
+        verification_reason="confidence",
+    )
+    invented = _item(
+        "Erfundene Aufgabe",
+        verified=False,
+        overlap=0.0,
+        verification_reason="quote",
+    )
+
+    assert PARAPHRASED in format_action_item(paraphrase)
+    assert "unverified" not in format_action_item(paraphrase)
+    assert "low confidence" in format_action_item(low)
+    assert PARAPHRASED not in format_action_item(low)
+
+    one = analysis(
+        "2024-01-15_0930_X_1001",
+        "2024-01-15T09:30:00+01:00",
+        "X",
+        action_items=(paraphrase, low, invented),
+    )
+    default = render_email_summary(one)
+    assert PARAPHRASED in _line_for(default, "Umformulierte Aufgabe")
+    assert "unverified" not in _line_for(default, "Umformulierte Aufgabe")
+    assert "low confidence" in _line_for(default, "Wortgleiche Aufgabe")
+    assert PARAPHRASED not in _line_for(default, "Wortgleiche Aufgabe")
+    assert "Erfundene Aufgabe" not in default
+
+    shown = render_email_summary(one, include_unverified=True)
+    line = _line_for(shown, "Erfundene Aufgabe")
+    assert "unverified" in line
+    assert PARAPHRASED not in line
+
+
+def test_the_threshold_that_shows_an_action_item_also_captions_it():
+    half = _item(
+        "Halb belegte Aufgabe",
+        verified=False,
+        overlap=0.5,
+        verification_reason="quote",
+    )
+    one = analysis(
+        "2024-01-15_0930_X_1001",
+        "2024-01-15T09:30:00+01:00",
+        "X",
+        action_items=(half,),
+    )
+
+    loose = render_email_summary(one, near_miss_threshold=0.1)
+    assert PARAPHRASED in _line_for(loose, "Halb belegte Aufgabe")
+    assert "Halb belegte Aufgabe" not in render_email_summary(one)
+    tight = render_email_summary(one, include_unverified=True)
+    line = _line_for(tight, "Halb belegte Aufgabe")
+    assert "unverified" in line
+    assert PARAPHRASED not in line
 
 
 def test_domain_neutral_vocabulary_only(corpus):
@@ -1058,3 +1138,62 @@ def test_an_unquotable_participant_is_hidden_like_any_other_unsupported_record()
 
     assert "Erfunden" not in hidden
     assert "Erfunden" in shown
+    line = _line_for(shown, "Erfunden")
+    assert "named in the text" in line
+    assert "unverified" in line
+    assert PARAPHRASED not in line
+    assert ", unverified)" not in line
+
+
+def test_a_near_miss_participant_is_not_captioned_unverified():
+    """`shown()` already used `grade_for`. The italic still said unverified."""
+    from email_to_disk.analysis.schema import Participant, ParticipantSource, SourceRef
+
+    paraphrase = Participant(
+        name="Nordbau GmbH",
+        address="",
+        role="mentioned",
+        provenance=ParticipantSource.DOCUMENT.value,
+        source=SourceRef(file="rechnung.pdf.md", quote="Nordbau"),
+        verified=False,
+        verification_reason="quote",
+        overlap=0.9,
+    )
+    low = Participant(
+        name="Wortgleich GmbH",
+        address="",
+        role="mentioned",
+        provenance=ParticipantSource.DOCUMENT.value,
+        source=SourceRef(file="rechnung.pdf.md", quote="Wortgleich GmbH"),
+        verified=False,
+        verification_reason="confidence",
+        overlap=1.0,
+    )
+    half = Participant(
+        name="Halb GmbH",
+        address="",
+        role="mentioned",
+        provenance=ParticipantSource.DOCUMENT.value,
+        source=SourceRef(file="rechnung.pdf.md", quote="Halb"),
+        verified=False,
+        verification_reason="quote",
+        overlap=0.5,
+    )
+
+    default = render_email_summary(_participants_analysis((paraphrase, low, half)))
+    assert PARAPHRASED in _line_for(default, "Nordbau GmbH")
+    assert "unverified" not in _line_for(default, "Nordbau GmbH")
+    assert "low confidence" in _line_for(default, "Wortgleich GmbH")
+    assert PARAPHRASED not in _line_for(default, "Wortgleich GmbH")
+    assert "Halb GmbH" not in default
+
+    loose = render_email_summary(
+        _participants_analysis((half,)), near_miss_threshold=0.1
+    )
+    assert PARAPHRASED in _line_for(loose, "Halb GmbH")
+    shown = render_email_summary(
+        _participants_analysis((half,)), include_unverified=True
+    )
+    line = _line_for(shown, "Halb GmbH")
+    assert "unverified" in line
+    assert PARAPHRASED not in line

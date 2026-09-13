@@ -38,8 +38,11 @@ bug 52 / DECISIONS #4 landed as
 [wave 31](../waves/31-the-history-named-a-machine-not-an-archive.md);
 DECISIONS #8 landed as
 [wave 32](../waves/32-the-older-absence-was-the-weaker-of-two-commands.md);
-next product slice is the wave 30 leftover (graded caveats on action items
-and participant markers).
+the wave 30 leftover (graded caveats on action items and participant markers)
+landed as
+[wave 33](../waves/33-the-caveat-stopped-at-the-event.md).
+Next product slice is [feature 24](24-explain-artifacts-per-message.md) —
+`EXPLAIN.md` beside the unit.
 
 | idea | shipped in | in one line |
 |---|---|---|
@@ -391,9 +394,12 @@ Bug 52 / DECISIONS #4 landed as
 [wave 31](../waves/31-the-history-named-a-machine-not-an-archive.md).
 DECISIONS #8 landed as
 [wave 32](../waves/32-the-older-absence-was-the-weaker-of-two-commands.md).
-**Next product slice is the wave 30 leftover** — graded caveats on action
-items and participant markers. §7.4 remains the audit-spine item before the local-only
-gate is treated as proven; it is not the next product slice. Feature 35
+The wave 30 leftover (graded caveats on action items and participant markers)
+landed as
+[wave 33](../waves/33-the-caveat-stopped-at-the-event.md).
+**Next product slice is [feature 24](24-explain-artifacts-per-message.md)** —
+`EXPLAIN.md` beside the unit. §7.4 remains the audit-spine item before the
+local-only gate is treated as proven; it is not the next product slice. Feature 35
 (remote models) is **held** — it amends a hard rule.
 [Feature 34](34-pdf-comment-anchoring.md) landed as
 [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md). Phase 2

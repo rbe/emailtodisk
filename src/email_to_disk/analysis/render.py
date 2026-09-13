@@ -26,11 +26,12 @@ from collections.abc import Iterable, Sequence
 
 from email_to_disk.analysis.links import UnitLinks, encode_path as _encode_path
 from email_to_disk.analysis.schema import (
-    ParticipantSource,
     ActionItem,
     EmailAnalysis,
     Event,
     EventKind,
+    Participant,
+    ParticipantSource,
     VerificationGrade,
     grade_for,
     parse_date,
@@ -258,17 +259,52 @@ def _beside(filename: str) -> str | None:
     return _encode_path(filename) if filename else None
 
 
-def format_action_item(item: ActionItem, *, source_link: str | None = None) -> str:
+def format_action_item(
+    item: ActionItem,
+    *,
+    near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
+    source_link: str | None = None,
+) -> str:
+    """One action item as a Markdown bullet.
+
+    The caveat is the same function events use, at the same cut that decided
+    whether to show the row. A flat ``not verified`` caption would call a
+    near-miss unverified - the A2 shape wave 30 closed for events and left
+    here.
+    """
     line = f"- {_escaped(item.description) or '(no description)'}"
     if item.owner:
         line += f" — owner: {_escaped(item.owner)}"
     due_bits = _date_bits(item.due) if item.due else []
     if due_bits:
         line += f" — due: {' '.join(due_bits)}"
-    if not item.verified:
-        line += " — ⚠️ unverified"
+    line += _grade_caveat(
+        item.verified, item.overlap, near_miss_threshold, item.verification_reason
+    )
     line += _source_line(item.source, source_link)
     return line
+
+
+def _document_participant_marker(
+    participant: Participant, near_miss_threshold: float
+) -> str:
+    """Provenance italic, then the same caveat events and action items use.
+
+    A participant read from the text is a claim about that text and says so,
+    so a reader can tell it from one read off the envelope without opening
+    analysis.json. A header participant carries no marker: it is the ordinary
+    case and annotating it would make the exception invisible. Whether the
+    quote held is ``_grade_caveat``'s job - folding ``verified`` into the
+    italic was a second caption that could not see the cut or the reason.
+    """
+    if participant.provenance != ParticipantSource.DOCUMENT.value:
+        return ""
+    return "  _(named in the text)_" + _grade_caveat(
+        participant.verified,
+        participant.overlap,
+        near_miss_threshold,
+        participant.verification_reason,
+    )
 
 
 def render_email_summary(
@@ -323,15 +359,7 @@ def render_email_summary(
                 continue
             address = f" <{_escaped(participant.address)}>" if participant.address else ""
             name = _escaped(participant.name) or "(unnamed)"
-            # A participant read from the text is a claim about that text and
-            # says so, so a reader can tell it from one read off the envelope
-            # without opening analysis.json. A header participant carries no
-            # marker: it is the ordinary case and annotating it would make the
-            # exception invisible by making everything an exception.
-            marker = ""
-            if participant.provenance == ParticipantSource.DOCUMENT.value:
-                marker = "  _(named in the text"
-                marker += ")_" if participant.verified else ", unverified)_"
+            marker = _document_participant_marker(participant, near_miss_threshold)
             lines.append(f"- {name}{address} — {_escaped(participant.role)}{marker}")
     else:
         lines.append("_None recorded._")
@@ -359,7 +387,13 @@ def render_email_summary(
     lines.append("")
     if items:
         for item in sorted(items, key=_action_item_sort_key):
-            lines.append(format_action_item(item, source_link=_beside(item.source.file)))
+            lines.append(
+                format_action_item(
+                    item,
+                    near_miss_threshold=near_miss_threshold,
+                    source_link=_beside(item.source.file),
+                )
+            )
     else:
         lines.append("_None recorded._")
     lines.append("")

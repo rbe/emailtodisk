@@ -19,9 +19,13 @@ Bug 52 / DECISIONS #4 landed as
 [wave 31](../../docs/waves/31-the-history-named-a-machine-not-an-archive.md).
 DECISIONS #8 landed as
 [wave 32](../../docs/waves/32-the-older-absence-was-the-weaker-of-two-commands.md).
-Next product slice is the wave 30 leftover — graded caveats on action items
-and participant markers. §7.4 remains the audit-spine item before the local-only
-gate is treated as proven; it is not the next product slice.
+The wave 30 leftover (graded caveats on action items and participant markers)
+landed as
+[wave 33](../../docs/waves/33-the-caveat-stopped-at-the-event.md).
+Next product slice is
+[feature 24](../../docs/features/24-explain-artifacts-per-message.md) —
+`EXPLAIN.md` beside the unit. §7.4 remains the audit-spine item before the
+local-only gate is treated as proven; it is not the next product slice.
 [Feature 34](../../docs/features/34-pdf-comment-anchoring.md) landed as
 [wave 27](../../docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
 Phase 2 product is
