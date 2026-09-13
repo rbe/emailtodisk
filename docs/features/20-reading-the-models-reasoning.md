@@ -1,7 +1,7 @@
 # 20. Reading the model's reasoning — `summarize --explain N`
 
 **Status:** Built · **Command:** `email-pipeline summarize --explain N` ·
-**Writes:** `EXPLAIN.md` at the mailbox root, and nothing else
+**Writes:** `EXPLAIN.json` and `EXPLAIN.md` beside each traced unit; `EXPLAIN.md` at the archive root; nothing else
 
 ## The problem it solves
 
@@ -19,7 +19,9 @@ The model will simply say, if it is asked in a way that lets it answer.
 
 Takes the first N messages, sends **the same system prompt and the same chunk prompts the analyzer
 sends** — via `structured.chunk_prompts`, which `analyze` now also calls, so the two cannot drift —
-with the thinking channel open, and writes the traces to one Markdown file.
+with the thinking channel open, and writes `EXPLAIN.json` plus `EXPLAIN.md` beside each traced unit
+and a run report `EXPLAIN.md` at the archive root. Per-folder placement and the JSON record are
+[feature 24](24-explain-artifacts-per-message.md).
 
 ## What it observes, and what it does not
 
@@ -75,9 +77,14 @@ argument for the feature.
 
 ## Safety
 
-An explain run writes `EXPLAIN.md` and touches nothing else — no `analysis.json`, no
-`email_summary.md`, no `MASTER_TIMELINE.md`. `test_writes_nothing_else_at_all` asserts that by
-hashing the whole tree before and after. The report goes to the **mailbox root**, never inside an
-email folder: a `.md` file next to the sources becomes a source on the next run, which is the
-"summarized its own summary" failure `ANALYSIS_OUTPUT_NAMES` exists to prevent — and
-`EXPLAIN_FILENAME` is registered there too.
+An explain run writes `EXPLAIN.json` and `EXPLAIN.md` beside each traced unit,
+and `EXPLAIN.md` at the archive root — and touches nothing else: no `analysis.json`,
+no `email_summary.md`, no `MASTER_TIMELINE.md`. `test_writes_nothing_else_at_all`
+asserts that by hashing the whole tree before and after. Both names are registered
+in `ANALYSIS_OUTPUT_NAMES` (`EXPLAIN_FILENAME` from the start;
+`EXPLAIN_RECORD_FILENAME` added by
+[feature 24](24-explain-artifacts-per-message.md)), so neither is ever treated as
+a source document on the next run. The "summarized its own summary" failure
+`ANALYSIS_OUTPUT_NAMES` exists to prevent cannot happen. Reading `analysis.json`
+for the stale-prompt check uses raw `json.loads`, never `store.load`, which can
+migrate and rewrite.

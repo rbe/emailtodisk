@@ -716,7 +716,8 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help=(
             f"DIAGNOSTIC: trace the model's own reasoning over the first N messages "
-            f"(max {MAX_EXPLAIN}) and write it to EXPLAIN.md, to see whether a system-prompt "
+            f"(max {MAX_EXPLAIN}) and write EXPLAIN.json plus EXPLAIN.md beside each "
+            f"unit, with a run report at the mailbox root, to see whether a system-prompt "
             f"rule is being read and weighed. Runs with the schema grammar OFF, because "
             f"the model does not deliberate under it, so this explains the PROMPT and not "
             f"a run. Writes no analysis.json, summary or timeline. SLOW: measured at ~7 "

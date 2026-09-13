@@ -240,9 +240,20 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     applies the same pattern: document participants keep `_(named in the text)_`
     and gain a separate `_grade_caveat` suffix, so a near-miss is labelled
     "paraphrased" or "low confidence" rather than "unverified". No schema,
-    prompt, or `prompt_id` change; no stored analysis is stale. Next product
-    slice is [feature 24](../features/24-explain-artifacts-per-message.md) —
-    `EXPLAIN.md` beside the unit.
+    prompt, or `prompt_id` change; no stored analysis is stale. Feature 24
+    (`EXPLAIN.json` / `EXPLAIN.md` beside the unit) landed as
+    [wave 34](34-the-trace-lived-at-the-root-away-from-the-records.md).
+
+35. [`34-the-trace-lived-at-the-root-away-from-the-records.md`](34-the-trace-lived-at-the-root-away-from-the-records.md)
+    — Wave 34: feature 24. `summarize --explain N` now writes `EXPLAIN.json`
+    and `EXPLAIN.md` beside each traced unit as well as `EXPLAIN.md` at the
+    archive root. The per-unit JSON is the structured record (prompt embedded,
+    per-chunk traces, timings); the Markdown is rendered from it. A stale
+    banner appears when `analysis.json` carries a different `prompt_hash`.
+    History keyed on prompt id, `report` reading traces, and `render`
+    rebuilding `EXPLAIN.md` are deliberately deferred. Next product slice is
+    [feature 22](../features/22-off-channel-resolution.md) — off-channel
+    resolution notes.
 
 ## See also
 
@@ -263,7 +274,10 @@ bug 52 / DECISIONS #4 landed as
 landed as
 [wave 32](32-the-older-absence-was-the-weaker-of-two-commands.md); the wave 30
 leftover (graded caveats on action items and participant markers) landed as
-[wave 33](33-the-caveat-stopped-at-the-event.md). Next product slice is
-[feature 24](../features/24-explain-artifacts-per-message.md) — `EXPLAIN.md`
-beside the unit. §7.4
+[wave 33](33-the-caveat-stopped-at-the-event.md); feature 24 (`EXPLAIN.json` /
+`EXPLAIN.md` beside the unit) landed as
+[wave 34](34-the-trace-lived-at-the-root-away-from-the-records.md). Next
+product slice is
+[feature 22](../features/22-off-channel-resolution.md) — off-channel resolution
+notes. §7.4
 remains the audit-spine item before the local-only gate is treated as proven.

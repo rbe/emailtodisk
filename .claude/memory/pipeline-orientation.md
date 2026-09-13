@@ -22,9 +22,11 @@ DECISIONS #8 landed as
 The wave 30 leftover (graded caveats on action items and participant markers)
 landed as
 [wave 33](../../docs/waves/33-the-caveat-stopped-at-the-event.md).
+Feature 24 (`EXPLAIN.json` / `EXPLAIN.md` beside the unit) landed as
+[wave 34](../../docs/waves/34-the-trace-lived-at-the-root-away-from-the-records.md).
 Next product slice is
-[feature 24](../../docs/features/24-explain-artifacts-per-message.md) —
-`EXPLAIN.md` beside the unit. §7.4 remains the audit-spine item before the
+[feature 22](../../docs/features/22-off-channel-resolution.md) —
+off-channel resolution notes. §7.4 remains the audit-spine item before the
 local-only gate is treated as proven; it is not the next product slice.
 [Feature 34](../../docs/features/34-pdf-comment-anchoring.md) landed as
 [wave 27](../../docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).

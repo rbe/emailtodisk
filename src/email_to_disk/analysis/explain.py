@@ -22,13 +22,18 @@ header too, because a diagnostic whose limits live only in its source will be
 over-read by whoever runs it.
 
 Nothing here writes an ``analysis.json``, an ``email_summary.md`` or a timeline.
-An explain run cannot damage an archive, which is what makes it safe to point at
-one mid-project.
+An explain run cannot damage an analysis. It writes ``EXPLAIN.json`` (the record)
+and ``EXPLAIN.md`` (rendered from it) beside each traced unit, and a run report
+at the archive root rendered from those records.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
+import json
+from pathlib import Path
+from typing import Any
 
 from email_to_disk.analysis.analyzers.structured import (
     chunk_budget_for,
@@ -37,9 +42,16 @@ from email_to_disk.analysis.analyzers.structured import (
 )
 from email_to_disk.analysis.prompts import extraction_schema_id, prompt_id, prompt_path
 from email_to_disk.analysis.pipeline import _translation_languages
+from email_to_disk.archive import timestamps
+from email_to_disk.archive.storage import (
+    ANALYSIS_FILENAME,
+    EXPLAIN_FILENAME,
+    EXPLAIN_RECORD_FILENAME,
+    ArchiveStorage,
+    atomic_write_text,
+)
 from email_to_disk.llm import create_provider
 from email_to_disk.settings import PipelineSettings
-from email_to_disk.archive.storage import EXPLAIN_FILENAME, ArchiveStorage, atomic_write_text
 
 # A ceiling, not a default, and set from a measurement rather than a guess.
 # The first real run cost 438 seconds for ONE message on qwen3.5:9b - a
@@ -52,6 +64,73 @@ from email_to_disk.archive.storage import EXPLAIN_FILENAME, ArchiveStorage, atom
 # small because every trace here is meant to be read by a person; wanting more
 # than this is wanting a measurement, and `report` is the command for that.
 MAX_EXPLAIN = 10
+
+# A conservative floor for a local 9B on consumer hardware. Being wrong low
+# only costs a warning; being silent costs the whole generation, because a
+# read-phase timeout is deliberately never retried.
+TOKENS_PER_SECOND_FLOOR = 10.0
+
+EXPLAIN_RECORD_VERSION = 1
+
+GRAMMAR_OFF_CAVEAT = (
+    "**Read this as a diagnostic of the prompt, not of a run.** The traces "
+    "below were produced with the JSON schema grammar switched OFF, because "
+    "with the grammar in force the model emits no deliberation at all - the "
+    "answer is its entire output. That makes this the right instrument for "
+    "asking whether a rule in the system prompt is being read and weighed, "
+    "and the wrong one for asking why a particular `analysis.json` came out as "
+    "it did."
+)
+
+
+@dataclass(frozen=True)
+class ExplainChunk:
+    """One unconstrained call: one source file, or one part of a split file."""
+
+    label: str
+    thinking: str
+    answer: str
+    done_reason: str
+    elapsed_s: float
+
+
+@dataclass(frozen=True)
+class ExplainTrace:
+    """One unit's explain record. ``EXPLAIN.md`` is rendered from this."""
+
+    unit: str
+    subject: str
+    sent_at: str
+    generated_at: str
+    model: str
+    prompt_id: str
+    prompt_path: str
+    prompt_text: str
+    schema_id: str
+    chunk_budget: int
+    num_predict: int | None
+    analysis_prompt_hash: str
+    chunks: tuple[ExplainChunk, ...]
+
+    @property
+    def stale(self) -> bool:
+        """True when a stored analysis was asked a different question.
+
+        Empty ``analysis_prompt_hash`` means there is no analysis beside this
+        trace, not that the ids match. A missing analysis is not a disagreement.
+        """
+        return bool(self.analysis_prompt_hash) and self.analysis_prompt_hash != self.prompt_id
+
+
+@dataclass(frozen=True)
+class _PromptStamp:
+    text: str
+    path: str
+    prompt_id: str
+    schema_id: str
+    chunk_budget: int
+    model: str
+    num_predict: int | None
 
 
 def explain_mailbox(settings: PipelineSettings, limit: int) -> int:
@@ -89,8 +168,9 @@ def explain_mailbox(settings: PipelineSettings, limit: int) -> int:
     )
     _warn_if_budget_exceeds_timeout(settings)
 
-    sections: list[str] = []
-    traced = failed = 0
+    stamp = _stamp_for(settings)
+    traces: list[ExplainTrace] = []
+    failed = 0
     languages = _translation_languages(settings)
 
     for idx, unit_dir in enumerate(unit_dirs, 1):
@@ -102,7 +182,7 @@ def explain_mailbox(settings: PipelineSettings, limit: int) -> int:
         print(f"[{started:%H:%M:%S}] [{idx}/{len(unit_dirs)}] Explaining: {ctx.unit_name[:60]}...")
 
         try:
-            section = _explain_one(ctx, llm, settings)
+            trace = _explain_one(ctx, llm, settings, stamp)
         except NotImplementedError as e:
             # The provider has no thinking channel. Nothing to salvage, and it
             # will be true for every remaining message, so stop rather than
@@ -116,64 +196,106 @@ def explain_mailbox(settings: PipelineSettings, limit: int) -> int:
 
         elapsed = (datetime.now() - started).total_seconds()
         print(f"   {elapsed:.1f}s")
-        sections.append(section)
-        traced += 1
+        _write_unit_trace(ctx.unit_dir, trace)
+        traces.append(trace)
 
-    if not sections:
+    if not traces:
         print("\nNothing was traced, so no report was written.")
         return 1
 
-    report = _render_report(sections, settings, traced, failed)
     destination = settings.output_dir / EXPLAIN_FILENAME
-    atomic_write_text(destination, report)
-    print(f"\nFinished. {traced} traced, {failed} failed. Written to {destination}.")
+    atomic_write_text(destination, render_run_markdown(traces, failed=failed))
+    print(
+        f"\nFinished. {len(traces)} traced, {failed} failed. "
+        f"Written beside each unit and to {destination}."
+    )
     return 0
 
 
-def _explain_one(ctx, llm, settings: PipelineSettings) -> str:
-    """One message's traces, as a Markdown section."""
-    parts: list[str] = [f"## {ctx.unit_name}\n", f"**Subject:** {ctx.subject or '(none)'}  "]
-    parts.append(f"**Sent:** {ctx.sent_at or ctx.date_str or '(unknown)'}\n")
+def _stamp_for(settings: PipelineSettings) -> _PromptStamp:
+    text = system_prompt_for(settings)
+    try:
+        path = str(prompt_path("structured_system", settings.analysis.prompt_dir or None))
+    except OSError:
+        path = "<unavailable>"
+    return _PromptStamp(
+        text=text,
+        path=path,
+        prompt_id=prompt_id(text, settings.analysis.prompt_dir or None, settings=settings),
+        schema_id=extraction_schema_id(),
+        chunk_budget=chunk_budget_for(settings),
+        model=settings.llm.model,
+        num_predict=settings.llm.num_predict,
+    )
 
-    prompt_count = 0
+
+def _explain_one(ctx, llm, settings: PipelineSettings, stamp: _PromptStamp) -> ExplainTrace:
+    chunks: list[ExplainChunk] = []
     for filename, prompts in chunk_prompts(ctx, settings):
         for part_no, prompt in enumerate(prompts, 1):
-            prompt_count += 1
             label = filename if len(prompts) == 1 else f"{filename} (part {part_no} of {len(prompts)})"
             # Printed BEFORE the call, not after. A single chunk can hold the
             # terminal for ten minutes, and a command that prints nothing for
             # ten minutes is indistinguishable from a hung one.
             chunk_started = datetime.now()
             print(f"   [{chunk_started:%H:%M:%S}] asking about {label}...", flush=True)
-            completion = llm.generate_explained(
-                prompt, system_prompt=system_prompt_for(settings)
-            )
+            completion = llm.generate_explained(prompt, system_prompt=stamp.text)
+            elapsed = (datetime.now() - chunk_started).total_seconds()
             print(
                 f"   [{datetime.now():%H:%M:%S}] {len(completion.thinking)} chars of reasoning"
-                f" in {(datetime.now() - chunk_started).total_seconds():.1f}s",
+                f" in {elapsed:.1f}s",
                 flush=True,
             )
-            parts.append(f"### {label}\n")
-            if completion.done_reason == "length":
-                # A trace cut mid-sentence is worse than useless: it invites a
-                # conclusion drawn from reasoning the model had not finished.
-                parts.append(
-                    f"> ⚠️ **Truncated at the {settings.llm.num_predict}-token limit.** "
-                    f"The reasoning below is incomplete - raise `llm.num_predict` before "
-                    f"drawing anything from it.\n"
+            chunks.append(
+                ExplainChunk(
+                    label=label,
+                    thinking=completion.thinking,
+                    answer=completion.text,
+                    done_reason=completion.done_reason,
+                    elapsed_s=round(elapsed, 1),
                 )
-            parts.append(_quote_block("Reasoning", completion.thinking))
-            parts.append(_quote_block("Answer", completion.text))
+            )
+    return ExplainTrace(
+        unit=ctx.unit_name,
+        subject=ctx.subject or "",
+        sent_at=ctx.sent_at or ctx.date_str or "",
+        generated_at=timestamps.now(),
+        model=stamp.model,
+        prompt_id=stamp.prompt_id,
+        prompt_path=stamp.path,
+        prompt_text=stamp.text,
+        schema_id=stamp.schema_id,
+        chunk_budget=stamp.chunk_budget,
+        num_predict=stamp.num_predict,
+        analysis_prompt_hash=_stored_prompt_hash(ctx.unit_dir),
+        chunks=tuple(chunks),
+    )
 
-    if prompt_count == 0:
-        parts.append("_No source documents to send._\n")
-    return "\n".join(parts)
+
+def _stored_prompt_hash(unit_dir: Path) -> str:
+    """The prompt id ``analysis.json`` carries, if any.
+
+    Reads the file as JSON and nothing else. ``store.load`` can migrate and
+    rewrite; an explain run must not touch an analysis.
+    """
+    path = Path(unit_dir) / ANALYSIS_FILENAME
+    if not path.is_file():
+        return ""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return ""
+    if not isinstance(payload, dict):
+        return ""
+    return str(payload.get("prompt_hash") or "")
 
 
-    # A conservative floor for a local 9B on consumer hardware. Being wrong low
-    # only costs a warning; being silent costs the whole generation, because a
-    # read-phase timeout is deliberately never retried.
-TOKENS_PER_SECOND_FLOOR = 10.0
+def _write_unit_trace(unit_dir: Path, trace: ExplainTrace) -> None:
+    atomic_write_text(
+        Path(unit_dir) / EXPLAIN_RECORD_FILENAME,
+        json.dumps(trace_to_dict(trace), indent=2, ensure_ascii=False) + "\n",
+    )
+    atomic_write_text(Path(unit_dir) / EXPLAIN_FILENAME, render_unit_markdown(trace))
 
 
 def _warn_if_budget_exceeds_timeout(settings: PipelineSettings) -> None:
@@ -198,44 +320,120 @@ def _warn_if_budget_exceeds_timeout(settings: PipelineSettings) -> None:
     )
 
 
+def trace_to_dict(trace: ExplainTrace) -> dict[str, Any]:
+    return {
+        "schema_version": EXPLAIN_RECORD_VERSION,
+        "unit": trace.unit,
+        "subject": trace.subject,
+        "sent_at": trace.sent_at,
+        "generated_at": trace.generated_at,
+        "model": trace.model,
+        "prompt_id": trace.prompt_id,
+        "prompt_path": trace.prompt_path,
+        "prompt_text": trace.prompt_text,
+        "schema_id": trace.schema_id,
+        "chunk_budget": trace.chunk_budget,
+        "num_predict": trace.num_predict,
+        "analysis_prompt_hash": trace.analysis_prompt_hash,
+        "chunks": [
+            {
+                "label": chunk.label,
+                "thinking": chunk.thinking,
+                "answer": chunk.answer,
+                "done_reason": chunk.done_reason,
+                "elapsed_s": chunk.elapsed_s,
+            }
+            for chunk in trace.chunks
+        ],
+    }
+
+
 def _quote_block(heading: str, body: str) -> str:
     if not body.strip():
         return f"**{heading}:** _(empty)_\n"
     return f"**{heading}:**\n\n```\n{body.strip()}\n```\n"
 
 
-def _render_report(
-    sections: list[str], settings: PipelineSettings, traced: int, failed: int
-) -> str:
-    # Which prompt file, and which version of it. A trace that does not name the
-    # prompt it explains is unfalsifiable a week later - and after twelve
-    # iterations, a week later is exactly when it gets read.
-    prompt = system_prompt_for(settings)
-    try:
-        source = prompt_path("structured_system", settings.analysis.prompt_dir or None)
-    except OSError:
-        source = "<unavailable>"
+def _chunk_markdown(chunk: ExplainChunk, *, num_predict: int | None) -> str:
+    parts = [f"### {chunk.label}\n"]
+    if chunk.done_reason == "length":
+        # A trace cut mid-sentence is worse than useless: it invites a
+        # conclusion drawn from reasoning the model had not finished.
+        parts.append(
+            f"> ⚠️ **Truncated at the {num_predict}-token limit.** "
+            f"The reasoning below is incomplete - raise `llm.num_predict` before "
+            f"drawing anything from it.\n"
+        )
+    parts.append(_quote_block("Reasoning", chunk.thinking))
+    parts.append(_quote_block("Answer", chunk.answer))
+    return "\n".join(parts)
 
+
+def _stale_banner(trace: ExplainTrace) -> str:
+    if not trace.stale:
+        return ""
+    return (
+        f"> ⚠️ **This trace and `analysis.json` were produced under different prompts.** "
+        f"Trace id `{trace.prompt_id}` · analysis id `{trace.analysis_prompt_hash}`. "
+        f"The reasoning below is about the prompt `--explain` ran, not necessarily "
+        f"the one that wrote the records in this folder.\n\n"
+    )
+
+
+def render_unit_markdown(trace: ExplainTrace) -> str:
+    """The per-folder file a person reads against one `analysis.json`."""
+    parts = [
+        "# Prompt reasoning trace\n\n",
+        f"{GRAMMAR_OFF_CAVEAT}\n\n",
+        _stale_banner(trace),
+        f"**Unit:** `{trace.unit}`  \n",
+        f"**Subject:** {trace.subject or '(none)'}  \n",
+        f"**Sent:** {trace.sent_at or '(unknown)'}\n\n",
+        f"Prompt `{trace.prompt_path}` · id `{trace.prompt_id}` "
+        f"(prompt text, template, context rule, chunking and decoding settings, "
+        f"and schema `{trace.schema_id}`)\n\n",
+        f"Generated {trace.generated_at} · model `{trace.model}` · "
+        f"chunk budget {trace.chunk_budget} tokens, num_predict {trace.num_predict}\n\n",
+        "The system prompt this trace responds to:\n\n",
+        f"```\n{trace.prompt_text}\n```\n\n",
+    ]
+    if not trace.chunks:
+        parts.append("_No source documents to send._\n")
+        return "".join(parts)
+    parts.append("---\n\n")
+    parts.append("\n".join(_chunk_markdown(c, num_predict=trace.num_predict) for c in trace.chunks))
+    return "".join(parts)
+
+
+def render_run_markdown(traces: list[ExplainTrace], *, failed: int) -> str:
+    """The archive-root report: one run, many units, prompt embedded once."""
+    first = traces[0]
     header = [
         "# Prompt reasoning traces\n",
-        # The same arguments the analyzer stamps with, or the id printed here
-        # names a question no stored analysis was ever asked.
-        f"\nPrompt `{source}` · id "
-        f"`{prompt_id(prompt, settings.analysis.prompt_dir or None, settings=settings)}` "
+        f"\nPrompt `{first.prompt_path}` · id `{first.prompt_id}` "
         f"(prompt text, template, context rule, chunking and decoding settings, "
-        f"and schema `{extraction_schema_id()}`)\n",
-        f"Generated {datetime.now():%Y-%m-%d %H:%M} · model `{settings.llm.model}` · ",
-        f"{traced} message(s) traced, {failed} failed · ",
-        f"chunk budget {chunk_budget_for(settings)} tokens, "
-        f"num_predict {settings.llm.num_predict}\n",
-        "\n**Read this as a diagnostic of the prompt, not of a run.** The traces below were "
-        "produced with the JSON schema grammar switched OFF, because with the grammar in force "
-        "the model emits no deliberation at all - the answer is its entire output. That makes "
-        "this the right instrument for asking whether a rule in the system prompt is being read "
-        "and weighed, and the wrong one for asking why a particular `analysis.json` came out as "
-        "it did. The records a real run produces are not shown here and were not written.\n",
+        f"and schema `{first.schema_id}`)\n",
+        f"Generated {first.generated_at} · model `{first.model}` · ",
+        f"{len(traces)} message(s) traced, {failed} failed · ",
+        f"chunk budget {first.chunk_budget} tokens, num_predict {first.num_predict}\n",
+        f"\n{GRAMMAR_OFF_CAVEAT} The records a real run produces are not shown "
+        f"here and were not written.\n",
         "\nThe system prompt these traces respond to:\n",
-        f"\n```\n{prompt}\n```\n",
+        f"\n```\n{first.prompt_text}\n```\n",
         "\n---\n",
     ]
+    sections = []
+    for trace in traces:
+        bits = [
+            f"## {trace.unit}\n",
+            f"**Subject:** {trace.subject or '(none)'}  ",
+            f"**Sent:** {trace.sent_at or '(unknown)'}\n",
+        ]
+        if trace.stale:
+            bits.append(_stale_banner(trace))
+        if not trace.chunks:
+            bits.append("_No source documents to send._\n")
+        else:
+            bits.extend(_chunk_markdown(c, num_predict=trace.num_predict) for c in trace.chunks)
+        sections.append("\n".join(bits))
     return "".join(header) + "\n".join(sections)

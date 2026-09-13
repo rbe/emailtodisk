@@ -40,9 +40,11 @@ DECISIONS #8 landed as
 [wave 32](../waves/32-the-older-absence-was-the-weaker-of-two-commands.md);
 the wave 30 leftover (graded caveats on action items and participant markers)
 landed as
-[wave 33](../waves/33-the-caveat-stopped-at-the-event.md).
-Next product slice is [feature 24](24-explain-artifacts-per-message.md) —
-`EXPLAIN.md` beside the unit.
+[wave 33](../waves/33-the-caveat-stopped-at-the-event.md); feature 24
+(`EXPLAIN.json` / `EXPLAIN.md` beside the unit) landed as
+[wave 34](../waves/34-the-trace-lived-at-the-root-away-from-the-records.md).
+Next product slice is [feature 22](22-off-channel-resolution.md) —
+off-channel resolution notes.
 
 | idea | shipped in | in one line |
 |---|---|---|
@@ -77,6 +79,7 @@ Next product slice is [feature 24](24-explain-artifacts-per-message.md) —
 | [33. Chat reply edges](33-chat-replies-and-repeated-messages.md) | this pass | Telegram `reply_to` enters the same graph as mail `In-Reply-To`. WhatsApp quotes are not reconstructed. `--refresh` rewrites bursts in place; `--backfill-fingerprints` stamps identity on a pre-fingerprint archive. |
 | [36. `diag`](36-a-diagnostic-bundle-instead-of-a-paste.md) | [wave 25](../waves/25-the-owner-was-the-instrument.md) | Seven messages had carried 330,432 characters of pasted server log — 1,016 repetitions of one `srv update_slots` line — because nothing here reported on a run in progress. Reduces that log to distributions, states the five numbers `budget` checks, counts the archive, and redacts. Calls no model, and a test asserts it. Its first draft over-redacted and ate its own subject; only path segments are eligible now. The bundle records the configured provider's version, which the archive cannot recover after the fact. |
 | [34. PDF comment anchors](34-pdf-comment-anchoring.md) | [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md) | A review comment quotes the sentence it marks. Text-markup `QuadPoints` intersect word boxes in PDF user space; a sticky note and a scan keep a page and no guessed span. Inline placement is still declined. Recovering it is `convert --force --only pdf`. |
+| [24. Explain traces beside the message, and machine-readable](24-explain-artifacts-per-message.md) | [wave 34](../waves/34-the-trace-lived-at-the-root-away-from-the-records.md) | `EXPLAIN.json` (the structured record, prompt embedded) and `EXPLAIN.md` (rendered from it) beside each traced unit; `EXPLAIN.md` at the archive root as the run index. Stale banner when `analysis.json` carries a different `prompt_hash`. History keyed on prompt id and `report` reading traces are deliberately deferred. |
 
 Four are **partly delivered**. [Feature 17](17-query-and-navigation-ui.md) has its store, its
 person model, its query surface, and all three relation tiers — and deliberately not its UI.
@@ -144,7 +147,7 @@ repairs was measured and refuted.
 The owner's proposals — originally 7, 8, 10–14, 16, 17 and 22–25, then 29–35 — plus the
 documents they forced out. Most are marked **[BUILT]** or **[PARTLY DELIVERED]** in the list;
 the remaining unbuilt pages are [22](22-off-channel-resolution.md),
-[24](24-explain-artifacts-per-message.md), [29](29-naming-what-this-became.md) (CLI/artifact
+[29](29-naming-what-this-became.md) (CLI/artifact
 names; waits on 14b) and
 [35](35-remote-models-on-explicit-request.md). Four of them ([10](10-multiple-accounts-and-folders.md),
 [11](11-directory-as-input-source.md), [12](12-text-and-markdown-as-input.md),
@@ -297,12 +300,11 @@ page because it made decisions of its own.
     messages have no fixture at all. Buildable now, and a prerequisite for measuring a prompt
     change anywhere but the owner's real archive. **Shipped** as seven fixture groups; see the
     Built table.
-24. [Explain traces beside the message, and machine-readable](24-explain-artifacts-per-message.md)
+24. **[BUILT]** [Explain traces beside the message, and machine-readable](24-explain-artifacts-per-message.md)
     — `EXPLAIN.json` as the record with the Markdown rendered from it, per message folder, prompt
     text embedded rather than referenced. Turns twelve hand-kept `EXPLAIN_N.md` files into a
-    dataset that can answer "is this rule being read" per prompt version. The objection that
-    forced the root placement no longer applies: `EXPLAIN_FILENAME` is already registered in
-    `ANALYSIS_OUTPUT_NAMES`.
+    dataset that can answer "is this rule being read" per prompt version. Shipped as
+    [wave 34](../waves/34-the-trace-lived-at-the-root-away-from-the-records.md).
 
 25. **[BUILT]** [Provider capabilities, and recording where each fact was computed](25-provider-capabilities-and-inference-provenance.md)
     — Ollama and oMLX do **not** work the same, and `llm.enable_thinking` means "much better",
@@ -397,8 +399,11 @@ DECISIONS #8 landed as
 The wave 30 leftover (graded caveats on action items and participant markers)
 landed as
 [wave 33](../waves/33-the-caveat-stopped-at-the-event.md).
-**Next product slice is [feature 24](24-explain-artifacts-per-message.md)** —
-`EXPLAIN.md` beside the unit. §7.4 remains the audit-spine item before the
+**Next product slice is [feature 22](22-off-channel-resolution.md)** —
+off-channel resolution notes. [Feature 24](24-explain-artifacts-per-message.md)
+landed as
+[wave 34](../waves/34-the-trace-lived-at-the-root-away-from-the-records.md).
+§7.4 remains the audit-spine item before the
 local-only gate is treated as proven; it is not the next product slice. Feature 35
 (remote models) is **held** — it amends a hard rule.
 [Feature 34](34-pdf-comment-anchoring.md) landed as

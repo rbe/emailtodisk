@@ -95,3 +95,51 @@ artifact and a pointer.
 
 - [20](20-reading-the-models-reasoning.md) for the command itself.
 - [21](21-prompts-as-files.md) for `prompt_hash` and the prompt files this correlates against.
+
+---
+
+## What shipped
+
+[Wave 34](../waves/34-the-trace-lived-at-the-root-away-from-the-records.md).
+
+Per unit folder, beside `analysis.json`:
+
+- **`EXPLAIN.json`** — the structured record: `schema_version` 1, `unit`, `subject`,
+  `sent_at`, `generated_at`, `model`, `prompt_id`, `prompt_path`, `prompt_text`
+  (embedded), `schema_id`, `chunk_budget`, `num_predict`, `analysis_prompt_hash`,
+  and `chunks` (each: `label`, `thinking`, `answer`, `done_reason`, `elapsed_s`).
+  `EXPLAIN_RECORD_FILENAME` is in `ANALYSIS_OUTPUT_NAMES`.
+- **`EXPLAIN.md`** — rendered from that JSON. Grammar-off caveat, prompt in a
+  fenced block, per-chunk reasoning and answer, truncation warning on
+  `done_reason == "length"`.
+
+At the archive root, `EXPLAIN.md` is kept as the run index: the prompt is embedded
+once in the header, the per-unit sections follow. Not a second source of truth.
+
+A **stale banner** (`This trace and analysis.json were produced under different
+prompts.`) appears when `analysis.json`'s `prompt_hash` differs from the trace's
+`prompt_id`. Empty `analysis_prompt_hash` is not stale. Matching hashes: no banner.
+An explain run never rewrites `analysis.json`.
+
+A second `--explain` of the same unit overwrites `EXPLAIN.json` / `EXPLAIN.md`.
+
+**Decided: does a trace expire / how is a stale trace shown?**
+Staleness is computed at explain-write time by comparing `analysis_prompt_hash` to
+the trace's `prompt_id`. The banner names the mismatch and appears in both the
+per-unit Markdown and the matching root section. `render` does not recompute the
+banner — a later `summarize` that changes `analysis.json` will not refresh it
+until the next `--explain`. The comparison field is already on the record so a
+later `render`-time check would not need a format break.
+
+**Decided: how many runs are kept?**
+Overwrite, like `analysis.json`. The twelve hand-kept `EXPLAIN_N.md` iterations
+were a prompt-development log at the root, not an archive of every unit per run.
+Keying the filename on `prompt_id` (`EXPLAIN_<id>.json`) is the natural next step
+and is deliberately left open — `prompt_id` is on the JSON, so a later history
+scheme does not need a format break.
+
+**Decided: does `report` learn to read them?**
+Left open on purpose. "Which prompt version mentions rule 4 most often" is still
+an afternoon of reading; the structure is in place and the query surface is not.
+The traces are expensive (unconstrained inference); the format is stable. A
+`report` sub-command that reads them can be added without changing either.

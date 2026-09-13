@@ -40,10 +40,13 @@ MASTER_TIMELINE_FILENAME = "MASTER_TIMELINE.md"
 # underscore in the name on purpose: `list_unit_dirs` matches any directory
 # with one, so `timeline_shards` would be walked as though it were a unit.
 TIMELINE_DIRNAME = "timeline"
-# Written by `summarize --explain`, at the mailbox root and never inside an
-# email folder: a .md file next to the sources becomes a source on the next run,
-# which is the "summarized its own summary" failure recorded below.
+# Written by `summarize --explain`. The JSON is the record; the Markdown is
+# rendered from it. Both names live in a unit folder (beside `analysis.json`)
+# and `EXPLAIN.md` is also the run report at the archive root. They are on
+# this list so a second run cannot feed a trace back to the model - the
+# "summarized its own summary" failure recorded below.
 EXPLAIN_FILENAME = "EXPLAIN.md"
+EXPLAIN_RECORD_FILENAME = "EXPLAIN.json"
 
 # Everything the analysis stage itself writes. This is the single list the
 # input-exclusion rules are derived from, so there is no second place to update
@@ -58,6 +61,7 @@ ANALYSIS_OUTPUT_NAMES = frozenset(
         EMAIL_SUMMARY_FILENAME,
         MASTER_TIMELINE_FILENAME,
         EXPLAIN_FILENAME,
+        EXPLAIN_RECORD_FILENAME,
         # Names earlier versions of this pipeline used.
         "summary.md",
     }
