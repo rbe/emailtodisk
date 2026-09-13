@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ipaddress
 import json
 import random
 import re
@@ -9,10 +8,10 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
-from urllib.parse import urlparse
 
 from .base import BaseLLMProvider, parse_object
 from .debug import describe_payload
+from .transport import is_loopback_host, urlopen
 
 if TYPE_CHECKING:
     from email_to_disk.settings import LLMSettings
@@ -21,32 +20,6 @@ if TYPE_CHECKING:
 # (handled separately); these are server-side errors that are plausibly
 # transient (overloaded, restarting, out of memory momentarily).
 _RETRYABLE_HTTP_STATUSES = range(500, 600)
-
-
-def is_loopback_host(host: str) -> bool:
-    """True only for literal loopback references (``localhost``, 127.0.0.1, ::1).
-
-    Deliberately does NOT perform DNS resolution: a hostname that merely
-    happens to resolve to a loopback address (e.g. via /etc/hosts or a VPN
-    split-DNS trick) is conservatively treated as remote. This keeps the
-    check fast, network-free, and hard to fool - matching the project's
-    "no content leaves this machine" requirement.
-    """
-    if not host:
-        return False
-    candidate = host if "//" in host else f"//{host}"
-    # urlparse itself raises on a malformed bracketed host ("http://[::1"), and
-    # that ValueError used to escape as a raw urllib traceback from inside the
-    # privacy gate - the one place whose whole job is to answer a yes/no
-    # question and explain itself when the answer is no. Unparseable is not
-    # loopback, which keeps the gate failing closed.
-    try:
-        hostname = (urlparse(candidate).hostname or host).lower()
-        if hostname == "localhost":
-            return True
-        return ipaddress.ip_address(hostname).is_loopback
-    except ValueError:
-        return False
 
 
 def _backoff_delay(attempt: int, base: float = 0.5, cap: float = 20.0) -> float:
@@ -325,7 +298,7 @@ class OllamaProvider(BaseLLMProvider):
             headers={"Content-Type": "application/json"},
         )
         try:
-            with urllib.request.urlopen(request, timeout=min(self.timeout, 30)) as response:
+            with urlopen(request, timeout=min(self.timeout, 30)) as response:
                 response.read()
         except urllib.error.HTTPError as e:
             raise RuntimeError(f"Ollama refused to unload {self.model}: {_error_body(e)}") from e
@@ -342,7 +315,7 @@ class OllamaProvider(BaseLLMProvider):
         url = f"{self.host}/api/tags"
         req = urllib.request.Request(url)
         try:
-            with urllib.request.urlopen(req, timeout=min(self.timeout, 10)) as response:
+            with urlopen(req, timeout=min(self.timeout, 10)) as response:
                 data = json.loads(response.read().decode("utf-8"))
         except urllib.error.URLError as e:
             raise RuntimeError(
@@ -491,7 +464,7 @@ class OllamaProvider(BaseLLMProvider):
             data=json.dumps(payload).encode("utf-8"),
             headers={"Content-Type": "application/json"},
         )
-        with urllib.request.urlopen(req, timeout=self.timeout) as response:
+        with urlopen(req, timeout=self.timeout) as response:
             res_data = json.loads(response.read().decode("utf-8"))
             completion = Completion(
                 text=(res_data.get("response") or "").strip(),

@@ -902,10 +902,11 @@ there being no server at all.
 - **Treat this as the same class of gate as the LLM provider check** in
   `llm/factory.py::create_provider`, which raises `RemoteProviderNotAllowedError` rather than
   proceeding, and whose message states outright that "localhost is not a convenience default, it
-  is a requirement." That gate was probed with **31 crafted bypass attempts, all blocked** (see
-  "Cleared" in [`docs/bugs/README.md`](../bugs/README.md)). It is the pattern to copy — the
-  refusal, the explicit single opt-in flag, and the test suite that attacks it — not merely the
-  sentiment.
+  is a requirement." That gate's hostname check was probed with 31 crafted bypass attempts; the
+  hop — env proxies and a 302 off the machine — is a second check
+  ([bug 58](../bugs/llm.md) / [wave 36](../waves/36-the-gate-checked-the-name-not-the-hop.md)).
+  It is the pattern to copy — the refusal, the explicit single opt-in flag, and the test suite
+  that attacks it — not merely the sentiment.
 
 Two further consequences worth writing down now: the corpus is the most sensitive data on the
 machine, so anything the UI logs is a copy of it in a new place; and any query interface that can

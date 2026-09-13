@@ -7,6 +7,10 @@ type: project
 The mail this pipeline processes is sensitive personal correspondence.
 **No content may leave the machine.** That is why Ollama is the default backend,
 not a convenience, and why the provider layer's local-only gate fails closed.
+The check is the hostname *and* the hop: env proxies are ignored, and a
+redirect off this machine is refused
+([wave 36](../../docs/waves/36-the-gate-checked-the-name-not-the-hop.md)).
+Do not put `urllib.request.urlopen` back on a provider call site.
 
 **Why:** real mailbox exports are deleted rather than left on disk. Shipping
 bodies, attachments, or extracted facts to a hosted API defeats the tool.

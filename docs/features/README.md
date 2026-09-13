@@ -46,11 +46,14 @@ landed as
 [feature 22](22-off-channel-resolution.md) (off-channel resolution notes)
 landed as
 [wave 35](../waves/35-a-phone-call-is-not-a-quote.md).
+§7.4's local-only gate re-attack landed as
+[wave 36](../waves/36-the-gate-checked-the-name-not-the-hop.md).
 There is no queued next product slice. Remaining unbuilt product is 14b, then
 [feature 29](29-naming-what-this-became.md) (last; it migrates a live archive);
-[feature 35](35-remote-models-on-explicit-request.md) is held. §7.4 remains
-the audit-spine item before the local-only gate is treated as proven; it is
-not a product slice.
+[feature 35](35-remote-models-on-explicit-request.md) is held. Remaining §7.4
+items (Ollama/oMLX parity, `chunking.py` overlap, `translator.py`, bug 29's
+survivor, OCR/sidecars/NFC-NFD) are still unknown, not clean; they are not a
+product slice.
 
 | idea | shipped in | in one line |
 |---|---|---|
@@ -413,10 +416,13 @@ landed as
 [Feature 22](22-off-channel-resolution.md) (off-channel resolution notes)
 landed as
 [wave 35](../waves/35-a-phone-call-is-not-a-quote.md).
+§7.4's local-only gate re-attack landed as
+[wave 36](../waves/36-the-gate-checked-the-name-not-the-hop.md).
 There is no queued next product slice. Remaining unbuilt product is 14b, then
 [feature 29](29-naming-what-this-became.md) (last; it migrates a live archive).
-§7.4 remains the audit-spine item before the
-local-only gate is treated as proven; it is not a product slice. Feature 35
+Remaining §7.4 items (Ollama/oMLX parity, `chunking.py` overlap,
+`translator.py`, bug 29's survivor, OCR/sidecars/NFC-NFD) are still unknown,
+not clean; they are not a product slice. Feature 35
 (remote models) is **held** — it amends a hard rule.
 [Feature 34](34-pdf-comment-anchoring.md) landed as
 [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md). Phase 2

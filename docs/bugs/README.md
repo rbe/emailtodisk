@@ -26,7 +26,7 @@ severity govern order, not the number.
 | Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 0 | 0 | 11 | 0 | **11** |
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 7 | 0 | **7** |
 | Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 1 | 15 | 2 | **18** |
-| LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 8 | 1 | **9** |
+| LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 9 | 1 | **10** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 7 | 0 | **7** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 3 | 0 | **3** |
 | Index & chat acquisition (the derived index, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 0 | 0 | 2 | 0 | **2** |
@@ -37,15 +37,18 @@ severity govern order, not the number.
 |---|---|---|---|---|---|
 | **Open** | 0 | 0 | 0 | 0 | **0** |
 | **Partially fixed** | 0 | 0 | 1 | 0 | **1** |
-| **Fixed** | 10 | 20 | 17 | 6 | **53** |
+| **Fixed** | 10 | 21 | 17 | 6 | **54** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
-| **Total** | 10 | 20 | 21 | 6 | **57** |
+| **Total** | 10 | 21 | 21 | 6 | **58** |
 
 [54](analysis.md) is now fixed: the extraction schema bounded how many records could come back
 and not how long any of them could be, so constrained decoding could not stop a model repeating
 itself inside one string. [52](extraction.md) closed as wave 31 — retired rather than
-repaired; its unique fields moved to `.sidecars.json`. One entry is Partially fixed: the `kind`
+repaired; its unique fields moved to `.sidecars.json`. [58](llm.md) is the hop the hostname
+check could not see: `urllib.request.urlopen` honoured `HTTP_PROXY` and followed a 302 off the
+machine. The factory's verdict was loopback; the POST still left. Closed as
+[wave 36](../waves/36-the-gate-checked-the-name-not-the-hop.md). One entry is Partially fixed: the `kind`
 vocabulary's catch-all is closed as a *mechanism* ([39](analysis.md), [42](analysis.md)) but
 its numbers still come from a corpus of seven synthetic messages.
 
@@ -196,9 +199,9 @@ and [19](../features/19-absence-queries.md)), not fixes.
 
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
-against a table showing 39, which is what hand-counting buys. Current tally: **57** entries,
-**0** Open, **1** Partially fixed ([39](analysis.md)), **53** Fixed,
-**3** Closed, severity totals 10 Critical / 20 High / 21 Medium / 6 Low.
+against a table showing 39, which is what hand-counting buys. Current tally: **58** entries,
+**0** Open, **1** Partially fixed ([39](analysis.md)), **54** Fixed,
+**3** Closed, severity totals 10 Critical / 21 High / 21 Medium / 6 Low.
 
 The 22 August 2026 audit's data-loss Criticals (EXT-1, A1-chat, A3, ACQ-2, EXT-4, ACQ-1, …) were
 closed in code by [waves 20–21](../waves/README.md) and have not been folded into these files
@@ -298,7 +301,8 @@ exactly.
 Areas the audits specifically probed and found sound, so they don't need re-checking:
 IMAP resume/retry after interrupt, path traversal in attachment names, `unique_path` collision
 handling, RFC 2047 decoding, the void-element class of `html_text` bug, the local-only privacy
-gate (31 crafted bypass attempts, all blocked), chunking content-preservation (no lost markers
+gate's hostname check (the 31 crafted bypass attempts were that check; the hop is
+[bug 58](llm.md) / [wave 36](../waves/36-the-gate-checked-the-name-not-the-hop.md)), chunking content-preservation (no lost markers
 at any overlap setting), `reduce_all` termination, JSON round-trip fidelity, rendering
 determinism, and Unicode/German casefolding in verification. Full lists are in
 `bugs-export.md` and `bugs-analysis.md` under "Probed and found sound" / "What I probed that

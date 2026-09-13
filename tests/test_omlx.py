@@ -79,7 +79,7 @@ def test_locality_is_decided_by_host_not_by_opting_out(host, allowed, monkeypatc
 def test_sends_the_schema_as_json_schema_response_format():
     provider = _provider()
     schema = {"type": "object", "properties": {"a": {"type": "string"}}}
-    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_completion('{"a": "b"}'))
         assert provider.generate_structured("p", schema=schema) == {"a": "b"}
 
@@ -91,7 +91,7 @@ def test_sends_the_schema_as_json_schema_response_format():
 
 def test_the_api_key_travels_as_a_bearer_header():
     provider = _provider(api_key="secret-value")
-    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_completion("hi"))
         provider.generate("p")
 
@@ -103,7 +103,7 @@ def test_a_rejected_schema_is_remembered_for_the_session():
     """Re-learning that the server has no json_schema support costs one wasted
     request per chunk, and a mailbox has thousands of chunks."""
     provider = _provider()
-    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.side_effect = [
             _http_error(400, "response_format not supported"),
             _ok(_completion('{"a": 1}')),
@@ -119,7 +119,7 @@ def test_a_rejected_schema_is_remembered_for_the_session():
 
 def test_finish_reason_length_stops_the_ladder():
     provider = _provider(num_predict=4096)
-    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_completion('{"a": ', finish_reason="length"))
         with pytest.raises(ResponseTruncated):
             provider.generate_structured("p", schema={"type": "object"})
@@ -132,7 +132,7 @@ def test_hitting_max_tokens_is_caught_without_finish_reason():
     reason: one capped generation slipped through on done_reason alone and the
     run paid for the next chunk too."""
     provider = _provider(num_predict=4096)
-    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(
             _completion('{"a": ', finish_reason="stop", completion_tokens=4096)
         )
@@ -146,7 +146,7 @@ def test_a_read_timeout_is_not_retried():
     """A timeout means the generation exceeded its budget; retrying spends the
     same budget on the same work. Guards the clause order in _call."""
     provider = _provider(max_retries=3)
-    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.side_effect = TimeoutError("read timed out")
         with pytest.raises(RuntimeError, match="did not respond within"):
             provider.generate("p")
@@ -156,7 +156,7 @@ def test_a_read_timeout_is_not_retried():
 
 def test_health_check_names_the_available_models():
     provider = _provider(model="absent")
-    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok({"data": [{"id": "Qwen3.5-9B-8bit"}]})
         with pytest.raises(RuntimeError, match="Qwen3.5-9B-8bit"):
             provider.check_health()
@@ -164,7 +164,7 @@ def test_health_check_names_the_available_models():
 
 def test_a_401_says_how_to_supply_the_key():
     provider = _provider()
-    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.side_effect = _http_error(401, "API key required")
         with pytest.raises(RuntimeError) as excinfo:
             provider.check_health()
@@ -186,7 +186,7 @@ def test_thinking_is_switched_off_on_the_production_path():
     so the model runs to max_tokens in prose. Same prompt with thinking off
     returned valid JSON carrying every schema-required key."""
     provider = _provider()
-    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_completion('{"a": 1}'))
         provider.generate_structured("p", schema={"type": "object"})
 
@@ -198,7 +198,7 @@ def test_explain_leaves_thinking_on_and_files_it_as_reasoning():
     """oMLX has no reasoning field, so deliberation arrives in content. Filing
     it under 'Answer' would tell the reader the opposite of the truth."""
     provider = _provider()
-    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_completion("Thinking Process:\n1. Consider..."))
         done = provider.generate_explained("p")
 
@@ -213,7 +213,7 @@ def test_a_rejected_template_kwarg_does_not_read_as_a_rejected_schema():
     must be recognised before the schema 400, or the ladder chases a problem
     that does not exist."""
     provider = _provider()
-    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.side_effect = [
             _http_error(400, "unknown field chat_template_kwargs"),
             _ok(_completion('{"a": 1}')),
@@ -231,7 +231,7 @@ def test_complete_json_at_the_cap_is_kept():
     """Same as the Ollama provider: a truncation that did not corrupt the
     answer is not a failure. 8192 tokens, 1277 characters, 37 minutes."""
     provider = _provider(num_predict=8192)
-    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(
             {"choices": [{"message": {"content": '{"gist": "ok"}'},
                           "finish_reason": "length"}],
@@ -243,7 +243,7 @@ def test_complete_json_at_the_cap_is_kept():
 
 def test_incomplete_json_at_the_cap_still_refuses_on_omlx():
     provider = _provider(num_predict=8192)
-    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(
             {"choices": [{"message": {"content": '{"gist": "o'},
                           "finish_reason": "length"}],
@@ -258,7 +258,7 @@ def test_enable_thinking_turns_the_suppression_off():
     with it on - the two it dropped were real facts. Only safe where a grammar
     is genuinely enforced, which is why it defaults to off."""
     provider = _provider(enable_thinking=True)
-    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_completion('{"a": 1}'))
         provider.generate_structured("p", schema={"type": "object"})
 
@@ -268,7 +268,7 @@ def test_enable_thinking_turns_the_suppression_off():
 
 def test_thinking_is_still_suppressed_by_default():
     provider = _provider()
-    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_completion('{"a": 1}'))
         provider.generate_structured("p", schema={"type": "object"})
 

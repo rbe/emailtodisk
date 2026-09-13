@@ -263,6 +263,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     excludes a matching span after `index` (`INDEX_VERSION` 7). The
     timeline, action items as obligations, and event creation are left
     alone.
+37. [`36-the-gate-checked-the-name-not-the-hop.md`](36-the-gate-checked-the-name-not-the-hop.md)
+    — Wave 36: §7.4's local-only gate re-attack. The hostname check was
+    already fail-closed; urllib still forwarded a loopback POST through
+    `HTTP_PROXY` and would follow a 302 off the machine. `transport.urlopen`
+    ignores env proxies and refuses an off-machine redirect. The rest of
+    §7.4 stays unknown.
 
 ## See also
 
@@ -287,9 +293,12 @@ leftover (graded caveats on action items and participant markers) landed as
 `EXPLAIN.md` beside the unit) landed as
 [wave 34](34-the-trace-lived-at-the-root-away-from-the-records.md); feature 22
 (off-channel resolution notes) landed as
-[wave 35](35-a-phone-call-is-not-a-quote.md). There is no queued next
-product slice. Remaining unbuilt product is 14b, then
+[wave 35](35-a-phone-call-is-not-a-quote.md); §7.4's local-only gate
+re-attack landed as
+[wave 36](36-the-gate-checked-the-name-not-the-hop.md). There is no queued
+next product slice. Remaining unbuilt product is 14b, then
 [feature 29](../features/29-naming-what-this-became.md) (last; it migrates a
 live archive); [feature 35](../features/35-remote-models-on-explicit-request.md)
-is held. §7.4
-remains the audit-spine item before the local-only gate is treated as proven.
+is held. Remaining §7.4 items (Ollama/oMLX parity, `chunking.py` overlap,
+`translator.py`, bug 29's survivor, OCR/sidecars/NFC-NFD) are still
+unknown, not clean; they are not a product slice.

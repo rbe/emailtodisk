@@ -40,9 +40,11 @@ deliberate, visible, and impossible to arrive at by accident.
    kind — and the page should recommend them rather than pretend a whole-archive switch is the
    normal use.
 5. **The test suite stays hermetic and offline, unconditionally.** "No network in code or tests"
-   splits into two rules here, and only the first one is being amended. The 31 crafted bypass
-   attempts recorded in [`docs/bugs/README.md`](../bugs/README.md) stay, and gain a sibling: the
-   gate must open *only* on the explicit path and on nothing else.
+   splits into two rules here, and only the first one is being amended. The hostname check and
+   the hop tests in `tests/test_local_only_gate.py` stay
+   ([wave 36](../waves/36-the-gate-checked-the-name-not-the-hop.md)), and gain a sibling: the
+   gate must open *only* on the explicit path and on nothing else. Env proxies and off-machine
+   redirects remain refused even when the named host is remote.
 
 ## What it buys, honestly
 

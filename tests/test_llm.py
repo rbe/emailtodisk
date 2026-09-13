@@ -49,7 +49,7 @@ def _provider(**kwargs) -> OllamaProvider:
 class TestGenerate:
     def test_generate_returns_stripped_response_text(self):
         provider = _provider()
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response({"response": "  hello world  "})
             result = provider.generate("prompt", system_prompt="sys")
 
@@ -57,7 +57,7 @@ class TestGenerate:
 
     def test_generate_sends_model_prompt_and_num_ctx(self):
         provider = _provider(num_ctx=4096)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response({"response": "ok"})
             provider.generate("the prompt", system_prompt="the system")
 
@@ -71,7 +71,7 @@ class TestGenerate:
 
     def test_generate_sends_configured_sampling_options(self):
         provider = _provider(temperature=0.3, top_p=0.9, top_k=40, seed=42)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response({"response": "ok"})
             provider.generate("prompt")
 
@@ -99,7 +99,7 @@ class TestGenerate:
         which penalises the repeated keys and closing braces that valid JSON is
         made of - and penalises finishing."""
         provider = _provider()
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response({"response": "ok"})
             provider.generate("prompt")
 
@@ -112,7 +112,7 @@ class TestGenerate:
         """A thinking model puts its chain-of-thought in a separate field and
         can burn the whole num_predict budget with "response" still empty."""
         provider = _provider()
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response({"response": "ok"})
             provider.generate("prompt")
 
@@ -121,7 +121,7 @@ class TestGenerate:
 
     def test_model_without_thinking_mode_drops_the_field_and_retries(self):
         provider = _provider()
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.side_effect = [
                 _http_error(400, {"error": "model does not support thinking"}),
                 _ok_response({"response": "ok"}),
@@ -137,7 +137,7 @@ class TestGenerate:
         """The thinking 400 must be checked before the schema 400. Otherwise the
         ladder abandons a schema the server was perfectly happy with."""
         provider = _provider()
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.side_effect = [
                 _http_error(400, {"error": "model does not support thinking"}),
                 _ok_response({"response": '{"events": []}'}),
@@ -156,7 +156,7 @@ class TestGenerate:
         done_reason unset, so the guard passed it and the pipeline paid for the
         next chunk too - 385s plus 370s on one message before it failed."""
         provider = _provider(num_predict=4096)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response(
                 {"response": '{"events": [', "done_reason": "stop", "eval_count": 4096}
             )
@@ -167,7 +167,7 @@ class TestGenerate:
 
     def test_a_response_below_the_cap_is_not_treated_as_truncated(self):
         provider = _provider(num_predict=4096)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response(
                 {"response": '{"events": []}', "done_reason": "stop", "eval_count": 4095}
             )
@@ -175,7 +175,7 @@ class TestGenerate:
 
     def test_empty_response_at_the_limit_names_thinking_as_the_cause(self):
         provider = _provider(num_predict=4096)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response({"response": "", "done_reason": "length"})
             with pytest.raises(ResponseTruncated) as excinfo:
                 provider.generate_structured("prompt", schema={"type": "object"})
@@ -188,7 +188,7 @@ class TestGenerate:
     def test_generate_defaults_are_deterministic_and_unfiltered(self):
         """Constructor defaults: temperature 0, no nucleus/top-k filtering, fixed seed."""
         provider = _provider()
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response({"response": "ok"})
             provider.generate("prompt")
 
@@ -200,7 +200,7 @@ class TestGenerate:
 
     def test_seed_none_is_omitted_from_payload_rather_than_sent_as_null(self):
         provider = _provider(seed=None)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response({"response": "ok"})
             provider.generate("prompt")
 
@@ -226,7 +226,7 @@ class TestGenerate:
         assert provider.top_k == 64
         assert provider.seed is None
 
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response({"response": "ok"})
             provider.generate("prompt")
 
@@ -246,7 +246,7 @@ class TestGenerate:
         extraction_provider = OllamaProvider.from_settings(LLMSettings())  # defaults: temperature 0
         translation_provider = OllamaProvider.from_settings(LLMSettings(temperature=0.4))
 
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response({"response": "ok"})
             extraction_provider.generate("extract a quote")
             translation_provider.generate("translate this")
@@ -260,7 +260,7 @@ class TestGenerate:
 class TestRetryPolicy:
     def test_404_is_not_retried_and_preserves_pull_message(self):
         provider = _provider(max_retries=3)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen, \
                 patch("email_to_disk.llm.ollama.time.sleep") as mock_sleep:
             mock_urlopen.side_effect = _http_error(404, {"error": "model not found"})
             with pytest.raises(RuntimeError, match="ollama pull qwen3:8b"):
@@ -271,7 +271,7 @@ class TestRetryPolicy:
 
     def test_5xx_is_retried_then_succeeds(self):
         provider = _provider(max_retries=3)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen, \
                 patch("email_to_disk.llm.ollama.time.sleep") as mock_sleep:
             mock_urlopen.side_effect = [
                 _http_error(500, "boom"),
@@ -286,7 +286,7 @@ class TestRetryPolicy:
 
     def test_5xx_exhausts_retries_and_raises(self):
         provider = _provider(max_retries=2)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen, \
                 patch("email_to_disk.llm.ollama.time.sleep") as mock_sleep:
             mock_urlopen.side_effect = _http_error(500, "boom")
             with pytest.raises(RuntimeError, match="HTTP 500"):
@@ -297,7 +297,7 @@ class TestRetryPolicy:
 
     def test_connection_refused_is_retried_then_succeeds(self):
         provider = _provider(max_retries=3)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen, \
                 patch("email_to_disk.llm.ollama.time.sleep") as mock_sleep:
             mock_urlopen.side_effect = [
                 urllib.error.URLError("connection refused"),
@@ -310,7 +310,7 @@ class TestRetryPolicy:
 
     def test_connection_refused_exhausts_retries_and_raises(self):
         provider = _provider(max_retries=1)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen, \
                 patch("email_to_disk.llm.ollama.time.sleep"):
             mock_urlopen.side_effect = urllib.error.URLError("connection refused")
             with pytest.raises(RuntimeError, match="Failed to connect to Ollama"):
@@ -329,7 +329,7 @@ class TestRetryPolicy:
         one really is transient.
         """
         provider = _provider(max_retries=3)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen, \
                 patch("email_to_disk.llm.ollama.time.sleep") as mock_sleep:
             mock_urlopen.side_effect = TimeoutError("timed out")
             with pytest.raises(RuntimeError, match="did not respond within"):
@@ -343,7 +343,7 @@ class TestRetryPolicy:
         phase (e.g. a connection reset mid-body) must retry the same way."""
         provider = _provider(max_retries=3)
         ok_response = _ok_response({"response": "recovered"})
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen, \
                 patch("email_to_disk.llm.ollama.time.sleep") as mock_sleep:
             mock_urlopen.side_effect = [ConnectionResetError("reset by peer"), ok_response]
             result = provider.generate("prompt")
@@ -358,7 +358,7 @@ class TestRetryPolicy:
         'model not found' case, which stays non-retryable to preserve its
         actionable message."""
         provider = _provider(max_retries=3)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen, \
                 patch("email_to_disk.llm.ollama.time.sleep") as mock_sleep:
             mock_urlopen.side_effect = _http_error(404, {"error": "model not found"})
             with pytest.raises(RuntimeError, match="ollama pull qwen3:8b"):
@@ -369,7 +369,7 @@ class TestRetryPolicy:
 
     def test_400_client_error_without_schema_is_not_retried(self):
         provider = _provider(max_retries=3)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen, \
                 patch("email_to_disk.llm.ollama.time.sleep") as mock_sleep:
             mock_urlopen.side_effect = _http_error(400, "bad request")
             with pytest.raises(RuntimeError, match="HTTP 400"):
@@ -388,7 +388,7 @@ class TestGenerateStructured:
     def test_schema_format_success(self):
         provider = _provider()
         schema = {"type": "object", "properties": {"x": {"type": "string"}}}
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response({"response": json.dumps({"x": "y"})})
             result = provider.generate_structured("prompt", schema=schema)
 
@@ -400,7 +400,7 @@ class TestGenerateStructured:
     def test_falls_back_to_json_mode_when_schema_format_rejected(self):
         provider = _provider()
         schema = {"type": "object"}
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.side_effect = [
                 _http_error(400, "unknown field 'format' schema"),
                 _ok_response({"response": json.dumps({"ok": True})}),
@@ -415,7 +415,7 @@ class TestGenerateStructured:
 
     def test_falls_back_to_lenient_parse_stripping_code_fence(self):
         provider = _provider()
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.side_effect = [
                 _http_error(400, "no schema support"),
                 _ok_response({"response": "not json at all"}),
@@ -428,7 +428,7 @@ class TestGenerateStructured:
 
     def test_bad_json_everywhere_raises_with_actionable_message(self):
         provider = _provider()
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response({"response": "definitely not json"})
             with pytest.raises(RuntimeError, match="Could not parse"):
                 provider.generate_structured("prompt", schema={"type": "object"})
@@ -437,20 +437,20 @@ class TestGenerateStructured:
 class TestCheckHealth:
     def test_health_ok_when_model_present(self):
         provider = _provider(model="qwen3:8b")
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response({"models": [{"name": "qwen3:8b"}]})
             provider.check_health()  # must not raise
 
     def test_health_raises_when_model_missing(self):
         provider = _provider(model="qwen3:8b")
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response({"models": [{"name": "llama3:latest"}]})
             with pytest.raises(RuntimeError, match="ollama pull qwen3:8b"):
                 provider.check_health()
 
     def test_health_raises_when_unreachable(self):
         provider = _provider()
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.side_effect = urllib.error.URLError("connection refused")
             with pytest.raises(RuntimeError, match="Failed to connect"):
                 provider.check_health()
@@ -525,7 +525,7 @@ class TestGenerationCap:
 
     def test_num_predict_is_sent_so_a_runaway_generation_is_bounded(self):
         provider = _provider(num_predict=2048)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response({"response": "ok"})
             provider.generate("prompt")
 
@@ -534,7 +534,7 @@ class TestGenerationCap:
 
     def test_zero_means_uncapped_and_sends_nothing(self):
         provider = _provider(num_predict=0)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response({"response": "ok"})
             provider.generate("prompt")
 
@@ -577,7 +577,7 @@ class TestTruncatedResponses:
         truncated = _ok_response(
             {"response": '{"language": "German", "events": [{"date": "2024', "done_reason": "length"}
         )
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen, \
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen, \
                 patch("email_to_disk.llm.ollama.time.sleep") as mock_sleep:
             mock_urlopen.return_value = truncated
             with pytest.raises(ResponseTruncated, match="num_predict"):
@@ -588,7 +588,7 @@ class TestTruncatedResponses:
 
     def test_the_error_names_the_cause_and_the_lever(self):
         provider = _provider()
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response({"response": "{", "done_reason": "length"})
             with pytest.raises(ResponseTruncated) as excinfo:
                 provider.generate_structured("prompt", schema={"type": "object"})
@@ -608,7 +608,7 @@ class TestTruncatedResponses:
         provider = _provider()
         malformed = _ok_response({"response": "not json at all", "done_reason": "stop"})
         recovered = _ok_response({"response": '{"language": "German"}', "done_reason": "stop"})
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.side_effect = [malformed, recovered]
             result = provider.generate_structured("prompt", schema={"type": "object"})
 
@@ -619,7 +619,7 @@ class TestTruncatedResponses:
         """A cut-off summary is degraded but usable; a cut-off JSON document is
         worthless. Only the structured path refuses."""
         provider = _provider()
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response(
                 {"response": "Eine abgeschnittene Zusammenfassung", "done_reason": "length"}
             )
@@ -627,7 +627,7 @@ class TestTruncatedResponses:
 
     def test_a_normal_completion_is_unaffected(self):
         provider = _provider()
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response(
                 {"response": '{"language": "German"}', "done_reason": "stop"}
             )
@@ -646,7 +646,7 @@ class TestTruncationDoesNotDiscardGoodAnswers:
 
     def test_complete_json_is_returned_even_when_the_cap_was_hit(self):
         provider = _provider(num_predict=8192)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response(
                 {"response": '{"events": [], "gist": "ok"}',
                  "done_reason": "length", "eval_count": 8192}
@@ -659,7 +659,7 @@ class TestTruncationDoesNotDiscardGoodAnswers:
     def test_incomplete_json_at_the_cap_still_refuses(self):
         """The guard's actual job, unchanged: a cut-off document is not an answer."""
         provider = _provider(num_predict=8192)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response(
                 {"response": '{"events": [{"kind": "pay',
                  "done_reason": "length", "eval_count": 8192}
@@ -671,7 +671,7 @@ class TestTruncationDoesNotDiscardGoodAnswers:
 
     def test_an_empty_response_at_the_cap_still_refuses(self):
         provider = _provider(num_predict=8192)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.return_value = _ok_response(
                 {"response": "", "done_reason": "length", "eval_count": 8192}
             )
@@ -681,7 +681,7 @@ class TestTruncationDoesNotDiscardGoodAnswers:
     def test_malformed_json_below_the_cap_still_climbs_the_ladder(self):
         """Not truncated, just unparseable - the case the ladder exists for."""
         provider = _provider(num_predict=8192)
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as mock_urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
             mock_urlopen.side_effect = [
                 _ok_response({"response": "not json", "done_reason": "stop", "eval_count": 12}),
                 _ok_response({"response": '{"ok": 1}', "done_reason": "stop", "eval_count": 12}),

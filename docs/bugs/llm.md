@@ -1,12 +1,12 @@
 # Bugs — LLM provider layer
 
-Findings scoped to the local LLM provider layer — the `llm/` package (`ollama.py`, `chunking.py`, `openai_provider.py`, the local-only gate, retry policy, and structured-generation interface). Part of the bug tracker split described in
+Findings scoped to the local LLM provider layer — the `llm/` package (`ollama.py`, `omlx.py`, `transport.py`, `chunking.py`, `openai_provider.py`, the local-only gate, retry policy, and structured-generation interface). Part of the bug tracker split described in
 [`docs/bugs/README.md`](README.md) — see that index for the full status/severity summary
 across all areas and for the cross-area "Recurring patterns", "Suspected but unproven",
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 1 · Fixed: 7 · Closed by decision: 1 · **Total: 9**
+**In this file:** Open: 0 · Fixed: 9 · Closed by decision: 1 · **Total: 10**
 
 ---
 
@@ -264,6 +264,35 @@ sampling belongs to the provider — but no before/after run has been done, so t
 credited with any share of [bug 39](analysis.md)'s over-extraction until one has. It is a plausible
 contributor and nothing more.
 
+#### 58. A loopback POST still left through `HTTP_PROXY`, and a 302 could leave the machine
+
+**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/llm/transport.py` (`urlopen`, `_SameHostOrLoopbackRedirectHandler`)
+
+`is_loopback_host` answers whether a *name* is loopback. The providers then called
+`urllib.request.urlopen`, whose default opener honours `HTTP_PROXY` / `http_proxy` and follows a
+302. A factory that had allowed `http://127.0.0.1:11434` would POST the prompt — the mail — to the
+proxy, intact. The same opener following a redirect off-machine is a hop the gate did not name
+(POST becomes GET and the body is dropped, but the hop still happened).
+
+The 22 August audit listed proxy env vars and redirects as the re-attack that was not run
+([§7.4](../AUDIT-2026-08-22.md#74-not-audited--treat-as-unknown-not-clean)). The "31 crafted
+bypass attempts, all blocked" line in this directory's README was the hostname check.
+
+Fixed by a private opener: `ProxyHandler({})` replaces the env-proxy handler (an empty map is not
+registered, which is the point — no proxy hop), and `_SameHostOrLoopbackRedirectHandler` refuses a
+target that is neither loopback nor the same host the request already named. Ollama and oMLX call
+`transport.urlopen`. No `install_opener`.
+
+`OLLAMA_HOST` is not a setting; `EMAIL_TO_DISK_LLM_HOST` still is, and is still gated. `openai` is
+selectable from `config.json` and still refused without `allow_remote_providers`. Host forms the
+audit named fail closed (decimal/octal/hex/short IPv4, `0.0.0.0`, trailing dot, punycode, DNS names
+never resolved).
+
+Verified by `tests/test_local_only_gate.py`: a loopback POST with `HTTP_PROXY` pointing at a closed
+port still delivers the body to a local server; a 302 to `example.invalid` raises `HTTPError`
+matching `refusing redirect`; a default `build_opener()` under the same env would have routed
+`http` through that proxy. [Wave 36](../waves/36-the-gate-checked-the-name-not-the-hop.md).
+
 ### Low
 
 #### 15. `is_loopback_host` raises `ValueError` instead of returning `False`
@@ -275,10 +304,10 @@ a malformed bracketed host made `urlsplit` raise and that escaped the privacy ga
 message as a raw `urllib` traceback — from the one component whose entire job is to answer a yes/no
 question and explain itself when the answer is no.
 
-Current source (`llm/ollama.py:41-47`) opens the `try` before the `urlparse` call rather than
-after it, so both failure modes return the same answer. The comment at `:36-40` records the safety
-argument for that answer: unparseable is not loopback, so the gate still fails closed. Verified by
-calling `is_loopback_host` directly:
+Current source (`llm/transport.py`, `is_loopback_host`) opens the `try` before the `urlparse` call
+rather than after it, so both failure modes return the same answer. The comment on that `try`
+records the safety argument: unparseable is not loopback, so the gate still fails closed. Verified
+by calling `is_loopback_host` directly:
 
 ```
 'http://[::1'            -> False   (was: RAISED ValueError: Invalid IPv6 URL)

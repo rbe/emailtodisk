@@ -521,7 +521,7 @@ class TestUnload:
         response.__enter__.return_value = response
         response.__exit__.return_value = False
 
-        with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as urlopen:
+        with patch("email_to_disk.llm.ollama.urlopen") as urlopen:
             urlopen.return_value = response
             message = provider.unload()
 
@@ -542,7 +542,7 @@ class TestUnload:
         response.__enter__.return_value = response
         response.__exit__.return_value = False
 
-        with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+        with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
             urlopen.return_value = response
             provider.unload()
 

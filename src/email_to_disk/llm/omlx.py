@@ -30,7 +30,8 @@ from typing import TYPE_CHECKING
 
 from .base import BaseLLMProvider, parse_object
 from .debug import describe_payload
-from .ollama import Completion, ResponseTruncated, _backoff_delay, is_loopback_host
+from .ollama import Completion, ResponseTruncated, _backoff_delay
+from .transport import is_loopback_host, urlopen
 
 if TYPE_CHECKING:
     from email_to_disk.settings import LLMSettings
@@ -243,7 +244,7 @@ class OMLXProvider(BaseLLMProvider):
         """``POST /v1/models/{id}/unload``, which oMLX exposes for exactly this."""
         url = f"{self.host}/models/{self.model}/unload"
         try:
-            with urllib.request.urlopen(
+            with urlopen(
                 self._request(url, payload={}), timeout=min(self.timeout, 60)
             ) as response:
                 response.read()
@@ -258,7 +259,7 @@ class OMLXProvider(BaseLLMProvider):
     def check_health(self) -> None:
         url = f"{self.host}/models"
         try:
-            with urllib.request.urlopen(
+            with urlopen(
                 self._request(url), timeout=min(self.timeout, 10)
             ) as response:
                 data = json.loads(response.read().decode("utf-8"))
@@ -392,7 +393,7 @@ class OMLXProvider(BaseLLMProvider):
         raise RuntimeError(f"Request to {self.host} failed after {self.max_retries} retries") from last_exc
 
     def _post(self, url: str, payload: dict) -> Completion:
-        with urllib.request.urlopen(self._request(url, payload), timeout=self.timeout) as response:
+        with urlopen(self._request(url, payload), timeout=self.timeout) as response:
             data = json.loads(response.read().decode("utf-8"))
         choices = data.get("choices") or [{}]
         choice = choices[0] if isinstance(choices[0], dict) else {}

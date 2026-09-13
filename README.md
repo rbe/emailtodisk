@@ -6,7 +6,9 @@ records and a chronological timeline.
 
 Nothing leaves the machine. Inference runs against Ollama on localhost, and the
 provider layer refuses by construction to send message content anywhere else —
-including a non-loopback Ollama host — unless you explicitly opt in.
+including a non-loopback Ollama host — unless you explicitly opt in. A loopback
+name is not enough: env proxies are ignored, and a redirect off this machine is
+refused.
 
 ## Pipeline
 

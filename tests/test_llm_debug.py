@@ -75,7 +75,7 @@ def test_the_caller_is_named():
 )
 def test_omlx_names_the_path_that_sent_the_request(call, expected, capsys):
     provider = OMLXProvider(model="m", host="http://h/v1", api_key="k", debug_payloads=True)
-    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_OMLX_OK)
         call(provider)
 
@@ -85,7 +85,7 @@ def test_omlx_names_the_path_that_sent_the_request(call, expected, capsys):
 def test_ollama_names_the_path_too(capsys):
     """The same question is askable of the other provider, so it answers too."""
     provider = OllamaProvider(model="m", host="http://localhost:11434", debug_payloads=True)
-    with patch("email_to_disk.llm.ollama.urllib.request.urlopen") as urlopen:
+    with patch("email_to_disk.llm.ollama.urlopen") as urlopen:
         urlopen.return_value = _ok({"response": '{"a": 1}', "done_reason": "stop"})
         provider.generate_structured("u", schema={"type": "object"})
 
@@ -94,7 +94,7 @@ def test_ollama_names_the_path_too(capsys):
 
 def test_nothing_is_printed_when_the_flag_is_off(capsys):
     provider = OMLXProvider(model="m", host="http://h/v1", api_key="k")
-    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_OMLX_OK)
         provider.generate("u")
 
@@ -105,7 +105,7 @@ def test_the_absent_fields_that_started_this_are_visible_by_their_absence(capsys
     """The original payload had neither response_format nor chat_template_kwargs,
     and only generate_explained produces that combination."""
     provider = OMLXProvider(model="m", host="http://h/v1", api_key="k", debug_payloads=True)
-    with patch("email_to_disk.llm.omlx.urllib.request.urlopen") as urlopen:
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_OMLX_OK)
         provider.generate_explained("u")
 
