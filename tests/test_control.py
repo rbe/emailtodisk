@@ -588,6 +588,56 @@ class TestUnload:
         assert "released" in out
 
 
+class TestFlagCombinations:
+    """C4: --unload used to return before --clear/--stop/--resume ran."""
+
+    def test_clear_and_unload_both_happen(self, tmp_path: Path, settings_for, monkeypatch):
+        from argparse import Namespace
+
+        from email_to_disk.cli import run_control
+
+        control.write_state(tmp_path, control.PAUSED, "old")
+        monkeypatch.setattr("email_to_disk.cli._unload_model", lambda settings: None)
+        run_control(
+            settings_for(tmp_path),
+            Namespace(pause=False, resume=False, stop=False, clear=True, unload=True, note=""),
+        )
+        assert not control.control_path(tmp_path).exists()
+
+    def test_stop_and_unload_both_happen(self, tmp_path: Path, settings_for, monkeypatch):
+        from argparse import Namespace
+
+        from email_to_disk.cli import run_control
+
+        called = []
+        monkeypatch.setattr("email_to_disk.cli._unload_model", lambda settings: called.append(True))
+        run_control(
+            settings_for(tmp_path),
+            Namespace(pause=False, resume=False, stop=True, clear=False, unload=True, note="why"),
+        )
+        state = control.read_state(tmp_path)
+        assert state.state == control.STOPPING
+        assert state.note == "why"
+        assert called == [True]
+
+    def test_resume_and_unload_both_happen(self, tmp_path: Path, settings_for, monkeypatch):
+        from argparse import Namespace
+
+        from email_to_disk.cli import run_control
+
+        control.write_state(tmp_path, control.PAUSED)
+        called = []
+        monkeypatch.setattr("email_to_disk.cli._unload_model", lambda settings: called.append(True))
+        run_control(
+            settings_for(tmp_path),
+            Namespace(pause=False, resume=True, stop=False, clear=False, unload=True, note="back"),
+        )
+        state = control.read_state(tmp_path)
+        assert state.state == control.RUNNING
+        assert state.note == "back"
+        assert called == [True]
+
+
 class _Releasing:
     """A provider that reports a successful release."""
 

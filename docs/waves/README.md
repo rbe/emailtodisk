@@ -313,6 +313,17 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     is set; `IMAP_PASS` without `IMAP_USER` still answers any account (single-account
     scripts). The rest of Phase 4 (C4–C8, ACQ-4–ACQ-8, I3, A4, A9, L7) not started.
 
+43. [`42-the-unload-returned-before-the-stop.md`](42-the-unload-returned-before-the-stop.md)
+    — Wave 42: Phase 4 CLI and settings (C4–C6, C8). `--unload` returned before
+    `--clear` could run, and `--stop`/`--resume` returned before `--unload` could,
+    so combined flags silently dropped one of the two verbs (bug 67, Medium). `main()`
+    did not catch `ValueError` from `PipelineSettings.resolve`, so a bad parsed value
+    printed a traceback (bug 68, Medium). `llm.timeout`, `llm.max_retries`, and
+    `imap.port` were not coerced to integers, so string values reached the LLM
+    clients (bug 69, Medium). `_apply` dropped JSON `"seed": null` because it treated
+    it identically to an unset flag, leaving the default of `0` (bug 70, Low).
+    Phase 4 is not finished.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -348,8 +359,10 @@ re-attack (bugs 61–62) landed as
 (OCR reader gap, NFC/NFD lookup, concurrency characterisation — bugs 63–64) landed as
 [wave 40](40-a-recorded-no-hid-the-page-that-said-otherwise.md); audit Phase 4 started
 as [wave 41](41-the-password-was-filed-under-no-one.md) (C9/C10 partial — the nested
-config shape that filed a password under Keychain account `""`). There is no queued
-next product slice. Remaining unbuilt product is 14b, then
+config shape that filed a password under Keychain account `""`); Phase 4 continued as
+[wave 42](42-the-unload-returned-before-the-stop.md) (C4–C6, C8 — `--unload` ordering,
+traceback on bad config value, integer coercion for timeout/port/retries, seed null).
+There is no queued next product slice. Remaining unbuilt product is 14b, then
 [feature 29](../features/29-naming-what-this-became.md) (last; it migrates a
 live archive); [feature 35](../features/35-remote-models-on-explicit-request.md)
 is held.

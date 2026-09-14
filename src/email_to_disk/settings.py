@@ -159,6 +159,32 @@ def parse_seed(value: Any, *, name: str = "value") -> int | None:
         raise ValueError(f"{name}: cannot read {value!r} as an integer") from None
 
 
+def parse_int(
+    value: Any,
+    *,
+    name: str = "value",
+    minimum: int | None = None,
+    maximum: int | None = None,
+    allow_none: bool = False,
+) -> int | None:
+    """An integer, optionally bounded. ``bool`` is refused: it is an int subclass."""
+    if value is None:
+        if allow_none:
+            return None
+        raise ValueError(f"{name}: expected an integer, got null")
+    if isinstance(value, bool):
+        raise ValueError(f"{name}: expected an integer, got a boolean")
+    try:
+        result = int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name}: cannot read {value!r} as an integer") from None
+    if minimum is not None and result < minimum:
+        raise ValueError(f"{name}: must be >= {minimum}, got {value!r}")
+    if maximum is not None and result > maximum:
+        raise ValueError(f"{name}: must be <= {maximum}, got {value!r}")
+    return result
+
+
 @dataclass(frozen=True)
 class ImapSettings:
     server: str = ""
@@ -388,7 +414,13 @@ def _extra_accounts(raw: object, layer: dict) -> tuple["ImapSettings", ...]:
                 username=username,
                 folder=str(entry.get("folder", "INBOX") or "INBOX"),
                 use_ssl=bool(entry.get("use_ssl", layer["imap.use_ssl"])),
-                port=entry.get("port", layer["imap.port"]),
+                port=parse_int(
+                    entry.get("port", layer["imap.port"]),
+                    name="imap.accounts.port",
+                    minimum=1,
+                    maximum=65535,
+                    allow_none=True,
+                ),
                 label=str(entry.get("label", "") or ""),
                 folders=_folder_tuple(entry.get("folders", [])),
             )
@@ -487,10 +519,20 @@ class PipelineSettings:
         return _layer_to_settings(layer)
 
 
+# JSON null is otherwise "not set" and must not clobber a default. ``llm.seed``
+# is the exception: null there means "let the server choose", which is not 0.
+_NULLABLE_LAYER_KEYS = frozenset({"llm.seed"})
+
+
 def _apply(base: dict[str, Any], additions: Mapping[str, Any]) -> None:
-    """Merge additions into base, dropping None values so they cannot clobber a set value."""
+    """Merge additions into base, dropping None values so they cannot clobber a set value.
+
+    CLI flags arrive as None when unset; dropping them is what keeps an omitted
+    ``--seed`` from wiping ``config.json``. ``llm.seed`` is the one key whose
+    JSON null is a value, not an omission.
+    """
     for key, value in additions.items():
-        if value is not None:
+        if value is not None or key in _NULLABLE_LAYER_KEYS:
             base[key] = value
 
 
@@ -814,7 +856,13 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
             username=layer["imap.username"],
             folder=layer["imap.folder"],
             use_ssl=bool(layer["imap.use_ssl"]),
-            port=layer["imap.port"],
+            port=parse_int(
+                layer["imap.port"],
+                name="imap.port",
+                minimum=1,
+                maximum=65535,
+                allow_none=True,
+            ),
             label=str(layer["imap.label"] or ""),
             folders=_folder_tuple(layer["imap.folders"]),
         ),
@@ -824,8 +872,10 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
             model=layer["llm.model"],
             host=layer["llm.host"],
             num_ctx=parse_token_count(layer["llm.num_ctx"], name="llm.num_ctx"),
-            timeout=layer["llm.timeout"],
-            max_retries=layer["llm.max_retries"],
+            timeout=parse_int(layer["llm.timeout"], name="llm.timeout", minimum=1),
+            max_retries=parse_int(
+                layer["llm.max_retries"], name="llm.max_retries", minimum=0
+            ),
             allow_remote_providers=bool(layer["llm.allow_remote_providers"]),
             debug_payloads=bool(layer["llm.debug_payloads"]),
             enable_thinking=bool(layer["llm.enable_thinking"]),

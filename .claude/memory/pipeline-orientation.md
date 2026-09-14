@@ -40,7 +40,9 @@ bugs 63–64) landed as
 [wave 40](../../docs/waves/40-a-recorded-no-hid-the-page-that-said-otherwise.md).
 Audit Phase 4 started as
 [wave 41](../../docs/waves/41-the-password-was-filed-under-no-one.md)
-(C9/C10 partial).
+(C9/C10 partial); Phase 4 continued as
+[wave 42](../../docs/waves/42-the-unload-returned-before-the-stop.md)
+(C4–C6, C8).
 There is no queued next product slice. Remaining unbuilt product is 14b then
 [feature 29](../../docs/features/29-naming-what-this-became.md) (last; it
 migrates a live archive);

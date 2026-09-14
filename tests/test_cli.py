@@ -175,3 +175,22 @@ def test_absence_flags_live_on_query_not_threads():
     assert "absence" not in threads
     assert "grade" not in threads
     assert "as_of" not in threads
+
+
+def test_main_turns_a_bad_config_value_into_an_error_exit(tmp_path, monkeypatch):
+    """C5: a well-shaped config.json with one bad value used to dump a traceback."""
+    import json
+
+    import pytest
+
+    from email_to_disk.cli import main
+
+    (tmp_path / "config.json").write_text(
+        json.dumps({"llm": {"timeout": "forever"}}), encoding="utf-8"
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.argv", ["email-pipeline", "diag"])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code != 0
+    assert "llm.timeout" in str(exc.value)

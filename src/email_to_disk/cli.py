@@ -299,41 +299,54 @@ def run_all(settings: PipelineSettings, args: argparse.Namespace | None = None) 
 
 
 def run_control(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
-    """Pause, resume or stop a run that is already going, from another terminal."""
+    """Pause, resume or stop a run that is already going, from another terminal.
+
+    ``--unload`` combines with the exclusive state flags: ``--clear --unload``
+    both clears and unloads; ``--stop --unload`` both stops and unloads.
+    """
     note = getattr(args, "note", None) or "" if args is not None else ""
-    if args is not None and getattr(args, "pause", False):
+    pause = bool(args is not None and getattr(args, "pause", False))
+    resume = bool(args is not None and getattr(args, "resume", False))
+    stop = bool(args is not None and getattr(args, "stop", False))
+    clear = bool(args is not None and getattr(args, "clear", False))
+    unload = bool(args is not None and getattr(args, "unload", False))
+
+    if pause:
         control.write_state(settings.output_dir, control.PAUSED, note)
         print("Paused. The current message finishes first, then the run waits.")
-        if getattr(args, "unload", False):
-            print(
-                "\nThe unload below runs now, so it may interrupt the message still in\n"
-                "flight. That costs that one message, which the next run redoes.\n"
-            )
-            _unload_model(settings)
-        else:
+        if not unload:
             print(
                 "This frees the GPU but not its memory: the model stays loaded in the\n"
                 "server until its keep-alive expires. Add --unload to release it."
             )
-        return
-    if args is not None and getattr(args, "resume", False):
+    elif resume:
         control.write_state(settings.output_dir, control.RUNNING, note)
         print("Resumed.")
-        return
-    if args is not None and getattr(args, "stop", False):
+    elif stop:
         control.write_state(settings.output_dir, control.STOPPING, note)
         print(
             "Stopping after the current message. Everything analysed stays on disk;\n"
             "re-run the same summarize command to continue where it left off."
         )
-        return
-    if args is not None and getattr(args, "unload", False):
+    elif clear:
+        print("Control file removed." if control.clear(settings.output_dir) else "No control file.")
+
+    if unload:
+        if pause:
+            print(
+                "\nThe unload below runs now, so it may interrupt the message still in\n"
+                "flight. That costs that one message, which the next run redoes.\n"
+            )
+        elif stop:
+            print(
+                "\nThe unload below runs now, so it may interrupt the message still in\n"
+                "flight. --stop asked that message to finish first.\n"
+            )
         _unload_model(settings)
         return
-    if args is not None and getattr(args, "clear", False):
-        print("Control file removed." if control.clear(settings.output_dir) else "No control file.")
-        return
-    print(f"Run state: {control.format_status(settings.output_dir)}")
+
+    if not (pause or resume or stop or clear):
+        print(f"Run state: {control.format_status(settings.output_dir)}")
 
 
 def _unload_model(settings: PipelineSettings) -> None:
@@ -1130,7 +1143,13 @@ def main() -> None:
     args = build_parser().parse_args()
 
     migrate_plaintext_password(DEFAULT_CONFIG_FILE)
-    settings = PipelineSettings.resolve(overrides=build_overrides(args))
+    try:
+        settings = PipelineSettings.resolve(overrides=build_overrides(args))
+    except ValueError as e:
+        # A well-shaped config.json with one bad value used to kill every
+        # command with a raw traceback (audit C5). The parsers already name
+        # the field; this is the part that makes that name the whole message.
+        raise SystemExit(f"Error: {e}") from e
     COMMANDS_BY_NAME[args.command].run(settings, args)
 
 

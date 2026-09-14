@@ -115,6 +115,11 @@ effect only after the current message, so unloading immediately hits a generatio
 one message will cost — it is redone by the next run. The alternative, blocking until the pause
 lands, would need the run to report where it is, which it has no way to do.
 
+`--clear`, `--stop`, and `--resume` now compose with `--unload` the same way: the state change
+runs first, then the unload executes. `--stop --unload` additionally prints a note that unloading
+may interrupt the current message, because `--stop` asks the run to finish its current message
+before stopping — an immediate unload can hit an active generation. ([wave 42](../waves/42-the-unload-returned-before-the-stop.md))
+
 ## What it does not do
 
 - **Status does not show progress.** It reports the control state, not which message the run is on.

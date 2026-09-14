@@ -11,6 +11,7 @@ from email_to_disk.settings import (
     _default_layer,
     build_overrides,
     default_config_document,
+    parse_int,
     parse_seed,
     parse_temperature,
     parse_token_count,
@@ -373,6 +374,55 @@ def test_parse_seed_accepts_none_and_ints():
 def test_parse_seed_rejects_bool():
     with pytest.raises(ValueError, match="llm.seed"):
         parse_seed(True, name="llm.seed")
+
+
+def test_json_null_seed_means_let_the_server_choose(tmp_path):
+    """C8: _apply used to drop None, so seed null silently became the default 0."""
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"llm": {"seed": None}}), encoding="utf-8")
+    settings = PipelineSettings.resolve(config_file=config, env={}, overrides={})
+    assert settings.llm.seed is None
+
+
+def test_omitted_seed_stays_the_default_zero(tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"llm": {"model": "m"}}), encoding="utf-8")
+    settings = PipelineSettings.resolve(config_file=config, env={}, overrides={})
+    assert settings.llm.seed == 0
+
+
+def test_string_timeout_port_and_retries_become_ints(tmp_path):
+    """C6: these three bypassed every parser and reached the network layer as str."""
+    config = tmp_path / "config.json"
+    config.write_text(
+        json.dumps(
+            {
+                "llm": {"timeout": "600", "max_retries": "3"},
+                "imap": {"port": "993"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    settings = PipelineSettings.resolve(config_file=config, env={}, overrides={})
+    assert settings.llm.timeout == 600
+    assert settings.llm.max_retries == 3
+    assert settings.imap.port == 993
+
+
+def test_bad_timeout_in_config_is_reported_with_its_key(tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"llm": {"timeout": "forever"}}), encoding="utf-8")
+    with pytest.raises(ValueError, match="llm.timeout"):
+        PipelineSettings.resolve(config_file=config, env={}, overrides={})
+
+
+def test_parse_int_refuses_bool_and_respects_none():
+    assert parse_int("993", name="imap.port", allow_none=True) == 993
+    assert parse_int(None, name="imap.port", allow_none=True) is None
+    with pytest.raises(ValueError, match="imap.port"):
+        parse_int(True, name="imap.port", allow_none=True)
+    with pytest.raises(ValueError, match="llm.timeout"):
+        parse_int(None, name="llm.timeout")
 
 
 def test_bad_temperature_in_config_is_reported_with_its_key(tmp_path):

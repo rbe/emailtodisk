@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 9 · **Total: 9**
+**In this file:** Fixed: 13 · **Total: 13**
 
 ---
 
@@ -189,6 +189,53 @@ current message and writes the timeline; a second is immediate. Found while buil
 [feature 28](../features/28-pausing-a-long-run.md), on an archive that had been interrupted often
 enough that it had almost certainly already happened.
 
+#### 67. `--unload` returned before `--clear` could run, and `--stop`/`--resume` returned before `--unload` could
+
+**Severity:** Medium · **Status:** Fixed, verified in current source
+
+`run_control` in `cli.py` returned after `--pause` / `--resume` / `--stop`, then again
+after `--unload`, and only then looked at `--clear`. `--clear --unload` therefore
+unloaded and left the control file in place. `--stop --unload` and `--resume --unload`
+wrote the control state and never unloaded. `--pause --unload` already called unload
+inside the pause branch.
+
+Current source runs the exclusive state flag first, then `--unload` if present.
+`--stop --unload` additionally prints a note that unloading may interrupt the current
+message. Pinned by `TestFlagCombinations` in `tests/test_control.py`. Closed as
+[wave 42](../waves/42-the-unload-returned-before-the-stop.md) (audit C4).
+
+#### 68. `main()` did not catch `ValueError` from `PipelineSettings.resolve`, so a bad config value produced a traceback
+
+**Severity:** Medium · **Status:** Fixed, verified in current source
+
+`PipelineSettings.resolve()` raises `ValueError` for an out-of-range setting — a negative
+temperature, a timeout below 1, a port outside 1–65 535. `cli.main()` called it bare. A
+well-shaped `config.json` with one bad parsed value therefore printed a raw Python traceback
+instead of a short, actionable error message.
+
+Current source wraps `resolve()` in `except ValueError` and calls
+`raise SystemExit(f"Error: {e}")` — one line, exit 1. Other callers of `resolve()` (`imap.py`,
+`importer.py`, `pipeline.py`, `translator.py`, `convert/driver.py`, the chat importer) are a
+named leftover: only `cli.main()` is the user-facing `email-pipeline` entry point. Pinned by
+`test_main_turns_a_bad_config_value_into_an_error_exit` in `tests/test_cli.py`. Closed as
+[wave 42](../waves/42-the-unload-returned-before-the-stop.md) (audit C5).
+
+#### 69. `llm.timeout`, `llm.max_retries`, and `imap.port` were not parsed as integers, so string values were passed to clients
+
+**Severity:** Medium · **Status:** Fixed, verified in current source
+
+The three fields were assigned from the config layer with no integer parse. A `config.json`
+entry `"timeout": "600"` stayed the string `"600"` through `resolve()` into the HTTP client.
+Environment variables for these three already went through `int()`. Booleans would also have
+passed — `int(True)` is 1.
+
+Current source introduces `parse_int` (`minimum` / `maximum` / `allow_none`): rejects
+booleans explicitly, rejects out-of-range values with a named `ValueError`, and coerces
+otherwise. `imap.port` accepts 1–65535 or `None`. `llm.timeout` requires ≥ 1.
+`llm.max_retries` requires ≥ 0. Extra-account `port` fields receive the same treatment.
+Pinned by string-timeout and bad-timeout tests in `tests/test_settings.py`. Closed as
+[wave 42](../waves/42-the-unload-returned-before-the-stop.md) (audit C6).
+
 ### Low
 
 #### 66. `EnvSecretProvider.get` ignored `account`, so `IMAP_PASS` answered for every username when `IMAP_USER` was set
@@ -207,3 +254,17 @@ set `IMAP_USER`. Pinned by `test_imap_user_pins_imap_pass_to_that_account`; the 
 by `test_imap_pass_without_imap_user_still_answers_any_account`. Closed
 as [wave 41](../waves/41-the-password-was-filed-under-no-one.md) (audit C10, partial — the
 account-blind path remains when `IMAP_USER` is unset).
+
+#### 70. `_apply` dropped JSON `"seed": null`, so an explicit null was indistinguishable from "not supplied"
+
+**Severity:** Low · **Status:** Fixed, verified in current source
+
+`_apply` drops `None` values to prevent unset CLI flags from overwriting a config value — the
+correct behaviour for optional flags. The same drop also swallowed a deliberate `"seed": null`
+in `config.json`, leaving the default of `0` in place as if the field had been omitted entirely.
+The hole was in `_apply`, not in `parse_seed` (which already handles `None` correctly).
+
+Current source adds `llm.seed` to `_NULLABLE_LAYER_KEYS`; `_apply` preserves `None` for those
+keys while continuing to drop `None` for all others. Omitting `seed` from the config still yields
+the default of `0`. Pinned by `test_json_null_seed_means_let_the_server_choose` in `tests/test_settings.py`. Closed as
+[wave 42](../waves/42-the-unload-returned-before-the-stop.md) (audit C8).
