@@ -614,6 +614,135 @@ def default_config_document() -> dict[str, Any]:
     return document
 
 
+_LEGACY_FLAT_CONFIG_KEYS = frozenset(
+    {
+        "IMAP_SERVER",
+        "USERNAME",
+        "FOLDER",
+        "OUTPUT_DIR",
+        "TARGET_LANGUAGE",
+        "PASSWORD",
+    }
+)
+
+# One ``imap.accounts[]`` entry: ImapSettings fields plus ``password`` (secrets).
+_KNOWN_ACCOUNT_KEYS = frozenset(
+    {
+        "server",
+        "username",
+        "folder",
+        "use_ssl",
+        "port",
+        "folders",
+        "label",
+        "password",
+    }
+)
+
+
+def _known_nested_config_keys() -> dict[str, frozenset[str]]:
+    """Section -> keys, derived from the resolver's layer so they cannot drift."""
+    sections: dict[str, set[str]] = {}
+    for key in _default_layer():
+        if "." not in key:
+            continue
+        section, _, name = key.partition(".")
+        sections.setdefault(section, set()).add(name)
+    sections.setdefault("imap", set()).add("password")
+    return {section: frozenset(names) for section, names in sections.items()}
+
+
+def _warn_unknown_config_keys(data: dict[str, Any], path: Path) -> None:
+    """A misspelt key currently does nothing; say so rather than looking like no file.
+
+    Warn, do not refuse: a typo of an unused knob must not abort a long run, and
+    an older binary reading a newer config.json should still start, with a line
+    that the extra key was not applied. Keys starting with ``_`` are not a
+    comment convention — they warn like any other unknown.
+    """
+    nested = _known_nested_config_keys()
+    known_top = frozenset({"output_dir"}) | frozenset(nested) | _LEGACY_FLAT_CONFIG_KEYS
+    unknown: list[str] = []
+    for key, value in data.items():
+        if key not in known_top:
+            unknown.append(key)
+            continue
+        if key not in nested:
+            continue
+        if not isinstance(value, dict):
+            print(
+                f"Warning: {path}: {key!r} must be a JSON object, "
+                f"got {type(value).__name__} (ignored)"
+            )
+            continue
+        for inner in value:
+            if inner not in nested[key]:
+                unknown.append(f"{key}.{inner}")
+        if key == "imap" and isinstance(value.get("accounts"), list):
+            for index, entry in enumerate(value["accounts"]):
+                if not isinstance(entry, dict):
+                    continue
+                for inner in entry:
+                    if inner not in _KNOWN_ACCOUNT_KEYS:
+                        unknown.append(f"imap.accounts[{index}].{inner}")
+    if unknown:
+        print(f"Warning: {path} has unknown keys (ignored): {', '.join(unknown)}")
+
+
+_ENV_PREFIX = "EMAIL_TO_DISK_"
+
+# Names ``_env_layer`` reads, plus ``IMAP_PASS`` (secrets) and
+# ``EMAIL_TO_DISK_LLM_API_KEY`` (omlx). A prefix match that is not in this set
+# is a typo, not a setting.
+_KNOWN_ENV_VARS = frozenset(
+    {
+        "IMAP_SERVER",
+        "IMAP_USER",
+        "IMAP_FOLDER",
+        "IMAP_OUTPUT_DIR",
+        "IMAP_PASS",
+        "TARGET_LANGUAGE",
+        "EMAIL_TO_DISK_IMAP_USE_SSL",
+        "EMAIL_TO_DISK_IMAP_PORT",
+        "EMAIL_TO_DISK_LLM_PROVIDER",
+        "EMAIL_TO_DISK_LLM_MODEL",
+        "EMAIL_TO_DISK_LLM_HOST",
+        "EMAIL_TO_DISK_LLM_NUM_CTX",
+        "EMAIL_TO_DISK_LLM_TIMEOUT",
+        "EMAIL_TO_DISK_LLM_MAX_RETRIES",
+        "EMAIL_TO_DISK_LLM_ALLOW_REMOTE",
+        "EMAIL_TO_DISK_LLM_TEMPERATURE",
+        "EMAIL_TO_DISK_LLM_TOP_P",
+        "EMAIL_TO_DISK_LLM_TOP_K",
+        "EMAIL_TO_DISK_LLM_NUM_PREDICT",
+        "EMAIL_TO_DISK_LLM_SEED",
+        "EMAIL_TO_DISK_LLM_API_KEY",
+        "EMAIL_TO_DISK_OCR_LANG",
+        "EMAIL_TO_DISK_SOURCE_LANGUAGE",
+        "EMAIL_TO_DISK_ANALYSIS_STRATEGY",
+        "EMAIL_TO_DISK_ANALYSIS_MIN_CONFIDENCE",
+        "EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED",
+        "EMAIL_TO_DISK_ANALYSIS_NEAR_MISS_THRESHOLD",
+        "EMAIL_TO_DISK_ANALYSIS_FUZZY_THRESHOLD",
+        "EMAIL_TO_DISK_ANALYSIS_CHUNK_OVERLAP_TOKENS",
+    }
+)
+
+
+def _warn_unknown_env_keys(env: Mapping[str, str]) -> None:
+    """A misspelt ``EMAIL_TO_DISK_*`` currently does nothing; say so.
+
+    Only the prefix is scanned. ``IMAP_*`` is a crowded namespace (other
+    tools use it), so a typo of ``IMAP_SERVER`` as ``IMAP_SERVR`` stays
+    silent — the same class of hole, left named.
+    """
+    unknown = sorted(
+        key for key in env if key.startswith(_ENV_PREFIX) and key not in _KNOWN_ENV_VARS
+    )
+    if unknown:
+        print(f"Warning: environment has unknown keys (ignored): {', '.join(unknown)}")
+
+
 def _config_layer(config_file: Path | None) -> dict[str, Any]:
     if config_file is None:
         return {}
@@ -633,6 +762,8 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
             f"got {type(data).__name__}. Ignoring it and using defaults."
         )
         return {}
+
+    _warn_unknown_config_keys(data, path)
 
     layer: dict[str, Any] = {}
 
@@ -770,6 +901,7 @@ def _parse_bool_env(raw: str, *, safe_default: bool) -> bool:
 
 
 def _env_layer(env: Mapping[str, str]) -> dict[str, Any]:
+    _warn_unknown_env_keys(env)
     layer: dict[str, Any] = {}
 
     if env.get("IMAP_SERVER"):

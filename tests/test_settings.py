@@ -999,3 +999,130 @@ def test_an_account_entry_describing_nothing_is_dropped(tmp_path):
     )
 
     assert PipelineSettings.resolve(config_file=config).accounts == ()
+
+
+# ---------------------------------------------------------------------------
+# Audit C7: a typo'd key was accepted in complete silence
+# ---------------------------------------------------------------------------
+
+
+def test_a_file_of_typos_warns_and_resolves_like_no_file(tmp_path, capsys):
+    config_file = write_config(tmp_path, {"modle": "x", "timeount": 1})
+    from_typos = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
+    from_missing = PipelineSettings.resolve(
+        config_file=tmp_path / "does-not-exist.json", env={}, overrides={}
+    )
+    assert asdict(from_typos) == asdict(from_missing)
+    out = capsys.readouterr().out
+    assert "unknown keys (ignored)" in out
+    assert "modle" in out
+    assert "timeount" in out
+
+
+def test_unknown_nested_key_warns_and_known_keys_still_apply(tmp_path, capsys):
+    config_file = write_config(tmp_path, {"llm": {"model": "kept:1", "modle": "typo"}})
+    settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
+    assert settings.llm.model == "kept:1"
+    out = capsys.readouterr().out
+    assert "llm.modle" in out
+    assert "unknown keys (ignored)" in out
+
+
+def test_password_and_legacy_flat_keys_are_not_unknown(tmp_path, capsys):
+    config_file = write_config(
+        tmp_path,
+        {
+            "IMAP_SERVER": "s",
+            "USERNAME": "u",
+            "FOLDER": "INBOX",
+            "OUTPUT_DIR": "./out",
+            "TARGET_LANGUAGE": "French",
+            "PASSWORD": "secret",
+            "imap": {"password": "also-secret"},
+        },
+    )
+    PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
+    assert "unknown keys" not in capsys.readouterr().out
+
+
+def test_generated_config_does_not_warn_about_unknown_keys(tmp_path, capsys):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(default_config_document(), indent=2), encoding="utf-8")
+    PipelineSettings.resolve(config_file=path, env={})
+    assert "unknown keys" not in capsys.readouterr().out
+
+
+def test_unknown_account_key_is_named_with_its_index(tmp_path, capsys):
+    config_file = write_config(
+        tmp_path,
+        {
+            "imap": {
+                "server": "s",
+                "username": "u@x.test",
+                "accounts": [{"username": "v@x.test", "server": "s", "passwd": "x"}],
+            }
+        },
+    )
+    PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
+    out = capsys.readouterr().out
+    assert "imap.accounts[0].passwd" in out
+
+
+def test_non_object_section_warns_and_is_ignored(tmp_path, capsys):
+    config_file = write_config(tmp_path, {"llm": "ollama"})
+    settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
+    assert settings.llm.model == "gemma4:12b"
+    out = capsys.readouterr().out
+    assert "must be a JSON object" in out
+    assert "str" in out
+
+
+def test_underscore_comment_keys_are_not_a_convention(tmp_path, capsys):
+    config_file = write_config(tmp_path, {"_comment": "not a setting", "llm": {"model": "kept:1"}})
+    settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
+    assert settings.llm.model == "kept:1"
+    out = capsys.readouterr().out
+    assert "_comment" in out
+    assert "unknown keys (ignored)" in out
+
+
+def test_unknown_env_var_warns_and_known_env_vars_still_apply(tmp_path, capsys):
+    missing = tmp_path / "does-not-exist.json"
+    settings = PipelineSettings.resolve(
+        config_file=missing,
+        env={
+            "EMAIL_TO_DISK_LLM_MODEL": "kept:1",
+            "EMAIL_TO_DISK_LLM_MODLE": "typo",
+            "PATH": "/usr/bin",
+        },
+        overrides={},
+    )
+    assert settings.llm.model == "kept:1"
+    out = capsys.readouterr().out
+    assert "EMAIL_TO_DISK_LLM_MODLE" in out
+    assert "environment has unknown keys (ignored)" in out
+    assert "PATH" not in out
+
+
+def test_known_env_vars_including_the_api_key_do_not_warn(tmp_path, capsys):
+    missing = tmp_path / "does-not-exist.json"
+    PipelineSettings.resolve(
+        config_file=missing,
+        env={
+            "EMAIL_TO_DISK_LLM_MODEL": "kept:1",
+            "EMAIL_TO_DISK_LLM_API_KEY": "not-a-real-key",
+            "IMAP_PASS": "secret",
+            "IMAP_SERVER": "s",
+        },
+        overrides={},
+    )
+    assert "unknown keys" not in capsys.readouterr().out
+
+
+def test_unprefixed_env_typos_are_not_scanned(tmp_path, capsys):
+    """IMAP_* is a crowded namespace; only EMAIL_TO_DISK_* typos are named."""
+    missing = tmp_path / "does-not-exist.json"
+    PipelineSettings.resolve(
+        config_file=missing, env={"IMAP_SERVR": "typo"}, overrides={}
+    )
+    assert "unknown keys" not in capsys.readouterr().out

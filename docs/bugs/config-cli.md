@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 13 · **Total: 13**
+**In this file:** Fixed: 15 · **Total: 15**
 
 ---
 
@@ -92,6 +92,24 @@ Pinned by `test_nested_username_is_the_keychain_account`,
 [wave 41](../waves/41-the-password-was-filed-under-no-one.md) (audit C9).
 
 See also [bug 10](#10-migrate_plaintext_password-crashes-uncaught-if-writing-configjson-fails-after-the-keychain-write-already-succeeded) — same function, filesystem-error path.
+
+#### 72. Real correspondence lived in the repo working tree, protected only by `.gitignore`
+
+**Severity:** High · **Status:** Fixed · **Location:** the working tree (directory removed); `.gitignore` (`to_analyze/` kept as a historical-name backstop, plus the export filenames)
+
+**As filed (audit L7).** `to_analyze/` sat in the repository working tree. `.gitignore` is a
+text file, not a boundary; a bare `git add -A` once swept a real exported message into a
+commit (2026-08-18). The audit asked to move the directory outside the repository.
+
+The owner removed it completely rather than relocating it. Mail lives in `output_dir`
+(`Organized_Mailbox/` by default, empty in the repo). The `to_analyze/` gitignore line
+stays so recreating the historical name cannot be committed; the filename patterns
+(`email.eml`, `unit_metadata.json`, …) still catch a mailbox anywhere else, and the
+`PreToolUse` hook still refuses a bare `git add`. Objects from the 2026-08-18 commit
+survive in `.git` until the owner expires the reflog and gcs — that cleanup is unchanged
+and still theirs.
+
+Closed as [wave 43](../waves/43-a-file-of-typos-looked-like-no-file.md) (audit L7).
 
 ### Medium
 
@@ -235,6 +253,28 @@ otherwise. `imap.port` accepts 1–65535 or `None`. `llm.timeout` requires ≥ 1
 `llm.max_retries` requires ≥ 0. Extra-account `port` fields receive the same treatment.
 Pinned by string-timeout and bad-timeout tests in `tests/test_settings.py`. Closed as
 [wave 42](../waves/42-the-unload-returned-before-the-stop.md) (audit C6).
+
+#### 71. A typo'd key in `config.json` or `EMAIL_TO_DISK_*` was accepted in complete silence
+
+**Severity:** Medium · **Status:** Fixed, verified in current source
+
+`_config_layer` copied only the keys it knew. An unknown key was dropped with no
+message, so a file of nothing but typos resolved identically to a missing file —
+audit C7. A misspelling of `llm.model` as `llm.modle` left the default model in
+place and said nothing.
+
+Current source warns, then ignores, in both the config file and the environment.
+Nested file unknowns are dotted (`llm.modle`); an unknown field on an extra account
+is indexed (`imap.accounts[0].passwd`). A known section that is not an object gets
+its own warning. Environment unknowns are only scanned under the `EMAIL_TO_DISK_`
+prefix — `IMAP_*` is a crowded namespace, so `IMAP_SERVR` stays silent.
+`EMAIL_TO_DISK_LLM_API_KEY` is treated as known because oMLX reads it.
+Known keys in the same file or environment still apply. `PASSWORD`,
+`imap.password`, and `imap.accounts[].password` are treated as known because
+`secrets.py` reads them. The pipeline does not refuse: a typo of an unused knob
+must not abort a long run. Keys starting with `_` are not a comment convention.
+Pinned by the C7 tests in `tests/test_settings.py`. Closed as
+[wave 43](../waves/43-a-file-of-typos-looked-like-no-file.md) (audit C7).
 
 ### Low
 

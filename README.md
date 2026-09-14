@@ -388,7 +388,10 @@ uv run email-pipeline render --kinds payment deadline
 
 Layered, later wins: **built-in defaults → `config.json` → environment → CLI flags**.
 Every CLI flag defaults to `None` and unset flags are dropped before merging, so
-passing no flag never silently overrides `config.json`.
+passing no flag never silently overrides `config.json`. A key `config.json` or
+an `EMAIL_TO_DISK_*` variable the resolver does not know is **warned and
+ignored** — a file or environment of typos no longer looks like no setting,
+and the run still starts. `IMAP_*` typos outside that prefix are not scanned.
 
 Environment: `IMAP_SERVER`, `IMAP_USER`, `IMAP_FOLDER`, `IMAP_OUTPUT_DIR`,
 `TARGET_LANGUAGE`, plus `EMAIL_TO_DISK_*` for newer settings

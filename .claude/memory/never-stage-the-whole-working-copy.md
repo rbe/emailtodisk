@@ -16,8 +16,9 @@ It ran 78 times before it was written down.
 
 **How to apply:** name the paths. `.gitignore` also ignores mail by the filenames the
 export stage writes (`email.eml`, `message_body.*`, `export_metadata.json`,
-`unit_metadata.json`) plus `to_analyze/` — a backstop, not a licence, since a new
-artifact name would slip straight through it. After any accidental staging of mail,
+`unit_metadata.json`) plus `to_analyze/` — a backstop for a historical name the
+owner has removed, not a licence, since a new artifact name would slip straight
+through it. After any accidental staging of mail,
 check `git log --all --name-only` and tell the owner the objects survive in
 `.git/objects` until the reflog is expired and gc'd; that cleanup is theirs to
 authorise.

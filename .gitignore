@@ -7,6 +7,9 @@ config.json
 # the wipeable synthetic mailbox (`make testdata` → .bench/mailbox/).
 .bench/
 
+# Historical name (audit L7). The directory is gone; the ignore stays so
+# recreating it cannot be committed. Filename patterns below catch a mailbox
+# anywhere else.
 to_analyze/
 
 # Real correspondence, wherever it is put. These filenames are what the export

@@ -42,7 +42,8 @@ Audit Phase 4 started as
 [wave 41](../../docs/waves/41-the-password-was-filed-under-no-one.md)
 (C9/C10 partial); Phase 4 continued as
 [wave 42](../../docs/waves/42-the-unload-returned-before-the-stop.md)
-(C4–C6, C8).
+(C4–C6, C8); C7 and L7 landed as
+[wave 43](../../docs/waves/43-a-file-of-typos-looked-like-no-file.md).
 There is no queued next product slice. Remaining unbuilt product is 14b then
 [feature 29](../../docs/features/29-naming-what-this-became.md) (last; it
 migrates a live archive);

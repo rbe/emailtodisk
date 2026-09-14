@@ -324,6 +324,15 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     it identically to an unset flag, leaving the default of `0` (bug 70, Low).
     Phase 4 is not finished.
 
+44. [`43-a-file-of-typos-looked-like-no-file.md`](43-a-file-of-typos-looked-like-no-file.md)
+    — Wave 43: Phase 4 settings and layout (C7, L7). A misspelt key in `config.json`
+    or `EMAIL_TO_DISK_*` was dropped with no message, so a file or environment of
+    typos resolved identically to a missing setting (bug 71, Medium). Unknown
+    keys now warn and are still ignored; known keys in the same file or
+    environment still apply. Audit L7 asked to move `to_analyze/` outside the
+    repository; the owner removed it (bug 72, High). The gitignore line for the
+    historical name stays. Phase 4 is not finished.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -361,7 +370,10 @@ re-attack (bugs 61–62) landed as
 as [wave 41](41-the-password-was-filed-under-no-one.md) (C9/C10 partial — the nested
 config shape that filed a password under Keychain account `""`); Phase 4 continued as
 [wave 42](42-the-unload-returned-before-the-stop.md) (C4–C6, C8 — `--unload` ordering,
-traceback on bad config value, integer coercion for timeout/port/retries, seed null).
+traceback on bad config value, integer coercion for timeout/port/retries, seed null);
+C7 and L7 landed as
+[wave 43](43-a-file-of-typos-looked-like-no-file.md) (unknown config and
+`EMAIL_TO_DISK_*` keys warn; `to_analyze/` removed).
 There is no queued next product slice. Remaining unbuilt product is 14b, then
 [feature 29](../features/29-naming-what-this-became.md) (last; it migrates a
 live archive); [feature 35](../features/35-remote-models-on-explicit-request.md)
