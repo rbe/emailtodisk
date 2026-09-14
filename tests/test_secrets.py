@@ -59,16 +59,19 @@ class TestKeychainSecretProvider:
             assert provider.get(SERVICE_NAME, "alice") is None
             mock_run.assert_not_called()
 
-    def test_set_uses_argument_list_never_shell(self):
+    def test_set_sends_the_password_on_stdin_not_argv(self):
+        """Audit L8: -w password put the secret in ps for the life of security."""
         provider = KeychainSecretProvider()
         with patch("subprocess.run", return_value=_completed(0)) as mock_run:
             assert provider.set(SERVICE_NAME, "alice", "s3cret") is True
 
-        _, kwargs = mock_run.call_args
+        args, kwargs = mock_run.call_args
         assert "shell" not in kwargs or kwargs["shell"] is False
-        call_list = mock_run.call_args[0][0]
+        call_list = args[0]
         assert isinstance(call_list, list)
-        assert "s3cret" in call_list
+        assert "s3cret" not in call_list
+        assert kwargs.get("input") == "s3cret"
+        assert call_list[-1] == "-w"
 
     def test_delete_treats_not_found_as_success(self):
         provider = KeychainSecretProvider()

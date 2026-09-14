@@ -235,6 +235,10 @@ def _index_by_message_id(messages: list[ThreadMessage]) -> tuple[dict[str, str],
     message can be exported from two folders. First wins for resolution, and
     the collision is reported rather than hidden, because an id that identifies
     two messages breaks the assumption every edge here rests on.
+
+    The reported list starts with the folder that won, then the others
+    (audit ACQ-7): a collision you cannot name the survivor of cannot be acted
+    on.
     """
     by_id: dict[str, str] = {}
     duplicates: dict[str, list[str]] = defaultdict(list)
@@ -242,10 +246,13 @@ def _index_by_message_id(messages: list[ThreadMessage]) -> tuple[dict[str, str],
         if not message.message_id:
             continue
         if message.message_id in by_id:
-            duplicates[message.message_id].append(message.key)
+            claimed = duplicates.setdefault(
+                message.message_id, [by_id[message.message_id]]
+            )
+            claimed.append(message.key)
             continue
         by_id[message.message_id] = message.key
-    return by_id, {k: sorted(v) for k, v in duplicates.items()}
+    return by_id, {k: [v[0], *sorted(v[1:])] for k, v in duplicates.items()}
 
 
 def resolve_parent(message: ThreadMessage, by_id: dict[str, str]) -> ParentLink:
@@ -270,11 +277,19 @@ def resolve_parent(message: ThreadMessage, by_id: dict[str, str]) -> ParentLink:
         if candidate and candidate in by_id and by_id[candidate] != message.key:
             return ParentLink(by_id[candidate], candidate, LINK_REFERENCES, True)
 
+    # Skip this message's own id: citing yourself is not a missing ancestor
+    # (audit ACQ-8). A dangling edge is only for an id nobody in the archive
+    # owns.
     pointed_at = ""
-    if message.in_reply_to:
-        pointed_at = message.in_reply_to[0]
-    elif message.references:
-        pointed_at = message.references[-1]
+    for candidate in message.in_reply_to:
+        if candidate and by_id.get(candidate) != message.key:
+            pointed_at = candidate
+            break
+    if not pointed_at:
+        for candidate in reversed(message.references):
+            if candidate and by_id.get(candidate) != message.key:
+                pointed_at = candidate
+                break
 
     if pointed_at:
         return ParentLink("", pointed_at, LINK_DANGLING, False)
@@ -491,7 +506,9 @@ def format_report(graph: ThreadGraph, *, limit: int = 10) -> str:
     if duplicates:
         lines += ["", f" ⚠️  Message-IDs claimed by more than one message: {len(duplicates)}"]
         for identifier, keys in list(duplicates.items())[:limit]:
-            lines.append(f"   {identifier} -> {len(keys) + 1} messages")
+            winner, *rest = keys
+            also = f"; also {', '.join(rest)}" if rest else ""
+            lines.append(f"   {identifier} -> kept {winner}{also}")
 
     multi = [t for t in graph.threads if t.size() > 1]
     if multi:

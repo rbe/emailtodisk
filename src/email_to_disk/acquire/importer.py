@@ -370,7 +370,7 @@ def run_import(
 
 
 def main(argv: list[str] | None = None) -> int:
-    from email_to_disk.settings import PipelineSettings, build_overrides
+    from email_to_disk.settings import build_overrides, resolve_or_exit
 
     parser = argparse.ArgumentParser(description="Import a directory of documents.")
     parser.add_argument("--from", dest="source", required=True)
@@ -379,6 +379,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-files", type=int, default=MAX_FILES_PER_UNIT)
     args = parser.parse_args(argv)
 
-    settings = PipelineSettings.resolve(overrides=build_overrides(args))
+    settings = resolve_or_exit(overrides=build_overrides(args))
     run_import(settings, args.source, dry_run=args.dry_run, max_files=args.max_files)
     return 0

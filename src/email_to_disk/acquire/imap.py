@@ -32,7 +32,7 @@ from email_to_disk.acquire.mime import (
 from email_to_disk.archive.body_outcome import ALARMING, BodyOutcome, parse_outcome
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.secrets import get_imap_password
-from email_to_disk.settings import DEFAULT_CONFIG_FILE, PipelineSettings, build_overrides
+from email_to_disk.settings import DEFAULT_CONFIG_FILE, PipelineSettings, build_overrides, resolve_or_exit
 from email_to_disk.archive.identity import digest_text, identity_for, same_message
 from email_to_disk.archive.storage import (
     BODY_FILENAME,
@@ -776,7 +776,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    settings = PipelineSettings.resolve(overrides=build_overrides(args))
+    settings = resolve_or_exit(overrides=build_overrides(args))
 
     if args.backfill_threading_headers:
         storage = ArchiveStorage(settings.output_dir)

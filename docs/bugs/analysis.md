@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 16 · Partially fixed: 1 · Closed: 2 · **Total: 19**
+**In this file:** Fixed: 18 · Partially fixed: 1 · Closed: 2 · **Total: 21**
 
 ---
 
@@ -656,6 +656,30 @@ so summarize does not overwrite (bug 23's shape). Pinned by
 `test_ill_typed_overlap_is_skipped_not_crashed` and
 `test_ill_typed_verification_count_is_skipped_not_crashed`. Closed as
 [wave 45](../waves/45-the-skip-died-on-a-typed-overlap.md) (audit A4).
+
+#### 78. A colliding Message-ID never named the folder that won
+
+**Severity:** Medium · **Status:** Fixed, verified in current source
+
+`_index_by_message_id` kept first-wins in `by_id` and listed only the later keys in
+`duplicate_ids`. The report then printed `len(keys) + 1` and no survivor, so the collision
+could not be acted on.
+
+Current source puts the winner first in `duplicate_ids[id]` and prints `kept a; also b`.
+First-wins is unchanged. Pinned by `test_duplicate_message_ids_are_reported_not_silently_merged`.
+Closed as [wave 47](../waves/47-the-two-spellings-were-two-messages.md) (audit ACQ-7).
+
+#### 79. A message citing its own Message-ID was dangling while nothing was missing
+
+**Severity:** Medium · **Status:** Fixed, verified in current source
+
+`resolve_parent` skipped a present parent that was this message (so it did not become its own
+parent), then used the first `In-Reply-To` as the dangling target — which was that same id.
+`missing_ancestors` correctly omitted it because the id is in the archive.
+
+Current source treats "the only named ids are this message" as a root. A truly absent parent
+is still dangling. Pinned by `test_a_message_citing_itself_is_a_root_not_a_dangling_gap`.
+Closed as [wave 47](../waves/47-the-two-spellings-were-two-messages.md) (audit ACQ-8).
 
 ### Low
 

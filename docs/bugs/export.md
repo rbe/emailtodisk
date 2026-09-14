@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 12 · **Total: 12**
+**In this file:** Fixed: 14 · **Total: 14**
 
 ---
 
@@ -206,6 +206,32 @@ becomes 0 without dropping the messages map. Pinned by
 `test_string_uidvalidity_is_the_same_namespace` and
 `test_ill_typed_export_state_fields_do_not_crash_the_load`. Closed as
 [wave 46](../waves/46-a-quoted-uidvalidity-superseded-the-mailbox.md) (audit ACQ-4).
+
+#### 76. `dedupe` missed a duplicate whose Message-ID was spelled two ways
+
+**Severity:** Medium · **Status:** Fixed, verified in current source
+
+`_message_id` took metadata with `str.strip()` (angle brackets kept) and the `.eml` with
+`BytesHeaderParser()` under Compat32. Export stores `parse_message_id` under `policy.default`.
+`<same@example.test>` and `same@example.test` were two keys, so the command missed the pair it
+exists to find.
+
+Current source runs both sources through `parse_message_id` under `MESSAGE_POLICY`. Pinned by
+`test_bracketed_and_bare_ids_are_the_same_message`. Closed as
+[wave 47](../waves/47-the-two-spellings-were-two-messages.md) (audit ACQ-5).
+
+#### 77. Two concurrent `atomic_write_text` calls shared one `.tmp` and crashed
+
+**Severity:** Medium · **Status:** Fixed, verified in current source
+
+The temp sibling was `path.name + ".tmp"`. Two writers to the same destination clobbered that
+file; the second `replace` then raised `FileNotFoundError`. The filed suspicion was last-writer
+clobbering; the mechanism is a crash.
+
+Current source names the temp `{name}.{pid}.{hex}.tmp` and unlinks it if the write does not
+finish. Last-writer-wins on the destination is unchanged. Pinned by
+`test_two_writes_to_the_same_path_do_not_crash_each_other`. Closed as
+[wave 47](../waves/47-the-two-spellings-were-two-messages.md) (audit ACQ-6).
 
 ### Low
 

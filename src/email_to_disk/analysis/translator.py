@@ -33,7 +33,7 @@ from email_to_disk.analysis.prompts import render_prompt
 from pathlib import Path
 
 from email_to_disk.llm import BaseLLMProvider, compute_chunk_budget, create_provider, split_text
-from email_to_disk.settings import PipelineSettings, build_overrides
+from email_to_disk.settings import PipelineSettings, build_overrides, resolve_or_exit
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.storage import (
     ANALYSIS_OUTPUT_NAMES,
@@ -657,7 +657,7 @@ def main() -> None:
 
     args = parser.parse_args()
 
-    settings = PipelineSettings.resolve(overrides=build_overrides(args))
+    settings = resolve_or_exit(overrides=build_overrides(args))
     translate_markdown_exports(settings)
 
 

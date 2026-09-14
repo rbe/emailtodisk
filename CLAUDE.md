@@ -69,7 +69,10 @@ I3 landed as
 A4 landed as
 [wave 45](docs/waves/45-the-skip-died-on-a-typed-overlap.md);
 ACQ-4 landed as
-[wave 46](docs/waves/46-a-quoted-uidvalidity-superseded-the-mailbox.md).
+[wave 46](docs/waves/46-a-quoted-uidvalidity-superseded-the-mailbox.md);
+the Phase 4 remainder (ACQ-5–8, L8, leftover `resolve()` callers) landed as
+[wave 47](docs/waves/47-the-two-spellings-were-two-messages.md) (A9 remains
+a deliberate leave).
 There is no queued next product slice. Remaining unbuilt product is 14b then
 [feature 29](docs/features/29-naming-what-this-became.md) (last; it migrates a
 live archive); [feature 35](docs/features/35-remote-models-on-explicit-request.md)

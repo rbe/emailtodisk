@@ -17,6 +17,7 @@ from email_to_disk.settings import (
     PipelineSettings,
     build_overrides,
     default_config_document,
+    resolve_or_exit,
 )
 from email_to_disk.archive.storage import ArchiveStorage, BODY_FILENAME, atomic_write_text
 from email_to_disk.analysis.schema import VerificationGrade
@@ -1150,13 +1151,7 @@ def main() -> None:
     args = build_parser().parse_args()
 
     migrate_plaintext_password(DEFAULT_CONFIG_FILE)
-    try:
-        settings = PipelineSettings.resolve(overrides=build_overrides(args))
-    except ValueError as e:
-        # A well-shaped config.json with one bad value used to kill every
-        # command with a raw traceback (audit C5). The parsers already name
-        # the field; this is the part that makes that name the whole message.
-        raise SystemExit(f"Error: {e}") from e
+    settings = resolve_or_exit(overrides=build_overrides(args))
     COMMANDS_BY_NAME[args.command].run(settings, args)
 
 

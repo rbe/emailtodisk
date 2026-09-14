@@ -519,6 +519,25 @@ class PipelineSettings:
         return _layer_to_settings(layer)
 
 
+def resolve_or_exit(
+    config_file: Path | None = DEFAULT_CONFIG_FILE,
+    env: Mapping[str, str] | None = None,
+    overrides: Mapping[str, Any] | None = None,
+) -> PipelineSettings:
+    """``resolve`` that turns a bad config value into ``SystemExit``, not a traceback.
+
+    ``cli.main`` already caught ``ValueError`` (audit C5). The per-module
+    ``__main__`` entry points did not, so the same bad value dumped a
+    traceback when the module was run directly.
+    """
+    try:
+        return PipelineSettings.resolve(
+            config_file=config_file, env=env, overrides=overrides
+        )
+    except ValueError as e:
+        raise SystemExit(f"Error: {e}") from e
+
+
 # JSON null is otherwise "not set" and must not clobber a default. ``llm.seed``
 # is the exception: null there means "let the server choose", which is not 0.
 _NULLABLE_LAYER_KEYS = frozenset({"llm.seed"})

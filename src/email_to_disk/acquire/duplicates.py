@@ -33,6 +33,7 @@ import re
 from pathlib import Path
 
 from email_to_disk.acquire.mail_exporter import collect_body, html_to_text
+from email_to_disk.acquire.mime import MESSAGE_POLICY, parse_message_id
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.archive.storage import BODY_FILENAME, ArchiveStorage
 
@@ -70,12 +71,20 @@ def _uid_of(relative: str) -> int:
 
 
 def _message_id(folder: Path) -> str:
+    """The Message-ID this folder claims, normalised the same way export stores it.
+
+    Metadata and the ``.eml`` used to be two sources with two normalisations:
+    ``str.strip()`` (brackets kept) versus ``BytesHeaderParser()`` under
+    Compat32. A quoted ``<id@x>`` and a bare ``id@x`` then looked like two
+    messages, so ``dedupe`` missed the pair it exists to find (audit ACQ-5).
+    """
     metadata = ArchiveStorage.unit_metadata_path(folder)
     if metadata.is_file():
         try:
             stored = json.loads(metadata.read_text(encoding="utf-8")).get("message_id")
-            if stored and str(stored).strip():
-                return str(stored).strip()
+            parsed = parse_message_id(None if stored is None else str(stored))
+            if parsed:
+                return parsed
         except (OSError, json.JSONDecodeError):
             pass
     eml = folder / "email.eml"
@@ -83,7 +92,8 @@ def _message_id(folder: Path) -> str:
         return ""
     try:
         with eml.open("rb") as handle:
-            return (BytesHeaderParser().parse(handle).get("Message-ID") or "").strip()
+            header = BytesHeaderParser(policy=MESSAGE_POLICY).parse(handle).get("Message-ID")
+        return parse_message_id(None if header is None else str(header))
     except OSError:
         return ""
 

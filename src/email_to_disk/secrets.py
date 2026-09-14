@@ -63,13 +63,12 @@ class KeychainSecretProvider:
         if not self._available:
             return False
         try:
-            # `-w` with no value would read the password interactively from
-            # stdin, which is safer (avoids the value appearing in `ps`
-            # output for the brief life of the process) but impractical to
-            # drive programmatically here. We accept the tradeoff and pass
-            # the value directly; never log this command or its arguments.
+            # ``-w`` with no value reads the password from stdin, so it never
+            # appears in ``ps`` (audit L8). ``input=`` is enough; the old
+            # comment that this was impractical was wrong.
             result = subprocess.run(
-                ["security", "add-generic-password", "-U", "-s", service, "-a", account, "-w", password],
+                ["security", "add-generic-password", "-U", "-s", service, "-a", account, "-w"],
+                input=password,
                 capture_output=True,
                 text=True,
             )

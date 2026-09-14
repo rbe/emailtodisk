@@ -148,6 +148,18 @@ def test_a_message_citing_itself_does_not_become_its_own_parent():
     assert graph.parents["a"].parent_key != "a"
 
 
+def test_a_message_citing_itself_is_a_root_not_a_dangling_gap():
+    """Audit ACQ-8: In-Reply-To naming this message was dangling, present=False,
+    while missing_ancestors correctly said nothing was missing."""
+    graph = build_thread_graph([msg("a", "id-a", in_reply_to=["id-a"])])
+    link = graph.parents["a"]
+    assert link.reason == LINK_ROOT
+    assert link.parent_key == ""
+    assert link.present is False
+    assert summarise(graph)["gaps"]["missing_ancestors"] == []
+    assert summarise(graph)["edges"]["dangling"] == 0
+
+
 # ---------------------------------------------------------------------------
 # Identity is never fabricated
 # ---------------------------------------------------------------------------
@@ -179,6 +191,11 @@ def test_duplicate_message_ids_are_reported_not_silently_merged():
     ])
     assert "shared-id" in graph.duplicate_ids
     assert graph.parents["c"].parent_key == "a"  # first wins, deterministically
+    assert graph.duplicate_ids["shared-id"][0] == "a"
+    assert set(graph.duplicate_ids["shared-id"]) == {"a", "b"}
+    report = format_report(graph)
+    assert "kept a" in report
+    assert "also b" in report
 
 
 # ---------------------------------------------------------------------------

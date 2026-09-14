@@ -46,7 +46,7 @@ from email_to_disk.analysis.schema import worst_case_response_tokens
 from email_to_disk.analysis.verify import summary_line, verify_analysis
 from email_to_disk.archive import control
 from email_to_disk.llm import create_provider
-from email_to_disk.settings import PipelineSettings, build_overrides
+from email_to_disk.settings import PipelineSettings, build_overrides, resolve_or_exit
 from email_to_disk.archive.annotations import load as load_annotations
 from email_to_disk.archive.storage import (
     ANALYSIS_OUTPUT_NAMES,
@@ -640,7 +640,7 @@ def main() -> None:
     parser.add_argument("--force", action="store_true", default=None)
     args = parser.parse_args()
 
-    settings = PipelineSettings.resolve(overrides=build_overrides(args))
+    settings = resolve_or_exit(overrides=build_overrides(args))
     process_mailbox_timeline(settings)
 
 

@@ -63,6 +63,42 @@ def test_keeps_the_lowest_uid(mailbox, settings_for):
     ]
 
 
+def test_bracketed_and_bare_ids_are_the_same_message(tmp_path, settings_for):
+    """Audit ACQ-5: metadata kept brackets; the .eml parser used Compat32."""
+    import json
+
+    month = tmp_path / "2024-01"
+    a = month / "2024-01-01_0900_Same_1"
+    b = month / "2024-01-01_0900_Same_2"
+    a.mkdir(parents=True)
+    b.mkdir(parents=True)
+    eml = (
+        b"From: anna@example.test\n"
+        b"Message-ID: <same@example.test>\n"
+        b"Subject: same\n"
+        b"\n"
+        b"hello\n"
+    )
+    (a / "email.eml").write_bytes(eml)
+    (b / "email.eml").write_bytes(eml)
+    (a / "message_body.txt").write_text("hello", encoding="utf-8")
+    (b / "message_body.txt").write_text("hello", encoding="utf-8")
+    (a / "unit_metadata.json").write_text(
+        json.dumps({"message_id": "same@example.test"}), encoding="utf-8"
+    )
+    (b / "unit_metadata.json").write_text(
+        json.dumps({"message_id": "<same@example.test>"}), encoding="utf-8"
+    )
+
+    groups, scanned, without_id = scan(settings_for(tmp_path))
+
+    assert scanned == 2
+    assert without_id == 0
+    assert len(groups) == 1
+    assert groups[0].message_id == "same@example.test"
+    assert groups[0].bodies_agree
+
+
 def test_dry_run_moves_nothing(mailbox, settings_for, capsys):
     original = _folders(mailbox)[0]
     clone = _clone(original, "9001")

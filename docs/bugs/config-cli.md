@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 15 · **Total: 15**
+**In this file:** Fixed: 17 · **Total: 17**
 
 ---
 
@@ -232,9 +232,8 @@ well-shaped `config.json` with one bad parsed value therefore printed a raw Pyth
 instead of a short, actionable error message.
 
 Current source wraps `resolve()` in `except ValueError` and calls
-`raise SystemExit(f"Error: {e}")` — one line, exit 1. Other callers of `resolve()` (`imap.py`,
-`importer.py`, `pipeline.py`, `translator.py`, `convert/driver.py`, the chat importer) are a
-named leftover: only `cli.main()` is the user-facing `email-pipeline` entry point. Pinned by
+`raise SystemExit(f"Error: {e}")` — one line, exit 1. The other callers were a named leftover
+and are closed as [bug 81](#81). Pinned by
 `test_main_turns_a_bad_config_value_into_an_error_exit` in `tests/test_cli.py`. Closed as
 [wave 42](../waves/42-the-unload-returned-before-the-stop.md) (audit C5).
 
@@ -275,6 +274,31 @@ Known keys in the same file or environment still apply. `PASSWORD`,
 must not abort a long run. Keys starting with `_` are not a comment convention.
 Pinned by the C7 tests in `tests/test_settings.py`. Closed as
 [wave 43](../waves/43-a-file-of-typos-looked-like-no-file.md) (audit C7).
+
+#### 80. The Keychain password was passed in `argv`
+
+**Severity:** Medium · **Status:** Fixed, verified in current source
+
+`KeychainSecretProvider.set` ran `security add-generic-password … -w password`, so the secret
+was visible in `ps` for the life of the process. The comment said stdin was impractical;
+`subprocess.run(..., input=password)` drives `-w` with no value.
+
+Current source omits the value from argv and passes it as `input=`. Pinned by
+`test_set_sends_the_password_on_stdin_not_argv`. Closed as
+[wave 47](../waves/47-the-two-spellings-were-two-messages.md) (audit L8).
+
+#### 81. Per-module `__main__` entry points still dumped a traceback on a bad config value
+
+**Severity:** Medium · **Status:** Fixed, verified in current source
+
+Bug 68 caught `ValueError` in `cli.main`. The same `resolve()` call in `imap.py`,
+`importer.py`, the chat importer, `pipeline.py`, `translator.py`, and `convert/driver.py`
+still raised a traceback when those modules were run directly.
+
+Current source is `resolve_or_exit` in `settings.py`. `cli.main` uses it too. Scripts
+(`bench_prompt.py`, `restamp_prompt_hash.py`) still call `resolve()` directly. Pinned by
+`test_resolve_or_exit_turns_a_bad_value_into_systemexit`. Closed as
+[wave 47](../waves/47-the-two-spellings-were-two-messages.md).
 
 ### Low
 

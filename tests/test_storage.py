@@ -810,7 +810,26 @@ def test_atomic_write_replaces_content_on_success(tmp_path):
     atomic_write_text(target, "first")
     atomic_write_text(target, "second")
     assert target.read_text(encoding="utf-8") == "second"
-    assert not (tmp_path / "out.md.tmp").exists()
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_two_writes_to_the_same_path_do_not_crash_each_other(tmp_path):
+    """Audit ACQ-6: one shared .tmp made the second replace raise FileNotFoundError."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from email_to_disk.archive.storage import atomic_write_text
+
+    target = tmp_path / "out.md"
+
+    def write(n: int) -> None:
+        atomic_write_text(target, f"payload-{n}-" + ("x" * 8000))
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(write, range(24)))
+
+    assert target.is_file()
+    assert target.read_text(encoding="utf-8").startswith("payload-")
+    assert list(tmp_path.glob("*.tmp")) == []
 
 
 def test_every_json_writer_is_atomic(tmp_path):

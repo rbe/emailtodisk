@@ -1082,7 +1082,7 @@ def run_fingerprint_backfill(settings, *, dry_run: bool = False) -> BackfillRepo
 
 
 def main(argv: list[str] | None = None) -> int:
-    from email_to_disk.settings import PipelineSettings, build_overrides
+    from email_to_disk.settings import build_overrides, resolve_or_exit
 
     parser = argparse.ArgumentParser(description="Import a chat export.")
     parser.add_argument("--from", dest="source")
@@ -1101,7 +1101,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    settings = PipelineSettings.resolve(overrides=build_overrides(args))
+    settings = resolve_or_exit(overrides=build_overrides(args))
 
     if args.backfill_fingerprints:
         if args.refresh:

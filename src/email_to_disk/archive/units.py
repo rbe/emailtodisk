@@ -11,8 +11,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from email.parser import BytesParser
 from enum import Enum
+import os
 from pathlib import Path
 import email.utils
+import uuid
 
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive import timestamps
@@ -247,12 +249,18 @@ def atomic_write_text(path: Path, content: str) -> Path:
     or the new one, never a blend of the two.
 
     The temp file is a sibling so the rename stays on one filesystem, where it
-    is atomic; ``/tmp`` would not be.
+    is atomic; ``/tmp`` would not be. The name includes the pid and a random
+    suffix so two concurrent writes to the same destination cannot share one
+    ``.tmp`` and crash with ``FileNotFoundError`` (audit ACQ-6).
     """
     path = Path(path)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(content, encoding="utf-8")
-    tmp.replace(path)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_text(content, encoding="utf-8")
+        tmp.replace(path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     return path
 
 

@@ -17,6 +17,7 @@ from email_to_disk.settings import (
     parse_token_count,
     parse_top_k,
     parse_top_p,
+    resolve_or_exit,
 )
 
 
@@ -414,6 +415,14 @@ def test_bad_timeout_in_config_is_reported_with_its_key(tmp_path):
     config.write_text(json.dumps({"llm": {"timeout": "forever"}}), encoding="utf-8")
     with pytest.raises(ValueError, match="llm.timeout"):
         PipelineSettings.resolve(config_file=config, env={}, overrides={})
+
+
+def test_resolve_or_exit_turns_a_bad_value_into_systemexit(tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"llm": {"timeout": "forever"}}), encoding="utf-8")
+    with pytest.raises(SystemExit, match="llm.timeout") as exc:
+        resolve_or_exit(config_file=config, env={}, overrides={})
+    assert exc.value.code != 0
 
 
 def test_parse_int_refuses_bool_and_respects_none():

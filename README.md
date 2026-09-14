@@ -182,7 +182,9 @@ headers captured at export time and rebuilds the reply graph — deterministical
 with no inference. It groups threads in a way that survives a subject being
 edited, prefixed or translated, reports reply latency, and lists messages nobody
 replied to. Real mail is not a clean tree, so a reply whose parent was never
-exported is marked *dangling* rather than promoted to a thread root, and every
+exported is marked *dangling* rather than promoted to a thread root, a message
+that cites its own Message-ID is a root rather than a dangling gap, a Message-ID
+claimed by two folders names the one that won, and every
 edge records which header it came from.
 
 A **Telegram** chat segment is an ordinary node in that same graph. The export

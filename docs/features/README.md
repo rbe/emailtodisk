@@ -68,7 +68,9 @@ I3 landed as
 A4 landed as
 [wave 45](../waves/45-the-skip-died-on-a-typed-overlap.md);
 ACQ-4 landed as
-[wave 46](../waves/46-a-quoted-uidvalidity-superseded-the-mailbox.md).
+[wave 46](../waves/46-a-quoted-uidvalidity-superseded-the-mailbox.md);
+the Phase 4 remainder (ACQ-5–8, L8, leftover `resolve()` callers) landed as
+[wave 47](../waves/47-the-two-spellings-were-two-messages.md).
 There is no queued next product slice. Remaining unbuilt product is 14b, then
 [feature 29](29-naming-what-this-became.md) (last; it migrates a live archive);
 [feature 35](35-remote-models-on-explicit-request.md) is held.
@@ -456,7 +458,9 @@ I3 landed as
 A4 landed as
 [wave 45](../waves/45-the-skip-died-on-a-typed-overlap.md);
 ACQ-4 landed as
-[wave 46](../waves/46-a-quoted-uidvalidity-superseded-the-mailbox.md).
+[wave 46](../waves/46-a-quoted-uidvalidity-superseded-the-mailbox.md);
+the Phase 4 remainder (ACQ-5–8, L8, leftover `resolve()` callers) landed as
+[wave 47](../waves/47-the-two-spellings-were-two-messages.md).
 There is no queued next product slice. Remaining unbuilt product is 14b, then
 [feature 29](29-naming-what-this-became.md) (last; it migrates a live archive).
 Feature 35 (remote models) is **held** — it amends a hard rule.

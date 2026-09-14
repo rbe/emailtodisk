@@ -28,7 +28,7 @@ from email_to_disk.archive.provenance import (
     render_manifest,
     sidecar_shows_ocr,
 )
-from email_to_disk.settings import PipelineSettings, build_overrides
+from email_to_disk.settings import PipelineSettings, build_overrides, resolve_or_exit
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.storage import (
     ConversionHistory,
@@ -350,7 +350,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    settings = PipelineSettings.resolve(overrides=build_overrides(args))
+    settings = resolve_or_exit(overrides=build_overrides(args))
     run_extraction(settings, only=args.only)
 
 

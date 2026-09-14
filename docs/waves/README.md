@@ -351,6 +351,15 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     (bug 75, Medium). Integer fields are now coerced; a typed failure no
     longer raises out of the JSON guard. Phase 4 is not finished.
 
+48. [`47-the-two-spellings-were-two-messages.md`](47-the-two-spellings-were-two-messages.md)
+    — Wave 47: Phase 4 remainder (ACQ-5–8, L8, leftover `resolve()` callers).
+    A quoted Message-ID and a bare one were two keys, so `dedupe` missed the
+    pair (bug 76, Medium). Concurrent writes no longer share one `.tmp`
+    (bug 77); a colliding id names the winner (bug 78); a self-cite is a
+    root not a dangling gap (bug 79); the Keychain password is on stdin
+    (bug 80); `resolve_or_exit` is the one catch (bug 81). A9 remains a
+    deliberate leave.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -397,7 +406,10 @@ the period it names); A4 landed as
 [wave 45](45-the-skip-died-on-a-typed-overlap.md) (ill-typed `analysis.json`
 skips); ACQ-4 landed as
 [wave 46](46-a-quoted-uidvalidity-superseded-the-mailbox.md) (a quoted
-`uidvalidity` is the same namespace).
+`uidvalidity` is the same namespace); the Phase 4 remainder (ACQ-5–8, L8,
+leftover `resolve()` callers) landed as
+[wave 47](47-the-two-spellings-were-two-messages.md) (A9 remains a
+deliberate leave).
 There is no queued next product slice. Remaining unbuilt product is 14b, then
 [feature 29](../features/29-naming-what-this-became.md) (last; it migrates a
 live archive); [feature 35](../features/35-remote-models-on-explicit-request.md)
