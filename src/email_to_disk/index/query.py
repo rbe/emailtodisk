@@ -29,7 +29,12 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass, field
 
-from email_to_disk.analysis.schema import VerificationGrade, grade_for, parse_date
+from email_to_disk.analysis.schema import (
+    VerificationGrade,
+    exclusive_after,
+    grade_for,
+    parse_date,
+)
 from email_to_disk.index.people import normalise
 from email_to_disk.index.relations import OBLIGATION_KINDS
 
@@ -230,8 +235,15 @@ def _event_clauses(spec: QuerySpec, *, exclude_annotated: bool = True) -> tuple[
         clauses.append("date >= ?")
         params.append(spec.since)
     if spec.until:
-        clauses.append("date <= ?")
-        params.append(spec.until)
+        # ``date <= "2024-12"`` excludes December: a full day sorts *after* the
+        # prefix. Cut at the start of the next period so the named one is in.
+        bound = exclusive_after(spec.until)
+        if bound is None:
+            clauses.append("date <= ?")
+            params.append(spec.until)
+        else:
+            clauses.append("date < ?")
+            params.append(bound)
     if spec.verified_only:
         clauses.append("verified = 1")
     if spec.unanswered:

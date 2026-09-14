@@ -849,7 +849,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--since", type=str, default=None, metavar="ISO", help="Records dated on or after this"
     )
     sub["query"].add_argument(
-        "--until", type=str, default=None, metavar="ISO", help="Records dated on or before this"
+        "--until",
+        type=str,
+        default=None,
+        metavar="ISO",
+        help=(
+            "Records dated on or before this; a partial date includes the "
+            "period it names (--until 2024-12 keeps December)"
+        ),
     )
     sub["query"].add_argument(
         "--source-kind",

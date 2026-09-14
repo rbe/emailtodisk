@@ -62,7 +62,9 @@ Audit Phase 4 started as
 Phase 4 continued as
 [wave 42](../waves/42-the-unload-returned-before-the-stop.md) (C4–C6, C8);
 C7 and L7 landed as
-[wave 43](../waves/43-a-file-of-typos-looked-like-no-file.md).
+[wave 43](../waves/43-a-file-of-typos-looked-like-no-file.md);
+I3 landed as
+[wave 44](../waves/44-the-until-excluded-the-month-it-named.md).
 There is no queued next product slice. Remaining unbuilt product is 14b, then
 [feature 29](29-naming-what-this-became.md) (last; it migrates a live archive);
 [feature 35](35-remote-models-on-explicit-request.md) is held.
@@ -444,7 +446,9 @@ Audit Phase 4 started as
 Phase 4 continued as
 [wave 42](../waves/42-the-unload-returned-before-the-stop.md) (C4–C6, C8);
 C7 and L7 landed as
-[wave 43](../waves/43-a-file-of-typos-looked-like-no-file.md).
+[wave 43](../waves/43-a-file-of-typos-looked-like-no-file.md);
+I3 landed as
+[wave 44](../waves/44-the-until-excluded-the-month-it-named.md).
 There is no queued next product slice. Remaining unbuilt product is 14b, then
 [feature 29](29-naming-what-this-became.md) (last; it migrates a live archive).
 Feature 35 (remote models) is **held** — it amends a hard rule.

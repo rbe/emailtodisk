@@ -2,10 +2,11 @@
 
 Findings scoped to the derived SQLite index (`index/`) and the chat importer (`acquire/chat/`) — the two
 areas that did not exist when the original audits ran. Part of the bug tracker split described in
-[`docs/bugs/README.md`](README.md). Both entries here were found the same way: by running a feature
-on the owner's archive and finding that the number that should have moved could not.
+[`docs/bugs/README.md`](README.md). The first two entries were found the same way: by running a
+feature on the owner's archive and finding that the number that should have moved could not.
+Bug 73 is the 22 August audit's I3, folded here because `--until` lives on the derived index.
 
-**In this file:** Fixed: 2 · **Total: 2**
+**In this file:** Fixed: 3 · **Total: 3**
 
 ---
 
@@ -93,3 +94,20 @@ folded into the roots.
 **The pattern.** [Wave 18](../waves/18-the-batch-and-the-judge.md) is a wave-long argument about
 instruments that measure something other than what they appear to. This is one more, and the
 cheapest kind: a correct number under a wrong label.
+
+#### 73. `--until` with a partial date excluded the period it named
+
+**Severity:** Medium · **Status:** Fixed, verified in current source
+
+`query` compared event dates as ISO text. `--since 2024-01` includes January because a full day
+is greater than the prefix. `--until 2024-12` used `date <= "2024-12"`. `"2024-12-15" <= "2024-12"`
+is false, so December dropped out. `--since 2024-01 --until 2024-12` returned eleven months.
+The same comparison dropped a time on the named day: `--until 2024-12-15` excluded
+`2024-12-15T09:30`.
+
+Current source cuts `--until` at `exclusive_after` of the argument — `2024-12` → `2025-01`,
+`2024-12-15` → `2024-12-16` — with `date <` that bound. `--since` is unchanged. An unreadable
+`--until` keeps `<=` rather than inventing a calendar. Pinned by
+`test_until_a_partial_month_includes_that_month` and
+`test_until_a_day_includes_times_on_that_day`. Closed as
+[wave 44](../waves/44-the-until-excluded-the-month-it-named.md) (audit I3).

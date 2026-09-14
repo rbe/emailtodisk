@@ -25,6 +25,7 @@ from email_to_disk.analysis.schema import (
     SourceRef,
     UNMEASURED_OVERLAP,
     VerificationGrade,
+    exclusive_after,
     grade_for,
     precision_for,
 )
@@ -944,6 +945,24 @@ def test_precision_for_refuses_to_invent_precision():
     assert precision_for("2024-02-30") == "unknown"   # not a real day
     assert precision_for("") == "unknown"
     assert precision_for(None) == "unknown"
+
+
+def test_exclusive_after_is_the_start_of_the_next_period():
+    assert exclusive_after("2024") == "2025"
+    assert exclusive_after("2024-12") == "2025-01"
+    assert exclusive_after("2024-01") == "2024-02"
+    assert exclusive_after("2024-12-15") == "2024-12-16"
+    assert exclusive_after("2024-12-31") == "2025-01-01"
+    assert exclusive_after("2024-02-29") == "2024-03-01"
+    assert exclusive_after("2024-12-15T09:30") == "2024-12-15T09:31"
+    assert exclusive_after("2024-12-15T23:59:59") == "2024-12-16T00:00:00"
+
+
+def test_exclusive_after_refuses_unreadable_input():
+    assert exclusive_after(None) is None
+    assert exclusive_after("") is None
+    assert exclusive_after("15.07.2024") is None
+    assert exclusive_after("2024-02-30") is None
 
 
 def _event_with(date: str, precision: str) -> Event:

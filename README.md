@@ -242,7 +242,7 @@ only ever reads the mailbox, which is asserted by a test rather than intended.
 ```bash
 uv run email-pipeline index
 uv run email-pipeline query --from anna@example.test --text "Rechnung 4711"
-uv run email-pipeline query --person "Andrea Müller" --kind payment --since 2021-01
+uv run email-pipeline query --person "Andrea Müller" --kind payment --since 2021-01 --until 2021-12
 uv run email-pipeline query --to bob@example.test --source-kind chat
 ```
 

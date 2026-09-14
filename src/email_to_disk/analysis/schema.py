@@ -126,6 +126,53 @@ def precision_for(date: str | None) -> str:
     return DatePrecision.YEAR.value
 
 
+def exclusive_after(value: str | None) -> str | None:
+    """The first ISO prefix strictly after the period ``value`` names.
+
+    ``date < exclusive_after("2024-12")`` includes every timestamp in December.
+    A partial ``--until`` compared with ``<=`` otherwise excludes the period it
+    names: ``"2024-12-15" <= "2024-12"`` is false in lexicographic order.
+    Unreadable input returns None.
+    """
+    if value is None:
+        return None
+    text = str(value).strip()
+    match = _ISO_DATE.fullmatch(text)
+    if match is None or parse_date(text) is None:
+        return None
+    year = int(match["year"])
+    month = match["month"]
+    day = match["day"]
+    hour = match["hour"]
+    minute = match["minute"]
+    second = match["second"]
+    if second is not None:
+        stamp = datetime.datetime(
+            year, int(month), int(day), int(hour), int(minute), int(second)
+        ) + datetime.timedelta(seconds=1)
+        return stamp.strftime("%Y-%m-%dT%H:%M:%S")
+    if minute is not None:
+        stamp = datetime.datetime(
+            year, int(month), int(day), int(hour), int(minute)
+        ) + datetime.timedelta(minutes=1)
+        return stamp.strftime("%Y-%m-%dT%H:%M")
+    if hour is not None:
+        stamp = datetime.datetime(
+            year, int(month), int(day), int(hour)
+        ) + datetime.timedelta(hours=1)
+        return stamp.strftime("%Y-%m-%dT%H")
+    if day is not None:
+        return (
+            datetime.date(year, int(month), int(day)) + datetime.timedelta(days=1)
+        ).isoformat()
+    if month is not None:
+        month_n = int(month)
+        if month_n == 12:
+            return f"{year + 1:04d}-01"
+        return f"{year:04d}-{month_n + 1:02d}"
+    return f"{year + 1:04d}"
+
+
 class EventKind(str, Enum):
     """Fixed, generic, domain-neutral event vocabulary."""
 

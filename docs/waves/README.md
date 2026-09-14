@@ -331,7 +331,13 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     keys now warn and are still ignored; known keys in the same file or
     environment still apply. Audit L7 asked to move `to_analyze/` outside the
     repository; the owner removed it (bug 72, High). The gitignore line for the
-    historical name stays. Phase 4 is not finished.
+    historical name stays.     Phase 4 is not finished.
+
+45. [`44-the-until-excluded-the-month-it-named.md`](44-the-until-excluded-the-month-it-named.md)
+    — Wave 44: Phase 4 query (I3). `--until 2024-12` used `date <= "2024-12"`, so
+    a day in December sorted after the prefix and dropped out (bug 73, Medium).
+    `--until` now cuts at the start of the next period. `--since` was already
+    inclusive. Phase 4 is not finished.
 
 ## See also
 
@@ -373,7 +379,9 @@ config shape that filed a password under Keychain account `""`); Phase 4 continu
 traceback on bad config value, integer coercion for timeout/port/retries, seed null);
 C7 and L7 landed as
 [wave 43](43-a-file-of-typos-looked-like-no-file.md) (unknown config and
-`EMAIL_TO_DISK_*` keys warn; `to_analyze/` removed).
+`EMAIL_TO_DISK_*` keys warn; `to_analyze/` removed); I3 landed as
+[wave 44](44-the-until-excluded-the-month-it-named.md) (`--until` includes
+the period it names).
 There is no queued next product slice. Remaining unbuilt product is 14b, then
 [feature 29](../features/29-naming-what-this-became.md) (last; it migrates a
 live archive); [feature 35](../features/35-remote-models-on-explicit-request.md)

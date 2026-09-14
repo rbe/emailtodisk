@@ -196,6 +196,59 @@ def test_a_date_filter_says_how_many_records_it_cannot_reach(tmp_path):
     assert any("no readable date" in note for note in result.notes)
 
 
+def test_until_a_partial_month_includes_that_month(tmp_path):
+    """Audit I3: --since 2024-01 --until 2024-12 used to drop December."""
+    unit(
+        tmp_path,
+        "2024-11-30_0930_a_1001",
+        [ANNA],
+        [event(date="2024-11-30", description="november")],
+        date="2024-11-30T09:30:00",
+    )
+    unit(
+        tmp_path,
+        "2024-12-15_0930_b_1002",
+        [ANNA],
+        [event(date="2024-12-15", description="december")],
+        date="2024-12-15T09:30:00",
+    )
+    unit(
+        tmp_path,
+        "2025-01-01_0930_c_1003",
+        [ANNA],
+        [event(date="2025-01-01", description="january")],
+        date="2025-01-01T09:30:00",
+    )
+    build_index(ArchiveStorage(tmp_path))
+
+    result = ask(tmp_path, since="2024-01", until="2024-12")
+    dates = sorted(e.date for u in result.units for e in u.events)
+    assert dates == ["2024-11-30", "2024-12-15"]
+
+
+def test_until_a_day_includes_times_on_that_day(tmp_path):
+    unit(
+        tmp_path,
+        "2024-12-15_0930_a_1001",
+        [ANNA],
+        [event(date="2024-12-15T09:30", description="morning")],
+        date="2024-12-15T09:30:00",
+    )
+    unit(
+        tmp_path,
+        "2024-12-16_0930_b_1002",
+        [ANNA],
+        [event(date="2024-12-16", description="next day")],
+        date="2024-12-16T09:30:00",
+    )
+    build_index(ArchiveStorage(tmp_path))
+
+    result = ask(tmp_path, until="2024-12-15")
+    dates = [e.date for u in result.units for e in u.events]
+    assert "2024-12-15T09:30" in dates
+    assert "2024-12-16" not in dates
+
+
 def test_unverified_records_are_shown_and_marked_unless_excluded(tmp_path):
     unit(
         tmp_path,
