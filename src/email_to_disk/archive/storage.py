@@ -28,6 +28,9 @@ from email_to_disk.archive import timestamps
 from email_to_disk.archive.export_state import (  # noqa: F401
     EXPORT_STATE_SCHEMA_VERSION,
     ExportState,
+    as_int,
+    as_int_list,
+    as_optional_int,
 )
 from email_to_disk.archive.units import (  # noqa: F401
     ANALYSIS_FILENAME,
@@ -100,21 +103,21 @@ class ArchiveStorage:
 
         messages = data.get("messages")
         identities = data.get("identities")
-        failed = data.get("failed_uids")
+        last_run = data.get("last_run")
         return ExportState(
-            schema_version=int(data.get("schema_version", 0)),
-            server=str(data.get("server", "")),
-            folder=str(data.get("folder", "")),
-            uidvalidity=data.get("uidvalidity"),
-            highest_uid_seen=int(data.get("highest_uid_seen", 0)),
+            schema_version=as_int(data.get("schema_version", 0), 0),
+            server=str(data.get("server", "") or ""),
+            folder=str(data.get("folder", "") or ""),
+            uidvalidity=as_optional_int(data.get("uidvalidity")),
+            highest_uid_seen=as_int(data.get("highest_uid_seen", 0), 0),
             messages={str(k): str(v) for k, v in messages.items()} if isinstance(messages, dict) else {},
             identities=(
                 {str(k): str(v) for k, v in identities.items()}
                 if isinstance(identities, dict)
                 else {}
             ),
-            failed_uids=[int(u) for u in failed] if isinstance(failed, list) else [],
-            last_run=data.get("last_run"),
+            failed_uids=as_int_list(data.get("failed_uids")),
+            last_run=last_run if isinstance(last_run, str) else None,
         )
 
     def save_export_state(self, state: ExportState) -> Path:

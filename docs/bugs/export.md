@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 11 · **Total: 11**
+**In this file:** Fixed: 12 · **Total: 12**
 
 ---
 
@@ -189,6 +189,23 @@ So the policy is the fix, and there is no in-place alternative. `mail_exporter.M
 **One genuine behaviour difference, and where it was handled.** Compat32 *dropped* undecodable bytes in a Message-ID; `policy.default` replaces them with U+FFFD, which changed `abc@example.invalid` to `abc��@example.invalid` and broke `test_a_malformed_message_id_does_not_abort_the_export`. Fixed at `_strip_id_brackets` (`:552`) rather than at the parse site, so Message-ID, In-Reply-To and References are all normalised identically and threading still matches — a message identifier is opaque, so a replacement character in one carries no information worth keeping. Two ids differing *solely* in undecodable bytes still collapse together, but they collapsed under Compat32's dropping too, so this is not a new collision.
 
 Covered by `test_raw_8bit_attachment_filename_survives_export`, which drives a real export and was confirmed to fail under the old policy.
+
+#### 75. A string `uidvalidity` looked like a new mailbox, and a wrong type crashed the load
+
+**Severity:** Medium · **Status:** Fixed, verified in current source
+
+`load_export_state` caught `OSError`/`JSONDecodeError`, then called `int()` on
+`schema_version` and `highest_uid_seen` and `[int(u) for u in failed]`. Those sat
+outside the guard, so well-formed JSON with the wrong types killed the command.
+`uidvalidity` was stored as given: `"9000" != 9000`, so `state_is_reusable`
+reported a UIDVALIDITY change and the export superseded the whole mailbox.
+
+Current source coerces integer fields through `as_optional_int` — a quoted
+`"9000"` is 9000, a JSON `true` is not 1, an unreadable `highest_uid_seen`
+becomes 0 without dropping the messages map. Pinned by
+`test_string_uidvalidity_is_the_same_namespace` and
+`test_ill_typed_export_state_fields_do_not_crash_the_load`. Closed as
+[wave 46](../waves/46-a-quoted-uidvalidity-superseded-the-mailbox.md) (audit ACQ-4).
 
 ### Low
 

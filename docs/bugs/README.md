@@ -23,7 +23,7 @@ severity govern order, not the number.
 
 | area | file | Open | Partially fixed | Fixed | Closed | Total |
 |---|---|---|---|---|---|---|
-| Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 0 | 0 | 11 | 0 | **11** |
+| Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 0 | 0 | 12 | 0 | **12** |
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 9 | 0 | **9** |
 | Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 1 | 16 | 2 | **19** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 11 | 1 | **12** |
@@ -37,10 +37,10 @@ severity govern order, not the number.
 |---|---|---|---|---|---|
 | **Open** | 0 | 0 | 0 | 0 | **0** |
 | **Partially fixed** | 0 | 0 | 1 | 0 | **1** |
-| **Fixed** | 10 | 25 | 26 | 9 | **70** |
+| **Fixed** | 10 | 25 | 27 | 9 | **71** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
-| **Total** | 10 | 25 | 30 | 9 | **74** |
+| **Total** | 10 | 25 | 31 | 9 | **75** |
 
 [54](analysis.md) is now fixed: the extraction schema bounded how many records could come back
 and not how long any of them could be, so constrained decoding could not stop a model repeating
@@ -204,9 +204,9 @@ and [19](../features/19-absence-queries.md)), not fixes.
 
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
-against a table showing 39, which is what hand-counting buys. Current tally: **74** entries,
-**0** Open, **1** Partially fixed ([39](analysis.md)), **70** Fixed,
-**3** Closed, severity totals 10 Critical / 25 High / 30 Medium / 9 Low.
+against a table showing 39, which is what hand-counting buys. Current tally: **75** entries,
+**0** Open, **1** Partially fixed ([39](analysis.md)), **71** Fixed,
+**3** Closed, severity totals 10 Critical / 25 High / 31 Medium / 9 Low.
 Bugs 63 and 64 are the last §7.4 cluster ([wave 40](../waves/40-a-recorded-no-hid-the-page-that-said-otherwise.md)):
 63 is the recurring "unknown written as a negative" shape in the *reader* (bug 53 was the
 writer); 64 is NFC-vs-NFD lookup at the filename boundary, now closed by normalising to NFC
@@ -232,6 +232,10 @@ after the prefix and dropped out.
 Bug 74 continues Phase 4 ([wave 45](../waves/45-the-skip-died-on-a-typed-overlap.md),
 audit A4): `load_quietly` caught `AnalysisStoreError`, so a `TypeError` from an
 ill-typed `participants[].overlap` killed the batch.
+Bug 75 continues Phase 4 ([wave 46](../waves/46-a-quoted-uidvalidity-superseded-the-mailbox.md),
+audit ACQ-4): a string `uidvalidity` compared unequal to the server's int, so
+the export superseded the mailbox; `int()` on other fields sat outside the
+JSONDecodeError guard.
 
 The 22 August 2026 audit's data-loss Criticals (EXT-1, A1-chat, A3, ACQ-2, EXT-4, ACQ-1, …) were
 closed in code by [waves 20–21](../waves/README.md) and have not been folded into these files
@@ -300,10 +304,6 @@ closed the numbered family; this case was never reproduced.
 - **Concurrent runs clobber `export_state.json`.** No lock file; `save_export_state` is
   last-writer-wins. Looks self-healing (dropped UIDs re-export on the next run) — no
   deterministic reproduction constructed. (`bugs-export.md`)
-- **`load_export_state` may crash on a valid-JSON state file with wrong field types.**
-  `int(data.get("highest_uid_seen", 0))` and the `failed_uids` list comprehension sit outside
-  the `OSError`/`JSONDecodeError` guard; the attempted reproduction was short-circuited by an
-  earlier check before reaching that code path. (`bugs-export.md`)
 - **A `text/plain` body part carrying a `name=` parameter is demoted to an attachment.** No
   content loss — the text still reaches analysis, just misattributed as a document rather than
   the body — judged too marginal to file as a numbered bug. (`bugs-export.md`)

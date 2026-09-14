@@ -1242,3 +1242,57 @@ def test_no_module_writes_a_timestamp_its_own_way():
             offenders.append(path.name)
 
     assert offenders == []
+
+
+def test_string_uidvalidity_is_the_same_namespace(tmp_path: Path):
+    """Audit ACQ-4: a quoted uidvalidity compared unequal to the server's int."""
+    from email_to_disk.acquire.imap import state_is_reusable, uidvalidity_changed
+
+    storage = ArchiveStorage(tmp_path)
+    (tmp_path / "export_state.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "server": "imap.example.test",
+                "folder": "INBOX",
+                "uidvalidity": "9000",
+                "highest_uid_seen": "12",
+                "messages": {"1": "2024-01/msg"},
+                "failed_uids": ["3", "nope"],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    state = storage.load_export_state()
+    assert state.uidvalidity == 9000
+    assert state.highest_uid_seen == 12
+    assert state.failed_uids == [3]
+    reusable, _ = state_is_reusable(state, "imap.example.test", "INBOX", 9000)
+    assert reusable
+    assert not uidvalidity_changed(state, "imap.example.test", "INBOX", 9000)
+
+
+def test_ill_typed_export_state_fields_do_not_crash_the_load(tmp_path: Path):
+    """Audit ACQ-4: int() sat outside the JSONDecodeError guard."""
+    storage = ArchiveStorage(tmp_path)
+    (tmp_path / "export_state.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "server": "imap.example.test",
+                "folder": "INBOX",
+                "uidvalidity": True,
+                "highest_uid_seen": {"not": "an int"},
+                "messages": {"1": "2024-01/msg"},
+                "failed_uids": [{"x": 1}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    state = storage.load_export_state()
+    assert state.messages == {"1": "2024-01/msg"}
+    assert state.uidvalidity is None
+    assert state.highest_uid_seen == 0
+    assert state.failed_uids == []

@@ -1,9 +1,49 @@
 """IMAP export bookkeeping persisted as ``export_state.json``."""
 
 from dataclasses import dataclass, field
+from typing import Any
 
 
 EXPORT_STATE_SCHEMA_VERSION = 1
+
+
+def as_optional_int(value: Any) -> int | None:
+    """An integer, or None when the JSON value is missing or not a number.
+
+    ``bool`` is a subclass of ``int`` in Python; a JSON ``true`` must not
+    become UIDVALIDITY 1. A quoted ``"9000"`` must become 9000, or a string
+    ``uidvalidity`` compares unequal to the server's int and the export
+    treats the whole mailbox as a new namespace (audit ACQ-4).
+    """
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str):
+        text = value.strip()
+        if text.lstrip("+-").isdigit():
+            return int(text)
+    return None
+
+
+def as_int(value: Any, default: int = 0) -> int:
+    parsed = as_optional_int(value)
+    return default if parsed is None else parsed
+
+
+def as_int_list(value: Any) -> list[int]:
+    if not isinstance(value, list):
+        return []
+    found: list[int] = []
+    for item in value:
+        parsed = as_optional_int(item)
+        if parsed is not None:
+            found.append(parsed)
+    return found
 
 
 @dataclass

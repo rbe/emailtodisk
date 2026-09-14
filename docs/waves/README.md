@@ -345,6 +345,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     (bug 74, Medium). `load()` now raises `AnalysisReadError` for typed-field
     failures too. Event overlap already coerced. Phase 4 is not finished.
 
+47. [`46-a-quoted-uidvalidity-superseded-the-mailbox.md`](46-a-quoted-uidvalidity-superseded-the-mailbox.md)
+    — Wave 46: Phase 4 export state (ACQ-4). A string `uidvalidity` compared
+    unequal to the server's int, so the export superseded the mailbox
+    (bug 75, Medium). Integer fields are now coerced; a typed failure no
+    longer raises out of the JSON guard. Phase 4 is not finished.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -389,7 +395,9 @@ C7 and L7 landed as
 [wave 44](44-the-until-excluded-the-month-it-named.md) (`--until` includes
 the period it names); A4 landed as
 [wave 45](45-the-skip-died-on-a-typed-overlap.md) (ill-typed `analysis.json`
-skips).
+skips); ACQ-4 landed as
+[wave 46](46-a-quoted-uidvalidity-superseded-the-mailbox.md) (a quoted
+`uidvalidity` is the same namespace).
 There is no queued next product slice. Remaining unbuilt product is 14b, then
 [feature 29](../features/29-naming-what-this-became.md) (last; it migrates a
 live archive); [feature 35](../features/35-remote-models-on-explicit-request.md)
