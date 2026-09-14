@@ -270,8 +270,9 @@ def load(unit_dir: Path, *, upgrade_in_place: bool = True) -> EmailAnalysis | No
     """Load ``analysis.json``, upgrading an older file on the way.
 
     Returns None when there is no file. Raises ``AnalysisReadError`` when there
-    is one but it cannot be read, and ``FutureSchemaVersionError`` when it was
-    written by a newer pipeline than this one.
+    is one but it cannot be read — including a typed field that cannot become
+    the dataclass — and ``FutureSchemaVersionError`` when it was written by a
+    newer pipeline than this one.
     """
     target = analysis_path(unit_dir)
     if not target.exists():
@@ -315,7 +316,14 @@ def load(unit_dir: Path, *, upgrade_in_place: bool = True) -> EmailAnalysis | No
             )
         version = new_version
 
-    analysis = analysis_from_dict(raw)
+    try:
+        analysis = analysis_from_dict(raw)
+    except (TypeError, ValueError) as e:
+        # JSON parsed, but a typed field could not become the dataclass
+        # (participant overlap as a list, verification.total as a string).
+        # Raising here is what lets load_quietly skip instead of killing
+        # the batch — audit A4.
+        raise AnalysisReadError(f"Could not read {target}: {e}") from e
     if migrated and upgrade_in_place:
         save(unit_dir, analysis)
     return analysis

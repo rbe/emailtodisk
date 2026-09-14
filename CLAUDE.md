@@ -65,7 +65,9 @@ Phase 4 continued as
 C7 and L7 landed as
 [wave 43](docs/waves/43-a-file-of-typos-looked-like-no-file.md);
 I3 landed as
-[wave 44](docs/waves/44-the-until-excluded-the-month-it-named.md).
+[wave 44](docs/waves/44-the-until-excluded-the-month-it-named.md);
+A4 landed as
+[wave 45](docs/waves/45-the-skip-died-on-a-typed-overlap.md).
 There is no queued next product slice. Remaining unbuilt product is 14b then
 [feature 29](docs/features/29-naming-what-this-became.md) (last; it migrates a
 live archive); [feature 35](docs/features/35-remote-models-on-explicit-request.md)

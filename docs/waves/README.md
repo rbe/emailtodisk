@@ -339,6 +339,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     `--until` now cuts at the start of the next period. `--since` was already
     inclusive. Phase 4 is not finished.
 
+46. [`45-the-skip-died-on-a-typed-overlap.md`](45-the-skip-died-on-a-typed-overlap.md)
+    — Wave 45: Phase 4 store (A4). `load_quietly` caught `AnalysisStoreError`, so
+    a `TypeError` from an ill-typed participant overlap killed the batch
+    (bug 74, Medium). `load()` now raises `AnalysisReadError` for typed-field
+    failures too. Event overlap already coerced. Phase 4 is not finished.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -381,7 +387,9 @@ C7 and L7 landed as
 [wave 43](43-a-file-of-typos-looked-like-no-file.md) (unknown config and
 `EMAIL_TO_DISK_*` keys warn; `to_analyze/` removed); I3 landed as
 [wave 44](44-the-until-excluded-the-month-it-named.md) (`--until` includes
-the period it names).
+the period it names); A4 landed as
+[wave 45](45-the-skip-died-on-a-typed-overlap.md) (ill-typed `analysis.json`
+skips).
 There is no queued next product slice. Remaining unbuilt product is 14b, then
 [feature 29](../features/29-naming-what-this-became.md) (last; it migrates a
 live archive); [feature 35](../features/35-remote-models-on-explicit-request.md)

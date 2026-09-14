@@ -45,7 +45,9 @@ Audit Phase 4 started as
 (C4–C6, C8); C7 and L7 landed as
 [wave 43](../../docs/waves/43-a-file-of-typos-looked-like-no-file.md);
 I3 landed as
-[wave 44](../../docs/waves/44-the-until-excluded-the-month-it-named.md).
+[wave 44](../../docs/waves/44-the-until-excluded-the-month-it-named.md);
+A4 landed as
+[wave 45](../../docs/waves/45-the-skip-died-on-a-typed-overlap.md).
 There is no queued next product slice. Remaining unbuilt product is 14b then
 [feature 29](../../docs/features/29-naming-what-this-became.md) (last; it
 migrates a live archive);

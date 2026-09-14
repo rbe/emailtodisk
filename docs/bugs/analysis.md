@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 15 · Partially fixed: 1 · Closed: 2 · **Total: 18**
+**In this file:** Fixed: 16 · Partially fixed: 1 · Closed: 2 · **Total: 19**
 
 ---
 
@@ -638,6 +638,24 @@ field, change a `maxItems`, drop a `required`, reorder the properties, and the e
 through `_prompt_changed_since_analysis`. All five fail against the old one-line digest, which is
 the check that matters: the suite was green *before* the fix too, because nothing tested the half
 that was missing.
+
+#### 74. `load_quietly` crashed on an ill-typed field instead of skipping the file
+
+**Severity:** Medium · **Status:** Fixed, verified in current source
+
+`load_quietly` caught `AnalysisStoreError`. `load()` already raised that family for bad JSON
+and a future schema. A typed field that could not become the dataclass was a `TypeError` or
+`ValueError` from `analysis_from_dict` — `participants[].overlap` as a list, `verification.total`
+as a string — and escaped the wrapper. One such file killed `render`, `index`, or the
+summarize top-up. Event overlap already coerced through `_as_float`; the participant field
+used a bare `float()`.
+
+Current source wraps `analysis_from_dict` in `load()` and raises `AnalysisReadError` on
+`TypeError`/`ValueError`. `load_quietly` then skips. `load_for_update` returns `(None, False)`
+so summarize does not overwrite (bug 23's shape). Pinned by
+`test_ill_typed_overlap_is_skipped_not_crashed` and
+`test_ill_typed_verification_count_is_skipped_not_crashed`. Closed as
+[wave 45](../waves/45-the-skip-died-on-a-typed-overlap.md) (audit A4).
 
 ### Low
 

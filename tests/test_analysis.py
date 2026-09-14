@@ -337,6 +337,37 @@ def test_unreadable_file_is_reported_not_crashed(tmp_path: Path, capsys):
     assert "Skipping stored analysis" in capsys.readouterr().out
 
 
+def test_ill_typed_overlap_is_skipped_not_crashed(tmp_path: Path, capsys):
+    """Audit A4: load_quietly raised TypeError on a participant overlap that was a list."""
+    payload = analysis_to_dict(make_analysis())
+    payload["schema_version"] = SCHEMA_VERSION
+    payload["participants"][0]["overlap"] = ["not", "a", "number"]
+    (tmp_path / "analysis.json").write_text(json.dumps(payload), encoding="utf-8")
+    before = (tmp_path / "analysis.json").read_bytes()
+
+    with pytest.raises(AnalysisReadError):
+        store.load(tmp_path)
+
+    assert store.load_quietly(tmp_path) is None
+    assert "Skipping stored analysis" in capsys.readouterr().out
+
+    analysis, writable = store.load_for_update(tmp_path)
+    assert analysis is None
+    assert writable is False
+    assert (tmp_path / "analysis.json").read_bytes() == before
+
+
+def test_ill_typed_verification_count_is_skipped_not_crashed(tmp_path: Path):
+    payload = analysis_to_dict(make_analysis())
+    payload["schema_version"] = SCHEMA_VERSION
+    payload["verification"]["total"] = "nope"
+    (tmp_path / "analysis.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(AnalysisReadError):
+        store.load(tmp_path, upgrade_in_place=False)
+    assert store.load_quietly(tmp_path) is None
+
+
 def test_a_bad_file_does_not_stop_load_all(tmp_path: Path):
     good = tmp_path / "good"
     bad = tmp_path / "bad"
