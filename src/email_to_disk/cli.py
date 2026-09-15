@@ -393,6 +393,25 @@ def run_dedupe(settings: PipelineSettings, args: argparse.Namespace | None = Non
     dedupe_mailbox(settings, apply=apply)
 
 
+def run_reorganize(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """``email-pipeline reorganize``. Moves folders and rederives state; no model calls.
+
+    The migration half of [feature 14](../../docs/features/14-scale-sqlite-state-and-sharding.md):
+    month folders become day folders, and each stream's acquisition state is
+    rebuilt from the units on disk rather than carried over.
+    """
+    from email_to_disk.archive.reorganize import format_stats, reorganize_archive
+
+    dry_run = bool(getattr(args, "dry_run", False)) if args is not None else False
+    keep_layout = bool(getattr(args, "keep_layout", False)) if args is not None else False
+    if dry_run and keep_layout:
+        print("--dry-run and --keep-layout cannot be combined: --dry-run already writes nothing.")
+        return
+
+    stats = reorganize_archive(settings, dry_run=dry_run, keep_layout=keep_layout)
+    print(format_stats(stats, dry_run=dry_run, keep_layout=keep_layout))
+
+
 def run_secrets(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
     """Manage the Keychain-stored IMAP password: set, clear, or (if neither flag is given) an interactive mini-menu."""
     set_password = bool(getattr(args, "set", False)) if args is not None else False
@@ -661,6 +680,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("budget", "Check that the schema, context window, token cap, timeout and machine agree (one short model call)", run_budget),
     Command("diag", "Write a redacted bundle of machine, settings, archive and backend-log state (no LLM calls, reads only)", run_diag),
     Command("dedupe", "Find messages exported more than once under different UIDs (dry run; --apply moves the extras aside)", run_dedupe),
+    Command("reorganize", "Migrate the folder layout to day shards and rebuild the derived acquisition state from the tree (no LLM calls, no IMAP)", run_reorganize),
     Command("translate", "Translate Markdown exports to another language (not part of 'all')", run_translate),
     Command("config", "Write a config.json with every setting at its default value", run_config),
     Command("stats", "Show attachment extraction statistics history", run_stats),
@@ -691,9 +711,10 @@ def build_parser() -> argparse.ArgumentParser:
             "\n"
             "export, convert, summarize, translate and relate cost network, disk or\n"
             "local inference. annotate writes annotations.json with no model calls.\n"
-            "render, report, reverify, threads, index, query, dedupe,\n"
+            "render, report, reverify, threads, index, query, dedupe, reorganize,\n"
             "control, stats and config read what is already there and make no model\n"
-            "calls. budget makes exactly one short call, to measure this machine's speed."
+            "calls. reorganize also moves unit folders and rewrites derived state.\n"
+            "budget makes exactly one short call, to measure this machine's speed."
         ),
     )
     subparsers = parser.add_subparsers(dest="command", metavar="<command>", required=True)
@@ -1119,6 +1140,26 @@ def build_parser() -> argparse.ArgumentParser:
             "Actually move the redundant folders into a hidden .superseded- directory. "
             "Without this the command only reports. Nothing is ever deleted, and a pair "
             "sharing a Message-ID but not a body is always left alone"
+        ),
+    )
+
+    sub["reorganize"].add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+        help=(
+            "Print the folder moves this would make and write nothing at all - "
+            "no moves, no acquisition state, no index, no render"
+        ),
+    )
+    sub["reorganize"].add_argument(
+        "--keep-layout",
+        action="store_true",
+        default=False,
+        help=(
+            "Leave every folder where it is and only rebuild the acquisition "
+            "state from the tree. For an archive whose database was lost: no "
+            "path changed, so relations, the index and the timeline are untouched"
         ),
     )
 

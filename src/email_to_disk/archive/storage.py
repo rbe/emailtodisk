@@ -6,10 +6,10 @@ every existing ``from email_to_disk.archive.storage import X`` keeps working.
 """
 
 from collections.abc import Callable, Iterable
-from dataclasses import asdict
 import fnmatch
 import json
 import os
+import sqlite3
 from pathlib import Path
 
 from email_to_disk.archive.email_tools import EmailTools
@@ -31,6 +31,13 @@ from email_to_disk.archive.export_state import (  # noqa: F401
     as_int,
     as_int_list,
     as_optional_int,
+)
+from email_to_disk.archive.acquisition import (  # noqa: F401
+    ACQUISITION_FILENAME,
+    ACQUISITION_SCHEMA_VERSION,
+    AcquisitionStore,
+    acquisition_path,
+    state_from_tree,
 )
 from email_to_disk.archive.units import (  # noqa: F401
     ANALYSIS_FILENAME,
@@ -86,11 +93,45 @@ class ArchiveStorage:
         self.base_path = Path(base_dir).resolve()
         self.base_path.mkdir(parents=True, exist_ok=True)
         self.export_state_file = self.base_path / "export_state.json"
+        self.acquisition_file = acquisition_path(self.base_path)
+        self._acquisition: AcquisitionStore | None = None
 
     # ── Export state ───────────────────────────────────────────────────
 
+    def acquisition_store(self) -> AcquisitionStore:
+        """This tree's acquisition store. Opens nothing until it is used."""
+        if self._acquisition is None:
+            self._acquisition = AcquisitionStore(self.acquisition_file)
+        return self._acquisition
+
+    def close_acquisition_store(self) -> None:
+        if self._acquisition is not None:
+            self._acquisition.close()
+            self._acquisition = None
+
     def load_export_state(self) -> ExportState:
-        """Load the IMAP export state, returning an empty one if absent or unreadable."""
+        """The acquisition bookkeeping: SQLite, then a leftover JSON, then empty.
+
+        SQLite wins outright once it exists. ``save_export_state`` no longer
+        writes ``export_state.json`` and nothing in this pipeline deletes from a
+        mailbox, so a migrated archive keeps a frozen copy of what was true on
+        the day the store took over - and merging that back in would resurrect a
+        UID map the export has since moved past.
+
+        An unreadable database is a warning and a fall back to whatever JSON is
+        still there, never an exception: the file is derived, and failing the
+        export over it would be losing a run to protect a cache.
+        """
+        if self.acquisition_file.exists():
+            try:
+                return self.acquisition_store().snapshot()
+            except sqlite3.Error as e:
+                print(f"Warning: failed to read {ACQUISITION_FILENAME}: {e}")
+                self.close_acquisition_store()
+        return self._load_export_state_json()
+
+    def _load_export_state_json(self) -> ExportState:
+        """The pre-14b file, still read so an existing archive resumes rather than re-exports."""
         if not self.export_state_file.exists():
             return ExportState()
         try:
@@ -121,16 +162,34 @@ class ArchiveStorage:
         )
 
     def save_export_state(self, state: ExportState) -> Path:
-        """Write the export state atomically so an interrupt cannot truncate it."""
+        """Sync the whole state into the store, in one transaction.
+
+        Writes SQLite and only SQLite. It does not write ``export_state.json``
+        and it does not delete one: this pipeline does not remove files from a
+        mailbox, and a leftover is already excluded from attachment discovery by
+        ``PIPELINE_OUTPUT_NAMES``.
+        """
         state.schema_version = EXPORT_STATE_SCHEMA_VERSION
         state.last_run = timestamps.now()
-        return atomic_write_text(self.export_state_file, json.dumps(asdict(state), indent=2))
+        self.acquisition_store().replace(state)
+        return self.acquisition_file
 
     def clear_export_state(self) -> None:
+        """Forget everything acquired here - both stores.
+
+        The JSON has to go too. ``load_export_state`` prefers SQLite, so
+        removing only the database would let a leftover ``export_state.json``
+        stand back up as the state a caller just asked to be rid of.
+        """
+        self.close_acquisition_store()
         self.export_state_file.unlink(missing_ok=True)
+        for suffix in ("", "-wal", "-shm"):
+            self.acquisition_file.with_name(
+                self.acquisition_file.name + suffix
+            ).unlink(missing_ok=True)
 
     def relative_dir(self, path: Path) -> str:
-        """Path relative to the mailbox root, for storage in export_state.json."""
+        """Path relative to the mailbox root, as the acquisition store records it."""
         try:
             return str(Path(path).resolve().relative_to(self.base_path))
         except ValueError:
@@ -180,13 +239,22 @@ class ArchiveStorage:
     def create_unit_dir(
             self, msg_date, subject: str, msg_id_str: str
     ) -> Path:
-        month_folder = msg_date.strftime("%Y-%m")
+        """``<root>/<YYYY-MM-DD>/<YYYY-MM-DD_HHMM_subject_id>``.
+
+        Day rather than month (feature 14b): at tens of thousands of messages a
+        month holds thousands of entries, and enumerating a directory is the
+        first cost every stage pays. Existing month folders are *not* migrated
+        by this - ``list_unit_dirs`` walks rather than assuming a shape, so both
+        layouts are found in the same archive, and ``email-pipeline reorganize``
+        is the migration.
+        """
+        day_folder = msg_date.strftime("%Y-%m-%d")
         time_stamp = msg_date.strftime("%Y-%m-%d_%H%M")
         sanitized_subj = EmailTools.sanitize_filename(subject)
 
         email_folder = (
                 self.base_path
-                / month_folder
+                / day_folder
                 / f"{time_stamp}_{sanitized_subj}_{msg_id_str}"
         )
         email_folder.mkdir(parents=True, exist_ok=True)
@@ -203,7 +271,7 @@ class ArchiveStorage:
         second, invisible copy of the mailbox that every later stage still reads
         - so every event in it would be counted twice.
 
-        Only folders this pipeline recorded in ``export_state.json`` are moved,
+        Only folders this pipeline recorded in the acquisition store are moved,
         and nothing is ever deleted. Hidden directories are skipped by
         ``list_unit_dirs`` and ``find_convertible_attachments``, so the copy is
         out of the pipeline while staying available to the user.
@@ -250,9 +318,11 @@ class ArchiveStorage:
         and it also returned attachment subfolders whose names happen to carry
         an underscore.
 
-        Still a walk rather than a fixed two-level scan: the layout is
-        ``<root>/<YYYY-MM>/<message>`` today, and finding messages should not
-        be the thing that breaks if that ever changes.
+        Still a walk rather than a fixed two-level scan, and feature 14b is why
+        that was worth keeping: ``<root>/<YYYY-MM>/<message>`` became
+        ``<root>/<YYYY-MM-DD>/<message>`` without this method changing, so an
+        archive holding both layouts at once - which is exactly what a
+        half-finished ``reorganize`` leaves - lists the same either way.
         """
         found: list[Path] = []
         for dirpath, dirnames, _ in os.walk(self.base_path):
@@ -386,6 +456,17 @@ class ArchiveStorage:
         ``is_pipeline_output``. That list still names the retired
         ``conversion_history.json``, so a leftover copy in an existing archive
         is not offered to an extractor.
+
+        Scoped to the analysis units rather than to the whole tree. ``rglob("*")``
+        over the archive root enumerated everything on every ``convert`` and
+        every ``summarize``, at a cost with no relation to how much was new -
+        which [feature 14](../../../docs/features/14-scale-sqlite-state-and-sharding.md)
+        named as degrading before the JSON did. The walk *inside* each unit
+        stays, because ``import`` can bring in a directory of nested files.
+
+        A consequence worth naming: an attachment sitting at the archive root,
+        outside any unit, is no longer found. It never belonged to a unit, so no
+        stage after conversion could have read its sidecar anyway.
         """
         if suffixes is None:
             # Imported lazily: convert.registry imports this module, so a
@@ -397,7 +478,8 @@ class ArchiveStorage:
 
         found = [
             _stable_path(p)
-            for p in self.base_path.rglob("*")
+            for unit_dir in self.list_unit_dirs()
+            for p in unit_dir.rglob("*")
             if _is_convertible_entry(p)
             and p.suffix.lower() in wanted
             and not is_pipeline_output(p)

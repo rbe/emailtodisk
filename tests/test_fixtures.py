@@ -320,10 +320,15 @@ def test_zero_byte_attachment_is_preserved_not_silently_dropped(tmp_path):
 # --------------------------------------------------------------------------
 
 
-def test_build_mailbox_thread_spans_two_month_folders(tmp_path):
+def test_build_mailbox_thread_spans_two_months_of_day_folders(tmp_path):
+    """The thread is placed across a month boundary on purpose. Since feature
+    14b the shard is a day, so the boundary shows up as day folders in two
+    different months rather than as two month folders."""
     root = build_mailbox(tmp_path / "mbox", MailboxSpec(groups=frozenset({"thread"})))
-    month_folders = sorted(p.name for p in root.iterdir() if p.is_dir())
-    assert month_folders == ["2024-01", "2024-02"]
+    day_folders = sorted(p.name for p in root.iterdir() if p.is_dir())
+
+    assert day_folders == ["2024-01-29", "2024-01-30", "2024-02-02", "2024-02-05"]
+    assert sorted({name[:7] for name in day_folders}) == ["2024-01", "2024-02"]
 
 
 def test_synthetic_mailbox_and_settings_for_fixtures_are_hermetic(synthetic_mailbox, settings_for):

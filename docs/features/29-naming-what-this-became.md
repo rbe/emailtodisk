@@ -157,14 +157,17 @@ A rename is a commit. It does not need to be a lie.
 ## Sequencing
 
 **Do the free half now, the breaking half in one pass.** The `--dir` help text costs nothing and
-misleads today. Everything else — the application name, the command family, `unit_summary.md`,
-`acquisition_state.json` — is one coordinated commit with a docs sweep, because doing it piecemeal
+misleads today. Everything else — the application name, the command family, `unit_summary.md` —
+is one coordinated commit with a docs sweep, because doing it piecemeal
 means the documentation describes a surface that never existed at any single moment.
 
-**Not before [feature 14b](14-scale-sqlite-state-and-sharding.md).** Renaming `export_state.json`
-while a decision is pending about whether that file survives at all as SQLite state is work done
-twice. `conversion_history.json` has been retired ([wave 31](../waves/31-the-history-named-a-machine-not-an-archive.md))
-and needs no name.
+**Feature 14b has shipped ([wave 48](../waves/48-every-message-rewrote-the-map.md)).** The live
+resume file is `.acquisition.sqlite3`; `export_state.json` survives only as a read-never-written
+fallback (same pattern as `export_metadata.json`). The artifact name decision that was blocking
+this page is now settled. `conversion_history.json` has been retired
+([wave 31](../waves/31-the-history-named-a-machine-not-an-archive.md)) and needs no name.
+
+The rename pass is now unblocked and can run as one coordinated commit.
 
 ## Python layout is a different pass
 

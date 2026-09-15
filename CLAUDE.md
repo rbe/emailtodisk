@@ -73,7 +73,9 @@ ACQ-4 landed as
 the Phase 4 remainder (ACQ-5–8, L8, leftover `resolve()` callers) landed as
 [wave 47](docs/waves/47-the-two-spellings-were-two-messages.md) (A9 remains
 a deliberate leave).
-There is no queued next product slice. Remaining unbuilt product is 14b then
+Feature 14b landed as
+[wave 48](docs/waves/48-every-message-rewrote-the-map.md).
+There is no queued next product slice. Remaining unbuilt product is
 [feature 29](docs/features/29-naming-what-this-became.md) (last; it migrates a
 live archive); [feature 35](docs/features/35-remote-models-on-explicit-request.md)
 is held.
@@ -93,7 +95,7 @@ Pipeline: `acquire → convert → summarize → render` (translate opt-in). Fro
 ```bash
 uv run email-pipeline export | import --from DIR | import-chat --from PATH [--refresh | --backfill-fingerprints]
 make test | testdata | test-ocr | test-model | test-relations | diag | probe F=…
-uv run email-pipeline budget | control | dedupe | diag | index | query | annotate | relate
+uv run email-pipeline budget | control | dedupe | reorganize | diag | index | query | annotate | relate
 ```
 
 `make test` is the suite's entry point; the marked targets need a local model

@@ -1,4 +1,9 @@
-"""IMAP export bookkeeping persisted as ``export_state.json``."""
+"""IMAP export bookkeeping as an in-memory snapshot.
+
+Persistence is ``.acquisition.sqlite3`` (feature 14b). A leftover
+``export_state.json`` is still *read* so an archive exported before that
+wave resumes rather than re-fetching; nothing writes the JSON any more.
+"""
 
 from dataclasses import dataclass, field
 from typing import Any
@@ -48,7 +53,9 @@ def as_int_list(value: Any) -> list[int]:
 
 @dataclass
 class ExportState:
-    """Persisted IMAP export bookkeeping, stored as OUTPUT_DIR/export_state.json.
+    """IMAP export bookkeeping: UID map, identity index, and resume cursor.
+
+    Held in memory for one run; ``AcquisitionStore`` is what survives it.
 
     ``uidvalidity`` is the server's UIDVALIDITY for ``folder`` at the time the
     UIDs below were recorded. If the server reports a different value, every

@@ -937,8 +937,8 @@ def test_a_second_account_gets_its_own_tree(tmp_path):
 
 
 def test_a_second_folder_gets_its_own_tree(tmp_path):
-    """Each stream keeps its own export_state.json inside its own tree, which
-    is what stops two of them colliding on UID 4711 without the state file
+    """Each stream keeps its own .acquisition.sqlite3 inside its own tree, which
+    is what stops two of them colliding on UID 4711 without the state store
     having to learn about accounts at all."""
     from email_to_disk.settings import ImapSettings, PipelineSettings
 

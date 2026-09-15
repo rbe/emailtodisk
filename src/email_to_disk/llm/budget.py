@@ -87,8 +87,10 @@ REPRESENTATIVE_CONTEXT = "x" * 1100
 def _analysis_paths(output_dir) -> "Iterator[str]":
     """Stored analyses, without descending into message folders.
 
-    ``export`` writes ``<root>/<YYYY-MM>/<message>/analysis.json``, so the file
-    is always exactly two levels down and every level below it is attachments.
+    ``export`` writes ``<root>/<period>/<message>/analysis.json`` - the period
+    being ``YYYY-MM-DD`` since feature 14b and ``YYYY-MM`` before it - so the
+    file is always exactly two levels down and every level below it is
+    attachments.
     Globbing ``**`` enumerated all of them - thousands of files, to read a few
     hundred - and did it before printing a single line.
 
@@ -98,12 +100,12 @@ def _analysis_paths(output_dir) -> "Iterator[str]":
     """
     root = str(output_dir)
     try:
-        months = sorted(e.path for e in os.scandir(root) if e.is_dir() and e.name[0] != ".")
+        periods = sorted(e.path for e in os.scandir(root) if e.is_dir() and e.name[0] != ".")
     except OSError:
         return
-    for month in months:
+    for period in periods:
         try:
-            entries = sorted(e.path for e in os.scandir(month) if e.is_dir() and e.name[0] != ".")
+            entries = sorted(e.path for e in os.scandir(period) if e.is_dir() and e.name[0] != ".")
         except OSError:
             continue
         for message_dir in entries:
@@ -152,12 +154,12 @@ def _body_paths(output_dir) -> "Iterator[str]":
     """``message_body.txt`` two levels down, the same walk as analyses."""
     root = str(output_dir)
     try:
-        months = sorted(e.path for e in os.scandir(root) if e.is_dir() and e.name[0] != ".")
+        periods = sorted(e.path for e in os.scandir(root) if e.is_dir() and e.name[0] != ".")
     except OSError:
         return
-    for month in months:
+    for period in periods:
         try:
-            entries = sorted(e.path for e in os.scandir(month) if e.is_dir() and e.name[0] != ".")
+            entries = sorted(e.path for e in os.scandir(period) if e.is_dir() and e.name[0] != ".")
         except OSError:
             continue
         for message_dir in entries:

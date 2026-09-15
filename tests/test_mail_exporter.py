@@ -32,7 +32,12 @@ from email_to_disk.acquire.mail_exporter import (
     readable_body_text,
 )
 from email_to_disk.settings import ImapSettings, PipelineSettings
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage, ExportState
+from email_to_disk.archive.storage import (
+    ACQUISITION_FILENAME,
+    UNIT_METADATA_FILENAME,
+    ArchiveStorage,
+    ExportState,
+)
 
 # --------------------------------------------------------------------------
 # Message builders (inline, so these tests do not depend on tests/fixtures)
@@ -246,15 +251,18 @@ def test_export_state_is_written(tmp_path, fake_imap):
 
     export_emails(settings)
 
-    state = json.loads((settings.output_dir / "export_state.json").read_text())
-    assert state["schema_version"] == 1
-    assert state["server"] == "imap.example.invalid"
-    assert state["folder"] == "INBOX"
-    assert state["uidvalidity"] == 9000
-    assert state["highest_uid_seen"] == 20
-    assert set(state["messages"]) == {"10", "20"}
+    storage = ArchiveStorage(settings.output_dir)
+    state = storage.load_export_state()
+    assert storage.acquisition_file.exists()
+    assert not (settings.output_dir / "export_state.json").exists()
+    assert state.schema_version == 1
+    assert state.server == "imap.example.invalid"
+    assert state.folder == "INBOX"
+    assert state.uidvalidity == 9000
+    assert state.highest_uid_seen == 20
+    assert set(state.messages) == {"10", "20"}
     # Paths are stored relative to the mailbox root so it stays movable.
-    assert not Path(state["messages"]["10"]).is_absolute()
+    assert not Path(state.messages["10"]).is_absolute()
 
 
 def test_second_run_with_unchanged_mailbox_fetches_nothing(tmp_path, fake_imap):
@@ -310,8 +318,7 @@ def test_uidvalidity_change_discards_state_and_reexports(tmp_path, fake_imap, ca
     assert "9000 -> 9001" in output
     assert FakeIMAP.instances[1].search_criteria == ["ALL"]
     assert FakeIMAP.instances[1].fetched_uids == [10, 20]
-    state = json.loads((settings.output_dir / "export_state.json").read_text())
-    assert state["uidvalidity"] == 9001
+    assert ArchiveStorage(settings.output_dir).load_export_state().uidvalidity == 9001
 
 
 def test_interrupted_run_resumes_from_persisted_state(tmp_path, fake_imap):
@@ -326,9 +333,9 @@ def test_interrupted_run_resumes_from_persisted_state(tmp_path, fake_imap):
 
     export_emails(settings)
 
-    state = json.loads((settings.output_dir / "export_state.json").read_text())
-    assert set(state["messages"]) == {"10", "20"}
-    assert state["highest_uid_seen"] == 20
+    state = ArchiveStorage(settings.output_dir).load_export_state()
+    assert set(state.messages) == {"10", "20"}
+    assert state.highest_uid_seen == 20
 
     FakeIMAPConfig.interrupt_after = None
     export_emails(settings)
@@ -1647,7 +1654,8 @@ def test_adding_an_account_refuses_rather_than_relocating_the_archive(
     settings = make_settings(tmp_path)
     export_emails(settings)
     before = [p.name for p in exported_dirs(settings.output_dir)]
-    state_before = (settings.output_dir / "export_state.json").read_text()
+    storage = ArchiveStorage(settings.output_dir)
+    state_before = storage.load_export_state()
     capsys.readouterr()
 
     connections = len(FakeIMAP.instances)
@@ -1657,7 +1665,7 @@ def test_adding_an_account_refuses_rather_than_relocating_the_archive(
     assert refusal.value.code == 1
     assert len(FakeIMAP.instances) == connections, "refused after connecting"
     assert [p.name for p in exported_dirs(settings.output_dir)] == before
-    assert (settings.output_dir / "export_state.json").read_text() == state_before
+    assert ArchiveStorage(settings.output_dir).load_export_state() == state_before
     assert not (settings.output_dir / PRIMARY_SLUG).exists()
     assert not (settings.output_dir / "home-example.invalid").exists()
 
@@ -1696,9 +1704,9 @@ def test_two_accounts_from_the_start_are_exported_under_their_slugs(tmp_path, fa
 
     export_emails(settings)
 
-    assert (settings.output_dir / PRIMARY_SLUG / "export_state.json").exists()
-    assert (settings.output_dir / "home-example.invalid" / "export_state.json").exists()
-    assert not (settings.output_dir / "export_state.json").exists()
+    assert (settings.output_dir / PRIMARY_SLUG / ACQUISITION_FILENAME).exists()
+    assert (settings.output_dir / "home-example.invalid" / ACQUISITION_FILENAME).exists()
+    assert not (settings.output_dir / ACQUISITION_FILENAME).exists()
 
 
 def test_chat_units_at_the_root_do_not_block_a_second_account(tmp_path, fake_imap):
@@ -1714,7 +1722,7 @@ def test_chat_units_at_the_root_do_not_block_a_second_account(tmp_path, fake_ima
 
     export_emails(settings)
 
-    assert (settings.output_dir / PRIMARY_SLUG / "export_state.json").exists()
+    assert (settings.output_dir / PRIMARY_SLUG / ACQUISITION_FILENAME).exists()
     assert unit_dir.is_dir()
 
 

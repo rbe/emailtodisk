@@ -104,8 +104,10 @@ PIPELINE_OUTPUT_NAMES = frozenset(
 # into a sidecar of a sidecar" true by construction rather than by luck, and it
 # also covers whatever the later analysis waves decide to name their output.
 # ``.json`` and ``.eml`` are likewise pipeline bookkeeping, and no extractor
-# claims them anyway.
-PIPELINE_OUTPUT_SUFFIXES = frozenset({".md", ".json", ".eml", ".tmp"})
+# claims them anyway. ``.sqlite3`` is defence in depth: both databases this
+# pipeline writes are dotfiles and already excluded by name, and the suffix
+# covers whatever a later rename does to that.
+PIPELINE_OUTPUT_SUFFIXES = frozenset({".md", ".json", ".eml", ".tmp", ".sqlite3"})
 
 # ---------------------------------------------------------------------------
 # Types

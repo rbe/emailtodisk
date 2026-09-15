@@ -117,9 +117,10 @@ compare equal, and comparing equal is this data's only job.
 **Where the proposal was thin.** It said "a `threads` table in the derived
 store". 14a (the read index) later stored reply edges; `threads` itself still
 computes on demand from a local scan so it cannot go stale. 14b (state store /
-`reorganize`) is still unbuilt. At the
-owner's corpus size the on-demand walk is fast; persisting a second copy of the
-graph is worthwhile when something other than `query` needs it, not before.
+`reorganize`) shipped as [wave 48](../waves/48-every-message-rewrote-the-map.md)
+and did not persist a second copy of the graph — `threads` still walks. At the
+owner's corpus size the on-demand walk is fast; persisting a second copy is
+worthwhile when something other than `query` needs it, not before.
 
 **Measured on the fixture mailbox** (24 messages): 21 conversations, one of
 them a 4-message chain reconstructed across two month folders with the subject

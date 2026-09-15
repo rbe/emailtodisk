@@ -71,7 +71,8 @@ ACQ-4 landed as
 [wave 46](../waves/46-a-quoted-uidvalidity-superseded-the-mailbox.md);
 the Phase 4 remainder (ACQ-5–8, L8, leftover `resolve()` callers) landed as
 [wave 47](../waves/47-the-two-spellings-were-two-messages.md).
-There is no queued next product slice. Remaining unbuilt product is 14b, then
+14b landed as [wave 48](../waves/48-every-message-rewrote-the-map.md). There is no
+queued next product slice. Remaining unbuilt product is
 [feature 29](29-naming-what-this-became.md) (last; it migrates a live archive);
 [feature 35](35-remote-models-on-explicit-request.md) is held.
 
@@ -90,6 +91,7 @@ There is no queued next product slice. Remaining unbuilt product is 14b, then
 | [4. Per-document extraction coverage](04-extraction-coverage-reporting.md) | this pass | Half (a): five outcomes rather than one count, because "no body" is four findings and only one is a defect — an HTML body that yields no text has a floor of zero, so it can be stated as a fault. `report` derives the same verdict for mail exported before the field existed, so the archive already on disk is auditable without re-exporting it. Half (b), per-chunk counters, is still open. |
 | [5. Content-addressed message identity](05-content-addressed-message-identity.md) | this pass | Identity recorded and consulted, folder names untouched. Closes bugs 7 and 26 at the root — a re-export finds the folder it already has instead of forking the mailbox. Two signals, because a `Message-ID` alone is forgeable; the fallback digest nearly shipped over the body alone, which merged every message sharing one. |
 | [14a. The derived read index](14-scale-sqlite-state-and-sharding.md) | this pass | `index`: a SQLite view *of* the archive, built by reading it. Splits 14 in two — everything [17](17-query-and-navigation-ui.md) needs is the read index, everything that risks a live archive is the write-path migration, so a wrong schema costs a rebuild in seconds rather than a migration. Read-only is enforced rather than intended: the ordinary read path upgrades an older `analysis.json` in place, and a test asserts the mailbox is byte-identical after an index run. Phase B adds [17](17-query-and-navigation-ui.md)'s person model — `people`, `aliases`, `mentions`, with `people.json` as the hand-written merge path — designed as a list of refusals: no fuzzy matching, a shared name is `ambiguous` rather than a guess, and what cannot be resolved stays a counted row. |
+| [14b. Export state, day sharding, `reorganize`](14-scale-sqlite-state-and-sharding.md) | [wave 48](../waves/48-every-message-rewrote-the-map.md) | `.acquisition.sqlite3` replaces the quadratically-rewritten `export_state.json` — one `INSERT` per message in a single transaction. New units land under `YYYY-MM-DD/`; older archives keep working. `reorganize` migrates month folders to day folders, rebuilds the acquisition store from `unit_metadata.json`, and re-renders the timeline. `--dry-run` and `--keep-layout` flags. DECISIONS #5 settled; DECISIONS #3 unblocked. |
 | [17. Query and navigation](17-query-and-navigation-ui.md) | this pass | `query`: all four example queries, from the index, **with no socket**. The page argued for a UI and then proved the search is the small part — three of four queries are structured joins — so taking its own finding seriously produced a command, and the project still has no network-facing surface. Every person query prints how much of the corpus it cannot reach; unverified records are shown and marked rather than hidden, the opposite of [19](19-absence-queries.md) and for the stated reason. All three relation tiers shipped: reply-edge pairing, structural candidates, and `relate` (model adjudication). Chat speakers enter as headers and a verdict stores kind and quote beside the ordinal ([wave 24](../waves/24-the-export-already-knew-who-spoke.md)). An `ActionItem` is the per-unit task list, not a graph node; `people.json` overrides a demotion ([wave 26](../waves/26-a-task-is-not-an-obligation.md)). Early measurement: 911 obligations, 166 by a header fact, 574 only by a guess; a later index over the same archive reported 1,673 / 168 / 386 — dated counts, not a contradiction. The remaining gap on this page is the UI, not a missing tier. |
 | [30. Time of day on a record](30-time-of-day-on-records.md) | this pass | `DatePrecision.MINUTE`, so a chat burst's minute-stamped facts stop collapsing to a date. Most of the parsing already existed; what was missing was a precision able to describe it, and an instrument repair — `report` re-derived date rules with `date.fromisoformat`, which rejects `2024-07-15T14:30` outright. The wording turned out to be the whole feature: phrased permissively the model ignored it, phrased imperatively it made **every fixture pass for the first time** and took `other` from 6.2% to 4.8%. |
 | [32. OpenDocument extraction](32-opendocument-extraction.md) | this pass | `.odt`/`.ods`/`.odp` and the flat variants, `zipfile` + `ElementTree`, nothing installed. An unregistered format failed *invisibly* — not converted, not reported, not even a failure — which is the argument against waiting for MarkItDown to grow it. |
@@ -111,21 +113,22 @@ There is no queued next product slice. Remaining unbuilt product is 14b, then
 | [24. Explain traces beside the message, and machine-readable](24-explain-artifacts-per-message.md) | [wave 34](../waves/34-the-trace-lived-at-the-root-away-from-the-records.md) | `EXPLAIN.json` (the structured record, prompt embedded) and `EXPLAIN.md` (rendered from it) beside each traced unit; `EXPLAIN.md` at the archive root as the run index. Stale banner when `analysis.json` carries a different `prompt_hash`. History keyed on prompt id and `report` reading traces are deliberately deferred. |
 | [22. Recording what happened away from the archive](22-off-channel-resolution.md) | [wave 35](../waves/35-a-phone-call-is-not-a-quote.md) | `annotate` writes sibling `annotations.json` against `(source_file, quote)`; `index` (v7) reads it; `query --unanswered` excludes a matching span. Captioned on `email_summary.md`, not the timeline. Does not create events. |
 
-Four are **partly delivered**. [Feature 17](17-query-and-navigation-ui.md) has its store, its
+Three are **partly delivered**. [Feature 17](17-query-and-navigation-ui.md) has its store, its
 person model, its query surface, and all three relation tiers — and deliberately not its UI.
- [Feature 14](14-scale-sqlite-state-and-sharding.md) is split: its read index (14a) and timeline
-shards shipped; its write-path half (14b: state store, day-sharded folders, `reorganize`)
-deliberately did not, because only the first is a prerequisite for anything and only the second
-migrates an archive holding real correspondence. [Feature 7](07-externalise-prompts-and-templates.md) got its
-prompt half from [21](21-prompts-as-files.md) — files, `string.Template`, a prompt hash, an
-override directory — while its output-template half is untouched. Its page recorded one divergence
-that was a real gap rather than a preference: the fingerprint it specified covers the JSON schema
-and what shipped did not, so a schema change was invisible to every `--redo-` flag. Filed as
+[Feature 7](07-externalise-prompts-and-templates.md) got its prompt half from
+[21](21-prompts-as-files.md) — files, `string.Template`, a prompt hash, an override directory —
+while its output-template half is untouched. Its page recorded one divergence that was a real gap
+rather than a preference: the fingerprint it specified covers the JSON schema and what shipped did
+not, so a schema change was invisible to every `--redo-` flag. Filed as
 [bug 46](../bugs/analysis.md) and now fixed as the page prescribed — found by reading the
 specification against the code, since no run can show a re-run that fails to happen.
 [Feature 4](04-extraction-coverage-reporting.md) is the other: its export half shipped and its
 per-chunk half did not, because `map_reduce`'s deliberate genericity makes that a design question
 rather than a detail.
+
+[Feature 14](14-scale-sqlite-state-and-sharding.md) is now **fully built**: 14a (derived read
+index, timeline shards) and 14b (`.acquisition.sqlite3`, day-sharded folders, `reorganize`) both
+shipped. [Wave 48](../waves/48-every-message-rewrote-the-map.md) is the 14b record.
 
 [Feature 2](02-sidecar-provenance-tracking.md) is **now built on both
 sides**: the translator's front matter was the narrow first slice, and extraction now records what
@@ -177,7 +180,7 @@ repairs was measured and refuted.
 The owner's proposals — originally 7, 8, 10–14, 16, 17 and 22–25, then 29–35 — plus the
 documents they forced out. Most are marked **[BUILT]** or **[PARTLY DELIVERED]** in the list;
 the remaining unbuilt pages are [29](29-naming-what-this-became.md) (CLI/artifact
-names; waits on 14b) and
+names; unblocked now that 14b named the sqlite file) and
 [35](35-remote-models-on-explicit-request.md). Four of them ([10](10-multiple-accounts-and-folders.md),
 [11](11-directory-as-input-source.md), [12](12-text-and-markdown-as-input.md),
 [13](13-chat-exports-as-a-source.md)) turned out to be one feature wearing four hats, so the
@@ -240,7 +243,7 @@ page because it made decisions of its own.
     burst (not day) is the unit, and the threshold is computed adaptively per conversation on
     first import, then frozen in the state store — later imports reuse it rather than
     re-segmenting and invalidating history already analysed.
-14. **[PARTLY DELIVERED]** [Prepare for a large dataset: SQLite state, day sharding, `reorganize`](14-scale-sqlite-state-and-sharding.md) —
+14. **[BUILT]** [Prepare for a large dataset: SQLite state, day sharding, `reorganize`](14-scale-sqlite-state-and-sharding.md) —
     state in a stdlib `sqlite3` database, content in files. Not urgent: the corpus is a few
     hundred messages and nothing is breaking. Sequenced deliberately after 9. **Decided:** the
     database is derived, not authoritative — verified feasible from `export_metadata.json`'s
@@ -249,14 +252,10 @@ page because it made decisions of its own.
     timeline stays **pre-rendered**. Querying it at read time is an additional view added later
     if a real need appears, never a replacement — the database is derived and the files are the
     source of truth, so making the primary deliverable a view over a rebuildable cache inverts
-    that. Now carries a forward reference to [17](17-query-and-navigation-ui.md), whose schema
-    needs should shape 14's tables while they are still on paper. **Now split in two, and the
-    first half is built:** `index` is the derived read index 17 runs on, and it answers the
-    separate-the-sources question with two columns rather than by moving anything — every
-    acquisition stage already recorded which account or which import root a unit came from.
-    Timeline shards shipped as well (month, keyed on the *event* date, undated events keep their
-    own file); 14b is the remaining write-path half (`ExportState` → SQLite, day-sharded folders,
-    `reorganize`).
+    that. Built in two halves: **14a** (`index`, derived read index, timeline shards — everything
+    [17](17-query-and-navigation-ui.md) needs, wrong schema costs a rebuild in seconds); **14b**
+    (`.acquisition.sqlite3`, day-sharded folders, `reorganize` — [wave 48](../waves/48-every-message-rewrote-the-map.md)).
+    DECISIONS #5 settled by 14b; DECISIONS #11 (input/output split) deliberately not done here.
 15. **[BUILT]** [A `report` command over the stored analyses](15-report-command.md) — no LLM calls;
     reports the *distribution* of the verification drop rate rather than one number, and separates
     run errors from quality failures. **Decided:** a separate command, not a flag on `render` —
@@ -359,8 +358,9 @@ page because it made decisions of its own.
     of the eight artifact names are already right — the drift is where the pipeline grew past mail,
     not everywhere. The *Python* half of the same problem — `extractors/` vs `convert`, packages
     at the top of `email_to_disk/`, split the gravity wells — landed as
-    [wave 22](../waves/22-packages-at-the-top.md). Artifact and CLI names stay on this page and
-    wait on 14b.
+    [wave 22](../waves/22-packages-at-the-top.md). Artifact and CLI names stay on this page;
+    14b has shipped ([wave 48](../waves/48-every-message-rewrote-the-map.md)) and the rename
+    pass is unblocked.
 
 30. **[BUILT]** [A record should be able to say *when* on the day it happened](30-time-of-day-on-records.md) —
     `DatePrecision` stops at `day`, so every fact extracted from a minute-stamped WhatsApp burst is
@@ -460,8 +460,10 @@ A4 landed as
 ACQ-4 landed as
 [wave 46](../waves/46-a-quoted-uidvalidity-superseded-the-mailbox.md);
 the Phase 4 remainder (ACQ-5–8, L8, leftover `resolve()` callers) landed as
-[wave 47](../waves/47-the-two-spellings-were-two-messages.md).
-There is no queued next product slice. Remaining unbuilt product is 14b, then
+[wave 47](../waves/47-the-two-spellings-were-two-messages.md);
+feature 14b landed as
+[wave 48](../waves/48-every-message-rewrote-the-map.md).
+There is no queued next product slice. Remaining unbuilt product is
 [feature 29](29-naming-what-this-became.md) (last; it migrates a live archive).
 Feature 35 (remote models) is **held** — it amends a hard rule.
 [Feature 34](34-pdf-comment-anchoring.md) landed as
@@ -492,9 +494,9 @@ of the database and the UI it was drawn for. Nothing below had to move for eithe
 3. ~~**The `Source` abstraction** ([9](09-source-abstraction.md)).~~ **Built as the unit
    record**, not as a formal interface. Three acquisition commands write the same tree.
 4. ~~**Multiple accounts** ([10](10-multiple-accounts-and-folders.md)).~~ **Built.**
-5. ~~**Scale** ([14](14-scale-sqlite-state-and-sharding.md)).~~ **Split, and 14a plus timeline
-   shards built.** The write-path migration (14b) is deliberately last, because nothing is
-   breaking at this corpus size and it is the only part that touches a live archive.
+5. ~~**Scale** ([14](14-scale-sqlite-state-and-sharding.md)).~~ **Fully built.** 14a (derived
+   read index, timeline shards) landed first; 14b (`.acquisition.sqlite3`, day-sharded
+   folders, `reorganize`) landed as [wave 48](../waves/48-every-message-rewrote-the-map.md).
 6. ~~**Chats** ([13](13-chat-exports-as-a-source.md)).~~ **Built** (WhatsApp and Telegram;
    Signal was never claimed). Burst segmentation, frozen threshold, `--refresh`, fingerprint
    backfill.

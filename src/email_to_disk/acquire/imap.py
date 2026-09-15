@@ -35,12 +35,14 @@ from email_to_disk.secrets import get_imap_password
 from email_to_disk.settings import DEFAULT_CONFIG_FILE, PipelineSettings, build_overrides, resolve_or_exit
 from email_to_disk.archive.identity import digest_text, identity_for, same_message
 from email_to_disk.archive.storage import (
+    ACQUISITION_FILENAME,
     BODY_FILENAME,
     EXPORT_STATE_SCHEMA_VERSION,
     UNIT_METADATA_FILENAME,
     UnitKind,
     ExportState,
     ArchiveStorage,
+    acquisition_path,
 )
 
 _UIDVALIDITY_PATTERN = re.compile(rb"UIDVALIDITY\s+(\d+)", re.IGNORECASE)
@@ -229,6 +231,7 @@ def write_export_metadata(
     message_identity: str = "",
     content_digest: str = "",
     account: str = "",
+    server: str = "",
 ) -> None:
     threading = threading or ThreadingHeaders()
     metadata = {
@@ -237,6 +240,11 @@ def write_export_metadata(
         "account": account,
         "uid": uid,
         "uidvalidity": uidvalidity,
+        # The one field the acquisition store needs that this file did not
+        # carry. Added without bumping the version: a unit written before it
+        # existed is still a valid unit, and rebuilding from such an archive
+        # yields an empty server, which `state_is_reusable` reads as no claim.
+        "server": server,
         "folder": folder,
         "subject": subject,
         "date": msg_date.isoformat(),
@@ -351,6 +359,7 @@ def process_single_email(
     reuse_dir: str | None = None,
     identity_index: dict[str, str] | None = None,
     account: str = "",
+    server: str = "",
 ) -> Path | None:
     """Fetch, parse, and write one message. Returns its folder, or None on failure."""
     raw_email = fetch_raw_email_bytes(mail, uid)
@@ -410,6 +419,7 @@ def process_single_email(
         message_identity=message_identity,
         content_digest=content_digest,
         account=account,
+        server=server,
     )
 
     suffix = "  (date synthesised - no usable Date header)" if date_synthesised else ""
@@ -425,11 +435,18 @@ def process_single_email(
 def state_is_reusable(
     state: ExportState, server: str, folder: str, uidvalidity: int | None
 ) -> tuple[bool, str]:
-    """Decide whether stored UIDs still describe this mailbox. Returns (reusable, reason)."""
+    """Decide whether stored UIDs still describe this mailbox. Returns (reusable, reason).
+
+    A *blank* stored server or folder is not a mismatch. That is the shape a
+    state rebuilt from the tree has: ``server`` is only on units exported since
+    it was written into ``unit_metadata.json``, so demanding a match there would
+    make ``reorganize`` hand the export a UID map it then threw away and
+    re-fetched the whole folder behind. A non-empty value still has to agree.
+    """
     is_empty = not state.messages and not state.highest_uid_seen
     if is_empty or state.schema_version != EXPORT_STATE_SCHEMA_VERSION:
         return False, ""
-    if state.server != server or state.folder != folder:
+    if (state.server and state.server != server) or (state.folder and state.folder != folder):
         return False, (
             f"Export state was recorded for {state.server or '?'}/{state.folder or '?'}, "
             f"now exporting {server}/{folder} - starting a fresh export."
@@ -504,20 +521,27 @@ def summarise_body_outcomes(
     return lines
 
 
-#: A single-stream archive files its units as ``<output_dir>/YYYY-MM/<unit>``.
-_MONTH_DIR_GLOB = "[0-9][0-9][0-9][0-9]-[0-9][0-9]"
+#: A single-stream archive files its units as ``<output_dir>/<period>/<unit>``,
+#: where a period is ``YYYY-MM`` in an archive written before feature 14b and
+#: ``YYYY-MM-DD`` in one written since. Both are matched, and the *shape* is the
+#: point: a period folder directly under ``output_dir`` is what "the mail lives
+#: at the root" means. A walk would also find the units under an account slug,
+#: where mail is already in its own tree and is not being relocated by anything.
+_PERIOD_DIR_GLOB = "[0-9][0-9][0-9][0-9]-[0-9][0-9]*"
 
 
 def mail_lives_at_single_stream_root(output_dir: Path) -> bool:
     """Whether a single-stream mail export already occupies ``output_dir`` itself."""
     if (output_dir / "export_state.json").exists():
         return True
+    if acquisition_path(output_dir).exists():
+        return True
     if not output_dir.is_dir():
         return False
-    for month_dir in sorted(output_dir.glob(_MONTH_DIR_GLOB)):
-        if not month_dir.is_dir():
+    for period_dir in sorted(output_dir.glob(_PERIOD_DIR_GLOB)):
+        if not period_dir.is_dir():
             continue
-        for unit_dir in sorted(month_dir.iterdir()):
+        for unit_dir in sorted(period_dir.iterdir()):
             if not unit_dir.is_dir() or unit_dir.name.startswith("."):
                 continue
             if (unit_dir / "email.eml").is_file():
@@ -544,13 +568,15 @@ def refuse_relocating_existing_mail(settings: PipelineSettings) -> None:
         "ERROR: this configuration would relocate the mail already exported here.\n"
         f"  Exported mail lives directly in: {settings.output_dir}\n"
         f"  Adding an account or a folder moves the primary stream to: {destination}\n"
-        "  Nothing is migrated with it: export_state.json, the UID map and the "
-        "identity index stay behind, so every message would be re-fetched from "
-        "UID 1 and the units already on disk would be left in place as "
+        "  Nothing is migrated with it: the acquisition state, the UID map and "
+        "the identity index stay behind, so every message would be re-fetched "
+        "from UID 1 and the units already on disk would be left in place as "
         "duplicates that every later stage reads twice.\n"
         "  Refusing to export. Either keep a single-account, single-folder "
-        "configuration, or move export_state.json and the YYYY-MM mail folders "
-        f"into {destination} yourself, then re-run."
+        f"configuration, or move {ACQUISITION_FILENAME} (and any leftover "
+        "export_state.json) together with the dated mail folders - YYYY-MM-DD, "
+        f"or YYYY-MM in an older archive - into {destination} yourself, then "
+        "re-run."
     )
     raise SystemExit(1)
 
@@ -611,6 +637,12 @@ def export_one_stream(settings: PipelineSettings, account, folder: str) -> None:
     if state.messages:
         backfill_identities(storage, state)
 
+    # One full sync, here, so the store agrees with the state the run decided on
+    # - a discarded UID namespace, a fresh --full, an identity index just
+    # backfilled. Everything after this is per message.
+    storage.save_export_state(state)
+    acquisition = storage.acquisition_store()
+
     start_uid = state.highest_uid_seen + 1 if state.highest_uid_seen else None
     uids = search_uids(mail, start_uid)
 
@@ -652,28 +684,43 @@ def export_one_stream(settings: PipelineSettings, account, folder: str) -> None:
                 reuse_dir=reusable_paths.get(uid),
                 identity_index=state.identities,
                 account=account_name,
+                server=server,
             )
+            # Two writes per message, not one: the in-memory state is what
+            # path_for and the identity index are read from for the rest of the
+            # run, and the store is what survives a kill. Neither is a rewrite
+            # of the other's contents - that was the quadratic part.
             if unit_dir is None:
                 state.record_failure(uid)
+                acquisition.record_failure(uid, state.highest_uid_seen)
                 failed += 1
             else:
                 relative = storage.relative_dir(unit_dir)
-                state.record_success(uid, relative)
                 stored = ArchiveStorage.load_unit_metadata(unit_dir) or {}
-                state.record_identity(str(stored.get("message_identity", "") or ""), relative)
+                identity = str(stored.get("message_identity", "") or "")
+                state.record_success(uid, relative)
+                state.record_identity(identity, relative)
+                acquisition.record_success(
+                    uid, relative, state.highest_uid_seen, identity
+                )
                 outcome = parse_outcome(stored.get("body_outcome"))
                 if outcome is not None:
                     outcomes[outcome.value] += 1
                     if outcome in ALARMING:
                         alarming_uids.setdefault(outcome.value, []).append(uid)
                 processed += 1
-
-            storage.save_export_state(state)
     except KeyboardInterrupt:
         interrupted = True
         print("\nInterrupted - progress has been saved; re-run to resume.")
     finally:
+        # Belt and braces, and the one place the skip path's advanced cursor is
+        # written down: skipping an already-populated folder moves
+        # highest_uid_seen in memory only, so without this a run of nothing but
+        # skips would resume from where it started.
         storage.save_export_state(state)
+        # Closing checkpoints the write-ahead log, so a finished run leaves one
+        # file behind rather than three.
+        storage.close_acquisition_store()
         try:
             mail.close()
         except Exception:

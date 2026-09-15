@@ -52,10 +52,11 @@ ACQ-4 landed as
 [wave 46](../../docs/waves/46-a-quoted-uidvalidity-superseded-the-mailbox.md);
 the Phase 4 remainder (ACQ-5–8, L8, leftover `resolve()` callers) landed as
 [wave 47](../../docs/waves/47-the-two-spellings-were-two-messages.md) (A9
-remains a deliberate leave).
-There is no queued next product slice. Remaining unbuilt product is 14b then
+remains a deliberate leave); feature 14b landed as
+[wave 48](../../docs/waves/48-every-message-rewrote-the-map.md).
+There is no queued next product slice. Remaining unbuilt product is
 [feature 29](../../docs/features/29-naming-what-this-became.md) (last; it
-migrates a live archive);
+migrates a live archive; unblocked now that 14b named the sqlite file);
 [feature 35](../../docs/features/35-remote-models-on-explicit-request.md) is
 held.
 [Feature 34](../../docs/features/34-pdf-comment-anchoring.md) landed as
@@ -104,6 +105,7 @@ server or Tesseract and take minutes.
 uv run email-pipeline budget
 uv run email-pipeline control --pause / --resume / --stop
 uv run email-pipeline dedupe        # dry run: same message, different UIDs
+uv run email-pipeline reorganize --dry-run   # month folders → day folders; omit --dry-run to move
 ```
 
 `budget` is also how you check that constrained decoding is actually on
@@ -138,8 +140,9 @@ conversation, fed from the export's speaker list (`unit_metadata.json`) not
 from the model; a name otherwise resolves only on a unique exact match;
 anything else stays an unresolved row that is counted, not dropped.
 `people.json` at the archive root is the hand-written merge path and the one
-thing a rebuild reads back. Feature 14 is why the read index shipped ahead of
-the state store; feature 17 is what the person model refuses to do.
+thing a rebuild reads back. Feature 14a is why the read index shipped ahead of
+the state store; 14b (wave 48) is the write-path half. Feature 17 is what the
+person model refuses to do.
 
 ```bash
 uv run email-pipeline index

@@ -18,7 +18,7 @@ export  →  convert  →  summarize  →  render        (translate is opt-in)
 
 | stage | what it does | output |
 |---|---|---|
-| `export` | UID-based incremental IMAP download | `YYYY-MM/<date>_<time>_<subject>_<uid>/` with `email.eml`, `message_body.txt`, `message_body.html`, `unit_metadata.json`, attachments |
+| `export` | UID-based incremental IMAP download | `YYYY-MM-DD/<date>_<time>_<subject>_<uid>/` with `email.eml`, `message_body.txt`, `message_body.html`, `unit_metadata.json`, attachments. Older archives use `YYYY-MM/` until `reorganize` is run |
 | `convert` | registry-driven text extraction | `<attachment>.<ext>.md` sidecars, `.sidecars.json` per-folder manifest |
 | `summarize` | typed fact extraction via a local LLM | `analysis.json` per unit |
 | `render` | pure, deterministic rendering — **no LLM calls** | `email_summary.md`, `timeline/YYYY-MM.md`, `MASTER_TIMELINE.md` |
@@ -27,9 +27,10 @@ export  →  convert  →  summarize  →  render        (translate is opt-in)
 (`export_metadata.json` is the former name of `unit_metadata.json`. It is still read and never written, so an older archive keeps working.)
 
 More commands make **no model calls at all**: `report`,
-`reverify`, `threads`, `index`, `query` and `annotate`. They are effectively free and safe to run
-repeatedly — only `export`, `convert`, `summarize`, `relate` and `translate` cost network, disk or
-local inference.
+`reverify`, `threads`, `index`, `query`, `annotate` and `reorganize`. The first
+six are free to run repeatedly. `reorganize` moves folders — `--dry-run` first.
+Only `export`, `convert`, `summarize`, `relate` and `translate` cost network,
+disk or local inference.
 
 ## Quick start
 
@@ -97,6 +98,7 @@ budget      do the schema, context, token cap, timeout and machine agree?
 diag        write a redacted bundle describing this machine, run and archive
 control     pause, resume or stop a long run from another terminal
 dedupe      report messages exported twice under different UIDs
+reorganize  migrate month-sharded folders to day-sharded, rebuild sqlite and the timeline
 config      write a config.json with every setting at its default
 secrets     manage the Keychain-stored IMAP password
 ```
@@ -107,11 +109,12 @@ plus a `unit_metadata.json` naming its `kind`. Everything after them is identica
 whichever one ran.
 
 The five marked `[expensive]` hit IMAP, the filesystem or a local model, and
-`all` chains three of them. The rest read what is already on disk: `render`,
-`report`, `reverify`, `threads`, `index`, `query` and `annotate` make **no LLM calls**.
-Of those, `render` rewrites summaries and the timeline, `index` writes a database of
-its own (never the mailbox), and `annotate` writes `annotations.json` into the unit
-folder.
+`all` chains three of them. The rest make **no LLM calls**. `render`,
+`report`, `reverify`, `threads`, `index`, `query` and `annotate` read what is
+already on disk. Of those, `render` rewrites summaries and the timeline, `index`
+writes a database of its own (never the mailbox), and `annotate` writes
+`annotations.json` into the unit. `reorganize` also makes no LLM calls, but it
+moves unit folders and rebuilds derived state — `--dry-run` first.
 
 ### When a run misbehaves
 
@@ -312,8 +315,10 @@ cannot silently close a different obligation.
 
 **Incremental export.** Fetching is by UID, not sequence number, so folder names
 stay meaningful across runs and a re-run downloads only what is new. State lives in
-`export_state.json` (guarded by `UIDVALIDITY`) and is written after every message,
-so an interrupted export resumes rather than restarting.
+`.acquisition.sqlite3` (guarded by `UIDVALIDITY`) — one `INSERT` per message in a
+single transaction, so a crash between the UID and its identity cannot produce half a
+record. A leftover `export_state.json` from an older archive is still read as a
+fallback, never written.
 
 **Extraction is a registry.** PDF (MarkItDown with a Tesseract OCR fallback for
 scanned documents), Word, Excel, PowerPoint, HTML, CSV, plain text, and images.

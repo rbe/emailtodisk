@@ -62,6 +62,21 @@ def make_settings(tmp_path: Path, **overrides) -> PipelineSettings:
     return PipelineSettings.resolve(config_file=None, env={}, overrides=layer)
 
 
+@pytest.fixture
+def box(tmp_path: Path) -> Path:
+    """One day-sharded analysis unit inside the archive at ``tmp_path``.
+
+    Attachment discovery walks the units rather than the whole tree (feature
+    14b), so a file dropped at the archive root belongs to no unit and is
+    correctly never offered to an extractor - no later stage could read its
+    sidecar either. These tests are about conversion, so they put their
+    attachments where an attachment lives.
+    """
+    unit_dir = tmp_path / "2024-01-05" / "2024-01-05_0900_Subject_42"
+    unit_dir.mkdir(parents=True)
+    return unit_dir
+
+
 class _FakePage:
     """Stand-in for a rasterised page. Real PIL images are closeable, and the
     extractor closes each one to keep peak memory at a single page."""
@@ -208,7 +223,10 @@ def test_registry_returns_none_for_unknown_suffix():
         "message_body.txt",
         "message_body.html",
         UNIT_METADATA_FILENAME,
+        # Still excluded: nothing writes it any more, and a leftover in an
+        # existing archive must not be offered to an extractor.
         "export_state.json",
+        ".acquisition.sqlite3",
         "conversion_history.json",
         "pdf_conversion_history.json",
         ".DS_Store",
@@ -634,10 +652,10 @@ def test_run_extraction_converts_a_mixed_batch_and_continues_past_failures(
         assert sidecar.exists() and sidecar.stat().st_size > 0
 
 
-def test_run_extraction_records_the_extractor_per_file(tmp_path):
-    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
-    (tmp_path / "letter.docx").write_bytes(make_docx(["Body"]))
-    (tmp_path / "notes.txt").write_bytes(make_txt("Notes"))
+def test_run_extraction_records_the_extractor_per_file(tmp_path, box):
+    (box / "report.pdf").write_bytes(make_text_pdf())
+    (box / "letter.docx").write_bytes(make_docx(["Body"]))
+    (box / "notes.txt").write_bytes(make_txt("Notes"))
 
     history = run_extraction(make_settings(tmp_path))
     by_name = {Path(r.source_path).name: r for r in history.records}
@@ -653,8 +671,8 @@ def test_run_extraction_records_the_extractor_per_file(tmp_path):
     assert counts["plain"]["converted"] == 1
 
 
-def test_run_extraction_never_converts_its_own_sidecars(tmp_path):
-    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
+def test_run_extraction_never_converts_its_own_sidecars(tmp_path, box):
+    (box / "report.pdf").write_bytes(make_text_pdf())
 
     first = run_extraction(make_settings(tmp_path))
     second = run_extraction(make_settings(tmp_path))
@@ -662,58 +680,58 @@ def test_run_extraction_never_converts_its_own_sidecars(tmp_path):
     assert first.converted == 1
     assert second.total_found == 1
     assert second.skipped == 1
-    assert not (tmp_path / "report.pdf.md.md").exists()
-    assert sorted(p.name for p in tmp_path.glob("*.md")) == ["report.pdf.md"]
+    assert not (box / "report.pdf.md.md").exists()
+    assert sorted(p.name for p in box.glob("*.md")) == ["report.pdf.md"]
 
 
-def test_run_extraction_force_reconverts(tmp_path):
-    path = tmp_path / "report.pdf"
+def test_run_extraction_force_reconverts(tmp_path, box):
+    path = box / "report.pdf"
     path.write_bytes(make_text_pdf())
     run_extraction(make_settings(tmp_path))
-    (tmp_path / "report.pdf.md").write_text("stale", encoding="utf-8")
+    (box / "report.pdf.md").write_text("stale", encoding="utf-8")
 
     history = run_extraction(make_settings(tmp_path, force=True))
     assert history.converted == 1
-    assert "MARKER-0001" in (tmp_path / "report.pdf.md").read_text(encoding="utf-8")
+    assert "MARKER-0001" in (box / "report.pdf.md").read_text(encoding="utf-8")
 
 
-def test_run_extraction_retry_failed_only_touches_unconverted(tmp_path, mock_pdf_ocr):
+def test_run_extraction_retry_failed_only_touches_unconverted(tmp_path, box, mock_pdf_ocr):
     mock_pdf_ocr(["Recovered MARKER-0009"])
 
-    good = tmp_path / "good.txt"
+    good = box / "good.txt"
     good.write_bytes(make_txt("Already fine"))
-    scan = tmp_path / "scan.pdf"
+    scan = box / "scan.pdf"
     scan.write_bytes(make_scanned_pdf("Scanned"))
-    (tmp_path / "good.txt.md").write_text("previous output", encoding="utf-8")
+    (box / "good.txt.md").write_text("previous output", encoding="utf-8")
 
     history = run_extraction(make_settings(tmp_path, retry_failed=True))
 
     assert history.converted == 1
-    assert (tmp_path / "good.txt.md").read_text(encoding="utf-8") == "previous output"
-    assert "MARKER-0009" in (tmp_path / "scan.pdf.md").read_text(encoding="utf-8")
+    assert (box / "good.txt.md").read_text(encoding="utf-8") == "previous output"
+    assert "MARKER-0009" in (box / "scan.pdf.md").read_text(encoding="utf-8")
 
 
-def test_run_extraction_only_filter(tmp_path, mock_image_ocr):
+def test_run_extraction_only_filter(tmp_path, box, mock_image_ocr):
     mock_image_ocr("Image text MARKER-0007")
-    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
-    write_png(tmp_path / "scan.png")
+    (box / "report.pdf").write_bytes(make_text_pdf())
+    write_png(box / "scan.png")
 
     history = run_extraction(make_settings(tmp_path), only=["png"])
 
     assert history.total_found == 1
-    assert (tmp_path / "scan.png.md").exists()
-    assert not (tmp_path / "report.pdf.md").exists()
+    assert (box / "scan.png.md").exists()
+    assert not (box / "report.pdf.md").exists()
     assert history.records[0].used_ocr is True
 
 
-def test_run_extraction_only_filter_accepts_dots_and_commas(tmp_path):
-    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
-    (tmp_path / "notes.txt").write_bytes(make_txt("Notes"))
-    (tmp_path / "letter.docx").write_bytes(make_docx(["Body"]))
+def test_run_extraction_only_filter_accepts_dots_and_commas(tmp_path, box):
+    (box / "report.pdf").write_bytes(make_text_pdf())
+    (box / "notes.txt").write_bytes(make_txt("Notes"))
+    (box / "letter.docx").write_bytes(make_docx(["Body"]))
 
     history = run_extraction(make_settings(tmp_path), only=[".PDF,txt"])
     assert history.total_found == 2
-    assert not (tmp_path / "letter.docx.md").exists()
+    assert not (box / "letter.docx.md").exists()
 
 
 def test_run_extraction_on_an_empty_mailbox(tmp_path, capsys):
@@ -727,13 +745,13 @@ def test_run_extraction_on_an_empty_mailbox(tmp_path, capsys):
 # ---------------------------------------------------------------------------
 
 
-def test_large_document_is_written_in_full(tmp_path, capsys):
+def test_large_document_is_written_in_full(tmp_path, box, capsys):
     num_markers = 200
-    path = tmp_path / "huge.pdf"
+    path = box / "huge.pdf"
     path.write_bytes(make_large_text_pdf(7, num_markers=num_markers))
 
     run_extraction(make_settings(tmp_path))
-    sidecar = (tmp_path / "huge.pdf.md").read_text(encoding="utf-8")
+    sidecar = (box / "huge.pdf.md").read_text(encoding="utf-8")
 
     source_len = len(make_large_document_text(7, num_markers=num_markers))
     assert source_len > driver_mod.LARGE_DOCUMENT_NOTICE_CHARS
@@ -752,9 +770,10 @@ def test_large_document_is_written_in_full(tmp_path, capsys):
     assert "Large document" in capsys.readouterr().out
 
 
-def test_small_document_gets_no_large_notice(tmp_path, capsys):
-    (tmp_path / "small.pdf").write_bytes(make_text_pdf())
-    run_extraction(make_settings(tmp_path))
+def test_small_document_gets_no_large_notice(tmp_path, box, capsys):
+    (box / "small.pdf").write_bytes(make_text_pdf())
+    history = run_extraction(make_settings(tmp_path))
+    assert history.converted == 1, "the notice is about a document that was converted"
     assert "Large document" not in capsys.readouterr().out
 
 
@@ -1010,7 +1029,7 @@ def test_only_narrows_conversion_to_the_named_suffixes(tmp_path):
     """--force with --only is the cheap path for a format-specific improvement:
     redoing every attachment to pick up a PDF-only change re-runs OCR over the
     whole archive for nothing."""
-    unit_dir = tmp_path / "2024-01" / "msg"
+    unit_dir = tmp_path / "2024-01-05" / "2024-01-05_0900_Subject_42"
     unit_dir.mkdir(parents=True)
     (unit_dir / "a.pdf").write_bytes(b"%PDF-1.4")
     (unit_dir / "b.txt").write_text("plain text", encoding="utf-8")
@@ -1025,7 +1044,7 @@ def test_only_narrows_conversion_to_the_named_suffixes(tmp_path):
 
 
 def test_only_accepts_a_suffix_with_or_without_its_dot(tmp_path):
-    unit_dir = tmp_path / "2024-01" / "msg"
+    unit_dir = tmp_path / "2024-01-05" / "2024-01-05_0900_Subject_42"
     unit_dir.mkdir(parents=True)
     (unit_dir / "a.pdf").write_bytes(b"%PDF-1.4")
     (unit_dir / "b.txt").write_text("plain text", encoding="utf-8")
@@ -1047,7 +1066,7 @@ def test_convert_command_passes_only_through_from_the_cli(tmp_path):
     args = parser.parse_args(["convert", "--only", "pdf", "--dir", str(tmp_path)])
     assert args.only == ["pdf"]
 
-    unit_dir = tmp_path / "2024-01" / "msg"
+    unit_dir = tmp_path / "2024-01-05" / "2024-01-05_0900_Subject_42"
     unit_dir.mkdir(parents=True)
     (unit_dir / "a.pdf").write_bytes(b"%PDF-1.4")
     (unit_dir / "b.txt").write_text("plain text", encoding="utf-8")
@@ -1081,7 +1100,7 @@ def test_reextracting_identical_text_leaves_the_sidecar_untouched(tmp_path):
     """A rewrite would refresh the sidecar's mtime and destroy the only cheap
     signal for "this message's inputs actually changed", which is what
     summarize --redo-changed-sources keys on."""
-    unit_dir = tmp_path / "2024-01" / "msg"
+    unit_dir = tmp_path / "2024-01-05" / "2024-01-05_0900_Subject_42"
     unit_dir.mkdir(parents=True)
     (unit_dir / "note.txt").write_text("unchanging content", encoding="utf-8")
 
@@ -1103,7 +1122,7 @@ def test_reextracting_identical_text_leaves_the_sidecar_untouched(tmp_path):
 
 
 def test_changed_extraction_does_rewrite_the_sidecar(tmp_path):
-    unit_dir = tmp_path / "2024-01" / "msg"
+    unit_dir = tmp_path / "2024-01-05" / "2024-01-05_0900_Subject_42"
     unit_dir.mkdir(parents=True)
     source = unit_dir / "note.txt"
     source.write_text("first content", encoding="utf-8")
@@ -1292,12 +1311,12 @@ def test_workers_auto_resolves_to_a_capped_positive_count():
 # ---------------------------------------------------------------------------
 
 
-def test_extraction_records_which_files_it_wrote(tmp_path):
-    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
-    (tmp_path / "notes.txt").write_bytes(make_txt("Notes"))
+def test_extraction_records_which_files_it_wrote(tmp_path, box):
+    (box / "report.pdf").write_bytes(make_text_pdf())
+    (box / "notes.txt").write_bytes(make_txt("Notes"))
 
     run_extraction(make_settings(tmp_path))
-    recorded = read_manifest(tmp_path)
+    recorded = read_manifest(box)
 
     assert set(recorded) == {"report.pdf.md", "notes.txt.md"}
     assert recorded["report.pdf.md"].source_file == "report.pdf"
@@ -1305,94 +1324,95 @@ def test_extraction_records_which_files_it_wrote(tmp_path):
     assert recorded["notes.txt.md"].generated_at
 
 
-def test_a_second_run_records_the_sidecars_it_skipped(tmp_path):
+def test_a_second_run_records_the_sidecars_it_skipped(tmp_path, box):
     """The migration path, and the reason skips are recorded at all: one
     `convert` over an archive written before this feature ends up with a
     complete record without re-extracting a single document."""
-    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
+    (box / "report.pdf").write_bytes(make_text_pdf())
     run_extraction(make_settings(tmp_path))
-    (tmp_path / provenance.SIDECAR_MANIFEST_NAME).unlink()
+    (box / provenance.SIDECAR_MANIFEST_NAME).unlink()
 
     run_extraction(make_settings(tmp_path))
 
-    assert set(read_manifest(tmp_path)) == {"report.pdf.md"}
+    assert set(read_manifest(box)) == {"report.pdf.md"}
 
 
-def test_a_failed_conversion_records_the_attempt_and_why(tmp_path):
+def test_a_failed_conversion_records_the_attempt_and_why(tmp_path, box):
     """It has no sidecar to carry provenance, and the archive-wide file that
     used to carry the reason is retired (bug 52) - so the row is keyed by the
     name the attempt meant to write, in the folder it happened in.
 
     A row is not a claim that the name is ours: nothing was written under it,
     which is what `written_sidecars` enforces for every classifier."""
-    (tmp_path / "corrupt.pdf").write_bytes(make_corrupt_pdf())
+    (box / "corrupt.pdf").write_bytes(make_corrupt_pdf())
 
     run_extraction(make_settings(tmp_path))
-    recorded = read_manifest(tmp_path)["corrupt.pdf.md"]
+    recorded = read_manifest(box)["corrupt.pdf.md"]
 
     assert recorded.status == "failed"
     assert recorded.source_file == "corrupt.pdf"
     assert recorded.error_message
-    assert provenance.written_sidecars(tmp_path) == {}
+    assert provenance.written_sidecars(box) == {}
 
 
-def test_a_fixed_conversion_overwrites_the_failure_it_recorded(tmp_path):
+def test_a_fixed_conversion_overwrites_the_failure_it_recorded(tmp_path, box):
     """The reason must not outlive the failure: `merged_manifest` already
     replaces a row for the same name, which is why a failed row is safe to
     write in the first place."""
-    (tmp_path / "corrupt.pdf").write_bytes(make_corrupt_pdf())
+    (box / "corrupt.pdf").write_bytes(make_corrupt_pdf())
     run_extraction(make_settings(tmp_path))
-    assert read_manifest(tmp_path)["corrupt.pdf.md"].status == "failed"
+    assert read_manifest(box)["corrupt.pdf.md"].status == "failed"
 
-    (tmp_path / "corrupt.pdf").write_bytes(make_text_pdf("Now readable MARKER-0001"))
+    (box / "corrupt.pdf").write_bytes(make_text_pdf("Now readable MARKER-0001"))
     run_extraction(make_settings(tmp_path))
 
-    recorded = read_manifest(tmp_path)["corrupt.pdf.md"]
+    recorded = read_manifest(box)["corrupt.pdf.md"]
     assert recorded.status == "converted"
     assert recorded.error_message == ""
-    assert set(provenance.written_sidecars(tmp_path)) == {"corrupt.pdf.md"}
+    assert set(provenance.written_sidecars(box)) == {"corrupt.pdf.md"}
 
 
-def test_the_page_count_is_recorded_when_the_extractor_measured_one(tmp_path, mock_pdf_ocr):
+def test_the_page_count_is_recorded_when_the_extractor_measured_one(tmp_path, box, mock_pdf_ocr):
     """The third thing only `conversion_history.json` held. OCR counts the pages
     it rendered; the text-layer path measures none and leaves it unrecorded
     rather than estimating one."""
     mock_pdf_ocr(["Scanned page one MARKER-0001", "Scanned page two MARKER-0002"])
-    (tmp_path / "scan.pdf").write_bytes(make_scanned_pdf("Scanned MARKER-0001"))
-    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
+    (box / "scan.pdf").write_bytes(make_scanned_pdf("Scanned MARKER-0001"))
+    (box / "report.pdf").write_bytes(make_text_pdf())
 
     run_extraction(make_settings(tmp_path))
-    recorded = read_manifest(tmp_path)
+    recorded = read_manifest(box)
 
     assert recorded["scan.pdf.md"].page_count == 2
     assert recorded["report.pdf.md"].page_count is None
 
 
-def test_the_manifest_is_not_itself_an_attachment(tmp_path):
+def test_the_manifest_is_not_itself_an_attachment(tmp_path, box):
     """It sits in the folder extraction walks, so if it were discoverable the
     stage would try to convert its own bookkeeping."""
-    (tmp_path / "notes.txt").write_bytes(make_txt("Notes"))
+    (box / "notes.txt").write_bytes(make_txt("Notes"))
     run_extraction(make_settings(tmp_path))
 
     history = run_extraction(make_settings(tmp_path))
 
+    assert history.total_found == 1
     assert all(
         Path(r.source_path).name != provenance.SIDECAR_MANIFEST_NAME for r in history.records
     )
 
 
-def test_ocr_provenance_is_recorded_rather_than_re_derived(tmp_path, mock_pdf_ocr):
+def test_ocr_provenance_is_recorded_rather_than_re_derived(tmp_path, box, mock_pdf_ocr):
     """`report` scanned each sidecar's text for <!-- Page N (OCR) --> markers to
     answer this. The extractor knew outright; now it says so."""
     mock_pdf_ocr(["Scanned MARKER-0001"])
-    (tmp_path / "scan.pdf").write_bytes(make_scanned_pdf("Scanned MARKER-0001"))
+    (box / "scan.pdf").write_bytes(make_scanned_pdf("Scanned MARKER-0001"))
 
     run_extraction(make_settings(tmp_path))
 
-    assert read_manifest(tmp_path)["scan.pdf.md"].used_ocr is True
+    assert read_manifest(box)["scan.pdf.md"].used_ocr is True
 
 
-def test_a_backfill_run_does_not_stamp_an_ocr_sidecar_as_text_layer(tmp_path, mock_pdf_ocr):
+def test_a_backfill_run_does_not_stamp_an_ocr_sidecar_as_text_layer(tmp_path, box, mock_pdf_ocr):
     """Bug 53. Recording skips is what lets one `convert` backfill an existing
     archive - but a skip runs no extractor, so `result.used_ocr` is the
     dataclass default and means "not measured". Writing it as False asserted a
@@ -1402,26 +1422,26 @@ def test_a_backfill_run_does_not_stamp_an_ocr_sidecar_as_text_layer(tmp_path, mo
     recorded as text-layer.
     """
     mock_pdf_ocr(["Scanned MARKER-0001"])
-    (tmp_path / "scan.pdf").write_bytes(make_scanned_pdf("Scanned MARKER-0001"))
+    (box / "scan.pdf").write_bytes(make_scanned_pdf("Scanned MARKER-0001"))
     run_extraction(make_settings(tmp_path))
     # As if the sidecar had been converted before manifests existed: the file is
     # there, nothing records why, and the next run can only skip it.
-    (tmp_path / provenance.SIDECAR_MANIFEST_NAME).unlink()
+    (box / provenance.SIDECAR_MANIFEST_NAME).unlink()
 
     run_extraction(make_settings(tmp_path))
 
-    assert read_manifest(tmp_path)["scan.pdf.md"].used_ocr is True
+    assert read_manifest(box)["scan.pdf.md"].used_ocr is True
 
 
-def test_a_skipped_text_layer_sidecar_is_still_recorded_as_text_layer(tmp_path):
+def test_a_skipped_text_layer_sidecar_is_still_recorded_as_text_layer(tmp_path, box):
     """The other half: deriving from the sidecar must not invent OCR either."""
-    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
+    (box / "report.pdf").write_bytes(make_text_pdf())
     run_extraction(make_settings(tmp_path))
-    (tmp_path / provenance.SIDECAR_MANIFEST_NAME).unlink()
+    (box / provenance.SIDECAR_MANIFEST_NAME).unlink()
 
     run_extraction(make_settings(tmp_path))
 
-    assert read_manifest(tmp_path)["report.pdf.md"].used_ocr is False
+    assert read_manifest(box)["report.pdf.md"].used_ocr is False
 
 
 def test_a_sidecar_whose_attachment_is_gone_is_still_known_to_be_ours(tmp_path):

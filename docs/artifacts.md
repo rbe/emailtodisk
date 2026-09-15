@@ -46,7 +46,8 @@ its unique fields (`page_count`, `error_message`) moved to `SidecarRecord` in `.
 | `MASTER_TIMELINE.md` | render | the timeline **index**: how many events each period holds, and a link to it. Short by construction | yes |
 | `timeline/YYYY-MM.md` | render | one month's events, keyed on each **event's own date**, plus the messages sent that month. A shard that empties is removed | yes |
 | `timeline/undated.md` | render | events whose date the model could not produce or write readably — a file of their own rather than an invented position in the chronology | yes |
-| `export_state.json` | acquisition | what has already been downloaded, per account and folder, so an export resumes instead of starting over | reconstructible from `unit_metadata.json`, which is what makes [feature 14](features/14-scale-sqlite-state-and-sharding.md)'s "derived, not authoritative" claim testable |
+| `.acquisition.sqlite3` | acquisition | what has already been downloaded, per account and folder, so an export resumes instead of starting over. One row per message (`record_success`), written in a single transaction with the UID and the identity. Rebuilt from `unit_metadata.json` by `reorganize --keep-layout`. Separate from `.index.sqlite3` because the read index is wholesale-replaced on rebuild | yes — reconstructible from `unit_metadata.json` (tested); losing it costs the next export re-scanning UIDs already on disk, not data loss |
+| `export_state.json` | acquisition | **read never written** — the former live resume file, superseded by `.acquisition.sqlite3` ([wave 48](waves/48-every-message-rewrote-the-map.md)). A leftover in an existing archive is read as a fallback if sqlite is absent; the new code never writes it | — |
 | `chat_state.json` | acquisition | the silence threshold each imported conversation was segmented at, frozen on first import. Re-deriving it against a longer conversation would move boundaries in history and orphan analyses already paid for, so it is stored and reused. Each conversation entry also carries `conversation_fingerprint` beside the frozen threshold; `import-chat --backfill-fingerprints` fills that field when the entry already exists, and never creates a new entry | no — regenerating it would change where units begin |
 | `conversion_history.json` | conversion | **retired** ([wave 31](waves/31-the-history-named-a-machine-not-an-archive.md)). No longer written. A leftover in an existing archive is ignored, not deleted; both names remain in `PIPELINE_OUTPUT_NAMES` so they are not treated as attachments. | — |
 | `pdf_conversion_history.json` | conversion | **retired** — the former name of the above, also no longer written or read. | — |
@@ -62,8 +63,8 @@ its unique fields (`page_count`, `error_message`) moved to `SidecarRecord` in `.
 The column matters because it says what losing a file means, and the answers are three orders of
 magnitude apart:
 
-- **Free to rebuild:** `MASTER_TIMELINE.md`, `email_summary.md`, `.index.sqlite3` — `render` or
-  `index`, seconds, no model calls.
+- **Free to rebuild:** `MASTER_TIMELINE.md`, `email_summary.md`, `.index.sqlite3`,
+  `.acquisition.sqlite3` — `render`, `index`, or `reorganize --keep-layout`, seconds, no model calls.
 - **Cheap:** sidecars and `.sidecars.json` — a `convert`, minutes, no model calls, and OCR is only
   redone where a sidecar is actually missing.
 - **Expensive:** `analysis.json` — local inference over the corpus. Hours. This is why the four
@@ -78,6 +79,10 @@ magnitude apart:
 ## The naming, and where it is going
 
 Three of these names are mail-shaped for a pipeline that now also ingests directories and chats.
-[Feature 29](features/29-naming-what-this-became.md) tracks what is still undecided:
-`email_summary.md` → `unit_summary.md` or `summary.md`, `export_state.json` →
-`acquisition_state.json`. `conversion_history.json` has been retired ([wave 31](waves/31-the-history-named-a-machine-not-an-archive.md)).
+`export_state.json` is now settled: it folds into `.acquisition.sqlite3`
+([wave 48](waves/48-every-message-rewrote-the-map.md) / DECISIONS #5). The JSON file survives as
+a read-never-written fallback. `conversion_history.json` has been retired
+([wave 31](waves/31-the-history-named-a-machine-not-an-archive.md)).
+[Feature 29](features/29-naming-what-this-became.md) tracks what remains: `email_summary.md` →
+`unit_summary.md` or `summary.md`; the CLI and application names. That rename pass is unblocked
+now that the artifact name question is answered.

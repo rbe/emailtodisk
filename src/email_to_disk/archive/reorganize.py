@@ -1,0 +1,327 @@
+"""``email-pipeline reorganize`` - migrate an archive's layout, then rederive.
+
+Three things in one command, because doing any of them alone leaves the archive
+inconsistent:
+
+1. Re-shard unit folders from ``YYYY-MM`` to ``YYYY-MM-DD``
+   (``ArchiveStorage.create_unit_dir`` writes day folders since feature 14b).
+2. Rebuild each stream's ``.acquisition.sqlite3`` from the units on disk. This
+   is the command that makes "the database is derived, not authoritative" a
+   property rather than a claim: it is the only code path that reconstructs the
+   whole store from the tree, so if it stops working, the claim has stopped
+   being true.
+3. Fix up what a move would otherwise have quietly invalidated - the keys in
+   ``relations.json``, the paths in the query index, and the links in the
+   rendered timeline.
+
+No model calls and no IMAP connection. Everything rebuilt here is rebuilt by
+reading the archive.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace as dataclass_replace
+from pathlib import Path
+import re
+
+from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.settings import PipelineSettings
+
+#: ``YYYY-MM`` (the old layout) or ``YYYY-MM-DD`` (the new one).
+_PERIOD_DIR = re.compile(r"\d{4}-\d{2}(?:-\d{2})?")
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+@dataclass(frozen=True)
+class Move:
+    """One unit folder's archive-relative path, before and after."""
+
+    old: str
+    new: str
+
+
+@dataclass
+class ReorganizePlan:
+    moves: list[Move] = field(default_factory=list)
+    #: Units already filed under the day folder they belong in.
+    already_sharded: int = 0
+    #: ``(relative path, why)`` for a unit this command will not touch.
+    left_in_place: list[tuple[str, str]] = field(default_factory=list)
+
+
+@dataclass
+class ReorganizeStats:
+    plan: ReorganizePlan = field(default_factory=ReorganizePlan)
+    moved: list[Move] = field(default_factory=list)
+    #: Destinations that already existed. Nothing is overwritten and nothing is
+    #: deleted, so the source stays exactly where it is and is reported.
+    collisions: list[Move] = field(default_factory=list)
+    relations_rewritten: int = 0
+    stores: list[Path] = field(default_factory=list)
+    indexed: bool = False
+    rendered: bool = False
+
+
+# ── Planning ───────────────────────────────────────────────────────────────
+
+
+def day_folder_for(unit_dir: Path) -> str | None:
+    """Which ``YYYY-MM-DD`` this unit belongs under, or None if nothing says.
+
+    The folder name is asked first and the metadata second, which is the
+    opposite of how the rest of the pipeline reads a unit - deliberately. The
+    name is what the destination has to agree with (a unit called
+    ``2024-03-11_1400_...`` under ``2024-03-12/`` would read as a lie whatever
+    its metadata says), and every unit this pipeline writes takes its name from
+    the same date the metadata records.
+    """
+    head = unit_dir.name[:10]
+    if _DAY.fullmatch(head):
+        return head
+    metadata = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+    recorded = str(metadata.get("date") or "")[:10]
+    return recorded if _DAY.fullmatch(recorded) else None
+
+
+def plan_moves(storage: ArchiveStorage) -> ReorganizePlan:
+    """What a reorganisation would do, without doing any of it.
+
+    Only the period component immediately above a unit changes. An account slug
+    or folder slug above that (``PipelineSettings.tree_for``) is part of which
+    *stream* the unit belongs to, and moving a unit out of its stream would
+    orphan it from the acquisition store that records it.
+    """
+    plan = ReorganizePlan()
+    for unit_dir in sorted(storage.list_unit_dirs()):
+        relative = storage.relative_dir(unit_dir)
+        parts = Path(relative).parts
+        day = day_folder_for(unit_dir)
+        if day is None:
+            plan.left_in_place.append((relative, "no readable date"))
+            continue
+        if len(parts) < 2 or not _PERIOD_DIR.fullmatch(parts[-2]):
+            plan.left_in_place.append((relative, "not filed under a dated folder"))
+            continue
+        if parts[-2] == day:
+            plan.already_sharded += 1
+            continue
+        plan.moves.append(
+            Move(old=relative, new=str(Path(*parts[:-2], day, parts[-1])))
+        )
+    return plan
+
+
+# ── Moving ─────────────────────────────────────────────────────────────────
+
+
+def apply_moves(storage: ArchiveStorage, plan: ReorganizePlan) -> tuple[list[Move], list[Move]]:
+    """Carry out the plan. Returns ``(moved, collisions)``.
+
+    ``Path.rename`` within one archive, so the move is a metadata operation on
+    the same filesystem and everything inside the unit - ``email.eml``,
+    ``analysis.json``, the human-authored ``annotations.json`` - travels with it
+    untouched. An existing destination is never overwritten and never removed;
+    the source stays where it is and the collision is reported.
+    """
+    moved: list[Move] = []
+    collisions: list[Move] = []
+    for move in plan.moves:
+        source = storage.base_path / move.old
+        destination = storage.base_path / move.new
+        if not source.is_dir():
+            continue
+        if destination.exists():
+            print(f"⚠️  {move.new} already exists; leaving {move.old} where it is.")
+            collisions.append(move)
+            continue
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            source.rename(destination)
+        except OSError as e:
+            print(f"⚠️  Could not move {move.old}: {e}")
+            collisions.append(move)
+            continue
+        moved.append(move)
+        _remove_if_empty(source.parent)
+    return moved, collisions
+
+
+def _remove_if_empty(directory: Path) -> None:
+    """Drop a period folder the last unit just left. Only ever an empty directory."""
+    try:
+        directory.rmdir()
+    except OSError:
+        pass
+
+
+# ── relations.json ─────────────────────────────────────────────────────────
+
+
+def rewrite_relation_keys(archive_root: Path, moves: list[Move]) -> int:
+    """Point stored verdicts at the units' new paths. Returns how many moved.
+
+    A verdict is keyed ``<unit path>#<ordinal>``
+    (``index.adjudicate.event_key``), so re-sharding the folders without this
+    would silently orphan every decision the model was asked to make - and a
+    decided pair is never re-asked, so nothing would ever say so.
+
+    Nothing is invented: only the unit-path half of a key is substituted, and
+    each verdict's kind and quote descriptors are carried across unchanged so
+    the staleness check they exist for still applies. An absent or unreadable
+    file is left exactly as it is, which is ``read_verdicts``' own rule.
+    """
+    from email_to_disk.index.adjudicate import (
+        Verdict,
+        relations_path,
+        read_verdicts,
+        write_verdicts,
+    )
+
+    if not moves or not relations_path(archive_root).exists():
+        return 0
+    verdicts = read_verdicts(archive_root)
+    if not verdicts:
+        return 0
+
+    renames = {move.old: move.new for move in moves}
+    rewritten: dict[tuple[str, str], Verdict] = {}
+    changed = 0
+    for verdict in verdicts.values():
+        from_key = _rekey(verdict.from_key, renames)
+        to_key = _rekey(verdict.to_key, renames)
+        if (from_key, to_key) != (verdict.from_key, verdict.to_key):
+            changed += 1
+        rewritten[(from_key, to_key)] = dataclass_replace(
+            verdict, from_key=from_key, to_key=to_key
+        )
+
+    if changed:
+        write_verdicts(archive_root, rewritten)
+    return changed
+
+
+def _rekey(key: str, renames: dict[str, str]) -> str:
+    unit_path, separator, ordinal = key.rpartition("#")
+    if not separator:
+        return key
+    moved = renames.get(unit_path)
+    return f"{moved}#{ordinal}" if moved else key
+
+
+# ── Rebuilding the derived state ───────────────────────────────────────────
+
+
+def stream_roots(settings: PipelineSettings) -> list[Path]:
+    """Every tree that holds its own acquisition store.
+
+    One store per stream, because that is how the export writes them: each
+    account/folder pair gets its own tree from ``PipelineSettings.tree_for``,
+    and its UID map is relative to that tree. One store at ``output_dir`` would
+    record a second account's UID 4711 over the first's.
+    """
+    roots = {
+        settings.tree_for(account, folder)
+        for account in settings.mail_accounts
+        for folder in account.all_folders
+    }
+    existing = sorted(root for root in roots if root.is_dir())
+    return existing or [Path(settings.output_dir)]
+
+
+def rebuild_acquisition_stores(settings: PipelineSettings) -> list[Path]:
+    """Rederive each stream's store from the units in that stream's tree."""
+    written: list[Path] = []
+    for root in stream_roots(settings):
+        storage = ArchiveStorage(root)
+        store = storage.acquisition_store()
+        try:
+            state = store.rebuild_from_tree(storage)
+        finally:
+            store.close()
+        print(
+            f"  {storage.acquisition_file}: {len(state.messages)} message(s), "
+            f"{len(state.identities)} identity/identities, "
+            f"highest UID {state.highest_uid_seen}"
+        )
+        written.append(storage.acquisition_file)
+    return written
+
+
+# ── The command ────────────────────────────────────────────────────────────
+
+
+def reorganize_archive(
+    settings: PipelineSettings,
+    *,
+    dry_run: bool = False,
+    keep_layout: bool = False,
+) -> ReorganizeStats:
+    """Re-shard, rebuild, and repair whatever the re-sharding would have broken.
+
+    ``dry_run`` writes nothing at all - no moves, no store, no index, no render.
+    ``keep_layout`` moves nothing and rebuilds only the acquisition stores,
+    which is the "my database is gone" path: no path changed, so nothing that
+    keys on a path needs touching.
+    """
+    storage = ArchiveStorage(settings.output_dir)
+    stats = ReorganizeStats(plan=plan_moves(storage))
+
+    if dry_run:
+        return stats
+
+    if not keep_layout:
+        stats.moved, stats.collisions = apply_moves(storage, stats.plan)
+        stats.relations_rewritten = rewrite_relation_keys(storage.base_path, stats.moved)
+
+    stats.stores = rebuild_acquisition_stores(settings)
+
+    if not keep_layout:
+        # Both are derived from paths this command may just have changed, and
+        # both are seconds: an index that still names the old folders answers
+        # every query with a file that is not there any more.
+        from email_to_disk.analysis.pipeline import render_mailbox
+        from email_to_disk.index.build import build_index
+        from email_to_disk.index.schema import index_path
+
+        build_index(
+            storage,
+            translation_languages=(settings.translation.target_language,),
+            destination=index_path(storage.base_path),
+        )
+        stats.indexed = True
+        render_mailbox(settings)
+        stats.rendered = True
+
+    return stats
+
+
+def format_stats(stats: ReorganizeStats, *, dry_run: bool, keep_layout: bool) -> str:
+    plan = stats.plan
+    lines: list[str] = []
+    if dry_run:
+        lines.append(f"Would move {len(plan.moves)} unit folder(s):")
+        for move in plan.moves[:20]:
+            lines.append(f"  {move.old} -> {move.new}")
+        if len(plan.moves) > 20:
+            lines.append(f"  ... and {len(plan.moves) - 20} more")
+    elif keep_layout:
+        lines.append("Layout kept (--keep-layout); nothing was moved.")
+    else:
+        lines.append(f"Moved {len(stats.moved)} unit folder(s) into day folders.")
+
+    lines.append(f"  already day-sharded {plan.already_sharded:>6}")
+    if stats.collisions:
+        lines.append(f"  collisions          {len(stats.collisions):>6}  (source left in place)")
+    if plan.left_in_place:
+        lines.append(f"  left in place       {len(plan.left_in_place):>6}")
+        for relative, reason in plan.left_in_place[:5]:
+            lines.append(f"    {relative}: {reason}")
+    if stats.relations_rewritten:
+        lines.append(f"  relations.json keys rewritten {stats.relations_rewritten}")
+    for path in stats.stores:
+        lines.append(f"  acquisition state rebuilt at {path}")
+    if stats.indexed:
+        lines.append("  query index rebuilt")
+    if stats.rendered:
+        lines.append("  timeline re-rendered")
+    return "\n".join(lines)

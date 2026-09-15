@@ -360,6 +360,22 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     (bug 80); `resolve_or_exit` is the one catch (bug 81). A9 remains a
     deliberate leave.
 
+49. [`48-every-message-rewrote-the-map.md`](48-every-message-rewrote-the-map.md)
+    — Wave 48: feature 14b. Export state moves from a quadratically-rewritten
+    `export_state.json` to `.acquisition.sqlite3` — one `INSERT` per message in
+    a single transaction that commits identity and UID together, so a crash
+    between them cannot produce half a record. Load order: sqlite wins over any
+    leftover JSON; `clear_export_state` unlinks both. New units go under
+    `YYYY-MM-DD/`; `list_unit_dirs` still walks, so month and day folders
+    coexist without migration. `email-pipeline reorganize` moves month folders to
+    day folders, rewrites `relations.json` keys, rebuilds each stream's
+    acquisition store from `unit_metadata.json`, and re-renders the timeline with
+    no model calls. `--dry-run` writes nothing; `--keep-layout` rebuilds sqlite
+    only. `find_convertible_attachments` now walks units rather than the archive
+    root. DECISIONS #5 settled: `export_state.json` folds into
+    `.acquisition.sqlite3`. DECISIONS #3 unblocked: the feature-29 rename pass
+    was waiting on the artifact name decision and can now run.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -409,8 +425,10 @@ skips); ACQ-4 landed as
 `uidvalidity` is the same namespace); the Phase 4 remainder (ACQ-5–8, L8,
 leftover `resolve()` callers) landed as
 [wave 47](47-the-two-spellings-were-two-messages.md) (A9 remains a
-deliberate leave).
-There is no queued next product slice. Remaining unbuilt product is 14b, then
+deliberate leave); feature 14b landed as
+[wave 48](48-every-message-rewrote-the-map.md).
+14b landed as [wave 48](48-every-message-rewrote-the-map.md). There is no queued
+next product slice. Remaining unbuilt product is
 [feature 29](../features/29-naming-what-this-became.md) (last; it migrates a
 live archive); [feature 35](../features/35-remote-models-on-explicit-request.md)
 is held.

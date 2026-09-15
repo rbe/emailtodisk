@@ -23,21 +23,23 @@ MAX_UNITS_SCANNED = 20_000
 
 
 def archive_facts(output_dir: Path) -> list[machine.Fact]:
-    """Month, unit and analysis counts, without descending into attachments.
+    """Date-folder, unit and analysis counts, without descending into attachments.
 
-    ``export`` writes ``<root>/<YYYY-MM>/<unit>/analysis.json``, so two levels
-    answer the question and the levels below it are attachments.
+    ``export`` writes ``<root>/<period>/<unit>/analysis.json``, so two levels
+    answer the question and the levels below it are attachments. The period is
+    ``YYYY-MM-DD`` since feature 14b and ``YYYY-MM`` in an archive written
+    before it; the depth is the same either way.
     """
     root = str(output_dir)
     if not os.path.isdir(root):
         return [machine.Fact("Archive", f"{output_dir} does not exist yet")]
-    months = units = analyses = 0
+    periods = units = analyses = 0
     try:
-        for month in os.scandir(root):
-            if not month.is_dir() or month.name.startswith("."):
+        for period in os.scandir(root):
+            if not period.is_dir() or period.name.startswith("."):
                 continue
-            months += 1
-            for unit in os.scandir(month.path):
+            periods += 1
+            for unit in os.scandir(period.path):
                 if not unit.is_dir() or unit.name.startswith("."):
                     continue
                 units += 1
@@ -52,7 +54,7 @@ def archive_facts(output_dir: Path) -> list[machine.Fact]:
     unanalysed = units - analyses
     return [
         machine.Fact("Root", str(output_dir)),
-        machine.Fact("Months", str(months)),
+        machine.Fact("Date folders", str(periods)),
         machine.Fact("Units", f"{units}{'+ (scan capped)' if units >= MAX_UNITS_SCANNED else ''}"),
         machine.Fact("Analysed", f"{analyses} ({unanalysed} without analysis.json)"),
     ]

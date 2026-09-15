@@ -1,7 +1,7 @@
 """Deterministic, network-free synthetic mailbox generator.
 
 Builds realistic ``.eml`` byte strings and, from those, a full exported-
-mailbox tree of the shape ``root/YYYY-MM/<date>_<time>_<subject>_<id>/``
+mailbox tree of the shape ``root/YYYY-MM-DD/<date>_<time>_<subject>_<id>/``
 containing ``email.eml``, ``message_body.txt`` (and, when the message has
 an HTML part, ``message_body.html``), and raw attachment files.
 

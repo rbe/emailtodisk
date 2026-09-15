@@ -197,3 +197,54 @@ Three more decisions came out of building it:
 The single-document renderer is kept and unchanged, because a small corpus wants one file and every
 test of how an entry is rendered runs through it. A shard is that same renderer over a subset, so a
 shard cannot drift from the document it was split out of.
+
+## What shipped: 14b — [wave 48](../waves/48-every-message-rewrote-the-map.md)
+
+The write-path migration shipped after features 9, 10, and 14a, exactly as sequenced above.
+
+**`.acquisition.sqlite3` is the export resume store.** Not `.index.sqlite3` —
+the read index is a derived view rebuilt wholesale; the acquisition store records what the IMAP
+server told this machine and must survive a rebuild without loss. The sqlite file is a dotfile so
+`is_pipeline_output` excludes it from attachment discovery.
+
+Load order: sqlite if present (wins even against a leftover `export_state.json`), else
+`export_state.json`, else empty. `save_export_state` never writes JSON and never deletes leftover
+JSON. `clear_export_state` unlinks both (with WAL and SHM). An unreadable sqlite warns and falls
+back to JSON. `AcquisitionStore` lives in `src/email_to_disk/archive/acquisition.py`.
+
+**One transaction per message.** `record_success` commits the UID and the identity together, so a
+crash between them cannot leave a UID without a path. The statement count is capped at < 15 and
+is equal whether 1 or 500 rows are already stored — constant cost, not quadratic.
+
+**One store per IMAP stream** (`tree_for`), matching the layout the old JSON had. A rebuild
+reconstructs the store from `unit_metadata.json` in each unit folder.
+
+**New units go under `YYYY-MM-DD/`.** `list_unit_dirs` still walks the archive, so month-shaped
+and day-shaped folders coexist without migration.
+
+**`email-pipeline reorganize`** moves month folders to day folders, rewrites `relations.json`
+keys (`<unit path>#<ordinal>` updated), rebuilds each stream's acquisition store from
+`unit_metadata.json`, then rebuilds `.index.sqlite3` and re-renders the timeline — no model
+calls. `--dry-run` prints what would move and writes nothing. `--keep-layout` skips the folder
+moves and rebuilds sqlite only (the path for "the database is gone but the folders are already
+day-shaped"). `src/email_to_disk/archive/reorganize.py` owns the command.
+
+**`find_convertible_attachments` walks units, not `base_path.rglob("*")`.** A PDF at the archive
+root is no longer found; it was never inside a unit and was never a legitimate target.
+
+**`server` in `unit_metadata.json`.** `write_export_metadata` now records `server` (no schema
+version bump). `state_is_reusable` treats a blank `state.server` as not-a-mismatch (a rebuilt
+pre-`server` archive does not force a re-export). `uidvalidity_changed` still requires a
+non-empty `state.server` to match — stricter on purpose; a pre-`server` archive hit by a
+UIDVALIDITY change re-exports rather than superseding. `dedupe` covers the aftermath.
+
+**Decided: `export_state.json` folds into `.acquisition.sqlite3`** (DECISIONS #5). The JSON
+name survives as a read-only fallback, matching the precedent `export_metadata.json` set. It is
+never written by this code.
+
+**DECISIONS #11 (input/output split inside unit folders) was not done here.** `reorganize`
+exists and did not do it. The index already records `documents.role` for every file; the split
+is mechanical whenever it is wanted.
+
+`failed_uids` cannot be reconstructed after a rebuild (empty set after rebuild). Concurrent
+writers are still last-writer-wins; WAL journal mode does not make two export processes safe.

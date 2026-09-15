@@ -33,6 +33,7 @@ GENERIC_NAMES = frozenset(
         "export_metadata.json",
         "conversion_history.json",
         "export_state.json",
+        ".acquisition.sqlite3",
         "config.json",
         "email.eml",
         "email_summary.md",

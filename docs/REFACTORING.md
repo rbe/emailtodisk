@@ -24,8 +24,8 @@ L5 and I4/I5/I6 as [wave 26](waves/26-a-task-is-not-an-obligation.md).
 | | |
 |---|---|
 | Blocked by | — |
-| Does *not* wait on | [Feature 14b](features/14-scale-sqlite-state-and-sharding.md) — this pass moves Python, not archive files |
-| Sister pass | [Feature 29](features/29-naming-what-this-became.md) — CLI names, `corpus`, `email_summary.md`, `export_state.json`. That one *does* wait on 14b for artifact names |
+| Does *not* wait on | [Feature 14b](features/14-scale-sqlite-state-and-sharding.md) — this pass moves Python, not archive files. 14b has now shipped as [wave 48](waves/48-every-message-rewrote-the-map.md) |
+| Sister pass | [Feature 29](features/29-naming-what-this-became.md) — CLI names, `corpus`, `email_summary.md`. That pass waited on 14b for the artifact name decision; 14b has shipped and the rename pass is unblocked |
 
 ---
 
@@ -120,10 +120,11 @@ package. `prompts/` is data and already honest.
 `analysis.pipeline:main`. There is no `load_configuration`; `PipelineSettings.resolve()` is
 the only settings path. Do not add re-export modules at the package root.
 
-**Not in this pass (feature 29 / 14b):** `email_summary.md` → `unit_summary.md`,
-`export_state.json` → SQLite or `acquisition_state.json`, console script `email-pipeline` →
-`corpus`, command `export` → `import-imap`. Those are archive and user-facing names. This pass
-does not migrate a mailbox.
+**Not in this pass (feature 29):** `email_summary.md` → `unit_summary.md`,
+console script `email-pipeline` → `corpus`, command `export` → `import-imap`.
+Those are user-facing names. 14b has shipped ([wave 48](waves/48-every-message-rewrote-the-map.md)):
+`export_state.json` folded into `.acquisition.sqlite3`. This pass does not
+migrate a mailbox.
 
 ---
 
@@ -138,7 +139,7 @@ package root. **22** files over 400 lines. Five files hold **27%** of the tree:
 | `analysis/schema.py` | 1,319 | Dataclasses, JSON Schema blobs, serde, mini-validator, token helpers |
 | `storage.py` | 1,260 | Export state, unit load, convertible walk, conversion history, timeline writes |
 | `cli.py` | 1,014 | Runners and argparse — acceptable glue. Phase 0: no subcommand is an argparse error, not a missing `interactive_menu` |
-| `settings.py` | 919 | Frozen types plus dual flat/nested config merge. **Leave until 14b** — migration layering is the cost of not rewriting archives |
+| `settings.py` | 919 | Frozen types plus dual flat/nested config merge. **Leave until feature 29** — migration layering is the cost of not rewriting archives |
 
 The packages that already exist (`analysis/`, `extractors/`, `chat/`, `llm/`, `index/`) show
 where later waves went. Mail export, storage, CLI, and settings never moved.
@@ -252,7 +253,7 @@ real mailbox. Do not weaken the local-only gate. Verify by running the suite *an
 
 - `EmailAnalysis` → a unit-shaped name: next **schema/prompt batch**, because it changes stored
   JSON and `prompt_id` / staleness. Do not sneak it in here.
-- `settings.py` dual flat/nested merge: 14b or the feature-29 CLI rename, not a third time.
+- `settings.py` dual flat/nested merge: the feature-29 CLI rename, not a third time.
 - `validate_against_schema` on the load path: worth doing, separate from layout.
 - Retiring `conversion_history.json`: **done** as [wave 31](waves/31-the-history-named-a-machine-not-an-archive.md) / [bug 52](bugs/extraction.md).
 - Incremental index, `people merge`, auto-`index` after summarize: already decided no.
@@ -274,7 +275,7 @@ real mailbox. Do not weaken the local-only gate. Verify by running the suite *an
 
 - [Feature 29](features/29-naming-what-this-became.md) — application name, CLI family, artifact
   names. This document is the Python-layout half of the same vocabulary problem.
-- [DECISIONS.md](DECISIONS.md) — open queue; A5/A6 landed as [wave 29](waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md); A1/A2/A8 landed as [wave 30](waves/30-the-caveat-could-not-see-the-cut-or-the-reason.md); §7.4's local-only gate re-attack landed as [wave 36](waves/36-the-gate-checked-the-name-not-the-hop.md); the Ollama/oMLX parity inventory landed as [wave 37](waves/37-the-backends-differed-in-more-places-than-the-table.md); `chunking.py` overlap landed as [wave 38](waves/38-the-next-chunk-started-with-more-than-it-could-hold.md); `translator.py`'s re-attack (bugs 61–62) landed as [wave 39](waves/39-the-prefix-made-a-translation-look-like-a-source.md); the last §7.4 cluster (bugs 63–64) landed as [wave 40](waves/40-a-recorded-no-hid-the-page-that-said-otherwise.md); audit Phase 4 started as [wave 41](waves/41-the-password-was-filed-under-no-one.md) (C9/C10 partial); Phase 4 continued as [wave 42](waves/42-the-unload-returned-before-the-stop.md) (C4–C6, C8); C7 and L7 landed as [wave 43](waves/43-a-file-of-typos-looked-like-no-file.md); I3 landed as [wave 44](waves/44-the-until-excluded-the-month-it-named.md); A4 landed as [wave 45](waves/45-the-skip-died-on-a-typed-overlap.md); ACQ-4 landed as [wave 46](waves/46-a-quoted-uidvalidity-superseded-the-mailbox.md); the Phase 4 remainder landed as [wave 47](waves/47-the-two-spellings-were-two-messages.md); there is no queued next product slice. Phase 3 started as [wave 28](waves/28-the-budget-did-not-count-the-background.md). [Feature 34](features/34-pdf-comment-anchoring.md) landed as [wave 27](waves/27-a-comment-needs-the-text-it-was-written-about.md).
+- [DECISIONS.md](DECISIONS.md) — open queue; A5/A6 landed as [wave 29](waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md); A1/A2/A8 landed as [wave 30](waves/30-the-caveat-could-not-see-the-cut-or-the-reason.md); §7.4's local-only gate re-attack landed as [wave 36](waves/36-the-gate-checked-the-name-not-the-hop.md); the Ollama/oMLX parity inventory landed as [wave 37](waves/37-the-backends-differed-in-more-places-than-the-table.md); `chunking.py` overlap landed as [wave 38](waves/38-the-next-chunk-started-with-more-than-it-could-hold.md); `translator.py`'s re-attack (bugs 61–62) landed as [wave 39](waves/39-the-prefix-made-a-translation-look-like-a-source.md); the last §7.4 cluster (bugs 63–64) landed as [wave 40](waves/40-a-recorded-no-hid-the-page-that-said-otherwise.md); audit Phase 4 started as [wave 41](waves/41-the-password-was-filed-under-no-one.md) (C9/C10 partial); Phase 4 continued as [wave 42](waves/42-the-unload-returned-before-the-stop.md) (C4–C6, C8); C7 and L7 landed as [wave 43](waves/43-a-file-of-typos-looked-like-no-file.md); I3 landed as [wave 44](waves/44-the-until-excluded-the-month-it-named.md); A4 landed as [wave 45](waves/45-the-skip-died-on-a-typed-overlap.md); ACQ-4 landed as [wave 46](waves/46-a-quoted-uidvalidity-superseded-the-mailbox.md); the Phase 4 remainder landed as [wave 47](waves/47-the-two-spellings-were-two-messages.md); feature 14b landed as [wave 48](waves/48-every-message-rewrote-the-map.md); there is no queued next product slice. Phase 3 started as [wave 28](waves/28-the-budget-did-not-count-the-background.md). [Feature 34](features/34-pdf-comment-anchoring.md) landed as [wave 27](waves/27-a-comment-needs-the-text-it-was-written-about.md).
 - [waves/README.md](waves/README.md) — why the tree looks like this; this pass is [wave 22](waves/22-packages-at-the-top.md). Wave 2b named `extractors/`.
 - [artifacts.md](artifacts.md) — files on disk, not modules. Unchanged by this pass.
 - [AUDIT-2026-08-22.md](AUDIT-2026-08-22.md) — C1 (`interactive_menu`) was phase 0 of this pass

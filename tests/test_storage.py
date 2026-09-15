@@ -260,6 +260,10 @@ def test_unconverted_pdfs_alias(tmp_path):
         ("mail.eml", True),
         (".hidden", True),
         ("export_state.json.tmp", True),
+        # Both databases are dotfiles; the suffix covers them a second time.
+        (".acquisition.sqlite3", True),
+        (".index.sqlite3", True),
+        ("acquisition.sqlite3", True),
     ],
 )
 def test_is_pipeline_output(name, expected):
@@ -332,14 +336,16 @@ def _archive_with_one_converted_attachment(tmp_path: Path) -> Path:
 def test_convert_writes_no_history_file(tmp_path):
     """The retirement itself. Neither name is created, and the record of the
     conversion is the manifest in the folder it happened in."""
-    (tmp_path / "report.pdf").write_bytes(make_text_pdf())
+    unit_dir = tmp_path / "2024-04-01" / "2024-04-01_0800_S_3"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "report.pdf").write_bytes(make_text_pdf())
 
     history = run_extraction(make_settings(tmp_path))
 
     assert not (tmp_path / HISTORY_FILENAME).exists()
     assert not (tmp_path / LEGACY_HISTORY_FILENAME).exists()
     assert history.converted == 1
-    assert read_manifest(tmp_path)["report.pdf.md"].extractor == "pdf"
+    assert read_manifest(unit_dir)["report.pdf.md"].extractor == "pdf"
 
 
 def test_a_leftover_history_file_is_ignored_rather_than_read(tmp_path):
@@ -836,8 +842,12 @@ def test_every_json_writer_is_atomic(tmp_path):
     """Bug 14: save_export_state was atomic and the other three were not.
     Asserts the property for all of them rather than for the one that had it.
 
-    ``save_history`` was the fourth and is gone with the file it wrote (bug 52);
-    the manifest writer it was replaced by is covered in test_provenance."""
+    ``save_history`` was the fourth and is gone with the file it wrote (bug 52).
+    ``save_export_state`` is the third and is gone as a *JSON* writer (feature
+    14b): it now commits one SQLite transaction, which is the same guarantee
+    obtained the other way round, so it is asserted below rather than pretended
+    to go through ``atomic_write_text``. The manifest writer is covered in
+    test_provenance."""
     from email_to_disk.archive.storage import ArchiveStorage
 
     storage = ArchiveStorage(tmp_path)
@@ -857,10 +867,11 @@ def test_every_json_writer_is_atomic(tmp_path):
         storage.write_email_summary(unit_dir, "# Summary")
 
     assert writes == [
-        "export_state.json",
         "MASTER_TIMELINE.md",
         "email_summary.md",
     ]
+    assert not (tmp_path / "export_state.json").exists()
+    assert storage.acquisition_file.exists()
 
 
 # --- broken symlinks (bug 11) ----------------------------------------------
@@ -871,7 +882,7 @@ def test_broken_symlink_attachment_is_found_not_silently_dropped(tmp_path):
     recorded as failed either - the one silent way to lose an attachment."""
     from email_to_disk.archive.storage import ArchiveStorage
 
-    unit_dir = tmp_path / "2024-01" / "msg"
+    unit_dir = tmp_path / "2024-01-05" / "2024-01-05_0900_Subject_7"
     unit_dir.mkdir(parents=True)
     (unit_dir / "real.pdf").write_bytes(b"%PDF-1.4")
     (unit_dir / "gone.pdf").symlink_to(unit_dir / "never_existed.pdf")
@@ -885,7 +896,7 @@ def test_broken_symlink_keeps_its_own_name_not_its_missing_target(tmp_path):
     The actionable name is the entry sitting in the mailbox."""
     from email_to_disk.archive.storage import ArchiveStorage
 
-    unit_dir = tmp_path / "2024-01" / "msg"
+    unit_dir = tmp_path / "2024-01-05" / "2024-01-05_0900_Subject_7"
     unit_dir.mkdir(parents=True)
     (unit_dir / "invoice.pdf").symlink_to(tmp_path / "elsewhere" / "target.pdf")
 
@@ -919,8 +930,8 @@ def test_listing_messages_does_not_descend_into_them(tmp_path):
 
 
 def test_a_message_folder_at_the_root_is_still_found(tmp_path):
-    """The layout is <root>/<YYYY-MM>/<message> today; finding messages should
-    not be what breaks if that changes."""
+    """The layout is <root>/<YYYY-MM-DD>/<message> today and was <YYYY-MM>
+    before feature 14b; finding messages is not what breaks when it changes."""
     root = tmp_path / "mailbox"
     (root / "loose_message_99").mkdir(parents=True)
     (root / "2026-01/2026-01-05_1200_Rechnung_11").mkdir(parents=True)
