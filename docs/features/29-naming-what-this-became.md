@@ -167,7 +167,51 @@ fallback (same pattern as `export_metadata.json`). The artifact name decision th
 this page is now settled. `conversion_history.json` has been retired
 ([wave 31](../waves/31-the-history-named-a-machine-not-an-archive.md)) and needs no name.
 
-The rename pass is now unblocked and can run as one coordinated commit.
+The rename pass ran as [wave 49](../waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md).
+
+## What shipped
+
+[Wave 49](../waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md) is
+the one coordinated commit the Sequencing section called for.
+
+**Feature 14b** (wave 48) shipped first: `.acquisition.sqlite3` is the artifact
+name that had been the open block. This page's Sequencing section named that
+dependency and said the rename pass was waiting on it. Wave 48 settled the artifact
+name question; this wave ran immediately after.
+
+**`corpus`** is the console script. `email-pipeline` stays as a hidden alias for one
+release, dispatching to the same `email_to_disk.cli:main` entry point. The parser is
+built with `prog="corpus"`. Old shims (`email-to-disk`, `convert-pdfs`,
+`summarize-timeline`, `translate-markdown`) are unchanged.
+
+**`import-imap` / `import-files` / `import-chat`** is the acquisition family.
+`export` and `import` are hidden aliases for one release. `import-chat` was already
+right. `COMMANDS_BY_NAME` answers both spellings; `corpus --help` lists the real name
+once. `args.command` reports whichever spelling was typed, so a script checking it
+must accept both during the alias window.
+
+**`--archive-dir`** is the primary flag. `--dir` stays as alias; `dest="dir"` is
+unchanged so every `args.dir` caller needs no edit. Help says: *"The archive this
+pipeline owns: where units are written and analysed"*.
+
+**`unit_summary.md`** is the per-unit summary. `email_summary.md` stays in
+`ANALYSIS_OUTPUT_NAMES` (read, never written), the same migration contract
+`export_metadata.json` set when it became `unit_metadata.json`. A leftover in an
+existing archive is ignored, not deleted.
+
+**DECISIONS #1 closed here:** `unit_summary.md`, for the pairing with
+`unit_metadata.json`. `summary.md` stays in `ANALYSIS_OUTPUT_NAMES` only — the
+reasoning on this page stands: re-adopting it would collide with the rule that
+prevents the summariser from reading its own output back as an input.
+
+**Python identifiers unchanged:** `run_export`, `write_email_summary`,
+`export_emails`, `EmailAnalysis`, `process_mailbox_timeline` — renaming these waits
+on the next schema or prompt batch, which carries its own staleness cost. The Python
+package `email_to_disk` and git history are untouched, for the reasons this page's
+"Not recommended: rewriting git history" section argues.
+
+**`settings.py` dual flat/nested merge** did *not* ride this wave; see the wave 49
+"What it deliberately left alone" section.
 
 ## Python layout is a different pass
 

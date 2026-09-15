@@ -339,7 +339,7 @@ def test_query_refuses_rather_than_building_an_index_behind_your_back(tmp_path, 
     run_query(settings_for(tmp_path), None)
 
     out = capsys.readouterr().out
-    assert "No index" in out and "email-pipeline index" in out
+    assert "No index" in out and "corpus index" in out
     assert not index_path(tmp_path).exists()
 
 

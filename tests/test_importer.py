@@ -220,14 +220,18 @@ def test_a_markdown_document_named_like_a_translation_is_still_input(
     assert set(unit.documents) == {"Angebot.md", "Angebot_final.md"}
 
 
-def test_a_document_named_like_one_of_ours_cannot_overwrite_ours(tmp_path, settings_for):
+@pytest.mark.parametrize("reserved", ["unit_summary.md", "email_summary.md"])
+def test_a_document_named_like_one_of_ours_cannot_overwrite_ours(
+    tmp_path, settings_for, reserved
+):
     """`unique_path` resolves a collision with a file that is there; it cannot
     resolve one with a file we have not written yet. Copying a user's
-    `email_summary.md` in under its own name means the render stage destroys
-    their document."""
+    `unit_summary.md` in under its own name means the render stage destroys
+    their document. The former name is reserved on the same grounds: it is
+    still in ANALYSIS_OUTPUT_NAMES, so a leftover must not be a user's file."""
     root = tmp_path / "documents"
     (root / "Vorgang").mkdir(parents=True)
-    (root / "Vorgang" / "email_summary.md").write_text("their notes", encoding="utf-8")
+    (root / "Vorgang" / reserved).write_text("their notes", encoding="utf-8")
     (root / "Vorgang" / "a.txt").write_text("x", encoding="utf-8")
 
     run_import(settings(tmp_path, settings_for), root)
@@ -236,6 +240,6 @@ def test_a_document_named_like_one_of_ours_cannot_overwrite_ours(tmp_path, setti
     unit_dir = storage.list_unit_dirs()[0]
     names = {p.name for p in unit_dir.iterdir()}
 
-    assert "email_summary.md" not in names
-    assert "imported_email_summary.md" in names
-    assert (unit_dir / "imported_email_summary.md").read_text() == "their notes"
+    assert reserved not in names
+    assert f"imported_{reserved}" in names
+    assert (unit_dir / f"imported_{reserved}").read_text() == "their notes"

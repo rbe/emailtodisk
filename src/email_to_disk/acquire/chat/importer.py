@@ -792,7 +792,7 @@ def run_chat_import(
     overlap: int = DEFAULT_OVERLAP,
     refresh: bool = False,
 ) -> ImportReport:
-    """`email-pipeline import-chat --from DIR`. Writes only inside the archive."""
+    """`corpus import-chat --from DIR`. Writes only inside the archive."""
     source_root = Path(source).expanduser()
     conversation = read_conversation(source_root)
     report = ImportReport()
@@ -1086,7 +1086,12 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description="Import a chat export.")
     parser.add_argument("--from", dest="source")
-    parser.add_argument("--dir")
+    parser.add_argument(
+        "--archive-dir",
+        "--dir",
+        dest="dir",
+        help="The archive this pipeline owns: where units are written and analysed",
+    )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--overlap", type=int, default=DEFAULT_OVERLAP)
     parser.add_argument("--refresh", action="store_true")
@@ -1114,7 +1119,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if not args.source:
-        print("import-chat needs a source: email-pipeline import-chat --from /path/to/export")
+        print("import-chat needs a source: corpus import-chat --from /path/to/export")
         return 1
     run_chat_import(
         settings,

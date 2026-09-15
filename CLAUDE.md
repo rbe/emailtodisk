@@ -22,7 +22,7 @@ Working agreements (not derivable from code):
 
 - **Never point the pipeline at a real mailbox.** `make testdata` → `.bench/mailbox/` (do not `rm -rf .bench`). `Organized_Mailbox/` stays empty. Use `synthetic_mailbox`.
 - **No network in code or tests.** No cloud OCR, no hosted LLM, no telemetry. The local-only gate fails closed — do not weaken it.
-- **Do not run `export`, `convert`, `summarize`, or `translate` unless asked.**
+- **Do not run `import-imap` (alias: `export`), `convert`, `summarize`, or `translate` unless asked.**
 - Domain-neutral vocabulary: no "legal", "case", or "court" in names, docstrings, or defaults.
 - **Update the docs in the same change as the work.** The record is how the project tracks itself — [which file](.claude/memory/update-docs-after-work.md), and [`wave-doc`](.claude/skills/wave-doc/SKILL.md) for the numbering and the house form. Do not leave a wave, bug, feature, decision, or artifact describing a world the code no longer is.
 
@@ -75,10 +75,11 @@ the Phase 4 remainder (ACQ-5–8, L8, leftover `resolve()` callers) landed as
 a deliberate leave).
 Feature 14b landed as
 [wave 48](docs/waves/48-every-message-rewrote-the-map.md).
-There is no queued next product slice. Remaining unbuilt product is
-[feature 29](docs/features/29-naming-what-this-became.md) (last; it migrates a
-live archive); [feature 35](docs/features/35-remote-models-on-explicit-request.md)
-is held.
+[Feature 29](docs/features/29-naming-what-this-became.md) (the coordinated rename
+pass — `corpus`, `import-imap`, `unit_summary.md`) landed as
+[wave 49](docs/waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md).
+[Feature 35](docs/features/35-remote-models-on-explicit-request.md)
+is held. Open decisions: #9 and #11.
 [Feature 34](docs/features/34-pdf-comment-anchoring.md)
 landed as [wave 27](docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
 Phase 2 product (L1/I7, I1, L5, I4/I5/I6)
@@ -93,9 +94,9 @@ Criticals closed in waves 20–21; Phase 1 seams in wave 23; Phase 2 in waves 24
 Pipeline: `acquire → convert → summarize → render` (translate opt-in). Frozen `PipelineSettings`; one `cli.COMMANDS`. Acquisition writes *analysis units* (folder + `unit_metadata.json`).
 
 ```bash
-uv run email-pipeline export | import --from DIR | import-chat --from PATH [--refresh | --backfill-fingerprints]
+uv run corpus import-imap | import-files --from DIR | import-chat --from PATH [--refresh | --backfill-fingerprints]
 make test | testdata | test-ocr | test-model | test-relations | diag | probe F=…
-uv run email-pipeline budget | control | dedupe | reorganize | diag | index | query | annotate | relate
+uv run corpus budget | control | dedupe | reorganize | diag | index | query | annotate | relate
 ```
 
 `make test` is the suite's entry point; the marked targets need a local model

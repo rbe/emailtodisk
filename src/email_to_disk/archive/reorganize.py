@@ -1,4 +1,4 @@
-"""``email-pipeline reorganize`` - migrate an archive's layout, then rederive.
+"""``corpus reorganize`` - migrate an archive's layout, then rederive.
 
 Three things in one command, because doing any of them alone leaves the archive
 inconsistent:

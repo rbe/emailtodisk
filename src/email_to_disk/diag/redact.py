@@ -36,6 +36,9 @@ GENERIC_NAMES = frozenset(
         ".acquisition.sqlite3",
         "config.json",
         "email.eml",
+        "unit_summary.md",
+        # The former name of the above. An existing archive still holds them,
+        # and a diagnostic that redacts the filename loses its subject.
         "email_summary.md",
         "message_body.txt",
         "message_body.html",

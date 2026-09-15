@@ -458,7 +458,7 @@ def test_write_rendered_and_store_save_leave_annotations(tmp_path):
         near_miss_threshold=DEFAULT_NEAR_MISS_THRESHOLD,
     )
     assert (d / ANNOTATIONS_FILENAME).read_bytes() == before
-    summary = (d / "email_summary.md").read_text(encoding="utf-8")
+    summary = (d / "unit_summary.md").read_text(encoding="utf-8")
     assert "off-channel" in summary
 
 

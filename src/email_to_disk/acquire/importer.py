@@ -1,6 +1,6 @@
-"""`import`: a directory of documents becomes units the pipeline owns.
+"""`import-files`: a directory of documents becomes units the pipeline owns.
 
-**`import` is to a directory what `export` is to IMAP.** Both copy from a source
+**`import-files` is to a directory what `import-imap` is to IMAP.** Both copy from a source
 this pipeline does not control into a tree it does, and after that every
 downstream stage - extraction, analysis, rendering - is identical and needs no
 special case for where a unit came from. That framing is
@@ -103,7 +103,7 @@ def _is_our_own_folder(directory: Path) -> bool:
 
     A positive record, as everywhere: a unit metadata file or a sidecar
     manifest. It decides how the reserved filenames are treated - in one of our
-    folders `email_summary.md` is our output and must not be re-ingested, and in
+    folders `unit_summary.md` is our output and must not be re-ingested, and in
     somebody's own folder it is their document and must not be dropped.
     """
     return any(
@@ -127,10 +127,10 @@ def _is_importable(path: Path, generated: frozenset[str], ours: bool = False) ->
     - dotfiles, which are nobody's document;
     - anything the source folder's own `.sidecars.json` claims to have
       generated, and - only when the folder is recognisably one of ours - the
-      pipeline's reserved filenames. That is how pointing `import` at a previous
-      archive avoids re-ingesting its own sidecars and summaries, without
+      pipeline's reserved filenames. That is how pointing `import-files` at a
+      previous archive avoids re-ingesting its own sidecars and summaries, without
       dropping a document from a folder that merely happens to contain a file
-      called `email_summary.md`. A folder with no such record makes no claim,
+      called `unit_summary.md`. A folder with no such record makes no claim,
       and its `.md` files come in as documents.
 
     A reserved name that does come in is renamed on copy rather than refused -
@@ -239,7 +239,7 @@ def _safe_name(raw: str) -> str:
 
     `unique_path` resolves a collision with a file that is already there; it
     cannot resolve one with a file we have not written yet. A user's folder may
-    legitimately hold `analysis.json` or `email_summary.md`, and copying one in
+    legitimately hold `analysis.json` or `unit_summary.md`, and copying one in
     under its own name would mean the analysis stage overwrites their document
     with ours - a silent loss of the input, which is the failure class this
     whole area of the codebase keeps producing.
@@ -323,7 +323,7 @@ def write_unit_metadata(
 def run_import(
     settings, source_dir: str | Path, *, dry_run: bool = False, max_files: int = MAX_FILES_PER_UNIT
 ) -> ImportPlan:
-    """`email-pipeline import --from DIR`. Reads DIR, writes only inside the archive."""
+    """`corpus import-files --from DIR`. Reads DIR, writes only inside the archive."""
     source_root = Path(source_dir).expanduser()
     if not source_root.is_dir():
         print(f"Nothing to import: {source_root} is not a directory.")
@@ -374,7 +374,12 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description="Import a directory of documents.")
     parser.add_argument("--from", dest="source", required=True)
-    parser.add_argument("--dir")
+    parser.add_argument(
+        "--archive-dir",
+        "--dir",
+        dest="dir",
+        help="The archive this pipeline owns: where units are written and analysed",
+    )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--max-files", type=int, default=MAX_FILES_PER_UNIT)
     args = parser.parse_args(argv)

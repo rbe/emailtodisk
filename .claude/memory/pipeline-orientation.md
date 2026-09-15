@@ -54,11 +54,11 @@ the Phase 4 remainder (ACQ-5–8, L8, leftover `resolve()` callers) landed as
 [wave 47](../../docs/waves/47-the-two-spellings-were-two-messages.md) (A9
 remains a deliberate leave); feature 14b landed as
 [wave 48](../../docs/waves/48-every-message-rewrote-the-map.md).
-There is no queued next product slice. Remaining unbuilt product is
-[feature 29](../../docs/features/29-naming-what-this-became.md) (last; it
-migrates a live archive; unblocked now that 14b named the sqlite file);
-[feature 35](../../docs/features/35-remote-models-on-explicit-request.md) is
-held.
+[Feature 29](../../docs/features/29-naming-what-this-became.md) (the coordinated
+rename pass — `corpus`, `import-imap`, `unit_summary.md`) landed as
+[wave 49](../../docs/waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md).
+[Feature 35](../../docs/features/35-remote-models-on-explicit-request.md) is
+held. Open decisions: #9 and #11.
 [Feature 34](../../docs/features/34-pdf-comment-anchoring.md) landed as
 [wave 27](../../docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
 Phase 2 product is
@@ -79,11 +79,11 @@ related documents plus `unit_metadata.json` naming its `kind`). Everything
 after that is identical whichever ran.
 
 ```bash
-uv run email-pipeline export                         # IMAP
-uv run email-pipeline import --from DIR              # subdirectory = one unit
-uv run email-pipeline import-chat --from PATH        # WhatsApp _chat.txt or Telegram export
-uv run email-pipeline import-chat --from PATH --refresh              # rewrite bursts in place
-uv run email-pipeline import-chat --backfill-fingerprints            # metadata-only; before --refresh on a pre-fingerprint archive
+uv run corpus import-imap                            # IMAP  (alias: export)
+uv run corpus import-files --from DIR                # subdirectory = one unit  (alias: import)
+uv run corpus import-chat --from PATH                # WhatsApp _chat.txt or Telegram export
+uv run corpus import-chat --from PATH --refresh      # rewrite bursts in place
+uv run corpus import-chat --backfill-fingerprints    # metadata-only; before --refresh on a pre-fingerprint archive
 ```
 
 ## Tests
@@ -102,10 +102,10 @@ server or Tesseract and take minutes.
 ## Operating a long run
 
 ```bash
-uv run email-pipeline budget
-uv run email-pipeline control --pause / --resume / --stop
-uv run email-pipeline dedupe        # dry run: same message, different UIDs
-uv run email-pipeline reorganize --dry-run   # month folders → day folders; omit --dry-run to move
+uv run corpus budget
+uv run corpus control --pause / --resume / --stop
+uv run corpus dedupe        # dry run: same message, different UIDs
+uv run corpus reorganize --dry-run   # month folders → day folders; omit --dry-run to move
 ```
 
 `budget` is also how you check that constrained decoding is actually on
@@ -145,10 +145,10 @@ the state store; 14b (wave 48) is the write-path half. Feature 17 is what the
 person model refuses to do.
 
 ```bash
-uv run email-pipeline index
-uv run email-pipeline query --person "..." --kind payment --since 2021-01
-uv run email-pipeline annotate UNIT --quote "..." --note "..."
-uv run email-pipeline query --unanswered
+uv run corpus index
+uv run corpus query --person "..." --kind payment --since 2021-01
+uv run corpus annotate UNIT --quote "..." --note "..."
+uv run corpus query --unanswered
 ```
 
 `query` answers feature 17's four example queries from that index and opens

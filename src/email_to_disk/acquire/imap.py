@@ -803,7 +803,14 @@ def main() -> None:
     migrate_plaintext_password(DEFAULT_CONFIG_FILE)
 
     parser = argparse.ArgumentParser(description="Export emails from IMAP into OUTPUT_DIR.")
-    parser.add_argument("--dir", type=str, default=None, help="The archive this pipeline owns: where units are written and analysed")
+    parser.add_argument(
+        "--archive-dir",
+        "--dir",
+        dest="dir",
+        type=str,
+        default=None,
+        help="The archive this pipeline owns: where units are written and analysed",
+    )
     parser.add_argument(
         "--full",
         "--force",

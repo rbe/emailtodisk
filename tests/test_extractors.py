@@ -1058,7 +1058,7 @@ def test_only_accepts_a_suffix_with_or_without_its_dot(tmp_path):
 
 def test_convert_command_passes_only_through_from_the_cli(tmp_path):
     """Regression guard: --only existed on run_extraction and on the standalone
-    convert-pdfs entry point, but was never wired to `email-pipeline convert`,
+    convert-pdfs entry point, but was never wired to `corpus convert`,
     so the documented flag failed with 'unrecognized arguments'."""
     from email_to_disk.cli import build_parser, run_convert
 
@@ -1467,6 +1467,8 @@ def test_an_archive_with_no_manifest_is_classified_exactly_as_before(tmp_path):
     siblings = {"report.pdf", "report.pdf.md"}
 
     assert is_generated_markdown("report.pdf.md", siblings, (), {}) is False
+    assert is_generated_markdown("unit_summary.md", siblings, (), {}) is True
+    # The name render wrote before feature 29. Both are ours by construction.
     assert is_generated_markdown("email_summary.md", siblings, (), {}) is True
 
 

@@ -492,7 +492,7 @@ def test_a_folder_with_only_generated_markdown_has_no_analysable_text(tmp_path):
     """`load_unit` returns None for these and every later stage passes
     over them without a word - the silence this section is here to break."""
     d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
-    (d / "email_summary.md").write_text("generated", encoding="utf-8")
+    (d / "unit_summary.md").write_text("generated", encoding="utf-8")
 
     assert has_analysable_text(d) is False
 

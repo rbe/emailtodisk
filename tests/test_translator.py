@@ -104,7 +104,7 @@ def make_message_dir(root: Path, name: str = "2024-01-01_1000_Invoice_42") -> Pa
     (folder / "report.pdf").write_bytes(b"%PDF-1.4 not really a pdf")
     (folder / "report.pdf.md").write_text(SIDECAR_TEXT, encoding="utf-8")
     (folder / "message_body.txt").write_text("Please see attached.\n", encoding="utf-8")
-    (folder / "email_summary.md").write_text("# Summary\n\nAn invoice arrived.\n", encoding="utf-8")
+    (folder / "unit_summary.md").write_text("# Summary\n\nAn invoice arrived.\n", encoding="utf-8")
     (folder / "email.eml").write_bytes(b"From: a@example.com\n\nbody")
     (root / "MASTER_TIMELINE.md").write_text("# Timeline\n\n- an event\n", encoding="utf-8")
     return folder
@@ -411,7 +411,7 @@ class TestNeverDestroyInput:
                 folder / "report.pdf.md",
                 folder / "message_body.txt",
                 folder / "email.eml",
-                folder / "email_summary.md",
+                folder / "unit_summary.md",
                 tmp_path / "MASTER_TIMELINE.md",
             )
         }
@@ -441,7 +441,15 @@ class TestNeverDestroyInput:
 
     @pytest.mark.parametrize(
         "name",
-        ["email_summary.md", "MASTER_TIMELINE.md", "summary.md", "summary_2024.md"],
+        [
+            "unit_summary.md",
+            # The name render wrote before feature 29. Still refused: a
+            # leftover in an existing archive is still another stage's output.
+            "email_summary.md",
+            "MASTER_TIMELINE.md",
+            "summary.md",
+            "summary_2024.md",
+        ],
     )
     def test_analysis_output_is_never_a_write_target(self, tmp_path, name):
         target = tmp_path / name
@@ -711,10 +719,10 @@ class TestBatch:
 
     def test_explicit_files_are_translated(self, tmp_path, provider, settings_for):
         folder = make_message_dir(tmp_path)
-        settings = settings_for(tmp_path, files=(str(folder / "email_summary.md"),))
+        settings = settings_for(tmp_path, files=(str(folder / "unit_summary.md"),))
 
         assert translate_markdown_exports(settings) == 1
-        assert (folder / "email_summary_German.md").is_file()
+        assert (folder / "unit_summary_German.md").is_file()
         assert (folder / "report.pdf_German.md").exists() is False
 
     def test_output_path_appends_the_language(self):

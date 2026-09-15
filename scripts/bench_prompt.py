@@ -52,7 +52,7 @@ into the package first.
     uv run python scripts/bench_prompt.py --compare before   # vs the newest record
 
 Needs a local model and takes a few minutes: seven messages at whatever your
-machine currently does. Run `email-pipeline budget` first if that number matters.
+machine currently does. Run `corpus budget` first if that number matters.
 """
 
 from __future__ import annotations

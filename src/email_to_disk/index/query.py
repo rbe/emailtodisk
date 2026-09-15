@@ -669,7 +669,7 @@ def open_index(archive_root) -> sqlite3.Connection | None:
 
     path = index_path(archive_root)
     if not path.exists():
-        print(f"No index at {path}.\nBuild one first:  email-pipeline index")
+        print(f"No index at {path}.\nBuild one first:  corpus index")
         return None
     conn = sqlite3.connect(path)
     version = conn.execute("PRAGMA user_version").fetchone()[0]
@@ -677,14 +677,14 @@ def open_index(archive_root) -> sqlite3.Connection | None:
         conn.close()
         print(
             f"The index at {path} was built by index version {version}, "
-            f"this is version {INDEX_VERSION}.\nRebuild it:  email-pipeline index"
+            f"this is version {INDEX_VERSION}.\nRebuild it:  corpus index"
         )
         return None
     return conn
 
 
 def run_query(settings, args=None) -> None:
-    """``email-pipeline query``. Reads the index, makes no model calls, writes nothing."""
+    """``corpus query``. Reads the index, makes no model calls, writes nothing."""
     import json as _json
 
     from email_to_disk.archive.storage import ArchiveStorage

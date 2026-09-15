@@ -13,24 +13,26 @@ refused.
 ## Pipeline
 
 ```
-export  →  convert  →  summarize  →  render        (translate is opt-in)
+import-imap  →  convert  →  summarize  →  render        (translate is opt-in)
 ```
 
 | stage | what it does | output |
 |---|---|---|
-| `export` | UID-based incremental IMAP download | `YYYY-MM-DD/<date>_<time>_<subject>_<uid>/` with `email.eml`, `message_body.txt`, `message_body.html`, `unit_metadata.json`, attachments. Older archives use `YYYY-MM/` until `reorganize` is run |
+| `import-imap` | UID-based incremental IMAP download | `YYYY-MM-DD/<date>_<time>_<subject>_<uid>/` with `email.eml`, `message_body.txt`, `message_body.html`, `unit_metadata.json`, attachments. Older archives use `YYYY-MM/` until `reorganize` is run |
 | `convert` | registry-driven text extraction | `<attachment>.<ext>.md` sidecars, `.sidecars.json` per-folder manifest |
 | `summarize` | typed fact extraction via a local LLM | `analysis.json` per unit |
-| `render` | pure, deterministic rendering — **no LLM calls** | `email_summary.md`, `timeline/YYYY-MM.md`, `MASTER_TIMELINE.md` |
+| `render` | pure, deterministic rendering — **no LLM calls** | `unit_summary.md`, `timeline/YYYY-MM.md`, `MASTER_TIMELINE.md` |
 | `translate` | translate Markdown to another language | `*_<Language>.md` |
 
-(`export_metadata.json` is the former name of `unit_metadata.json`. It is still read and never written, so an older archive keeps working.)
+(`export_metadata.json` is the former name of `unit_metadata.json`; `email_summary.md` is the
+former name of `unit_summary.md`. Both are still read and never written, so an older archive keeps
+working. `export` / `import` / `--dir` are aliases kept for one release.)
 
 More commands make **no model calls at all**: `report`,
 `reverify`, `threads`, `index`, `query`, `annotate` and `reorganize`. The first
 six are free to run repeatedly. `reorganize` moves folders — `--dry-run` first.
-Only `export`, `convert`, `summarize`, `relate` and `translate` cost network,
-disk or local inference.
+Only `import-imap`, `convert`, `summarize`, `relate` and `translate` cost network,
+disk or local inference. (`export` is an alias of `import-imap` and costs the same.)
 
 ## Quick start
 
@@ -38,7 +40,7 @@ disk or local inference.
 make setup
 ```
 
-Create `config.json`. `uv run email-pipeline config` (or `make config`, which
+Create `config.json`. `uv run corpus config` (or `make config`, which
 calls it) writes one out with **every** setting at its default, rendered from the
 settings defaults themselves so it cannot drift from them — and with no `PASSWORD`
 field, because a slot for a secret is what invites one to be typed in plaintext.
@@ -65,43 +67,46 @@ or a plain integer. The same applies to `--num-ctx 32k` and
 Store the password in the macOS Keychain — never in the config file:
 
 ```bash
-uv run email-pipeline secrets --set
+uv run corpus secrets --set
 ```
 
 Then run the pipeline:
 
 ```bash
-uv run email-pipeline all
+uv run corpus all
 ```
 
 ## Commands
 
 ```
-all         export -> convert -> summarize (translate excluded: it doubles LLM cost)
-export      download mail via IMAP                              [expensive]
-import      take a directory of documents as units
-import-chat take a WhatsApp or Telegram export as units
-convert     extract attachments to Markdown (PDF/Office/ODF/images) [expensive]
-summarize   analyze emails into analysis.json and build the timeline  [expensive]
-translate   translate Markdown exports                          [expensive]
+all           import-imap -> convert -> summarize (translate excluded: it doubles LLM cost)
+import-imap   download mail via IMAP                              [expensive]
+import-files  take a directory of documents as units
+import-chat   take a WhatsApp or Telegram export as units
+convert       extract attachments to Markdown (PDF/Office/ODF/images) [expensive]
+summarize     analyze units into analysis.json and build the timeline  [expensive]
+translate     translate Markdown exports                          [expensive]
 
-render      rebuild summaries and the timeline from analysis.json
-report      coverage, verification and event mix over stored analyses
-reverify    re-check stored records against their sources, and repair them
-threads     reconstruct conversations from the threading headers
-index       build the derived SQLite index over the archive
-query       ask that index about people, facts, dates and text
-annotate    note an off-channel resolution against a quoted span (no LLM; writes annotations.json)
-relate      ask the model whether a record answers an obligation   [expensive]
-stats       attachment extraction statistics
-budget      do the schema, context, token cap, timeout and machine agree?
-diag        write a redacted bundle describing this machine, run and archive
-control     pause, resume or stop a long run from another terminal
-dedupe      report messages exported twice under different UIDs
-reorganize  migrate month-sharded folders to day-sharded, rebuild sqlite and the timeline
-config      write a config.json with every setting at its default
-secrets     manage the Keychain-stored IMAP password
+render        rebuild summaries and the timeline from analysis.json
+report        coverage, verification and event mix over stored analyses
+reverify      re-check stored records against their sources, and repair them
+threads       reconstruct conversations from the threading headers
+index         build the derived SQLite index over the archive
+query         ask that index about people, facts, dates and text
+annotate      note an off-channel resolution against a quoted span (no LLM; writes annotations.json)
+relate        ask the model whether a record answers an obligation   [expensive]
+stats         attachment extraction statistics
+budget        do the schema, context, token cap, timeout and machine agree?
+diag          write a redacted bundle describing this machine, run and archive
+control       pause, resume or stop a long run from another terminal
+dedupe        report messages exported twice under different UIDs
+reorganize    migrate month-sharded folders to day-sharded, rebuild sqlite and the timeline
+config        write a config.json with every setting at its default
+secrets       manage the Keychain-stored IMAP password
 ```
+
+(`export` / `import` / `--dir` are aliases for `import-imap` / `import-files` / `--archive-dir`,
+kept for one release so an existing shell history keeps working.)
 
 The first three are the acquisition stage, and they are interchangeable: each
 writes the same thing — a tree of *analysis units*, a folder of related documents
@@ -119,7 +124,7 @@ moves unit folders and rebuilds derived state — `--dry-run` first.
 ### When a run misbehaves
 
 ```bash
-make diag                        # or: uv run email-pipeline diag
+make diag                        # or: uv run corpus diag
 make diag ARGS="--log path/to/server.log"
 ```
 
@@ -148,36 +153,36 @@ that single registry.
 # OCR over every scan in the archive. A re-extraction that produces byte-identical
 # text leaves the sidecar untouched, so only genuinely changed documents move.
 # Recovering the sentence a PDF comment was written about is this path too.
-uv run email-pipeline convert --force --only pdf
+uv run corpus convert --force --only pdf
 
 # Concurrency, for a scan-heavy archive only. Measured here: 1.8x faster over
 # 8 scanned PDFs at 4 workers, but ~25% SLOWER over text-layer attachments,
 # because OCR waits on Tesseract while a text layer is Python competing for the
 # GIL. Check the "via OCR" count in `stats` before raising it. Default is 1.
-uv run email-pipeline convert --force --only pdf --workers 4
+uv run corpus convert --force --only pdf --workers 4
 
 # ...then re-analyse only the messages whose extracted text actually changed,
 # reusing every other stored analysis. The cheap half of the pair above.
-uv run email-pipeline summarize --redo-changed-sources
+uv run corpus summarize --redo-changed-sources
 
 # Re-analyse only the units whose stored analysis already holds a given kind,
 # reusing every other analysis untouched. A restriction, not a staleness axis:
 # it narrows what --force applies to, so a prompt change aimed at one kind
 # costs those units instead of the archive. Blind spot worth knowing: it can
 # show a kind turning into something else, never something else turning into it.
-uv run email-pipeline summarize --force --only-kind statement
+uv run corpus summarize --force --only-kind statement
 
 # Resume an interrupted --force run: re-analyse only what predates the cutoff.
 # Keyed on the analysis's own generated_at, not file mtime.
-uv run email-pipeline summarize --force --redo-before 2026-08-11T17:00
+uv run corpus summarize --force --redo-before 2026-08-11T17:00
 
 # Re-check every stored record against its source and repair a date's precision.
 # No model call, so an existing archive is fixed in seconds.
-uv run email-pipeline reverify
+uv run corpus reverify
 
 # Write a config.json holding all 30 settings at their defaults (refuses to
 # overwrite an existing one without --force).
-uv run email-pipeline config
+uv run corpus config
 ```
 
 **Conversations.** `threads` reads the `Message-ID` / `In-Reply-To` / `References`
@@ -204,11 +209,11 @@ field is still empty, and still refuses a different conversation under the same
 name.
 
 ```bash
-uv run email-pipeline threads              # add --json for the machine-readable form
-uv run email-pipeline annotate UNIT --quote "..." --note "Resolved by phone."
-uv run email-pipeline index                # so --unanswered sees the note
-uv run email-pipeline query --unanswered   # obligations nothing later answers
-uv run email-pipeline query --unanswered --grade near_miss --as-of 2024-06-01
+uv run corpus threads              # add --json for the machine-readable form
+uv run corpus annotate UNIT --quote "..." --note "Resolved by phone."
+uv run corpus index                # so --unanswered sees the note
+uv run corpus query --unanswered   # obligations nothing later answers
+uv run corpus query --unanswered --grade near_miss --as-of 2024-06-01
 ```
 
 `query --unanswered` answers the question the typed records exist for: **which
@@ -245,10 +250,10 @@ and a schema mistake costs seconds rather than a re-run of local inference. It
 only ever reads the mailbox, which is asserted by a test rather than intended.
 
 ```bash
-uv run email-pipeline index
-uv run email-pipeline query --from anna@example.test --text "Rechnung 4711"
-uv run email-pipeline query --person "Andrea Müller" --kind payment --since 2021-01 --until 2021-12
-uv run email-pipeline query --to bob@example.test --source-kind chat
+uv run corpus index
+uv run corpus query --from anna@example.test --text "Rechnung 4711"
+uv run corpus query --person "Andrea Müller" --kind payment --since 2021-01 --until 2021-12
+uv run corpus query --to bob@example.test --source-kind chat
 ```
 
 `query` **opens no socket** — this project still has no network-facing surface,
@@ -291,9 +296,9 @@ decide them*, so its edges are reported as guesses.
 local model whether a candidate really answers its obligation.
 
 ```bash
-uv run email-pipeline relate --limit 50   # resumable; decided pairs are never re-asked
-uv run email-pipeline index               # applies the verdicts
-uv run email-pipeline query --unanswered
+uv run corpus relate --limit 50   # resumable; decided pairs are never re-asked
+uv run corpus index               # applies the verdicts
+uv run corpus query --unanswered
 ```
 
 Unsure is a no — anything that is not an explicit yes is recorded as a
@@ -361,7 +366,7 @@ keeps everything the model produced and presentation decides what to show — wh
 makes the call reversible for free:
 
 ```bash
-uv run email-pipeline render --include-unverified
+uv run corpus render --include-unverified
 ```
 
 Extraction always happens in the **source** language, because quotes have to stay
@@ -388,7 +393,7 @@ timeline can be regenerated, re-sorted, or filtered by event kind at any time
 without touching the model:
 
 ```bash
-uv run email-pipeline render --kinds payment deadline
+uv run corpus render --kinds payment deadline
 ```
 
 ## Configuration

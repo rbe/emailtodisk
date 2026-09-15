@@ -4,7 +4,7 @@ Two entry points:
 
 ``process_mailbox_timeline``
     Analyse every message that has no stored analysis yet, verify the records,
-    write one ``analysis.json`` and one ``email_summary.md`` per message, and
+    write one ``analysis.json`` and one ``unit_summary.md`` per message, and
     write ``MASTER_TIMELINE.md`` **once, after the loop**. The predecessor
     rewrote the whole timeline file inside the loop - an O(n^2) full-file
     rewrite per email - so progress is now reported with a counter line
@@ -76,7 +76,7 @@ def _write_rendered(
     include_unverified: bool,
     near_miss_threshold: float,
 ) -> None:
-    """Write one ``email_summary.md`` at the cut the settings ask for.
+    """Write one ``unit_summary.md`` at the cut the settings ask for.
 
     ``near_miss_threshold`` is required rather than defaulted: it is documented
     as a presentation cut that a re-render retunes, and every renderer accepted
@@ -609,7 +609,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Extract typed records and a timeline from exported emails, locally."
     )
-    parser.add_argument("--dir", type=str, default=None)
+    parser.add_argument(
+        "--archive-dir",
+        "--dir",
+        dest="dir",
+        type=str,
+        default=None,
+        help="The archive this pipeline owns: where units are written and analysed",
+    )
     parser.add_argument("--model", type=str, default=None)
     parser.add_argument(
         "--strategy",

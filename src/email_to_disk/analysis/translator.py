@@ -191,7 +191,7 @@ def _looks_like_translation(name: str, sibling_names: set[str], languages: tuple
     rather than becoming a translation of ``report.md``.
 
     What this function adds is an ordering that function cannot have. Analysis
-    output is a *source* here - ``email_summary.md`` is generated, but by a
+    output is a *source* here - ``unit_summary.md`` is generated, but by a
     different stage, which makes it a perfectly good thing to translate - and
     the legacy ``summary_`` prefix is part of that inversion, because
     ``summary_2024.md`` is a dated summary rather than a translation. But
@@ -616,10 +616,12 @@ def main() -> None:
         help="Explicit list of concrete Markdown file paths to translate",
     )
     parser.add_argument(
+        "--archive-dir",
         "--dir",
+        dest="dir",
         type=str,
         default=None,
-        help="Target mailbox directory to traverse",
+        help="The archive this pipeline owns: where units are written and analysed",
     )
     parser.add_argument(
         "--patterns",

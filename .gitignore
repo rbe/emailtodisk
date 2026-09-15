@@ -23,7 +23,7 @@ to_analyze/
 **/message_body.html
 **/export_metadata.json
 **/unit_metadata.json
-# The derived query index. Rebuildable from the tree by `email-pipeline index`,
+# The derived query index. Rebuildable from the tree by `corpus index`,
 # and it holds a copy of every quote and description in the archive - so it is
 # ignored for the same reason the artifacts above are.
 **/.index.sqlite3
@@ -34,6 +34,9 @@ to_analyze/
 # Rendered output. These hold event descriptions and quotes verbatim - they are
 # the correspondence in another shape, not a summary of it.
 **/MASTER_TIMELINE.md
+**/unit_summary.md
+# The former name of the above. Still ignored: an archive summarised before the
+# rename holds them, and they are the correspondence verbatim either way.
 **/email_summary.md
 **/analysis.json
 **/timeline/*.md

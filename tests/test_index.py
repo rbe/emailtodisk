@@ -243,7 +243,9 @@ def test_document_roles_follow_the_records_not_the_filenames(tmp_path):
         render_manifest({"Bericht.pdf.md": SidecarRecord(source_file="Bericht.pdf", used_ocr=True)}),
         encoding="utf-8",
     )
-    (u / "email_summary.md").write_text("# summary", encoding="utf-8")
+    (u / "unit_summary.md").write_text("# summary", encoding="utf-8")
+    # The name render wrote before feature 29. A leftover is still ours.
+    (u / "email_summary.md").write_text("# older summary", encoding="utf-8")
     (u / "annotations.json").write_text("{}", encoding="utf-8")
     metadata(u)
     store.save(u, analysis())
@@ -256,6 +258,7 @@ def test_document_roles_follow_the_records_not_the_filenames(tmp_path):
     assert rows["Bericht.pdf"] == ROLE_INPUT
     assert rows[BODY] == ROLE_INPUT
     assert rows["Bericht.pdf.md"] == ROLE_SIDECAR
+    assert rows["unit_summary.md"] == ROLE_GENERATED
     assert rows["email_summary.md"] == ROLE_GENERATED
     assert rows["analysis.json"] == ROLE_GENERATED
     assert rows["annotations.json"] == ROLE_GENERATED

@@ -27,7 +27,7 @@ its unique fields (`page_count`, `error_message`) moved to `SidecarRecord` in `.
 | `email.eml` | acquisition | the message exactly as received, mail only. Every threading header can be recovered from it, which is why [feature 18](features/18-conversation-graph-from-threading-headers.md) needed no re-export | no — this is the original |
 | `message_body.txt` | acquisition | the body as plain text; the model's main input for a mail unit | from `email.eml` |
 | `message_body.html` | acquisition | the HTML part when there was one. Its *presence* answers "was there HTML?" for a folder whose metadata is gone | from `email.eml` |
-| *the attachments* | acquisition | as received, or as copied in by `import` | no |
+| *the attachments* | acquisition | as received, or as copied in by `import-files` | no |
 | `<name>.<ext>.md` | conversion | a **sidecar**: text extracted from one attachment. Model input, not output. A PDF sidecar's comment section quotes the marked text ([feature 34](features/34-pdf-comment-anchoring.md)); recovering it is `convert --force --only pdf` | yes — rebuild with `convert --force` |
 | `<name>_<Language>.md` | translation | a translation of a sidecar or summary. Never an input | yes |
 | `unit_metadata.json` | acquisition | what this unit *is*: kind, subject, date, identity, the account or source path it came from, threading headers, and the documents acquisition brought in. For a chat segment the threading fields are the export's own reply edges ([feature 33](features/33-chat-replies-and-repeated-messages.md)): `message_id`/`in_reply_to` namespaced `chat:`, plus `reply_edges` keeping the message-level evidence. Chat units also carry `participants` (the export's speaker list — [wave 24](waves/24-the-export-already-knew-who-spoke.md) reads them as header participants) and `conversation_fingerprint`: a digest of the first eight `(timestamp, sender, text)` triples from the opening messages, which is what `import-chat --refresh` checks before overwriting a unit. On an archive imported before fingerprints were added, `import-chat --backfill-fingerprints` reconstructs it from `message_body.txt` | no — records facts only acquisition knew |
@@ -36,7 +36,8 @@ its unique fields (`page_count`, `error_message`) moved to `SidecarRecord` in `.
 | `analysis.json` | analysis | the typed records: events, participants, action items, verification, and the model/prompt/provider stamps | yes — rebuild costs local inference |
 | `EXPLAIN.json` | analysis | `summarize --explain`'s structured trace record: prompt embedded, per-chunk thinking/answer/timing, `analysis_prompt_hash` for the stale check. In `ANALYSIS_OUTPUT_NAMES` so it is never read as a source document | yes — costs unconstrained inference to replace; `prompt_id` is on the record so a history scheme can be added without a format break |
 | `EXPLAIN.md` | analysis | rendered from `EXPLAIN.json` in the same folder: grammar-off caveat, full prompt, per-chunk reasoning. Free to rebuild from the JSON — `render` does not do so yet | yes — rebuild from `EXPLAIN.json` when available |
-| `email_summary.md` | render | the per-unit summary a human reads. A matching off-channel note is captioned `*human / off-channel*` here; dangling notes get a trailing section | yes — `render` rebuilds it with no model calls |
+| `unit_summary.md` | render | the per-unit summary a human reads. A matching off-channel note is captioned `*human / off-channel*` here; dangling notes get a trailing section ([feature 29](features/29-naming-what-this-became.md) / [wave 49](waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md)) | yes — `render` rebuilds it with no model calls |
+| `email_summary.md` | render | **former name** of `unit_summary.md`. Read, never written — the same read-old/write-new migration `export_metadata.json` got. A leftover in an existing archive is kept in `ANALYSIS_OUTPUT_NAMES` so it is never offered to the model as a source document | — |
 | `annotations.json` | annotate | human-authored off-channel notes, keyed on `(source_file, quote)`. Not analysis output (`PIPELINE_OUTPUT_NAMES`, not `ANALYSIS_OUTPUT_NAMES`); a re-analyse must not destroy it. `annotate` writes it; `index` (v7) reads it; `query --unanswered` excludes a matching span | no — losing it loses those closures; `--unanswered` would list them again |
 
 ## At the archive root
@@ -63,7 +64,7 @@ its unique fields (`page_count`, `error_message`) moved to `SidecarRecord` in `.
 The column matters because it says what losing a file means, and the answers are three orders of
 magnitude apart:
 
-- **Free to rebuild:** `MASTER_TIMELINE.md`, `email_summary.md`, `.index.sqlite3`,
+- **Free to rebuild:** `MASTER_TIMELINE.md`, `unit_summary.md`, `.index.sqlite3`,
   `.acquisition.sqlite3` — `render`, `index`, or `reorganize --keep-layout`, seconds, no model calls.
 - **Cheap:** sidecars and `.sidecars.json` — a `convert`, minutes, no model calls, and OCR is only
   redone where a sidecar is actually missing.
@@ -76,13 +77,17 @@ magnitude apart:
   boundaries somewhere else, a unit's identity is its body, and an off-channel note exists
   only because someone wrote it.
 
-## The naming, and where it is going
+## The naming
 
-Three of these names are mail-shaped for a pipeline that now also ingests directories and chats.
-`export_state.json` is now settled: it folds into `.acquisition.sqlite3`
-([wave 48](waves/48-every-message-rewrote-the-map.md) / DECISIONS #5). The JSON file survives as
-a read-never-written fallback. `conversion_history.json` has been retired
-([wave 31](waves/31-the-history-named-a-machine-not-an-archive.md)).
-[Feature 29](features/29-naming-what-this-became.md) tracks what remains: `email_summary.md` →
-`unit_summary.md` or `summary.md`; the CLI and application names. That rename pass is unblocked
-now that the artifact name question is answered.
+Three artifact names were mail-shaped for a pipeline that now also ingests directories and
+chats; all three are now settled:
+
+- `export_state.json` folded into `.acquisition.sqlite3`
+  ([wave 48](waves/48-every-message-rewrote-the-map.md) / DECISIONS #5). The JSON file survives
+  as a read-never-written fallback.
+- `conversion_history.json` was retired ([wave 31](waves/31-the-history-named-a-machine-not-an-archive.md)).
+- `email_summary.md` became `unit_summary.md` (DECISIONS #1), with the old name kept in
+  `ANALYSIS_OUTPUT_NAMES` as a read-never-written fallback
+  ([wave 49](waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md)).
+  The CLI and application names were also settled in the same wave: `corpus`, `import-imap`,
+  `import-files`, `--archive-dir`. See [feature 29](features/29-naming-what-this-became.md).

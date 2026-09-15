@@ -868,10 +868,58 @@ def test_every_json_writer_is_atomic(tmp_path):
 
     assert writes == [
         "MASTER_TIMELINE.md",
-        "email_summary.md",
+        "unit_summary.md",
     ]
     assert not (tmp_path / "export_state.json").exists()
     assert storage.acquisition_file.exists()
+
+
+# --- the summary's name (feature 29) ---------------------------------------
+
+
+def test_the_summary_is_named_for_the_unit_not_for_mail(tmp_path):
+    """A WhatsApp burst and a folder of scanned invoices are both summarised
+    here, and neither is mail. Pairs with unit_metadata.json."""
+    from email_to_disk.archive.storage import ArchiveStorage
+    from email_to_disk.archive.units import EMAIL_SUMMARY_FILENAME
+
+    unit_dir = tmp_path / "2024-01" / "msg"
+    unit_dir.mkdir(parents=True)
+
+    written = ArchiveStorage.write_email_summary(unit_dir, "# Summary")
+
+    assert EMAIL_SUMMARY_FILENAME == "unit_summary.md"
+    assert written.name == "unit_summary.md"
+    assert (unit_dir / "unit_summary.md").read_text(encoding="utf-8") == "# Summary"
+    assert not (unit_dir / "email_summary.md").exists()
+
+
+def test_the_former_summary_name_can_never_be_read_back_as_an_input(tmp_path):
+    """Read-old/write-new: a leftover email_summary.md is ignored rather than
+    deleted, exactly like export_metadata.json - so it has to stay on the
+    exclusion list, or the summarizer summarises its own summary again."""
+    from email_to_disk.archive.units import ANALYSIS_OUTPUT_NAMES
+
+    assert "email_summary.md" in ANALYSIS_OUTPUT_NAMES
+    assert "unit_summary.md" in ANALYSIS_OUTPUT_NAMES
+    # And never the legacy name the summarizer already collided with once.
+    assert "summary.md" in ANALYSIS_OUTPUT_NAMES
+
+
+def test_a_leftover_summary_under_the_old_name_is_left_alone(tmp_path):
+    """The rename requires no migration command: writing the new name does not
+    touch the old file, and nothing reads it."""
+    from email_to_disk.archive.storage import ArchiveStorage
+
+    unit_dir = tmp_path / "2024-01" / "msg"
+    unit_dir.mkdir(parents=True)
+    leftover = unit_dir / "email_summary.md"
+    leftover.write_text("summarised before the rename", encoding="utf-8")
+
+    ArchiveStorage.write_email_summary(unit_dir, "# Summary")
+
+    assert leftover.read_text(encoding="utf-8") == "summarised before the rename"
+    assert (unit_dir / "unit_summary.md").exists()
 
 
 # --- broken symlinks (bug 11) ----------------------------------------------

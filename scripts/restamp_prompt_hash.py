@@ -174,7 +174,13 @@ def main() -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="Dry run by default. --apply writes.",
     )
-    parser.add_argument("--dir", default=None, help="Mailbox directory (default: from config.json)")
+    parser.add_argument(
+        "--archive-dir",
+        "--dir",
+        dest="dir",
+        default=None,
+        help="Archive directory (default: from config.json)",
+    )
     parser.add_argument(
         "--apply",
         action="store_true",

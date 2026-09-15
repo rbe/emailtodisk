@@ -71,10 +71,11 @@ ACQ-4 landed as
 [wave 46](../waves/46-a-quoted-uidvalidity-superseded-the-mailbox.md);
 the Phase 4 remainder (ACQ-5–8, L8, leftover `resolve()` callers) landed as
 [wave 47](../waves/47-the-two-spellings-were-two-messages.md).
-14b landed as [wave 48](../waves/48-every-message-rewrote-the-map.md). There is no
-queued next product slice. Remaining unbuilt product is
-[feature 29](29-naming-what-this-became.md) (last; it migrates a live archive);
-[feature 35](35-remote-models-on-explicit-request.md) is held.
+14b landed as [wave 48](../waves/48-every-message-rewrote-the-map.md); feature 29
+(the coordinated rename pass — `corpus`, `import-imap`, `unit_summary.md`) landed as
+[wave 49](../waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md).
+[Feature 35](35-remote-models-on-explicit-request.md) is held. Open decisions are
+#9 (`people.json` editing) and #11 (input/output split inside unit folders).
 
 | idea | shipped in | in one line |
 |---|---|---|
@@ -111,7 +112,8 @@ queued next product slice. Remaining unbuilt product is
 | [36. `diag`](36-a-diagnostic-bundle-instead-of-a-paste.md) | [wave 25](../waves/25-the-owner-was-the-instrument.md) | Seven messages had carried 330,432 characters of pasted server log — 1,016 repetitions of one `srv update_slots` line — because nothing here reported on a run in progress. Reduces that log to distributions, states the five numbers `budget` checks, counts the archive, and redacts. Calls no model, and a test asserts it. Its first draft over-redacted and ate its own subject; only path segments are eligible now. The bundle records the configured provider's version, which the archive cannot recover after the fact. |
 | [34. PDF comment anchors](34-pdf-comment-anchoring.md) | [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md) | A review comment quotes the sentence it marks. Text-markup `QuadPoints` intersect word boxes in PDF user space; a sticky note and a scan keep a page and no guessed span. Inline placement is still declined. Recovering it is `convert --force --only pdf`. |
 | [24. Explain traces beside the message, and machine-readable](24-explain-artifacts-per-message.md) | [wave 34](../waves/34-the-trace-lived-at-the-root-away-from-the-records.md) | `EXPLAIN.json` (the structured record, prompt embedded) and `EXPLAIN.md` (rendered from it) beside each traced unit; `EXPLAIN.md` at the archive root as the run index. Stale banner when `analysis.json` carries a different `prompt_hash`. History keyed on prompt id and `report` reading traces are deliberately deferred. |
-| [22. Recording what happened away from the archive](22-off-channel-resolution.md) | [wave 35](../waves/35-a-phone-call-is-not-a-quote.md) | `annotate` writes sibling `annotations.json` against `(source_file, quote)`; `index` (v7) reads it; `query --unanswered` excludes a matching span. Captioned on `email_summary.md`, not the timeline. Does not create events. |
+| [22. Recording what happened away from the archive](22-off-channel-resolution.md) | [wave 35](../waves/35-a-phone-call-is-not-a-quote.md) | `annotate` writes sibling `annotations.json` against `(source_file, quote)`; `index` (v7) reads it; `query --unanswered` excludes a matching span. Captioned on `unit_summary.md`, not the timeline. Does not create events. |
+| **[29. Naming what this became](29-naming-what-this-became.md)** | [wave 49](../waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md) | `corpus` replaces `email-pipeline` as the console script (`email-pipeline` kept as alias); `import-imap` / `import-files` / `import-chat` replace `export` / `import` / `import-chat` (`export` and `import` kept as aliases); `--archive-dir` is the primary flag (`--dir` alias, `dest` unchanged); `unit_summary.md` replaces `email_summary.md` (old name kept in `ANALYSIS_OUTPUT_NAMES`, read never written). Python package `email_to_disk` and git history untouched. DECISIONS #1 closed: `unit_summary.md`. |
 
 Three are **partly delivered**. [Feature 17](17-query-and-navigation-ui.md) has its store, its
 person model, its query surface, and all three relation tiers — and deliberately not its UI.
@@ -179,9 +181,9 @@ repairs was measured and refuted.
 
 The owner's proposals — originally 7, 8, 10–14, 16, 17 and 22–25, then 29–35 — plus the
 documents they forced out. Most are marked **[BUILT]** or **[PARTLY DELIVERED]** in the list;
-the remaining unbuilt pages are [29](29-naming-what-this-became.md) (CLI/artifact
-names; unblocked now that 14b named the sqlite file) and
-[35](35-remote-models-on-explicit-request.md). Four of them ([10](10-multiple-accounts-and-folders.md),
+the remaining unbuilt page is [35](35-remote-models-on-explicit-request.md) (held —
+it amends a hard rule). Feature 29 (CLI/artifact names) landed as
+[wave 49](../waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md). Four of them ([10](10-multiple-accounts-and-folders.md),
 [11](11-directory-as-input-source.md), [12](12-text-and-markdown-as-input.md),
 [13](13-chat-exports-as-a-source.md)) turned out to be one feature wearing four hats, so the
 shared abstraction they all need is written up separately as [9](09-source-abstraction.md) and
@@ -346,8 +348,8 @@ page because it made decisions of its own.
     afterwards, and only a field written at the time can answer it. **Shipped** as provider
     declarations plus schema 6.
 
-29. [Naming what this became](29-naming-what-this-became.md) — the pipeline stopped being about
-    email and its vocabulary did not: a WhatsApp conversation is summarised into
+29. **[BUILT]** [Naming what this became](29-naming-what-this-became.md) — the pipeline stopped
+    being about email and its vocabulary did not: a WhatsApp conversation is summarised into
     `email_summary.md`, and `--dir` tells someone importing a chat export that it is the "output
     mailbox directory". Answers the owner's rename proposals, and disagrees with one of them:
     **`fact-pipeline` names the thing this project is built to withhold** — it produces claims with
@@ -358,9 +360,8 @@ page because it made decisions of its own.
     of the eight artifact names are already right — the drift is where the pipeline grew past mail,
     not everywhere. The *Python* half of the same problem — `extractors/` vs `convert`, packages
     at the top of `email_to_disk/`, split the gravity wells — landed as
-    [wave 22](../waves/22-packages-at-the-top.md). Artifact and CLI names stay on this page;
-    14b has shipped ([wave 48](../waves/48-every-message-rewrote-the-map.md)) and the rename
-    pass is unblocked.
+    [wave 22](../waves/22-packages-at-the-top.md). Artifact and CLI names landed as
+    [wave 49](../waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md).
 
 30. **[BUILT]** [A record should be able to say *when* on the day it happened](30-time-of-day-on-records.md) —
     `DatePrecision` stops at `day`, so every fact extracted from a minute-stamped WhatsApp burst is
@@ -462,9 +463,9 @@ ACQ-4 landed as
 the Phase 4 remainder (ACQ-5–8, L8, leftover `resolve()` callers) landed as
 [wave 47](../waves/47-the-two-spellings-were-two-messages.md);
 feature 14b landed as
-[wave 48](../waves/48-every-message-rewrote-the-map.md).
-There is no queued next product slice. Remaining unbuilt product is
-[feature 29](29-naming-what-this-became.md) (last; it migrates a live archive).
+[wave 48](../waves/48-every-message-rewrote-the-map.md);
+feature 29 (the coordinated rename pass) landed as
+[wave 49](../waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md).
 Feature 35 (remote models) is **held** — it amends a hard rule.
 [Feature 34](34-pdf-comment-anchoring.md) landed as
 [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md). Phase 2

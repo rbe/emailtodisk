@@ -435,7 +435,7 @@ def test_render_mailbox_rebuilds_everything_without_a_single_provider_call(
     assert calls == []
     assert (root / "MASTER_TIMELINE.md").exists()
     for item in corpus:
-        summary = root / "2024-01" / item.folder / "email_summary.md"
+        summary = root / "2024-01" / item.folder / "unit_summary.md"
         assert summary.exists()
         assert summary.read_text(encoding="utf-8") == render_email_summary(item)
 
@@ -485,7 +485,7 @@ def test_render_mailbox_renders_at_the_configured_near_miss_threshold(
     unit_dir.mkdir(parents=True)
     store.save(unit_dir, item)
 
-    summary = unit_dir / "email_summary.md"
+    summary = unit_dir / "unit_summary.md"
     # The event and the message it came from share a month, so one shard holds
     # both and the file exists at either cut.
     shard = root / SHARD_DIRNAME / "2024-01.md"
@@ -1004,7 +1004,7 @@ def test_sources_changed_is_true_when_a_sidecar_is_rewritten(tmp_path, corpus):
 
 
 def test_the_pipelines_own_output_never_counts_as_a_changed_source(tmp_path, corpus):
-    """email_summary.md is written *by* the analysis stage, so counting it
+    """unit_summary.md is written *by* the analysis stage, so counting it
     would make every message permanently stale and turn the flag into --force."""
     from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
 
@@ -1017,7 +1017,8 @@ def test_the_pipelines_own_output_never_counts_as_a_changed_source(tmp_path, cor
     # rendered output, which is exactly the real order of events.
     analysis = replace(corpus[0], generated_at=datetime.now().isoformat())
     time.sleep(0.01)
-    (unit_dir / "email_summary.md").write_text("rendered later", encoding="utf-8")
+    (unit_dir / "unit_summary.md").write_text("rendered later", encoding="utf-8")
+    (unit_dir / "email_summary.md").write_text("left over from before", encoding="utf-8")
 
     assert _sources_changed_since_analysis(unit_dir, analysis) is False
 

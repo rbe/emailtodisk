@@ -169,7 +169,7 @@ def _wait_locked(output_dir, poll_seconds: float, model_backed: bool = False) ->
     )
     print(
         f"\n⏸  Paused{suffix}.{caveat}\n"
-        f"   Resume with:  email-pipeline control --resume\n",
+        f"   Resume with:  corpus control --resume\n",
         flush=True,
     )
     while state.is_paused:

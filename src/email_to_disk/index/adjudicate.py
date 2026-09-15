@@ -411,7 +411,7 @@ def format_stats(stats: AdjudicationStats, path: Path | None) -> str:
 
 
 def run_relate(settings, args=None) -> None:
-    """``email-pipeline relate``. Costs model calls; nothing else here does.
+    """``corpus relate``. Costs model calls; nothing else here does.
 
     A separate command rather than a flag on `index` for the reason `report`
     is separate from `render`: `index` is declared to make no model calls and

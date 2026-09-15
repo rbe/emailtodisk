@@ -718,7 +718,7 @@ def format_stats(stats: IndexStats, destination: Path) -> str:
 
 
 def run_index(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
-    """``email-pipeline index``. Reads the archive, writes one database, no model calls."""
+    """``corpus index``. Reads the archive, writes one database, no model calls."""
     storage = ArchiveStorage(settings.output_dir)
     destination = index_path(storage.base_path)
     stats = build_index(

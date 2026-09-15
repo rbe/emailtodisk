@@ -730,7 +730,7 @@ def render_json(data: ReportData) -> dict[str, Any]:
 
 
 def run_report(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
-    """``email-pipeline report``. Reads stored analyses, no LLM calls, writes nothing.
+    """``corpus report``. Reads stored analyses, no LLM calls, writes nothing.
 
     ``--dir`` already scopes this to any subdirectory of the mailbox - e.g. one
     month folder - since ``ArchiveStorage`` walks whatever directory it is

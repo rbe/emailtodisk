@@ -29,7 +29,7 @@ setup:
 # PASSWORD field long after passwords moved to the Keychain, and named five
 # settings out of the twenty-nine that exist.
 config:
-	@uv run email-pipeline config
+	@uv run corpus config
 
 # 3. System Dependency Check
 check-deps:
@@ -41,7 +41,7 @@ check-deps:
 
 # 4. Pipeline Execution
 run:
-	@uv run email-pipeline
+	@uv run corpus
 
 # 5. Clean Environment
 clean:
@@ -60,7 +60,7 @@ testdata:
 	@mkdir -p .bench
 	@uv run python -c "from pathlib import Path; from tests.fixtures import build_mailbox; build_mailbox(Path('.bench/mailbox'))"
 	@echo "==> Done. Browse it with: find .bench/mailbox -maxdepth 3"
-	@echo "==> Point the pipeline at it, e.g.: uv run email-pipeline convert --dir .bench/mailbox"
+	@echo "==> Point the pipeline at it, e.g.: uv run corpus convert --archive-dir .bench/mailbox"
 
 # 7. Tests. pytest's own output is the result: pass/fail counts, and a
 # traceback for anything that failed. `make test` is hermetic; the three
@@ -78,7 +78,7 @@ test-relations:
 	uv run pytest -q -m relation_facts --run-model
 
 diag:
-	@uv run email-pipeline diag $(ARGS)
+	@uv run corpus diag $(ARGS)
 
 probe:
 	@scripts/probe $(F)

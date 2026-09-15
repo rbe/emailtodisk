@@ -47,15 +47,16 @@ def run_export(settings: PipelineSettings, args: argparse.Namespace | None = Non
 def run_import(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
     """Copy a directory of documents into the archive as analysis units.
 
-    `import` is to a directory what `export` is to IMAP: it reads a place the
-    pipeline does not own and writes only inside one it does. Everything after
-    it - convert, summarize, render - is the same code either way.
+    `import-files` is to a directory what `import-imap` is to IMAP: it reads a
+    place the pipeline does not own and writes only inside one it does.
+    Everything after it - convert, summarize, render - is the same code either
+    way.
     """
     from email_to_disk.acquire.importer import MAX_FILES_PER_UNIT, run_import as _run_import
 
     source = getattr(args, "source", None) if args is not None else None
     if not source:
-        print("import needs a source: email-pipeline import --from /path/to/documents")
+        print("import-files needs a source: corpus import-files --from /path/to/documents")
         return
     _run_import(
         settings,
@@ -68,9 +69,9 @@ def run_import(settings: PipelineSettings, args: argparse.Namespace | None = Non
 def run_import_chat(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
     """Copy a chat export into the archive as one unit per burst of conversation.
 
-    The third acquisition stage beside `export` and `import`, and the same
-    contract: it reads a place the pipeline does not own and writes only inside
-    one it does.
+    The third acquisition command beside `import-imap` and `import-files`, and
+    the same contract: it reads a place the pipeline does not own and writes
+    only inside one it does.
     """
     from email_to_disk.acquire.chat.importer import DEFAULT_OVERLAP, run_chat_import, run_fingerprint_backfill
 
@@ -87,7 +88,7 @@ def run_import_chat(settings: PipelineSettings, args: argparse.Namespace | None 
 
     source = getattr(args, "source", None) if args is not None else None
     if not source:
-        print("import-chat needs a source: email-pipeline import-chat --from /path/to/export")
+        print("import-chat needs a source: corpus import-chat --from /path/to/export")
         return
     run_chat_import(
         settings,
@@ -149,7 +150,7 @@ def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = 
 
 
 def run_render(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
-    """Rebuild MASTER_TIMELINE.md and every email_summary.md from stored analysis.json files.
+    """Rebuild MASTER_TIMELINE.md and every unit_summary.md from stored analysis.json files.
 
     Makes no LLM calls: rendering is pure, so the timeline can be regenerated,
     re-sorted, or filtered by event kind without repeating hours of inference.
@@ -217,11 +218,11 @@ def run_config(settings: PipelineSettings, args: argparse.Namespace | None = Non
 
     print(f"Wrote {path} with every setting at its default.")
     print("Edit imap.server, imap.username, imap.folder and output_dir to match your account.")
-    print(f"The password is not stored here - run 'email-pipeline secrets' to put it in the Keychain.")
+    print(f"The password is not stored here - run 'corpus secrets' to put it in the Keychain.")
 
 
 def run_annotate(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
-    """``email-pipeline annotate``. Writes annotations.json; no model calls."""
+    """``corpus annotate``. Writes annotations.json; no model calls."""
     from email_to_disk.archive.annotations import (
         AnnotationError,
         add,
@@ -249,7 +250,7 @@ def run_annotate(settings: PipelineSettings, args: argparse.Namespace | None = N
         else ()
     )
     if not token:
-        print("annotate needs a unit: email-pipeline annotate UNIT --quote '...' --note '...'")
+        print("annotate needs a unit: corpus annotate UNIT --quote '...' --note '...'")
         return
     if not quote:
         print("annotate needs --quote (the verbatim span the note attaches to).")
@@ -276,7 +277,7 @@ def run_annotate(settings: PipelineSettings, args: argparse.Namespace | None = N
 
     relative = storage.relative_dir(unit_dir)
     print(f"Noted against {relative}.")
-    print("`query --unanswered` will see it after `email-pipeline index`.")
+    print("`query --unanswered` will see it after `corpus index`.")
     if is_dangling(unit_dir, source_file, quote):
         print("⚠️  No event or action item cites that quote; the note is stored anyway.")
 
@@ -288,7 +289,7 @@ def run_stats(settings: PipelineSettings, args: argparse.Namespace | None = None
 
 
 def run_all(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
-    """export -> convert -> summarize. Translation is opt-in (it doubles LLM cost); run the 'translate' command explicitly.
+    """import-imap -> convert -> summarize. Translation is opt-in (it doubles LLM cost); run the 'translate' command explicitly.
 
     Forwards ``args`` into convert and summarize so a flag those stages honour
     (``--only``, ``--force`` already via settings) is not silently dropped here.
@@ -394,7 +395,7 @@ def run_dedupe(settings: PipelineSettings, args: argparse.Namespace | None = Non
 
 
 def run_reorganize(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
-    """``email-pipeline reorganize``. Moves folders and rederives state; no model calls.
+    """``corpus reorganize``. Moves folders and rederives state; no model calls.
 
     The migration half of [feature 14](../../docs/features/14-scale-sqlite-state-and-sharding.md):
     month folders become day folders, and each stream's acquisition state is
@@ -471,8 +472,15 @@ def run_secrets(settings: PipelineSettings, args: argparse.Namespace | None = No
 
 
 def _add_output_dir(parser: argparse.ArgumentParser) -> None:
+    # ``--dir`` is the former spelling and keeps working; the dest stays `dir`
+    # so CLI_ARG_MAPPING and every caller reading args.dir are untouched.
     parser.add_argument(
-        "--dir", type=str, default=None, help="The archive this pipeline owns: where units are written and analysed"
+        "--archive-dir",
+        "--dir",
+        dest="dir",
+        type=str,
+        default=None,
+        help="The archive this pipeline owns: where units are written and analysed",
     )
 
 
@@ -659,18 +667,23 @@ class Command:
     name: str
     help: str
     run: Callable[[PipelineSettings, argparse.Namespace | None], None]
+    #: Older spellings of ``name`` that still dispatch here. They are not in
+    #: COMMANDS, so ``corpus --help`` lists the real name once; argparse
+    #: reports whichever spelling was typed in ``args.command``, which is why
+    #: COMMANDS_BY_NAME holds both.
+    aliases: tuple[str, ...] = ()
 
 
 COMMANDS: tuple[Command, ...] = (
-    Command("all", "Run export -> convert -> summarize in order (translate is opt-in, see 'translate')", run_all),
-    Command("export", "Step 1: download emails via IMAP", run_export),
-    Command("import", "Step 1 (alternative): copy a directory of documents in as analysis units", run_import),
+    Command("all", "Run import-imap -> convert -> summarize in order (translate is opt-in, see 'translate')", run_all),
+    Command("import-imap", "Step 1: acquire messages from an IMAP folder", run_export, aliases=("export",)),
+    Command("import-files", "Step 1 (alternative): copy a directory of documents in as analysis units", run_import, aliases=("import",)),
     Command("import-chat", "Step 1 (alternative): copy a WhatsApp or Telegram export in, one unit per burst", run_import_chat),
     Command("convert", "Step 2: extract attachments (PDF/Office/images/text) to Markdown", run_convert),
     Command("summarize", "Step 3: analyze units into analysis.json and build the timeline", run_summarize),
     Command("render", "Rebuild summaries and the sharded timeline from analysis.json (no LLM calls)", run_render),
     Command("report", "Report on stored analysis.json files: coverage, verification, event mix (no LLM calls, writes nothing)", run_report),
-    Command("index", "Build the derived SQLite query index from the archive (no LLM calls, changes nothing in the mailbox)", run_index),
+    Command("index", "Build the derived SQLite query index from the archive (no LLM calls, changes nothing in the archive)", run_index),
     Command("query", "Ask the index about people, facts, dates and text (no LLM calls, writes nothing)", run_query),
     Command("annotate", "Note an off-channel resolution against a quoted span (no LLM calls; writes annotations.json)", run_annotate),
     Command("relate", "Ask the model whether a candidate record answers an obligation (LLM calls; resumable)", run_relate),
@@ -686,7 +699,9 @@ COMMANDS: tuple[Command, ...] = (
     Command("stats", "Show attachment extraction statistics history", run_stats),
     Command("secrets", "Manage the stored IMAP password in the macOS Keychain", run_secrets),
 )
-COMMANDS_BY_NAME: dict[str, Command] = {cmd.name: cmd for cmd in COMMANDS}
+COMMANDS_BY_NAME: dict[str, Command] = {
+    spelling: cmd for cmd in COMMANDS for spelling in (cmd.name, *cmd.aliases)
+}
 
 # The only commands that do not operate on a mailbox directory: 'config' writes
 # a settings file and 'secrets' talks to the Keychain. Everything else takes
@@ -700,17 +715,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     Split out of ``main`` so the wiring is testable. It was not, and
     ``convert --only`` shipped existing on ``run_extraction`` and on the
-    standalone entry point while failing on ``email-pipeline convert`` with
+    standalone entry point while failing on ``corpus convert`` with
     "unrecognized arguments" - a gap no test could reach.
     """
     parser = argparse.ArgumentParser(
-        description="EmailToDisk Pipeline CLI",
+        prog="corpus",
+        description="corpus: build a searchable, provenance-carrying archive of correspondence and documents",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "Run 'email-pipeline <command> --help' for a command's own options.\n"
+            "Run 'corpus <command> --help' for a command's own options.\n"
             "\n"
-            "export, convert, summarize, translate and relate cost network, disk or\n"
-            "local inference. annotate writes annotations.json with no model calls.\n"
+            "import-imap, convert, summarize, translate and relate cost network, disk\n"
+            "or local inference. annotate writes annotations.json with no model calls.\n"
             "render, report, reverify, threads, index, query, dedupe, reorganize,\n"
             "control, stats and config read what is already there and make no model\n"
             "calls. reorganize also moves unit folders and rewrites derived state.\n"
@@ -718,9 +734,12 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     subparsers = parser.add_subparsers(dest="command", metavar="<command>", required=True)
+    # Keyed on the real name only: an alias shares the parser object, so
+    # everything below wires one command once whatever it used to be called.
     sub = {
         cmd.name: subparsers.add_parser(
             cmd.name,
+            aliases=cmd.aliases,
             help=cmd.help,
             formatter_class=argparse.RawDescriptionHelpFormatter,
         )
@@ -736,13 +755,13 @@ def build_parser() -> argparse.ArgumentParser:
         _add_output_dir(sub[name])
         _add_verbose(sub[name])
 
-    # all: runs export -> convert -> summarize, so it takes their options.
+    # all: runs import-imap -> convert -> summarize, so it takes their options.
     _add_llm_options(sub["all"])
     _add_analysis_options(sub["all"])
     _add_extraction_options(sub["all"])
     _add_force(sub["all"], "conversions and analyses")
 
-    _add_force(sub["export"], "exports (re-download messages already on disk)")
+    _add_force(sub["import-imap"], "acquisitions (re-download messages already on disk)")
 
     _add_extraction_options(sub["convert"])
     _add_force(sub["convert"], "sidecars (re-extract attachments already converted)")
@@ -815,7 +834,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             f"DIAGNOSTIC: trace the model's own reasoning over the first N messages "
             f"(max {MAX_EXPLAIN}) and write EXPLAIN.json plus EXPLAIN.md beside each "
-            f"unit, with a run report at the mailbox root, to see whether a system-prompt "
+            f"unit, with a run report at the archive root, to see whether a system-prompt "
             f"rule is being read and weighed. Runs with the schema grammar OFF, because "
             f"the model does not deliberate under it, so this explains the PROMPT and not "
             f"a run. Writes no analysis.json, summary or timeline. SLOW: measured at ~7 "
@@ -1004,19 +1023,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="Show records whose quote could not be found in the cited source",
     )
 
-    sub["import"].add_argument(
+    sub["import-files"].add_argument(
         "--from",
         dest="source",
         metavar="DIR",
         help="Directory to import. One subdirectory is one unit; a loose file is its own unit",
     )
-    sub["import"].add_argument(
+    sub["import-files"].add_argument(
         "--dry-run",
         action="store_true",
         default=False,
         help="Print the units that would be created and write nothing",
     )
-    sub["import"].add_argument(
+    sub["import-files"].add_argument(
         "--max-files",
         type=int,
         default=None,

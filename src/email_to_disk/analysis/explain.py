@@ -21,7 +21,7 @@ is the right instrument for "is rule 4 doing anything", and the wrong one for
 header too, because a diagnostic whose limits live only in its source will be
 over-read by whoever runs it.
 
-Nothing here writes an ``analysis.json``, an ``email_summary.md`` or a timeline.
+Nothing here writes an ``analysis.json``, a ``unit_summary.md`` or a timeline.
 An explain run cannot damage an analysis. It writes ``EXPLAIN.json`` (the record)
 and ``EXPLAIN.md`` (rendered from it) beside each traced unit, and a run report
 at the archive root rendered from those records.

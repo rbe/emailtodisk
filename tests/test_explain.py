@@ -108,7 +108,7 @@ def test_writes_nothing_else_at_all(mailbox, settings_for, monkeypatch):
     for path, content in before.items():
         assert after[path] == content, f"{path} was modified by an explain run"
     assert not list(mailbox.rglob("analysis.json"))
-    assert not list(mailbox.rglob("email_summary.md"))
+    assert not list(mailbox.rglob("unit_summary.md"))
     assert not (mailbox / "MASTER_TIMELINE.md").exists()
 
 

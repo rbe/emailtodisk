@@ -3,7 +3,7 @@
 Nothing here is authoritative. Every row is reconstructed from the archive on
 disk - `unit_metadata.json`, `.sidecars.json`, `analysis.json`,
 `annotations.json` and the stored `email.eml` - so the database can be deleted
-at any time and rebuilt by `email-pipeline index`. That is the property
+at any time and rebuilt by `corpus index`. That is the property
 [feature 14](../../../docs/features/14-scale-sqlite-state-and-sharding.md)
 makes a hard requirement, and building the read index *before* the state store
 is what keeps it true: a schema mistake here costs a rebuild in seconds, not a

@@ -4,7 +4,7 @@ Nothing in this module talks to an LLM, reads settings, or looks at the clock.
 Given the same analyses it returns byte-identical Markdown - which is the whole
 payoff of extracting typed records: the timeline can be regenerated, re-sorted
 or filtered by kind at any time, for free, without re-running inference over a
-mailbox that took hours to analyse. ``email-pipeline render`` is exactly that.
+archive that took hours to analyse. ``corpus render`` is exactly that.
 
 Two invariants hold everywhere below, because every string in an analysis is
 model-authored and may contain anything at all:
@@ -256,7 +256,7 @@ def format_event(
 def _beside(filename: str) -> str | None:
     """A link to a file in the same folder as the document being written.
 
-    `unit_summary`/`email_summary.md` is written *inside* the unit folder, so
+    `unit_summary.md` is written *inside* the unit folder, so
     the cited document is one relative hop away and needs no path resolution at
     all - only encoding, because real attachments are called things like
     `Rechnung_Übersicht_März.pdf`.
@@ -343,7 +343,7 @@ def render_email_summary(
     near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
     annotations: Sequence[Annotation] = (),
 ) -> str:
-    """The human-readable ``email_summary.md`` for one message.
+    """The human-readable ``unit_summary.md`` for one unit.
 
     The prose strategy has no typed records - its whole report *is* the gist -
     so its summary is emitted verbatim, byte-for-byte as the model wrote it.

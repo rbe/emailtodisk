@@ -10,7 +10,7 @@ at a constant price
 
 **Not the read index.** ``.index.sqlite3`` is rebuilt wholesale and moved into
 place, so write-path state kept in it would be destroyed by every
-``email-pipeline index`` - resume state included. This is a separate file, and
+``corpus index`` - resume state included. This is a separate file, and
 each IMAP stream gets its own, exactly as each stream had its own
 ``export_state.json`` (``PipelineSettings.tree_for``).
 

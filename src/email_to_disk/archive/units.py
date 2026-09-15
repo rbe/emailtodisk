@@ -40,7 +40,17 @@ ANALYSIS_FILENAME = "analysis.json"
 #: beside ``analysis.json`` so a re-analysis cannot destroy it, and is *not*
 #: an analysis output: the model never writes this file.
 ANNOTATIONS_FILENAME = "annotations.json"
-EMAIL_SUMMARY_FILENAME = "email_summary.md"
+#: The per-unit summary a human reads. Named for the unit, to pair with
+#: ``unit_metadata.json``: a WhatsApp burst and a folder of scanned invoices
+#: are both summarised here, and neither is mail
+#: ([feature 29](../../../docs/features/29-naming-what-this-became.md)).
+EMAIL_SUMMARY_FILENAME = "unit_summary.md"
+#: What render wrote before the pipeline grew past mail. Read, never written -
+#: the same read-old/write-new migration ``export_metadata.json`` got, so an
+#: existing archive needs no migration command. A leftover copy is ignored,
+#: not deleted, and stays on ANALYSIS_OUTPUT_NAMES below so it can never be
+#: read back in as an input.
+LEGACY_EMAIL_SUMMARY_FILENAME = "email_summary.md"
 MASTER_TIMELINE_FILENAME = "MASTER_TIMELINE.md"
 # Where the per-month timeline shards live, under the archive root. No
 # underscore in the name on purpose: `list_unit_dirs` matches any directory
@@ -68,7 +78,10 @@ ANALYSIS_OUTPUT_NAMES = frozenset(
         MASTER_TIMELINE_FILENAME,
         EXPLAIN_FILENAME,
         EXPLAIN_RECORD_FILENAME,
-        # Names earlier versions of this pipeline used.
+        # Names earlier versions of this pipeline used. They are on this list
+        # for exactly the reason the list exists: an archive summarised before
+        # a rename still holds the file, and it must not become an input.
+        LEGACY_EMAIL_SUMMARY_FILENAME,
         "summary.md",
     }
 )
@@ -316,7 +329,8 @@ def is_generated_markdown(
        wrong: it is written by inference over an existing folder, whereas
        acquisition wrote down what it copied.
     1. A known generated name (``analysis.json`` never reaches here, but
-       ``email_summary.md`` and the legacy ``summary.md`` do), or a legacy
+       ``unit_summary.md`` and the legacy ``email_summary.md`` /
+       ``summary.md`` do), or a legacy
        ``summary_*`` name. These are ours by construction - but only for a file
        no record accounts for, which is why the two record rules come first.
     2. A file that is the sidecar of an attachment sitting in the same folder is

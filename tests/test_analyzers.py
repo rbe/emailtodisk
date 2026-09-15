@@ -485,7 +485,7 @@ def test_prose_strategy_still_produces_its_old_style_output(
 
     process_mailbox_timeline(settings_for(root, **{"analysis.strategy": "prose"}))
 
-    summaries = list(root.rglob("email_summary.md"))
+    summaries = list(root.rglob("unit_summary.md"))
     assert len(summaries) == 1
     assert summaries[0].read_text(encoding="utf-8") == PROSE_OUTPUT
 
@@ -606,7 +606,10 @@ def test_generated_files_are_never_read_back_as_input(tmp_path: Path):
     # Everything below is pipeline output and must be invisible to analysis.
     (unit_dir / "report.md").write_text("veralteter Sidecar", encoding="utf-8")
     (unit_dir / "report.pdf_German.md").write_text("Uebersetzung", encoding="utf-8")
-    (unit_dir / "email_summary.md").write_text("frueherer Bericht", encoding="utf-8")
+    (unit_dir / "unit_summary.md").write_text("frueherer Bericht", encoding="utf-8")
+    # The name render wrote before feature 29. A leftover copy in an existing
+    # archive must stay as invisible to analysis as the current name is.
+    (unit_dir / "email_summary.md").write_text("noch frueherer Bericht", encoding="utf-8")
     (unit_dir / "summary.md").write_text("noch aelterer Bericht", encoding="utf-8")
     (unit_dir / "summary_2024.md").write_text("legacy", encoding="utf-8")
     (unit_dir / "MASTER_TIMELINE.md").write_text("timeline", encoding="utf-8")
@@ -659,7 +662,7 @@ def test_a_second_run_never_feeds_the_model_its_own_summary(
     process_mailbox_timeline(settings)
 
     assert len(provider.prompts) == 2
-    assert fingerprint in (root.rglob("email_summary.md").__next__()).read_text(encoding="utf-8")
+    assert fingerprint in (root.rglob("unit_summary.md").__next__()).read_text(encoding="utf-8")
     # The second prompt must not contain the first run's own output.
     assert fingerprint not in provider.prompts[1]
     assert "analysis.json" not in provider.prompts[1]
@@ -841,7 +844,7 @@ def test_verification_drop_rate_is_reported_per_email(
     assert stored.verification.unverified == 1
 
     # ...but it stays out of the rendered summary by default.
-    assert "Frei erfunden" not in (unit_dir / "email_summary.md").read_text()
+    assert "Frei erfunden" not in (unit_dir / "unit_summary.md").read_text()
 
 
 def test_kept_unverified_records_are_stored_flagged(

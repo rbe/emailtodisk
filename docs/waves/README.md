@@ -376,6 +376,16 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     `.acquisition.sqlite3`. DECISIONS #3 unblocked: the feature-29 rename pass
     was waiting on the artifact name decision and can now run.
 
+50. [`49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md`](49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md)
+    — Wave 49: feature 29. The console script is `corpus` (`email-pipeline` kept
+    as alias for one release); acquisition commands become `import-imap` /
+    `import-files` / `import-chat` (`export` and `import` kept as aliases);
+    `--archive-dir` is the primary flag name (`--dir` kept as alias; `dest`
+    unchanged); `email_summary.md` becomes `unit_summary.md` (old name stays in
+    `ANALYSIS_OUTPUT_NAMES`, read never written). Python package `email_to_disk`
+    and git history untouched. DECISIONS #1 closed: `unit_summary.md`, pairing
+    with `unit_metadata.json`. Feature 35 held; #9 and #11 remain open.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -426,9 +436,8 @@ skips); ACQ-4 landed as
 leftover `resolve()` callers) landed as
 [wave 47](47-the-two-spellings-were-two-messages.md) (A9 remains a
 deliberate leave); feature 14b landed as
-[wave 48](48-every-message-rewrote-the-map.md).
-14b landed as [wave 48](48-every-message-rewrote-the-map.md). There is no queued
-next product slice. Remaining unbuilt product is
-[feature 29](../features/29-naming-what-this-became.md) (last; it migrates a
-live archive); [feature 35](../features/35-remote-models-on-explicit-request.md)
-is held.
+[wave 48](48-every-message-rewrote-the-map.md); feature 29 (the coordinated
+rename pass — `corpus`, `import-imap`, `unit_summary.md`) landed as
+[wave 49](49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md).
+[Feature 35](../features/35-remote-models-on-explicit-request.md) is held.
+Open decisions are #9 and #11.

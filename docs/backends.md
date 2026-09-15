@@ -101,8 +101,8 @@ that produced nothing is not.
 Don't guess, and don't trust this page against your own machine. Ask:
 
 ```bash
-uv run email-pipeline budget
-uv run email-pipeline diag
+uv run corpus budget
+uv run corpus diag
 ```
 
 `budget` answers whether constrained decoding is actually on. `diag` records which
@@ -156,17 +156,17 @@ landed, and wants to bring that archive up without losing what was already compu
 `chat_state.json`, `export_state.json`.
 
 **What is derived and can be rebuilt for free:**
-`MASTER_TIMELINE.md`, `timeline/`, `.index.sqlite3`, `email_summary.md`, `.sidecars.json`.
+`MASTER_TIMELINE.md`, `timeline/`, `.index.sqlite3`, `unit_summary.md`, `.sidecars.json`.
 
 **The operational sequence, in order:**
 
-1. **If a run was stopped mid-way:** run `email-pipeline control --clear` before anything else.
+1. **If a run was stopped mid-way:** run `corpus control --clear` before anything else.
    A leftover `.run-control.json` set to STOPPING causes the next `summarize` to exit immediately.
 
 2. **Repair the timeline without model calls:**
    ```bash
-   uv run email-pipeline render
-   uv run email-pipeline index
+   uv run corpus render
+   uv run corpus index
    ```
    `render` tops the timeline up from every `analysis.json` on disk — the Phase 0 fix for the
    prune-on-stop bug (A3/A7/C2). `index` rebuilds the query layer. A real run over this archive
@@ -180,7 +180,7 @@ landed, and wants to bring that archive up without losing what was already compu
    mail-shaped and do not trigger the refusal. Re-export writes back into existing folders, repairing
    HTML-only bodies and identity (EXT-4/ACQ-2). Then:
    ```bash
-   uv run email-pipeline summarize --redo-changed-sources
+   uv run corpus summarize --redo-changed-sources
    ```
    only if message bodies actually moved. If `export -v` finds 0 new messages (as it did here at
    resume UID 446), no bodies moved and no re-summarising follows.
@@ -191,7 +191,7 @@ landed, and wants to bring that archive up without losing what was already compu
 
 5. **Attachments: run `convert` without `--force`.**
    ```bash
-   uv run email-pipeline convert
+   uv run corpus convert
    ```
    This is the safe backfill. The Phase 0 fix (EXT-1/L11/L12/EXT-2) means `convert --force` no
    longer clobbers a user-authored `.md` file that sits beside a PDF — but a flagless `convert` is
@@ -199,8 +199,8 @@ landed, and wants to bring that archive up without losing what was already compu
 
 6. **Chat: stamp fingerprints from the bodies already on disk.**
    ```bash
-   uv run email-pipeline import-chat --backfill-fingerprints --dry-run
-   uv run email-pipeline import-chat --backfill-fingerprints
+   uv run corpus import-chat --backfill-fingerprints --dry-run
+   uv run corpus import-chat --backfill-fingerprints
    ```
    That is metadata only — no export, no body rewrite. A later
    `import-chat --from PATH --refresh` then has something to check; without the

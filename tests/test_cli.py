@@ -189,8 +189,102 @@ def test_main_turns_a_bad_config_value_into_an_error_exit(tmp_path, monkeypatch)
         json.dumps({"llm": {"timeout": "forever"}}), encoding="utf-8"
     )
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("sys.argv", ["email-pipeline", "diag"])
+    monkeypatch.setattr("sys.argv", ["corpus", "diag"])
     with pytest.raises(SystemExit) as exc:
         main()
     assert exc.value.code != 0
     assert "llm.timeout" in str(exc.value)
+
+
+# ---------------------------------------------------------------------------
+# Naming (feature 29)
+# ---------------------------------------------------------------------------
+#
+# Three commands acquire and they were named as if they were three unrelated
+# things. `export` was the mail *server's* word for it; from this pipeline's
+# side all three copy from a source it does not own into a tree it does. The
+# old spellings keep working for one release, which is what these pin: an
+# alias that parses and dispatches somewhere else would be worse than a rename.
+
+
+def test_the_acquisition_family_is_named_for_what_it_does():
+    from email_to_disk.cli import COMMANDS
+
+    names = [command.name for command in COMMANDS]
+    assert "import-imap" in names
+    assert "import-files" in names
+    assert "import-chat" in names
+    # Not first-class entries: COMMANDS is what `corpus --help` lists.
+    assert "export" not in names
+    assert "import" not in names
+
+
+def test_the_old_acquisition_spellings_are_aliases_that_still_dispatch():
+    """argparse reports the spelling that was *typed*, so args.command is
+    "export" and the registry has to answer to that name too."""
+    from email_to_disk.cli import COMMANDS_BY_NAME, build_parser
+
+    parser = build_parser()
+
+    old = parser.parse_args(["export", "--dir", "somewhere"])
+    assert old.command == "export"
+    assert COMMANDS_BY_NAME["export"].name == "import-imap"
+    assert COMMANDS_BY_NAME["export"].run is COMMANDS_BY_NAME["import-imap"].run
+
+    old = parser.parse_args(["import", "--from", "/docs"])
+    assert old.command == "import"
+    assert COMMANDS_BY_NAME["import"].name == "import-files"
+    assert COMMANDS_BY_NAME["import"].run is COMMANDS_BY_NAME["import-files"].run
+    assert old.source == "/docs"
+
+
+def test_an_alias_carries_the_same_flags_as_the_command_it_stands_for():
+    """The alias shares one parser object, so this cannot drift - which is the
+    reason to spend an alias rather than a second registry entry on it."""
+    from email_to_disk.cli import build_parser
+
+    parser = build_parser()
+    assert parser.parse_args(["export", "--force"]).force is True
+    assert parser.parse_args(["import", "--dry-run", "--max-files", "5"]).max_files == 5
+
+
+def test_archive_dir_is_the_flag_and_dir_is_the_alias():
+    """--dir named *our* storage and said "mailbox" to someone importing a
+    chat. The dest stays `dir` so CLI_ARG_MAPPING is untouched."""
+    from email_to_disk.cli import build_parser
+
+    parser = build_parser()
+    assert parser.parse_args(["summarize", "--archive-dir", "somewhere"]).dir == "somewhere"
+    assert parser.parse_args(["summarize", "--dir", "somewhere"]).dir == "somewhere"
+
+
+def test_every_mailbox_command_accepts_archive_dir():
+    from email_to_disk.cli import COMMANDS, _NO_MAILBOX_COMMANDS, build_parser
+
+    parser = build_parser()
+    for command in COMMANDS:
+        if command.name in _NO_MAILBOX_COMMANDS:
+            continue
+        args = parser.parse_args([command.name, "--archive-dir", "somewhere"])
+        assert args.dir == "somewhere", f"{command.name} ignored --archive-dir"
+
+
+def test_no_user_facing_help_still_calls_this_a_mail_pipeline():
+    from email_to_disk.cli import build_parser
+
+    help_text = build_parser().format_help()
+    assert "corpus" in help_text
+    assert "email-pipeline" not in help_text
+
+
+def test_both_console_scripts_point_at_the_one_entry_point():
+    """`corpus` is the name; `email-pipeline` stays for one release so an
+    existing shell history keeps working."""
+    from pathlib import Path
+
+    import email_to_disk
+
+    root = Path(email_to_disk.__file__).resolve().parents[2]
+    scripts = (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'corpus = "email_to_disk.cli:main"' in scripts
+    assert 'email-pipeline = "email_to_disk.cli:main"' in scripts

@@ -331,7 +331,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Convert downloaded attachments (with OCR fallback) to Markdown."
     )
-    parser.add_argument("--dir", type=str, default=None)
+    parser.add_argument(
+        "--archive-dir",
+        "--dir",
+        dest="dir",
+        type=str,
+        default=None,
+        help="The archive this pipeline owns: where units are written and analysed",
+    )
     parser.add_argument("--force", action="store_true", default=None)
     parser.add_argument("-v", "--verbose", action="store_true", default=None)
     parser.add_argument("--retry-failed", action="store_true", default=None)

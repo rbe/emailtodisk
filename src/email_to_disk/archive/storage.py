@@ -245,7 +245,7 @@ class ArchiveStorage:
         month holds thousands of entries, and enumerating a directory is the
         first cost every stage pays. Existing month folders are *not* migrated
         by this - ``list_unit_dirs`` walks rather than assuming a shape, so both
-        layouts are found in the same archive, and ``email-pipeline reorganize``
+        layouts are found in the same archive, and ``corpus reorganize``
         is the migration.
         """
         day_folder = msg_date.strftime("%Y-%m-%d")
@@ -344,7 +344,7 @@ class ArchiveStorage:
 
         Only genuine *inputs* are collected: attachment sidecars and the message
         body. Anything this pipeline generated - ``analysis.json``,
-        ``email_summary.md``, translations - is excluded, so a second run can
+        ``unit_summary.md``, translations - is excluded, so a second run can
         never analyse its own output (see ``is_generated_markdown``).
 
         ``translation_languages`` names the configured translation languages so

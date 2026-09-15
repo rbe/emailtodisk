@@ -25,7 +25,7 @@ L5 and I4/I5/I6 as [wave 26](waves/26-a-task-is-not-an-obligation.md).
 |---|---|
 | Blocked by | — |
 | Does *not* wait on | [Feature 14b](features/14-scale-sqlite-state-and-sharding.md) — this pass moves Python, not archive files. 14b has now shipped as [wave 48](waves/48-every-message-rewrote-the-map.md) |
-| Sister pass | [Feature 29](features/29-naming-what-this-became.md) — CLI names, `corpus`, `email_summary.md`. That pass waited on 14b for the artifact name decision; 14b has shipped and the rename pass is unblocked |
+| Sister pass | [Feature 29](features/29-naming-what-this-became.md) — CLI names, `corpus`, `unit_summary.md`. **Done** as [wave 49](waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md). The pass waited on 14b (wave 48) for the artifact name decision; both have now shipped. |
 
 ---
 
@@ -122,9 +122,9 @@ the only settings path. Do not add re-export modules at the package root.
 
 **Not in this pass (feature 29):** `email_summary.md` → `unit_summary.md`,
 console script `email-pipeline` → `corpus`, command `export` → `import-imap`.
-Those are user-facing names. 14b has shipped ([wave 48](waves/48-every-message-rewrote-the-map.md)):
-`export_state.json` folded into `.acquisition.sqlite3`. This pass does not
-migrate a mailbox.
+Those are user-facing names — and they have now landed as
+[wave 49](waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md).
+This pass did not migrate a mailbox, and wave 49 is the pass that did.
 
 ---
 
@@ -139,7 +139,7 @@ package root. **22** files over 400 lines. Five files hold **27%** of the tree:
 | `analysis/schema.py` | 1,319 | Dataclasses, JSON Schema blobs, serde, mini-validator, token helpers |
 | `storage.py` | 1,260 | Export state, unit load, convertible walk, conversion history, timeline writes |
 | `cli.py` | 1,014 | Runners and argparse — acceptable glue. Phase 0: no subcommand is an argparse error, not a missing `interactive_menu` |
-| `settings.py` | 919 | Frozen types plus dual flat/nested config merge. **Leave until feature 29** — migration layering is the cost of not rewriting archives |
+| `settings.py` | 919 | Frozen types plus dual flat/nested config merge. **Still open** — migration layering is the cost of not rewriting archives; wave 49 (feature 29) was the CLI rename, not this. A third dedicated pass, if ever. |
 
 The packages that already exist (`analysis/`, `extractors/`, `chat/`, `llm/`, `index/`) show
 where later waves went. Mail export, storage, CLI, and settings never moved.
@@ -253,7 +253,7 @@ real mailbox. Do not weaken the local-only gate. Verify by running the suite *an
 
 - `EmailAnalysis` → a unit-shaped name: next **schema/prompt batch**, because it changes stored
   JSON and `prompt_id` / staleness. Do not sneak it in here.
-- `settings.py` dual flat/nested merge: the feature-29 CLI rename, not a third time.
+- `settings.py` dual flat/nested merge: did **not** ride wave 49 (feature 29 CLI rename). Still open; a third dedicated pass if ever. Not a CLI name, not a third time.
 - `validate_against_schema` on the load path: worth doing, separate from layout.
 - Retiring `conversion_history.json`: **done** as [wave 31](waves/31-the-history-named-a-machine-not-an-archive.md) / [bug 52](bugs/extraction.md).
 - Incremental index, `people merge`, auto-`index` after summarize: already decided no.
@@ -267,7 +267,7 @@ real mailbox. Do not weaken the local-only gate. Verify by running the suite *an
 - Do not rewrite git history to erase old names ([feature 29](features/29-naming-what-this-became.md)).
 - Do not split unit folders into inputs/outputs ([DECISIONS](DECISIONS.md) #11).
 - Do not auto-run `index` after `summarize` ([DECISIONS](DECISIONS.md) #10).
-- Do not "also quickly" rename `email_summary.md` in the same PR.
+- Do not "also quickly" rename `email_summary.md` in the same PR. (Done as wave 49; the lesson holds: do not stuff the next non-name change into the same commit.)
 
 ---
 
