@@ -15,9 +15,11 @@ from email_to_disk.analysis.render import render_email_summary
 from email_to_disk.analysis.schema import EventKind
 from email_to_disk.analysis.shards import SHARD_DIRNAME, write_timeline
 from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.archive.units import EMAIL_SUMMARY_FILENAME
 from tests.test_timeline_shards import analysis, event
 
 BODY = "message_body.txt"
+SUMMARY = EMAIL_SUMMARY_FILENAME
 
 
 def place(root: Path, month: str, name: str, a) -> Path:
@@ -39,7 +41,11 @@ def test_a_source_becomes_a_link_relative_to_the_shard(tmp_path):
     # From `timeline/2021-08.md`, the unit is one directory up - and the month
     # segment is the part `EmailAnalysis.folder` does not carry.
     assert f"(../2021-08/{a.folder}/{BODY})" in shard
-    assert f"(../2021-08/{a.folder})" in shard
+    # A `message:` citation lands on the rendered summary, not on a directory
+    # listing of the folder that holds it.
+    assert f"  - message: [`{a.folder}`](../2021-08/{a.folder}/{SUMMARY})" in shard
+    # The Messages section says Folder, so it still points at the folder.
+    assert f"**Folder:** [`{a.folder}`](../2021-08/{a.folder})" in shard
 
 
 def test_two_units_sharing_a_folder_name_get_no_link(tmp_path):
@@ -105,3 +111,35 @@ def test_a_resolver_with_no_paths_links_nothing():
 
     assert links.unit("anything") is None
     assert links.document("anything", "file.md") is None
+    assert links.summary("anything") is None
+
+
+def test_a_summary_link_is_the_unit_link_plus_the_canonical_name():
+    links = UnitLinks({"Anfrage März 3": "2021-08/Anfrage März 3"}, prefix="../")
+
+    # Whatever `unit` refuses, `summary` refuses for the same reason: there is
+    # no folder to hang a filename off.
+    assert links.summary("not_a_unit_1") is None
+    # And where it resolves, the summary is that path plus the canonical name -
+    # encoded by the same rule, which the folder segment here needs already.
+    assert links.summary("Anfrage März 3") == (
+        f"{links.unit('Anfrage März 3')}/{encode_path(EMAIL_SUMMARY_FILENAME)}"
+    )
+    assert links.summary("Anfrage März 3") == (
+        f"../2021-08/Anfrage%20M%C3%A4rz%203/{EMAIL_SUMMARY_FILENAME}"
+    )
+
+
+def test_a_leftover_legacy_summary_does_not_move_the_link(tmp_path):
+    a = analysis("2021-08-11_1258_Auftrag_11", "2021-08-11T12:58:00", [event("2021-08-11")])
+    unit_dir = place(tmp_path, "2021-08", a.folder, a)
+    # An archive summarised before the rename still holds the old file. Render
+    # writes the new name; choosing by what is on disk would make the link
+    # depend on leftover state.
+    (unit_dir / "email_summary.md").write_text("from an older run", encoding="utf-8")
+
+    write_timeline(ArchiveStorage(tmp_path), [a])
+
+    shard = (tmp_path / SHARD_DIRNAME / "2021-08.md").read_text(encoding="utf-8")
+    assert f"  - message: [`{a.folder}`](../2021-08/{a.folder}/{SUMMARY})" in shard
+    assert "email_summary.md" not in shard

@@ -969,6 +969,30 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     sub["query"].add_argument(
+        "--says-attached",
+        dest="says_attached",
+        action="store_true",
+        default=False,
+        help=(
+            "Units whose body or subject claims an attachment while acquisition "
+            "recorded none. A lexical comparison of two recorded facts, not a model "
+            "call. Units that recorded no attachments list at all cannot answer the "
+            "question and are excluded, and counted"
+        ),
+    )
+    sub["query"].add_argument(
+        "--unresolved-people",
+        dest="unresolved_people",
+        action="store_true",
+        default=False,
+        help=(
+            "List the mention strings the person model could not reach - unknown or "
+            "ambiguous - with a count and a reason, so an unreachable number can be "
+            "read as merge-shaped or not. A string naming an organisation or a role "
+            "(`shared`) is counted and excluded. Writes nothing: `people.json` is hand-edited"
+        ),
+    )
+    sub["query"].add_argument(
         "--grade",
         choices=[g.value for g in VerificationGrade],
         default=None,

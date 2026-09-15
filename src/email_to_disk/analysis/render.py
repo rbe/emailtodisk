@@ -645,9 +645,14 @@ def _timeline_entry(
     location = analysis.folder or analysis.subject or analysis.message_uid
     if location:
         shown = _code_span(location)
-        unit_link = links.unit(analysis.folder) if links is not None and analysis.folder else None
-        if unit_link:
-            shown = f"[{shown}]({unit_link})"
+        # The summary, not the folder: a reader following a citation wants the
+        # rendered message, not a directory listing. The Messages section below
+        # still links the folder, because that line is labelled Folder.
+        summary_link = (
+            links.summary(analysis.folder) if links is not None and analysis.folder else None
+        )
+        if summary_link:
+            shown = f"[{shown}]({summary_link})"
         entry += f"\n  - message: {shown}"
     return entry
 

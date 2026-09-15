@@ -22,6 +22,11 @@ model produced would make the corpus look emptier than it is - the exact failure
 where an unconfirmed quote can invent a silence, so it defaults to verified
 records only ([feature 19](../../../docs/features/19-absence-queries.md)).
 `--grade` lowers that floor; `--as-of` marks the ones already past their date.
+
+**Each absence question is asked alone.** `--unanswered`, `--says-attached` and
+`--unresolved-people` are computed against three different denominators, and one
+list of units printed under two sets of notes is a report nobody can read. Two of
+them together is refused with a sentence saying why.
 """
 
 from __future__ import annotations
@@ -53,6 +58,8 @@ class QuerySpec:
     source_kinds: tuple[str, ...] = ()
     verified_only: bool = False
     unanswered: bool = False
+    says_attached: bool = False
+    unresolved_people: bool = False
     # Weakest grade an unanswered finding may rest on. Empty means verified —
     # the feature 19 default. Ignored unless `unanswered` is set.
     grade: str = ""
@@ -76,6 +83,8 @@ class QuerySpec:
             or self.until
             or self.source_kinds
             or self.unanswered
+            or self.says_attached
+            or self.unresolved_people
         )
 
 
@@ -101,6 +110,9 @@ class UnitHit:
     subject: str
     source_kind: str
     events: list[EventHit] = field(default_factory=list)
+    #: The span that claims a file came with this message. Set by
+    #: `--says-attached`, which is a unit-level finding: no event asserts it.
+    attachment_claim: str = ""
 
 
 @dataclass
@@ -115,6 +127,21 @@ class Coverage:
 
 
 @dataclass
+class AttachmentAudit:
+    """The denominator behind `--says-attached`, so the finding can be weighed.
+
+    `unknown` is the number of units that recorded no attachments list at all.
+    They are not findings and not counted as clean: the question cannot be put
+    to them.
+    """
+
+    recorded: int = 0
+    claiming: int = 0
+    findings: int = 0
+    unknown: int = 0
+
+
+@dataclass
 class QueryResult:
     units: list[UnitHit] = field(default_factory=list)
     matched_units: int = 0
@@ -125,6 +152,7 @@ class QueryResult:
     uncertain: int = 0
     overdue: int = 0
     off_channel: int = 0
+    attachments: AttachmentAudit = field(default_factory=AttachmentAudit)
 
 
 def _people_for(conn: sqlite3.Connection, value: str) -> list[int]:
@@ -329,6 +357,53 @@ def _units_for_source_kinds(conn: sqlite3.Connection, kinds: tuple[str, ...]) ->
     return {int(r[0]) for r in rows}
 
 
+def _units_says_attached(conn: sqlite3.Connection) -> set[int]:
+    """Units whose text claims a file that acquisition recorded none of.
+
+    Two recorded facts compared, and the comparison is only possible where both
+    exist: a NULL `attachment_count` is excluded here and counted in the audit.
+    """
+    rows = conn.execute(
+        "SELECT id FROM units WHERE claims_attachment = 1 AND attachment_count = 0"
+    ).fetchall()
+    return {int(r[0]) for r in rows}
+
+
+def _attachment_audit(conn: sqlite3.Connection) -> AttachmentAudit:
+    row = conn.execute(
+        """
+        SELECT
+            sum(attachment_count IS NOT NULL),
+            sum(attachment_count IS NOT NULL AND claims_attachment = 1),
+            sum(attachment_count = 0 AND claims_attachment = 1),
+            sum(attachment_count IS NULL)
+        FROM units
+        """
+    ).fetchone()
+    return AttachmentAudit(*(int(value or 0) for value in row))
+
+
+def _note_attachment_denominator(result: QueryResult) -> None:
+    """What "says attached, nothing attached" is computed against, every time."""
+    audit = result.attachments
+    result.notes.append(
+        f"{audit.recorded} unit(s) recorded an attachments list; {audit.claiming} of "
+        f"those claim an attachment in the body or subject; {audit.findings} of those "
+        "recorded no filename at all."
+    )
+    if audit.unknown:
+        result.notes.append(
+            f"{audit.unknown} unit(s) record no attachments list, so they cannot answer "
+            "the question either way and are excluded - chat units and imported "
+            "documents record `documents` instead."
+        )
+    result.notes.append(
+        "The claim is matched lexically, not by a model, and this is the comparison "
+        "rather than a judgement: the words may refer to a file sent with an earlier "
+        "message in the thread."
+    )
+
+
 def coverage(conn: sqlite3.Connection) -> Coverage:
     rows = dict(
         conn.execute("SELECT resolution, count(*) FROM mentions GROUP BY resolution").fetchall()
@@ -411,6 +486,10 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
         selections.append(_units_for_text(conn, spec.text, result.notes))
     if spec.source_kinds:
         selections.append(_units_for_source_kinds(conn, spec.source_kinds))
+    if spec.says_attached:
+        result.attachments = _attachment_audit(conn)
+        _note_attachment_denominator(result)
+        selections.append(_units_says_attached(conn))
     from_events = _units_for_events(conn, spec)
     if from_events is not None:
         selections.append(from_events)
@@ -452,7 +531,7 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
 
     order = conn.execute(
         f"""
-        SELECT id, path, date, subject, source_kind FROM units
+        SELECT id, path, date, subject, source_kind, attachment_claim FROM units
         WHERE id IN ({','.join('?' * len(matched))})
         ORDER BY COALESCE(date, '') DESC, path DESC
         """,
@@ -508,6 +587,9 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
                     subject=row["subject"] or "",
                     source_kind=row["source_kind"],
                     events=hits,
+                    attachment_claim=(
+                        row["attachment_claim"] if spec.says_attached else ""
+                    ),
                 )
             )
     result.shown_units = len(result.units)
@@ -529,6 +611,12 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
                 "(Nothing here means nothing at this grade went unanswered - "
                 "lower --grade to include records whose quote could not be confirmed.)",
             ]
+        elif spec.says_attached:
+            lines = [
+                "Nothing matched.",
+                "(Nothing here means no unit that recorded an attachments list claims "
+                "an attachment the list does not hold.)",
+            ]
         else:
             lines = ["Nothing matched."]
         return "\n".join(lines + [""] + [f"note: {n}" for n in result.notes]).rstrip()
@@ -539,6 +627,8 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
         lines.append(head)
         if unit.subject:
             lines.append(f"             {unit.subject[:width - 13]}")
+        if unit.attachment_claim:
+            lines.append(f"             claims: \"{unit.attachment_claim}\" - nothing recorded")
         for hit in unit.events:
             # An unverified record is shown and marked. Dropping it would make
             # the corpus look emptier than it is.
@@ -564,6 +654,13 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
         summary += f", {result.shown_units} shown (--limit {spec.limit})"
     summary += f" · {result.matched_events} record(s)"
     lines.append(summary)
+    if spec.says_attached:
+        audit = result.attachments
+        lines.append(
+            f"Of {audit.recorded} unit(s) that recorded an attachments list, "
+            f"{audit.findings} unit(s) claim a file the list does not hold "
+            f"({audit.unknown} more recorded no list and cannot say)."
+        )
     if spec.unanswered and spec.as_of:
         lines.append(
             f"Of those, already past their own date as of {spec.as_of}: {result.overdue}"
@@ -609,6 +706,7 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
                 "date": unit.date,
                 "subject": unit.subject,
                 "source_kind": unit.source_kind,
+                "attachment_claim": unit.attachment_claim,
                 "records": [
                     {
                         "date": hit.date,
@@ -632,7 +730,156 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
     if spec.unanswered:
         payload["minimum_grade"] = VerificationGrade.coerce(spec.grade or "verified").value
         payload["off_channel"] = result.off_channel
+    if spec.says_attached:
+        payload["says_attached"] = {
+            "units_with_a_recorded_list": result.attachments.recorded,
+            "claiming": result.attachments.claiming,
+            "findings": result.attachments.findings,
+            "unknown": result.attachments.unknown,
+        }
     return payload
+
+
+@dataclass
+class UnresolvedGroup:
+    """One string the person model could not reach, and why it could not."""
+
+    value: str
+    normalised: str
+    resolution: str
+    mentions: int
+
+
+@dataclass
+class UnresolvedPeople:
+    groups: list[UnresolvedGroup] = field(default_factory=list)
+    total_groups: int = 0
+    shared_mentions: int = 0
+    shared_names: int = 0
+    notes: list[str] = field(default_factory=list)
+
+
+def unresolved_people(conn: sqlite3.Connection, spec: QuerySpec) -> UnresolvedPeople:
+    """Which strings a person query cannot reach - the names behind the count.
+
+    `index` prints how many mentions went unresolved and never which, because a
+    build report is not the place a name belongs. The count alone cannot tell you
+    what to do with it: unreachable mentions are either merge-shaped (one actor
+    written two ways, which `people.json` can settle by hand) or not people at
+    all. So the strings are listed here, where an operator asked for them.
+
+    `shared` is left out on purpose. Those strings name an organisation or a role
+    - the demotion `shared_names` records - and merging one into `people.json` as
+    a person would write down something untrue. They are counted and explained
+    instead of listed as candidates.
+    """
+    conn.row_factory = sqlite3.Row
+    spellings = conn.execute(
+        """
+        SELECT normalised, resolution, value, count(*) AS mentions
+        FROM mentions
+        WHERE resolution IN ('unknown', 'ambiguous') AND normalised <> ''
+        GROUP BY normalised, resolution, value
+        """
+    ).fetchall()
+
+    totals: dict[tuple[str, str], int] = {}
+    # (count, spelling) per group, so the representative is the commonest
+    # spelling with ties broken alphabetically rather than by row order.
+    written: dict[tuple[str, str], list[tuple[int, str]]] = {}
+    for row in spellings:
+        key = (row["normalised"], row["resolution"])
+        totals[key] = totals.get(key, 0) + int(row["mentions"])
+        written.setdefault(key, []).append((int(row["mentions"]), row["value"]))
+
+    groups = [
+        UnresolvedGroup(
+            value=sorted(written[key], key=lambda pair: (-pair[0], pair[1]))[0][1],
+            normalised=key[0],
+            resolution=key[1],
+            mentions=count,
+        )
+        for key, count in totals.items()
+    ]
+    groups.sort(key=lambda g: (-g.mentions, g.value))
+
+    listing = UnresolvedPeople(total_groups=len(groups))
+    listing.groups = groups[: spec.limit] if spec.limit > 0 else groups
+
+    shared = conn.execute(
+        "SELECT count(*), count(DISTINCT normalised) FROM mentions WHERE resolution = 'shared'"
+    ).fetchone()
+    listing.shared_mentions, listing.shared_names = int(shared[0]), int(shared[1])
+    if listing.shared_mentions:
+        listing.notes.append(
+            f"{listing.shared_mentions} mention(s) of {listing.shared_names} further "
+            "string(s) resolve to `shared`: they are display names on enough different "
+            "addresses to name an organisation or a role. They are not listed, because "
+            "merging one as a person would record something untrue - query one of its "
+            "addresses instead."
+        )
+    listing.notes.append(
+        "Nothing was written. `people.json` at the archive root is hand-edited; "
+        "rebuild with `corpus index` afterwards."
+    )
+    return listing
+
+
+def render_unresolved_text(listing: UnresolvedPeople, spec: QuerySpec) -> str:
+    if not listing.total_groups:
+        lines = ["Every name mention in this index resolves to a person."]
+        return "\n".join(lines + [""] + [f"note: {n}" for n in listing.notes]).rstrip()
+
+    lines = [f"{'mentions':>8}  {'reason':<10} string"]
+    for group in listing.groups:
+        lines.append(f"{group.mentions:>8}  {group.resolution:<10} {group.value}")
+    lines.append("")
+    summary = f"{listing.total_groups} unresolved string(s)"
+    if len(listing.groups) < listing.total_groups:
+        summary += f", {len(listing.groups)} shown (--limit {spec.limit})"
+    lines.append(summary)
+    for note in listing.notes:
+        lines.append(f"note: {note}")
+    return "\n".join(lines).rstrip()
+
+
+def render_unresolved_json(listing: UnresolvedPeople) -> dict:
+    return {
+        "groups": listing.total_groups,
+        "shared_excluded": {
+            "mentions": listing.shared_mentions,
+            "strings": listing.shared_names,
+        },
+        "unresolved": [
+            {
+                "value": group.value,
+                "normalised": group.normalised,
+                "resolution": group.resolution,
+                "mentions": group.mentions,
+            }
+            for group in listing.groups
+        ],
+        "notes": list(listing.notes),
+    }
+
+
+#: The three flags that each answer a different absence question, with a
+#: different denominator. Combining two would print one set of units under both
+#: sets of notes, and the reader would have no way to tell which number belonged
+#: to which question.
+_ABSENCE_FLAGS = ("unanswered", "says_attached", "unresolved_people")
+
+
+def combination_refusal(spec: QuerySpec) -> str:
+    """Why this invocation is two questions, or '' when it is one."""
+    asked = [name for name in _ABSENCE_FLAGS if getattr(spec, name)]
+    if len(asked) < 2:
+        return ""
+    flags = " ".join("--" + name.replace("_", "-") for name in asked)
+    return (
+        f"{flags} are separate questions with separate denominators. "
+        "Ask one per invocation."
+    )
 
 
 def spec_from_args(args, *, near_miss_threshold: float = 0.8) -> QuerySpec:
@@ -650,6 +897,8 @@ def spec_from_args(args, *, near_miss_threshold: float = 0.8) -> QuerySpec:
         source_kinds=many("source_kinds"),
         verified_only=bool(getattr(args, "verified_only", False)),
         unanswered=bool(getattr(args, "unanswered", False)),
+        says_attached=bool(getattr(args, "says_attached", False)),
+        unresolved_people=bool(getattr(args, "unresolved_people", False)),
         grade=str(getattr(args, "grade", "") or ""),
         as_of=str(getattr(args, "as_of", "") or ""),
         near_miss_threshold=float(near_miss_threshold),
@@ -693,15 +942,27 @@ def run_query(settings, args=None) -> None:
     conn = open_index(storage.base_path)
     if conn is None:
         return
+    spec = spec_from_args(args, near_miss_threshold=settings.analysis.near_miss_threshold)
+    refusal = combination_refusal(spec)
+    if refusal:
+        conn.close()
+        print(refusal)
+        return
+
+    as_json = bool(getattr(args, "json", False))
     try:
-        spec = spec_from_args(
-            args, near_miss_threshold=settings.analysis.near_miss_threshold
-        )
-        result = search(conn, spec)
+        if spec.unresolved_people:
+            listing = unresolved_people(conn, spec)
+            payload = render_unresolved_json(listing) if as_json else None
+            printed = None if as_json else render_unresolved_text(listing, spec)
+        else:
+            result = search(conn, spec)
+            payload = render_json(result, spec) if as_json else None
+            printed = None if as_json else render_text(result, spec)
     finally:
         conn.close()
 
-    if bool(getattr(args, "json", False)):
-        print(_json.dumps(render_json(result, spec), indent=2, ensure_ascii=False))
+    if as_json:
+        print(_json.dumps(payload, indent=2, ensure_ascii=False))
     else:
-        print(render_text(result, spec))
+        print(printed)

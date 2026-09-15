@@ -394,6 +394,16 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     `OpenAIProvider` speaks chat-completions. Tests stay hermetic. `CLAUDE.md`
     replaced in the same change. #9 and #11 remain open.
 
+52. [`51-the-citation-landed-on-a-directory-listing.md`](51-the-citation-landed-on-a-directory-listing.md)
+    — Wave 51: citation-to-summary, says-attached, and unresolved-people listing.
+    `message:` now points at `unit_summary.md` (DECISIONS #19 settled).
+    INDEX_VERSION 8 adds `attachment_count`, `claims_attachment`, and
+    `attachment_claim` to `units`; `query --says-attached` finds messages that
+    claim an attachment but had none recorded. `query --unresolved-people` lists
+    the strings behind the unreachable count, grouped and ranked. Chat and
+    import-files attachment status is unknown by construction and excluded from
+    the finding. `people.json` writer and DECISIONS #9 unchanged.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -449,4 +459,7 @@ rename pass — `corpus`, `import-imap`, `unit_summary.md`) landed as
 [wave 49](49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md).
 [Feature 35](../features/35-remote-models-on-explicit-request.md) landed as
 [wave 50](50-correspondence-leaves-the-machine-only-when-this-run-asks.md).
+Wave 51 (citation-to-summary, `query --says-attached`, `query --unresolved-people`,
+INDEX_VERSION 8) landed as
+[wave 51](51-the-citation-landed-on-a-directory-listing.md).
 Open decisions are #9 and #11.

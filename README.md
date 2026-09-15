@@ -227,6 +227,8 @@ uv run corpus annotate UNIT --quote "..." --note "Resolved by phone."
 uv run corpus index                # so --unanswered sees the note
 uv run corpus query --unanswered   # obligations nothing later answers
 uv run corpus query --unanswered --grade near_miss --as-of 2024-06-01
+uv run corpus query --says-attached          # claimed attachment, nothing recorded
+uv run corpus query --unresolved-people      # mention strings that couldn't be resolved, ranked
 ```
 
 `query --unanswered` answers the question the typed records exist for: **which
@@ -254,6 +256,10 @@ readable date get `timeline/undated.md` rather than an invented position.
 All of it is derived: `render` rebuilds every shard with no model calls, and a
 shard that no longer has content is removed rather than left behind claiming
 events that are gone.
+
+**Citations are links.** In `timeline/YYYY-MM.md` and `unit_summary.md`, a `message:` line
+links to `unit_summary.md` inside the unit folder, and `source:` links to the cited document.
+Two units sharing a folder name get no link rather than a guessed one.
 
 **Asking the archive questions.** `index` builds `.index.sqlite3` from the tree —
 units, documents, events, actors, participants, reply edges, off-channel notes,
@@ -291,6 +297,16 @@ search reporting what is present. `query --unanswered` is the opposite kind of
 claim — what is *missing*, where an unconfirmed quote can invent a silence — so
 it defaults to verified records only. `--verified-only` is the presence-search
 flag; `--grade` lowers the unanswered floor.
+
+`query --says-attached` reports units where the body or subject claims an
+attachment (`im Anhang`, `attached`, and similar) but acquisition recorded an
+empty list. Units from chat and `import-files` have no recorded list and are
+counted in a separate denominator note, not in the finding.
+
+`query --unresolved-people` lists the mention strings whose resolution is unknown
+or ambiguous, grouped by string and ordered by count, so you can see whether the
+unresolved-share number is a handful of high-frequency names (worth an afternoon
+in `people.json`) or many unique one-offs.
 
 **Dates carry a time when the text names one.** `DatePrecision` runs
 `minute | day | month | year | unknown`, and a time is recorded only when the

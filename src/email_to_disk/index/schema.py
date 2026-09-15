@@ -26,7 +26,10 @@ regardless keeps the failure queryable instead of dropping the row.
 **Unknown stays a third state.** `units.inference_local` is NULL when nothing
 was recorded, never 0 - schema 6 draws that distinction deliberately and an
 index that collapsed it would answer "did any of this leave the machine" with a
-confident False derived from silence.
+confident False derived from silence. `units.attachment_count` is the same
+shape for the same reason: a chat unit records no `attachments` list at all, and
+a stored 0 there would turn "nobody wrote it down" into "nothing was attached" -
+the finding `query --says-attached` exists to make.
 """
 
 from __future__ import annotations
@@ -37,7 +40,7 @@ from pathlib import Path
 #: Bumped when the DDL below changes. A database built under an older version is
 #: rebuilt rather than migrated: it is derived, so migration would be work done
 #: to preserve something that costs seconds to recreate.
-INDEX_VERSION = 7
+INDEX_VERSION = 8
 
 #: A dotfile, for the same reason `.sidecars.json` is one: `is_pipeline_output`
 #: excludes every name starting with a dot, so the index cannot be mistaken for
@@ -72,7 +75,15 @@ CREATE TABLE units (
     prompt_hash      TEXT NOT NULL DEFAULT '',
     strategy         TEXT NOT NULL DEFAULT '',
     generated_at     TEXT NOT NULL DEFAULT '',
-    inference_local  INTEGER                 -- NULL = unrecorded, not False
+    inference_local  INTEGER,                -- NULL = unrecorded, not False
+    -- How many filenames acquisition recorded. NULL = it recorded no list, so
+    -- this unit cannot answer the question either way; 0 = it recorded none.
+    attachment_count INTEGER,
+    -- Whether the body or the subject says a file came with the message, and
+    -- the span that says it. Lexical, never a model call: see
+    -- `attachment_claim.py`.
+    claims_attachment INTEGER NOT NULL DEFAULT 0,
+    attachment_claim  TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX units_date ON units (date);
 CREATE INDEX units_source ON units (source_kind, source_id);

@@ -27,6 +27,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from urllib.parse import quote
 
+from email_to_disk.archive.units import EMAIL_SUMMARY_FILENAME
+
 
 def build_unit_paths(storage) -> dict[str, str]:
     """``folder name -> archive-relative path``, minus every ambiguous name.
@@ -59,6 +61,17 @@ class UnitLinks:
         if base is None or not filename:
             return None
         return f"{base}/{encode_path(filename)}"
+
+    def summary(self, folder: str) -> str | None:
+        """The unit's rendered summary - what a reader following a citation wants.
+
+        Always the canonical `unit_summary.md`, even where an archive still
+        holds a leftover `email_summary.md` from before the rename: render
+        writes the new name, and picking by what happens to be on disk would
+        make the link depend on leftover state. A folder that `unit` refuses
+        to resolve gets no summary link either, for its reasons.
+        """
+        return self.document(folder, EMAIL_SUMMARY_FILENAME)
 
 
 def encode_path(path: str) -> str:

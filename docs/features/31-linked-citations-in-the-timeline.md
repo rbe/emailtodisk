@@ -74,3 +74,17 @@ The docstring on `EmailAnalysis.folder` still says "mailbox-relative", and still
 found: correcting it means either changing the field (a schema version for something derivable) or
 editing a comment to describe a weaker guarantee, and the resolver above makes the distinction moot
 for every reader that matters.
+
+---
+
+## Also shipped: `message:` points at `unit_summary.md` ([wave 51](../waves/51-the-citation-landed-on-a-directory-listing.md))
+
+The "Also worth doing" bullet above — "The unit summary is a better landing place than the folder
+for a human" — is now done.
+
+`UnitLinks.summary(folder)` is `unit()` plus `/unit_summary.md`. `_timeline_entry` uses it for
+the `- message:` line; `source:` still points at the cited document. The same ambiguity rule
+applies: a folder name claimed by two units is left as code, not linked to a guess. The canonical
+`unit_summary.md` is always chosen, even when a leftover `email_summary.md` exists alongside it.
+
+This settles DECISIONS #19 ("Link the *message* to its summary rather than its folder").

@@ -200,7 +200,7 @@ alongside the numerator: `conversations_with_facts` and `messages_without_analys
 *(as of the absence command shipping; tiers 2 and 3, the `relations` table, and pairing
 shipped later — see [What shipped](#what-shipped-typed-relations-tiers-1-and-2) and
 [tier 3](#what-shipped-tier-3-and-what-it-is-allowed-to-conclude). Remaining gaps: the UI,
-embeddings, per-person absence, and "says attached, nothing attached")*:
+embeddings, and per-person absence)*:
 
 - **Structural heuristics (tier 2) and LLM adjudication (tier 3) are both unbuilt.** *"Which of my
   questions got a reply that did not answer them"* needs tier 3 outright — a reply edge exists, so
@@ -208,7 +208,8 @@ embeddings, per-person absence, and "says attached, nothing attached")*:
 - **Request → response *pairing*** as such. Today the graph says something came after; nothing says
   *which* obligation it responded to.
 - **"Says attached, nothing attached"** — a text signal checked against `export_metadata.json`'s
-  `attachments` list. Cheap, deterministic, and simply not written.
+  `attachments` list. Cheap, deterministic, and simply not written. *(Built as
+  `query --says-attached` — [wave 51](../waves/51-the-citation-landed-on-a-directory-listing.md).)*
 - **"The same thing asked again in different words"** — the one genuinely embedding-shaped item on
   the whole list, and untouched.
 - **Per-person absence.** *Who went quiet, and when* in the sense this section means it is a
@@ -936,3 +937,40 @@ quotes and descriptions want an FTS index — is much cheaper than retrofitting 
 that already has a corpus in it. A forward reference has been added to
 [feature 14](14-scale-sqlite-state-and-sharding.md) for this reason. Nothing here asks 14 to
 change a decision; it asks 14 to draw its tables with one more reader in mind.
+
+---
+
+## What shipped: says attached, nothing attached ([wave 51](../waves/51-the-citation-landed-on-a-directory-listing.md))
+
+**Built** as `query --says-attached`. INDEX_VERSION 8 adds three columns to `units`:
+`attachment_count` (`NULL` = no list recorded, `0` = list recorded and empty, `N` = N
+filenames), `claims_attachment`, and `attachment_claim` (the matched phrase).
+
+Matching is in `src/email_to_disk/index/attachment_claim.py`: lexical, German and English,
+no model call. Bare `Anlage`/`Anlagen`/`Anhang` are excluded (ordinary prose); only
+contextualised forms match — `im Anhang`, `als Anhang`, `Anlagen:` — and English
+`attached` / `attachment(s)` / `enclosed`.
+
+The finding is `claims_attachment = 1 AND attachment_count = 0`. Units where the count is
+`NULL` — chat and import-files, which have no `attachments` key — are excluded and counted
+in a denominator note. `--json` carries `units_with_a_recorded_list`, `claiming`,
+`findings`, and `unknown`. Combining with `--unanswered` or `--unresolved-people` is
+refused: separate questions have separate denominators.
+
+**Per-person absence** (who went quiet, per person) is still open and still waits on the
+entity model. The UI and embeddings are also still open.
+
+## What shipped: `--unresolved-people` ([wave 51](../waves/51-the-citation-landed-on-a-directory-listing.md))
+
+`corpus query --unresolved-people` lists the mention strings whose resolution is `unknown`
+or `ambiguous`, grouped, counted, ordered by count. It writes nothing. Strings resolving to
+`shared` (naming an organisation or a role) are counted in a note and not listed — they
+name no individual and the count is the useful thing.
+
+`index` continues to print the resolution breakdown as counts and never prints names or
+addresses.
+
+DECISIONS #9 (`people.json` editing) remains open. `--unresolved-people` is now how you
+determine whether the unreachable count is merge-shaped (a small number of strings each
+responsible for many unresolved mentions, worth an afternoon) or noise-shaped (many unique
+one-off strings, where a merge pass would cost more than it gains).

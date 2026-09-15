@@ -177,6 +177,20 @@ def test_absence_flags_live_on_query_not_threads():
     assert "as_of" not in threads
 
 
+def test_the_two_listing_questions_live_on_query_only():
+    """`--says-attached` reads the index and `--unresolved-people` lists names.
+
+    A dest on `index` would mean a build decided a finding, and one on `render`
+    would mean a document did - both are questions an operator asks.
+    """
+    query = _parser_dests("query")
+    assert {"says_attached", "unresolved_people"} <= query
+    for name in ("index", "render"):
+        dests = _parser_dests(name)
+        assert "says_attached" not in dests, name
+        assert "unresolved_people" not in dests, name
+
+
 def test_main_turns_a_bad_config_value_into_an_error_exit(tmp_path, monkeypatch):
     """C5: a well-shaped config.json with one bad value used to dump a traceback."""
     import json

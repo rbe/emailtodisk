@@ -76,6 +76,8 @@ the Phase 4 remainder (ACQ-5–8, L8, leftover `resolve()` callers) landed as
 [wave 49](../waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md).
 [Feature 35](35-remote-models-on-explicit-request.md) landed as
 [wave 50](../waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md).
+Citation-to-summary, `query --says-attached`, and `query --unresolved-people` landed as
+[wave 51](../waves/51-the-citation-landed-on-a-directory-listing.md) (INDEX_VERSION 8).
 Open decisions are #9 (`people.json` editing) and #11 (input/output split inside unit folders).
 
 | idea | shipped in | in one line |
@@ -300,9 +302,10 @@ page because it made decisions of its own.
     `Event` an `amount: float | None` and a `currency`, so a quantitative question no longer dies
     at the first `SUM`; OCR trust — **closed**, [feature 2](02-sidecar-provenance-tracking.md)'s
     manifest records `used_ocr` at extraction time and `report` reads it, with the marker scan kept
-    as the fallback for sidecars written before it; and the relation concept — **all three tiers
-    shipped** (`query --unanswered`, structural candidates, `relate`). What remains on the page is
-    the UI, "says attached, nothing attached", embeddings, and per-person absence.
+    as the fallback for sidecars written before it;     and the relation concept — **all three tiers
+    shipped** (`query --unanswered`, structural candidates, `relate`). `query --says-attached`
+    ([wave 51](../waves/51-the-citation-landed-on-a-directory-listing.md)) also shipped. What
+    remains on the page is the UI, embeddings, and per-person absence.
 18. [A conversation graph from threading headers](18-conversation-graph-from-threading-headers.md) —
     **Built** (`422ad17`), see the Built table above and the page's *What shipped* section. Buys real
     conversation reconstruction, request/response pairing, reply latency, "who went quiet", and
@@ -478,6 +481,9 @@ feature 29 (the coordinated rename pass) landed as
 [wave 49](../waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md).
 [Feature 35](35-remote-models-on-explicit-request.md) landed as
 [wave 50](../waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md).
+Citation-to-summary, `query --says-attached`, and `query --unresolved-people` landed as
+[wave 51](../waves/51-the-citation-landed-on-a-directory-listing.md) (INDEX_VERSION 8;
+DECISIONS #19 settled).
 [Feature 34](34-pdf-comment-anchoring.md) landed as
 [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md). Phase 2
 product landed as

@@ -60,6 +60,10 @@ rename pass — `corpus`, `import-imap`, `unit_summary.md`) landed as
 [Feature 35](../../docs/features/35-remote-models-on-explicit-request.md)
 landed as
 [wave 50](../../docs/waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md).
+Citation-to-summary, `query --says-attached`, and `query --unresolved-people`
+landed as
+[wave 51](../../docs/waves/51-the-citation-landed-on-a-directory-listing.md)
+(INDEX_VERSION 8; DECISIONS #19 settled).
 Open decisions: #9 and #11.
 [Feature 34](../../docs/features/34-pdf-comment-anchoring.md) landed as
 [wave 27](../../docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
@@ -132,7 +136,7 @@ the gate. Not a fallback.
 documents, events, actors, participants, reply edges, human off-channel notes,
 FTS5. It reads and never
 writes the mailbox (asserted). Disposable: delete it and rebuild. `INDEX_VERSION`
-is 7.
+is 8.
 
 `annotations.json` is human-authored per unit. `annotate` writes it (no model
 calls); `index` reads it; `query --unanswered` excludes a matching
@@ -154,6 +158,8 @@ uv run corpus index
 uv run corpus query --person "..." --kind payment --since 2021-01
 uv run corpus annotate UNIT --quote "..." --note "..."
 uv run corpus query --unanswered
+uv run corpus query --says-attached       # claims_attachment=1 AND attachment_count=0
+uv run corpus query --unresolved-people   # list unknown/ambiguous strings, grouped by count
 ```
 
 `query` answers feature 17's four example queries from that index and opens

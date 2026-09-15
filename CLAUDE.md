@@ -84,6 +84,9 @@ pass — `corpus`, `import-imap`, `unit_summary.md`) landed as
 [wave 49](docs/waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md).
 [Feature 35](docs/features/35-remote-models-on-explicit-request.md)
 landed as [wave 50](docs/waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md).
+Citation-to-summary, `query --says-attached`, `query --unresolved-people`, and INDEX_VERSION 8
+(DECISIONS #19 settled) landed as
+[wave 51](docs/waves/51-the-citation-landed-on-a-directory-listing.md).
 Open decisions: #9 and #11.
 [Feature 34](docs/features/34-pdf-comment-anchoring.md)
 landed as [wave 27](docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).

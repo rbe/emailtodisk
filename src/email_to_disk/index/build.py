@@ -26,6 +26,7 @@ from pathlib import Path
 from email_to_disk.analysis import store
 from email_to_disk.analysis.schema import EmailAnalysis, Participant
 from email_to_disk.analysis.verify import normalise_for_matching
+from email_to_disk.index.attachment_claim import attachment_claim
 from email_to_disk.index.people import PeopleStats, read_manual_people, resolve_people
 from email_to_disk.index.adjudicate import read_verdicts
 from email_to_disk.index.relations import RelationStats, derive_relations
@@ -167,9 +168,34 @@ def _source_of(metadata: dict | None, kind: UnitKind) -> tuple[str, str]:
     return kind.value, str(data.get("source_path") or "")
 
 
+def _attachment_claim_columns(
+    unit_dir: Path, metadata: dict | None, subject: str
+) -> tuple[int | None, int, str]:
+    """``(attachment_count, claims_attachment, claim span)`` for one unit.
+
+    The count is NULL unless acquisition wrote an ``attachments`` *list*: mail
+    always does, the importers record ``documents`` instead, and a non-list value
+    is a metadata file saying something this cannot read. All three are "cannot
+    tell", which is a different answer from "nothing was attached".
+
+    Body first, then the subject, because a body claim carries its own sentence
+    and reads better beside the finding than a subject line does.
+    """
+    recorded = (metadata or {}).get("attachments")
+    count = len(recorded) if isinstance(recorded, list) else None
+
+    body = ""
+    body_path = unit_dir / BODY_FILENAME
+    if body_path.is_file():
+        body = body_path.read_text(encoding="utf-8", errors="ignore")
+    claim = attachment_claim(body) or attachment_claim(subject)
+    return count, 1 if claim else 0, claim
+
+
 def _insert_unit(
     conn: sqlite3.Connection,
     *,
+    unit_dir: Path,
     relative: str,
     metadata: dict | None,
     analysis: EmailAnalysis | None,
@@ -178,21 +204,25 @@ def _insert_unit(
     data = metadata or {}
     kind = _read_unit_kind(metadata)
     source_kind, source_id = _source_of(metadata, kind)
+    subject = str(data.get("subject") or (analysis.subject if analysis else ""))
+    attachment_count, claims_attachment, claim = _attachment_claim_columns(
+        unit_dir, metadata, subject
+    )
     cursor = conn.execute(
         """
         INSERT INTO units (
             path, source_kind, source_id, conversation, subject, date,
             date_synthesised, identity, message_id, language, gist,
             analysis_state, model, prompt_hash, strategy, generated_at,
-            inference_local
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            inference_local, attachment_count, claims_attachment, attachment_claim
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             relative,
             source_kind,
             source_id,
             str(data.get("conversation") or ""),
-            str(data.get("subject") or (analysis.subject if analysis else "")),
+            subject,
             str(data.get("date") or "") or None,
             1 if data.get("date_synthesised") else 0,
             str(data.get("message_identity") or ""),
@@ -205,6 +235,9 @@ def _insert_unit(
             analysis.strategy if analysis else "",
             analysis.generated_at if analysis else "",
             None if analysis is None else _tri_state(analysis.inference_local),
+            attachment_count,
+            claims_attachment,
+            claim,
         ),
     )
     return int(cursor.lastrowid)
@@ -568,6 +601,7 @@ def build_index(
             relative = storage.relative_dir(unit_dir)
             unit_id = _insert_unit(
                 conn,
+                unit_dir=unit_dir,
                 relative=relative,
                 metadata=metadata,
                 analysis=analysis,
