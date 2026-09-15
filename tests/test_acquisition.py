@@ -548,17 +548,22 @@ def test_each_stream_gets_its_own_store_rather_than_one_at_the_root(tmp_path, se
         **{
             "imap.server": "imap.example.invalid",
             "imap.username": "work@example.invalid",
+            "imap.folder": "INBOX",
             "imap.accounts": [
-                {"server": "imap.example.invalid", "username": "home@example.invalid"}
+                {
+                    "server": "imap.example.invalid",
+                    "username": "home@example.invalid",
+                    "folder": "INBOX",
+                }
             ],
         },
     )
-    write_unit(tmp_path, "work-example.invalid/2024-01/2024-01-15_0930_A_10", uid=10)
-    write_unit(tmp_path, "home-example.invalid/2024-01/2024-01-15_0930_B_10", uid=10)
+    write_unit(tmp_path, "work-example.invalid/INBOX/2024-01/2024-01-15_0930_A_10", uid=10)
+    write_unit(tmp_path, "home-example.invalid/INBOX/2024-01/2024-01-15_0930_B_10", uid=10)
 
     stats = reorganize_archive(settings, keep_layout=True)
 
-    assert sorted(p.parent.name for p in stats.stores) == [
+    assert sorted(p.parent.parent.name for p in stats.stores) == [
         "home-example.invalid",
         "work-example.invalid",
     ]
@@ -566,7 +571,7 @@ def test_each_stream_gets_its_own_store_rather_than_one_at_the_root(tmp_path, se
         ("work-example.invalid", "2024-01/2024-01-15_0930_A_10"),
         ("home-example.invalid", "2024-01/2024-01-15_0930_B_10"),
     ):
-        state = ArchiveStorage(tmp_path / slug).load_export_state()
+        state = ArchiveStorage(tmp_path / slug / "INBOX").load_export_state()
         assert state.messages == {"10": expected}
     assert not (tmp_path / ACQUISITION_FILENAME).exists()
 

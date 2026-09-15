@@ -219,7 +219,7 @@ def run_config(settings: PipelineSettings, args: argparse.Namespace | None = Non
 
     print(f"Wrote {path} with every setting at its default.")
     print("Edit imap.server, imap.username, imap.folder and output_dir to match your account.")
-    print(f"The password is not stored here - run 'corpus secrets' to put it in the Keychain.")
+    print("The password is not stored here - run 'corpus secrets' to put it in the Keychain.")
 
 
 def run_annotate(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -412,6 +412,24 @@ def run_reorganize(settings: PipelineSettings, args: argparse.Namespace | None =
 
     stats = reorganize_archive(settings, dry_run=dry_run, keep_layout=keep_layout)
     print(format_stats(stats, dry_run=dry_run, keep_layout=keep_layout))
+
+
+def run_nest_mail(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """``corpus nest-mail``. Moves only IMAP mail under the account/folder slug.
+
+    The operator half of ACQ-1: ``import-imap`` still refuses to relocate a
+    mail archive by itself, because chat and imported documents share dated
+    folders with it. This command classifies each unit and moves mail plus
+    the acquisition store into ``tree_for`` — including the hop from
+    ``<account>/<period>/`` to ``<account>/<folder>/<period>/`` so every IMAP
+    account uses the same layout. Chat stays at the archive root. No IMAP, no
+    model.
+    """
+    from email_to_disk.archive.nest_mail import format_stats, nest_mail_archive
+
+    dry_run = bool(getattr(args, "dry_run", False)) if args is not None else False
+    stats = nest_mail_archive(settings, dry_run=dry_run)
+    print(format_stats(stats, dry_run=dry_run))
 
 
 def run_secrets(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -718,6 +736,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("diag", "Write a redacted bundle of machine, settings, archive and backend-log state (no LLM calls, reads only)", run_diag),
     Command("dedupe", "Find messages exported more than once under different UIDs (dry run; --apply moves the extras aside)", run_dedupe),
     Command("reorganize", "Migrate the folder layout to day shards and rebuild the derived acquisition state from the tree (no LLM calls, no IMAP)", run_reorganize),
+    Command("nest-mail", "Move mail that still lives shallower than the account/folder directory the current configuration requires, leaving chat and imported documents in place (no LLM calls, no IMAP)", run_nest_mail),
     Command("translate", "Translate Markdown exports to another language (not part of 'all')", run_translate),
     Command("config", "Write a config.json with every setting at its default value", run_config),
     Command("stats", "Show attachment extraction statistics history", run_stats),
@@ -754,8 +773,8 @@ def build_parser() -> argparse.ArgumentParser:
             "machine for that run only; it is not a default and will not stick.\n"
             "annotate writes annotations.json with no model calls.\n"
             "render, report, reverify, threads, index, query, dedupe, reorganize,\n"
-            "control, stats and config read what is already there and make no model\n"
-            "calls. reorganize also moves unit folders and rewrites derived state.\n"
+            "nest-mail, control, stats and config read what is already there and make no model\n"
+            "calls. reorganize and nest-mail also move unit folders and rewrite derived state.\n"
             "budget makes exactly one short call, to measure this machine's speed."
         ),
     )
@@ -1230,6 +1249,17 @@ def build_parser() -> argparse.ArgumentParser:
             "Leave every folder where it is and only rebuild the acquisition "
             "state from the tree. For an archive whose database was lost: no "
             "path changed, so relations, the index and the timeline are untouched"
+        ),
+    )
+
+    sub["nest-mail"].add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+        help=(
+            "Print which mail units would move into the account/folder directory "
+            "(from the archive root, or from an account slug that is still missing "
+            "its folder) and which chat or document units would stay, and write nothing"
         ),
     )
 

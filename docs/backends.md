@@ -176,7 +176,10 @@ landed, and wants to bring that archive up without losing what was already compu
 3. **Mail: re-export with the existing single-account config.**
    Do **not** add a second IMAP account yet. `export` refuses to proceed when mail already lives at
    the single-stream root and a second account slug would collide with it; that refusal (ACQ-1)
-   exists because silent migration is not safe. Chat and import units at the archive root are not
+   exists because silent migration is not safe. When you *are* adding a second
+   account, `corpus nest-mail --dry-run` then `corpus nest-mail` moves only the
+   mail ([wave 52](waves/52-the-chat-sat-in-the-same-dated-folder.md),
+   [wave 53](waves/53-the-primary-skipped-the-folder-the-others-used.md)). Chat and import units at the archive root are not
    mail-shaped and do not trigger the refusal. Re-export writes back into existing folders, repairing
    HTML-only bodies and identity (EXT-4/ACQ-2). Then:
    ```bash

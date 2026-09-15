@@ -103,6 +103,7 @@ diag          write a redacted bundle describing this machine, run and archive
 control       pause, resume or stop a long run from another terminal
 dedupe        report messages exported twice under different UIDs
 reorganize    migrate month-sharded folders to day-sharded, rebuild sqlite and the timeline
+nest-mail     move mail shallower than account/folder into that tree; leave chat
 config        write a config.json with every setting at its default
 secrets       manage the Keychain-stored IMAP password
 ```
@@ -120,8 +121,12 @@ The five marked `[expensive]` hit IMAP, the filesystem or a model, and
 `report`, `reverify`, `threads`, `index`, `query` and `annotate` read what is
 already on disk. Of those, `render` rewrites summaries and the timeline, `index`
 writes a database of its own (never the mailbox), and `annotate` writes
-`annotations.json` into the unit. `reorganize` also makes no LLM calls, but it
-moves unit folders and rebuilds derived state — `--dry-run` first.
+`annotations.json` into the unit. `reorganize` and `nest-mail` also make no LLM
+calls, but they move unit folders and rebuild derived state — `--dry-run` first.
+`nest-mail` is the operator path when adding a second IMAP account or folder:
+it moves only mail plus `.acquisition.sqlite3` under `account/folder` (from the
+archive root, or from an account slug that is still missing its folder), and
+leaves WhatsApp, Telegram and `import-files` units at the archive root.
 
 `--remote PROVIDER` on `summarize`, `relate`, `translate`, `budget`, and `all`
 sends correspondence off this machine **for that run only**. It is not stored

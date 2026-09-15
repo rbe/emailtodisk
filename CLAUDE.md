@@ -87,6 +87,10 @@ landed as [wave 50](docs/waves/50-correspondence-leaves-the-machine-only-when-th
 Citation-to-summary, `query --says-attached`, `query --unresolved-people`, and INDEX_VERSION 8
 (DECISIONS #19 settled) landed as
 [wave 51](docs/waves/51-the-citation-landed-on-a-directory-listing.md).
+`corpus nest-mail` (ACQ-1's operator move; chat stays at the archive root) landed as
+[wave 52](docs/waves/52-the-chat-sat-in-the-same-dated-folder.md).
+Equal `<account>/<folder>/` trees for every IMAP stream once a second account exists
+landed as [wave 53](docs/waves/53-the-primary-skipped-the-folder-the-others-used.md).
 Open decisions: #9 and #11.
 [Feature 34](docs/features/34-pdf-comment-anchoring.md)
 landed as [wave 27](docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
@@ -104,7 +108,7 @@ Pipeline: `acquire → convert → summarize → render` (translate opt-in). Fro
 ```bash
 uv run corpus import-imap | import-files --from DIR | import-chat --from PATH [--refresh | --backfill-fingerprints]
 make test | testdata | test-ocr | test-model | test-relations | diag | probe F=…
-uv run corpus budget | control | dedupe | reorganize | diag | index | query | annotate | relate
+uv run corpus budget | control | dedupe | reorganize | nest-mail | diag | index | query | annotate | relate
 ```
 
 `make test` is the suite's entry point; the marked targets need a local model

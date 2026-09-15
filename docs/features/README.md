@@ -78,6 +78,10 @@ the Phase 4 remainder (ACQ-5–8, L8, leftover `resolve()` callers) landed as
 [wave 50](../waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md).
 Citation-to-summary, `query --says-attached`, and `query --unresolved-people` landed as
 [wave 51](../waves/51-the-citation-landed-on-a-directory-listing.md) (INDEX_VERSION 8).
+`corpus nest-mail` landed as
+[wave 52](../waves/52-the-chat-sat-in-the-same-dated-folder.md).
+Equal `<account>/<folder>/` trees landed as
+[wave 53](../waves/53-the-primary-skipped-the-folder-the-others-used.md).
 Open decisions are #9 (`people.json` editing) and #11 (input/output split inside unit folders).
 
 | idea | shipped in | in one line |
@@ -85,7 +89,7 @@ Open decisions are #9 (`people.json` editing) and #11 (input/output split inside
 | [1. Modernise `translator.py`](01-modernise-translator.md) | `75ef5fb` | All four items, plus provenance front matter the proposal did not ask for; closed [bugs 1, 2 and 4](../bugs/translator.md) together, as the page argued they would be. |
 | [3. Verification as a graded outcome](03-graded-verification-outcome.md) | `8e8f351` (schema 3), `79f886f` | A measured `overlap` per record, a grade *derived* from it at render time, and a `reverify` command that re-measures with no model calls. Offsets were not built. |
 | Schema 7: participants say where they came from | this pass | A directory has no envelope, but its documents name people. The model may name a participant only by quoting the text that does, enforced by the extraction schema and verified like any event. Headers stay ground truth; `unrecorded` is the third state. |
-| [10. Multiple accounts and folders](10-multiple-accounts-and-folders.md) | this pass | `imap.accounts` and `imap.folders`, each stream in its own tree with its own export state — so two accounts cannot collide on UID 4711 without `ExportState` learning about accounts. One account, one folder keeps today's layout exactly. The merged-timeline question answered itself: `output_dir` was always above the per-account trees. |
+| [10. Multiple accounts and folders](10-multiple-accounts-and-folders.md) | this pass | `imap.accounts` and `imap.folders`, each stream in its own tree with its own export state — so two accounts cannot collide on UID 4711 without `ExportState` learning about accounts. One account, one folder keeps today's layout exactly. Once a second account exists, every stream uses `<account>/<folder>/` ([wave 53](../waves/53-the-primary-skipped-the-folder-the-others-used.md)). The merged-timeline question answered itself: `output_dir` was always above the per-account trees. `corpus nest-mail` ([wave 52](../waves/52-the-chat-sat-in-the-same-dated-folder.md)) is the operator move when mail still lives shallower than that tree next to chat. |
 | [13. Chat exports](13-chat-exports-as-a-source.md) | this pass | `import-chat` for WhatsApp and Telegram, recognised by structure. Bursts, not days; the threshold is frozen on first import — measured, re-deriving would have collapsed it 3h → 20min and re-cut every earlier segment. Its one open gap is **closed**: carried context now sits outside the extraction markers, split before chunking so a boundary cannot promote it. |
 | [9. A `Source` abstraction](09-source-abstraction.md) | this pass | The unit record, the vocabulary and three acquisition stages. The analysis stage never sees a `Source` — `list_unit_dirs` + `load_unit` already was the universal reader — so what had to generalise is the record the page does not name. The formal interface is deliberately still open: with three implementations built, enumeration turns out to have nothing in common between them. |
 | [11. A directory as input](11-directory-as-input-source.md) | this pass | `import --from DIR`, with the unit rules exactly as decided and the size guard refusing rather than reinterpreting. Re-import identity is feature 5's mechanism, as the page predicted. Found two write-on-top-of-something bugs. |
@@ -484,6 +488,10 @@ feature 29 (the coordinated rename pass) landed as
 Citation-to-summary, `query --says-attached`, and `query --unresolved-people` landed as
 [wave 51](../waves/51-the-citation-landed-on-a-directory-listing.md) (INDEX_VERSION 8;
 DECISIONS #19 settled).
+`corpus nest-mail` landed as
+[wave 52](../waves/52-the-chat-sat-in-the-same-dated-folder.md).
+Equal `<account>/<folder>/` trees (wave 53) landed as
+[wave 53](../waves/53-the-primary-skipped-the-folder-the-others-used.md).
 [Feature 34](34-pdf-comment-anchoring.md) landed as
 [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md). Phase 2
 product landed as

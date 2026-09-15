@@ -83,7 +83,7 @@ class AcquisitionStore:
 
     The connection is opened lazily and the file is created only on first use,
     so constructing an ``ArchiveStorage`` over a directory never puts a database
-    in it. That matters: ``mail_lives_at_single_stream_root`` reads the file's
+    in it. That matters: ``mail_lives_at`` reads the file's
     presence as evidence that mail was exported here.
     """
 

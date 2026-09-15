@@ -34,15 +34,14 @@ from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.secrets import get_imap_password
 from email_to_disk.settings import DEFAULT_CONFIG_FILE, PipelineSettings, build_overrides, resolve_or_exit
 from email_to_disk.archive.identity import digest_text, identity_for, same_message
+from email_to_disk.archive.nest_mail import mail_lives_at, pending_relocations
 from email_to_disk.archive.storage import (
-    ACQUISITION_FILENAME,
     BODY_FILENAME,
     EXPORT_STATE_SCHEMA_VERSION,
     UNIT_METADATA_FILENAME,
     UnitKind,
     ExportState,
     ArchiveStorage,
-    acquisition_path,
 )
 
 _UIDVALIDITY_PATTERN = re.compile(rb"UIDVALIDITY\s+(\d+)", re.IGNORECASE)
@@ -521,62 +520,30 @@ def summarise_body_outcomes(
     return lines
 
 
-#: A single-stream archive files its units as ``<output_dir>/<period>/<unit>``,
-#: where a period is ``YYYY-MM`` in an archive written before feature 14b and
-#: ``YYYY-MM-DD`` in one written since. Both are matched, and the *shape* is the
-#: point: a period folder directly under ``output_dir`` is what "the mail lives
-#: at the root" means. A walk would also find the units under an account slug,
-#: where mail is already in its own tree and is not being relocated by anything.
-_PERIOD_DIR_GLOB = "[0-9][0-9][0-9][0-9]-[0-9][0-9]*"
-
-
 def mail_lives_at_single_stream_root(output_dir: Path) -> bool:
     """Whether a single-stream mail export already occupies ``output_dir`` itself."""
-    if (output_dir / "export_state.json").exists():
-        return True
-    if acquisition_path(output_dir).exists():
-        return True
-    if not output_dir.is_dir():
-        return False
-    for period_dir in sorted(output_dir.glob(_PERIOD_DIR_GLOB)):
-        if not period_dir.is_dir():
-            continue
-        for unit_dir in sorted(period_dir.iterdir()):
-            if not unit_dir.is_dir() or unit_dir.name.startswith("."):
-                continue
-            if (unit_dir / "email.eml").is_file():
-                return True
-            metadata = ArchiveStorage.load_unit_metadata(unit_dir)
-            if metadata is None:
-                continue
-            if str(metadata.get("kind") or UnitKind.MAIL.value) == UnitKind.MAIL.value:
-                return True
-    return False
+    return mail_lives_at(output_dir)
 
 
 def refuse_relocating_existing_mail(settings: PipelineSettings) -> None:
     """Refuse a configuration that would move an existing mail archive sideways."""
-    primary = settings.imap
-    folders = primary.all_folders
-    destination = settings.tree_for(primary, folders[0] if folders else primary.folder)
-    if destination == settings.output_dir:
-        return
-    if not mail_lives_at_single_stream_root(settings.output_dir):
+    pending = pending_relocations(settings)
+    if not pending:
         return
 
+    print("ERROR: this configuration would relocate the mail already exported here.")
+    for source, destination in pending:
+        print(f"  Exported mail lives in: {source}")
+        print(f"  Adding an account or a folder moves this stream to: {destination}")
     print(
-        "ERROR: this configuration would relocate the mail already exported here.\n"
-        f"  Exported mail lives directly in: {settings.output_dir}\n"
-        f"  Adding an account or a folder moves the primary stream to: {destination}\n"
         "  Nothing is migrated with it: the acquisition state, the UID map and "
         "the identity index stay behind, so every message would be re-fetched "
         "from UID 1 and the units already on disk would be left in place as "
         "duplicates that every later stage reads twice.\n"
-        "  Refusing to export. Either keep a single-account, single-folder "
-        f"configuration, or move {ACQUISITION_FILENAME} (and any leftover "
-        "export_state.json) together with the dated mail folders - YYYY-MM-DD, "
-        f"or YYYY-MM in an older archive - into {destination} yourself, then "
-        "re-run."
+        "  Refusing to export. Run 'corpus nest-mail --dry-run' to see which "
+        "mail folders would move (chat and imported documents stay), then "
+        "'corpus nest-mail', then re-run import-imap. Or keep a "
+        "single-account, single-folder configuration."
     )
     raise SystemExit(1)
 

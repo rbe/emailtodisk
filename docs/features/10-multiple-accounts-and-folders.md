@@ -60,15 +60,20 @@ its username:
 "imap": {
   "server": "mail.example.invalid",
   "username": "work@example.invalid",
-  "folders": ["INBOX", "Archive"],
+  "folder": "INBOX",
+  "folders": ["Archive"],
   "accounts": [{"username": "home@example.invalid", "label": "home"}]
 }
 ```
 
 **The property held above everything else: one account exporting one folder keeps the layout it
 already has.** Straight into `output_dir`, exactly as before — an existing archive is not moved,
-re-exported or migrated by the mere existence of this feature. A level appears only for the streams
-that need one, and only when a second account or folder exists.
+re-exported or migrated by the mere existence of this feature. A second *folder* of one account
+introduces `output_dir/<folder>/`. A second *account* introduces both an account slug and a folder
+slug for **every** stream (`output_dir/<account>/<folder>/`), even an account that still has only
+one folder. Otherwise the primary would sit at `<account>/<period>/` while another account with two
+folders sat at `<account>/<folder>/<period>/`, and adding a folder to the primary later would be
+another relocation.
 
 **The open question answered itself, and the answer is that nothing had to move.** This page worried
 that a merged `MASTER_TIMELINE.md` "cannot live inside either account's tree; it belongs above
@@ -98,4 +103,15 @@ everything underneath it would vanish from every stage. Slugs replace it, and a 
 
 **Each unit records which account exported it**, in `unit_metadata.json`, so a merged timeline row
 can be traced back to a mailbox without inferring it from the path.
+
+**The operator move for an existing archive is `corpus nest-mail`**
+([wave 52](../waves/52-the-chat-sat-in-the-same-dated-folder.md),
+[wave 53](../waves/53-the-primary-skipped-the-folder-the-others-used.md)).
+`import-imap` still refuses rather than relocating (ACQ-1). Chat and
+`import-files` units share the dated folders at `output_dir`, so a hand-move of
+"the mail folders" is not possible by eye. `nest-mail --dry-run` lists which
+units are mail; `nest-mail` moves those plus `.acquisition.sqlite3` into
+`tree_for` — from the archive root, or from an account slug that is still
+missing its folder — leaves chat and documents at the root, then `import-imap`
+can run. The sqlite is moved, not rebuilt.
 

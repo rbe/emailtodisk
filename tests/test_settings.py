@@ -880,17 +880,22 @@ def test_an_account_with_nothing_to_connect_to_is_dropped(tmp_path):
 def test_each_account_gets_its_own_tree(tmp_path):
     """So 'delete this account's data' stays one directory, and two accounts
     cannot collide on UID 4711 - the UID namespace is separated by the
-    directory rather than by a key the state file would have to learn."""
+    directory rather than by a key the state file would have to learn.
+
+    A folder slug is always present once more than one account exists, even
+    for a one-folder primary: adding a folder later is then a sibling, not
+    a relocation of everything already exported.
+    """
     work = ImapSettings(server="s", username="work@x.test")
     home = ImapSettings(server="s", username="home@x.test")
     settings = PipelineSettings(output_dir=tmp_path, imap=work, accounts=(home,))
 
-    assert settings.tree_for(work, "INBOX") == tmp_path / "work-x.test"
-    assert settings.tree_for(home, "INBOX") == tmp_path / "home-x.test"
+    assert settings.tree_for(work, "INBOX") == tmp_path / "work-x.test" / "INBOX"
+    assert settings.tree_for(home, "INBOX") == tmp_path / "home-x.test" / "INBOX"
 
 
 def test_several_folders_of_one_account_get_their_own_trees(tmp_path):
-    account = ImapSettings(server="s", username="u", folders=("Archive",))
+    account = ImapSettings(server="s", username="u", folder="INBOX", folders=("Archive",))
     settings = PipelineSettings(output_dir=tmp_path, imap=account)
 
     assert settings.tree_for(account, "INBOX") == tmp_path / "INBOX"
@@ -905,7 +910,8 @@ def test_a_tree_name_never_carries_an_underscore(tmp_path):
     other = ImapSettings(server="s", username="b@x.test")
     settings = PipelineSettings(output_dir=tmp_path, imap=account, accounts=(other,))
 
-    assert "_" not in settings.tree_for(account, "INBOX").name
+    relative = settings.tree_for(account, "INBOX").relative_to(tmp_path)
+    assert all("_" not in part for part in relative.parts)
 
 
 def test_the_merged_timeline_needs_no_home_of_its_own(tmp_path):
@@ -955,8 +961,8 @@ def test_a_second_account_gets_its_own_tree(tmp_path):
     second = ImapSettings(server="s", username="home@x.test")
     settings = PipelineSettings(output_dir=tmp_path, imap=first, accounts=(second,))
 
-    assert settings.tree_for(first, "INBOX") == tmp_path / "work-x.test"
-    assert settings.tree_for(second, "INBOX") == tmp_path / "home-x.test"
+    assert settings.tree_for(first, "INBOX") == tmp_path / "work-x.test" / "INBOX"
+    assert settings.tree_for(second, "INBOX") == tmp_path / "home-x.test" / "INBOX"
 
 
 def test_a_second_folder_gets_its_own_tree(tmp_path):
@@ -965,7 +971,7 @@ def test_a_second_folder_gets_its_own_tree(tmp_path):
     having to learn about accounts at all."""
     from email_to_disk.settings import ImapSettings, PipelineSettings
 
-    account = ImapSettings(server="s", username="one@x.test", folders=("Archive",))
+    account = ImapSettings(server="s", username="one@x.test", folder="INBOX", folders=("Archive",))
     settings = PipelineSettings(output_dir=tmp_path, imap=account)
 
     assert settings.tree_for(account, "INBOX") == tmp_path / "INBOX"
@@ -983,7 +989,8 @@ def test_a_tree_name_never_contains_an_underscore():
         output_dir=Path("/box"), imap=account, accounts=(ImapSettings(server="s", username="b@x.test"),)
     )
 
-    assert "_" not in settings.tree_for(account, "INBOX").name
+    relative = settings.tree_for(account, "INBOX").relative_to(Path("/box"))
+    assert all("_" not in part for part in relative.parts)
 
 
 def test_folders_are_deduplicated_and_ordered_with_the_primary_first():

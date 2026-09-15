@@ -1637,7 +1637,9 @@ def test_backfilled_identity_comes_from_the_html_not_the_placeholder(tmp_path):
 # ACQ-1: adding a second stream must not fork an existing archive
 # --------------------------------------------------------------------------
 
-SECOND_ACCOUNT = ImapSettings(server="imap.example.invalid", username="home@example.invalid")
+SECOND_ACCOUNT = ImapSettings(
+    server="imap.example.invalid", username="home@example.invalid", folder="INBOX"
+)
 
 #: What _tree_slug makes of make_settings' primary username.
 PRIMARY_SLUG = "user-example.invalid"
@@ -1671,7 +1673,8 @@ def test_adding_an_account_refuses_rather_than_relocating_the_archive(
 
     out = capsys.readouterr().out
     assert "would relocate the mail already exported here" in out
-    assert str(settings.output_dir / PRIMARY_SLUG) in out
+    assert str(settings.output_dir / PRIMARY_SLUG / "INBOX") in out
+    assert "nest-mail" in out
 
 
 def test_a_second_folder_on_the_primary_account_refuses_too(tmp_path, fake_imap):
@@ -1704,8 +1707,8 @@ def test_two_accounts_from_the_start_are_exported_under_their_slugs(tmp_path, fa
 
     export_emails(settings)
 
-    assert (settings.output_dir / PRIMARY_SLUG / ACQUISITION_FILENAME).exists()
-    assert (settings.output_dir / "home-example.invalid" / ACQUISITION_FILENAME).exists()
+    assert (settings.output_dir / PRIMARY_SLUG / "INBOX" / ACQUISITION_FILENAME).exists()
+    assert (settings.output_dir / "home-example.invalid" / "INBOX" / ACQUISITION_FILENAME).exists()
     assert not (settings.output_dir / ACQUISITION_FILENAME).exists()
 
 
@@ -1722,8 +1725,86 @@ def test_chat_units_at_the_root_do_not_block_a_second_account(tmp_path, fake_ima
 
     export_emails(settings)
 
-    assert (settings.output_dir / PRIMARY_SLUG / ACQUISITION_FILENAME).exists()
+    assert (settings.output_dir / PRIMARY_SLUG / "INBOX" / ACQUISITION_FILENAME).exists()
     assert unit_dir.is_dir()
+
+
+def test_nest_mail_then_a_second_account_does_not_refetch_the_primary(
+    tmp_path, fake_imap
+):
+    """The command the refuse message names: classify, nest, then import-imap
+    resumes the primary cursor instead of fetching UID 1 again."""
+    from email_to_disk.archive.nest_mail import nest_mail_archive
+
+    fake_imap.messages = {10: plain_message("Vertrag")}
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+    original = exported_dirs(settings.output_dir)
+    assert len(original) == 1
+    original_rel = original[0].relative_to(settings.output_dir)
+
+    chat = settings.output_dir / "2025-03-03" / "2025-03-03_1000_Chat_1"
+    chat.mkdir(parents=True, exist_ok=True)
+    (chat / UNIT_METADATA_FILENAME).write_text(
+        json.dumps({"kind": "chat", "subject": "Chat"}), encoding="utf-8"
+    )
+
+    nested = make_settings(tmp_path, accounts=(SECOND_ACCOUNT,))
+    nest_mail_archive(nested)
+
+    assert (settings.output_dir / PRIMARY_SLUG / "INBOX" / original_rel).is_dir()
+    assert not (settings.output_dir / original_rel).exists()
+    assert chat.is_dir()
+    assert (settings.output_dir / PRIMARY_SLUG / "INBOX" / ACQUISITION_FILENAME).exists()
+    assert not (settings.output_dir / ACQUISITION_FILENAME).exists()
+
+    fake_imap.messages = {10: plain_message("Vertrag"), 20: plain_message("Neu")}
+    connections = len(FakeIMAP.instances)
+    export_emails(nested)
+    new_servers = FakeIMAP.instances[connections:]
+    assert len(new_servers) == 2
+    primary_server, extra_server = new_servers
+    assert 10 not in primary_server.fetched_uids
+    assert 20 in primary_server.fetched_uids
+    assert extra_server.fetched_uids == [10, 20]
+    assert chat.is_dir()
+
+
+def test_mail_under_the_account_slug_without_a_folder_still_refuses(
+    tmp_path, fake_imap, capsys
+):
+    """Wave 52 nested to ``<account>/<period>/``. tree_for now wants a folder
+    slug too, so import-imap must refuse that hop the same way it refuses the
+    root hop — otherwise it would re-fetch into ``<account>/<folder>/`` and
+    leave the UID map behind."""
+    settings = make_settings(tmp_path, accounts=(SECOND_ACCOUNT,))
+    account = settings.output_dir / PRIMARY_SLUG
+    unit = account / "2025-03" / "2025-03-03_1000_Vertrag_10"
+    unit.mkdir(parents=True)
+    (unit / "email.eml").write_bytes(plain_message("Vertrag"))
+    ArchiveStorage(account).save_export_state(
+        ExportState(
+            server="imap.example.invalid",
+            folder="INBOX",
+            uidvalidity=1,
+            highest_uid_seen=10,
+            messages={"10": "2025-03/2025-03-03_1000_Vertrag_10"},
+        )
+    )
+    ArchiveStorage(account).close_acquisition_store()
+    capsys.readouterr()
+
+    connections = len(FakeIMAP.instances)
+    with pytest.raises(SystemExit) as refusal:
+        export_emails(settings)
+
+    assert refusal.value.code == 1
+    assert len(FakeIMAP.instances) == connections
+    assert unit.is_dir()
+    out = capsys.readouterr().out
+    assert "would relocate the mail already exported here" in out
+    assert str(account / "INBOX") in out
+    assert "nest-mail" in out
 
 
 # --------------------------------------------------------------------------

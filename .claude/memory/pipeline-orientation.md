@@ -64,6 +64,12 @@ Citation-to-summary, `query --says-attached`, and `query --unresolved-people`
 landed as
 [wave 51](../../docs/waves/51-the-citation-landed-on-a-directory-listing.md)
 (INDEX_VERSION 8; DECISIONS #19 settled).
+`corpus nest-mail` (ACQ-1's operator move; chat stays at the archive root)
+landed as
+[wave 52](../../docs/waves/52-the-chat-sat-in-the-same-dated-folder.md).
+Equal `<account>/<folder>/` trees (every IMAP stream, once a second account
+exists) landed as
+[wave 53](../../docs/waves/53-the-primary-skipped-the-folder-the-others-used.md).
 Open decisions: #9 and #11.
 [Feature 34](../../docs/features/34-pdf-comment-anchoring.md) landed as
 [wave 27](../../docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
@@ -112,6 +118,7 @@ uv run corpus budget
 uv run corpus control --pause / --resume / --stop
 uv run corpus dedupe        # dry run: same message, different UIDs
 uv run corpus reorganize --dry-run   # month folders → day folders; omit --dry-run to move
+uv run corpus nest-mail --dry-run    # mail shallower than account/folder → that tree; chat stays
 ```
 
 `budget` is also how you check that constrained decoding is actually on

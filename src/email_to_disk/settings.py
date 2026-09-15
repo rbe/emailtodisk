@@ -467,9 +467,16 @@ class PipelineSettings:
 
         **One account exporting one folder keeps the layout it already has**:
         straight into ``output_dir``, so an existing archive is not moved,
-        re-exported or migrated by the mere existence of this feature. Only a
-        second account or a second folder introduces a level, and only for the
-        streams that need one.
+        re-exported or migrated by the mere existence of this feature.
+
+        A second *folder* of one account introduces a folder slug
+        (``output_dir/<folder>/``). A second *account* introduces both an
+        account slug and a folder slug for **every** stream
+        (``output_dir/<account>/<folder>/``), even an account that still has
+        only one folder. Otherwise the primary would sit at
+        ``<account>/<period>/`` while another account with two folders sat at
+        ``<account>/<folder>/<period>/``, and adding a folder to the primary
+        later would be another relocation.
 
         `ArchiveStorage.list_unit_dirs` walks the tree, so every later stage
         reads across all of them without being told any of this - which is what
@@ -486,7 +493,8 @@ class PipelineSettings:
         parts: list[str] = []
         if self.accounts:
             parts.append(_tree_slug(account.name))
-        if len(account.all_folders) > 1:
+            parts.append(_tree_slug(folder))
+        elif len(account.all_folders) > 1:
             parts.append(_tree_slug(folder))
         return self.output_dir.joinpath(*parts) if parts else self.output_dir
 

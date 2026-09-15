@@ -404,6 +404,24 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     import-files attachment status is unknown by construction and excluded from
     the finding. `people.json` writer and DECISIONS #9 unchanged.
 
+53. [`52-the-chat-sat-in-the-same-dated-folder.md`](52-the-chat-sat-in-the-same-dated-folder.md)
+    — Wave 52: `corpus nest-mail`. Adding a second IMAP account still refuses
+    (ACQ-1) rather than forking the archive; the refuse now names this command.
+    It moves only units that are mail (`email.eml` or recorded `kind=mail`) plus
+    `.acquisition.sqlite3` into `tree_for(primary)`, leaving chat and
+    `import-files` units at the archive root. `--dry-run` writes nothing. The
+    sqlite is moved, not rebuilt, so the UID cursor survives. No `--account`
+    filter on `import-imap`.
+
+54. [`53-the-primary-skipped-the-folder-the-others-used.md`](53-the-primary-skipped-the-folder-the-others-used.md)
+    — Wave 53: equal IMAP trees. `tree_for` used to add a folder slug only when
+    an account listed more than one folder, so a one-folder primary sat at
+    `<account>/<period>/` while another account with two folders sat at
+    `<account>/<folder>/<period>/`. Once a second account exists, every stream
+    uses `<account>/<folder>/`. `corpus nest-mail` hops the shallower layout
+    and moves `.acquisition.sqlite3` with it; `import-imap` refuses until that
+    has run. One account, one folder is still `output_dir`.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -462,4 +480,10 @@ rename pass — `corpus`, `import-imap`, `unit_summary.md`) landed as
 Wave 51 (citation-to-summary, `query --says-attached`, `query --unresolved-people`,
 INDEX_VERSION 8) landed as
 [wave 51](51-the-citation-landed-on-a-directory-listing.md).
+Wave 52 (`corpus nest-mail`, the ACQ-1 operator move that leaves chat at the
+root) landed as
+[wave 52](52-the-chat-sat-in-the-same-dated-folder.md).
+Wave 53 (equal `<account>/<folder>/` trees for every IMAP stream once a
+second account exists; `nest-mail` hops `<account>/<period>/`) landed as
+[wave 53](53-the-primary-skipped-the-folder-the-others-used.md).
 Open decisions are #9 and #11.
