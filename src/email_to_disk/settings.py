@@ -189,33 +189,19 @@ def parse_int(
 class ImapSettings:
     server: str = ""
     username: str = ""
-    #: The mailbox to export. Empty means none named: INBOX is not implied.
-    #: Name it here, or in ``folders``, if you want it.
-    folder: str = ""
     use_ssl: bool = True
     port: int | None = None
     #: A name for this account, used for its directory when more than one is
     #: configured. Empty means "derive one from the username", so an account
     #: needs no extra configuration to be exported alongside another.
     label: str = ""
-    #: Further named mailboxes of this account. Empty means ``folder`` alone.
-    #: These are not added to an implicit INBOX.
+    #: Mailboxes to export, in order. Empty means none. INBOX is not inserted;
+    #: name it here if you want it. ``FOLDER`` / ``imap.folder`` in config still
+    #: count as names in this list.
     folders: tuple[str, ...] = ()
 
-    @property
-    def all_folders(self) -> tuple[str, ...]:
-        """Every *named* folder to export from this account, without repeats.
-
-        ``folder`` then ``folders``, skipping blanks. INBOX is included only
-        when one of those names it.
-        """
-        ordered = [self.folder, *self.folders]
-        seen: list[str] = []
-        for name in ordered:
-            cleaned = (name or "").strip("\"'")
-            if cleaned and cleaned not in seen:
-                seen.append(cleaned)
-        return tuple(seen)
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "folders", _named_folders(self.folders))
 
     @property
     def name(self) -> str:
@@ -383,18 +369,33 @@ class AnalysisSettings:
     chunk_overlap_tokens: int = 128
 
 
-def _folder_tuple(value: object) -> tuple[str, ...]:
-    """Extra folder names, from a list, a tuple, or a single string.
+def _named_folders(*parts: object) -> tuple[str, ...]:
+    """Mailbox names to export: strings, lists or tuples, blanks and repeats dropped.
+
+    INBOX is not inserted. A name is in this list only because it was written
+    down — in ``imap.folders``, or in the older ``FOLDER`` / ``imap.folder``
+    spellings that still join the same list.
 
     Accepting both list and tuple is not defensive noise: config.json parses to
     a list and the resolver's own defaults are tuples, so a check for one shape
     alone silently drops whichever half it does not name.
     """
-    if isinstance(value, str):
-        value = [value]
-    if not isinstance(value, (list, tuple)):
-        return ()
-    return tuple(str(v).strip("\"'") for v in value if str(v).strip())
+    seen: list[str] = []
+
+    def add(value: object) -> None:
+        if value is None:
+            return
+        if isinstance(value, (list, tuple)):
+            for item in value:
+                add(item)
+            return
+        cleaned = str(value).strip().strip("\"'")
+        if cleaned and cleaned not in seen:
+            seen.append(cleaned)
+
+    for part in parts:
+        add(part)
+    return tuple(seen)
 
 
 def _extra_accounts(raw: object, layer: dict) -> tuple["ImapSettings", ...]:
@@ -421,7 +422,6 @@ def _extra_accounts(raw: object, layer: dict) -> tuple["ImapSettings", ...]:
             ImapSettings(
                 server=server,
                 username=username,
-                folder=str(entry.get("folder", "") or ""),
                 use_ssl=bool(entry.get("use_ssl", layer["imap.use_ssl"])),
                 port=parse_int(
                     entry.get("port", layer["imap.port"]),
@@ -431,7 +431,7 @@ def _extra_accounts(raw: object, layer: dict) -> tuple["ImapSettings", ...]:
                     allow_none=True,
                 ),
                 label=str(entry.get("label", "") or ""),
-                folders=_folder_tuple(entry.get("folders", [])),
+                folders=_named_folders(entry.get("folder"), entry.get("folders")),
             )
         )
     return tuple(built)
@@ -502,7 +502,7 @@ class PipelineSettings:
         if self.accounts:
             parts.append(_tree_slug(account.name))
             parts.append(_tree_slug(folder))
-        elif len(account.all_folders) > 1:
+        elif len(account.folders) > 1:
             parts.append(_tree_slug(folder))
         return self.output_dir.joinpath(*parts) if parts else self.output_dir
 
@@ -577,13 +577,9 @@ def _default_layer() -> dict[str, Any]:
         "output_dir": "./Organized_Mailbox",
         "imap.server": "",
         "imap.username": "",
-        "imap.folder": "",
         "imap.folders": (),
         "imap.label": "",
         "imap.accounts": (),
-        "imap.folders": [],
-        "imap.label": "",
-        "imap.accounts": [],
         "imap.use_ssl": True,
         "imap.port": None,
         "llm.provider": "ollama",
@@ -687,6 +683,8 @@ def _known_nested_config_keys() -> dict[str, frozenset[str]]:
         section, _, name = key.partition(".")
         sections.setdefault(section, set()).add(name)
     sections.setdefault("imap", set()).add("password")
+    # Older configs named one mailbox as ``folder``; it still joins ``folders``.
+    sections.setdefault("imap", set()).add("folder")
     # Known so an older config is not "unknown"; ignored so it cannot open
     # the gate. Feature 35: only ``--remote`` does that.
     sections.setdefault("llm", set()).add("allow_remote_providers")
@@ -1050,7 +1048,6 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
         imap=ImapSettings(
             server=layer["imap.server"],
             username=layer["imap.username"],
-            folder=layer["imap.folder"],
             use_ssl=bool(layer["imap.use_ssl"]),
             port=parse_int(
                 layer["imap.port"],
@@ -1060,7 +1057,7 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
                 allow_none=True,
             ),
             label=str(layer["imap.label"] or ""),
-            folders=_folder_tuple(layer["imap.folders"]),
+            folders=_named_folders(layer.get("imap.folder"), layer.get("imap.folders")),
         ),
         accounts=_extra_accounts(layer["imap.accounts"], layer),
         llm=LLMSettings(

@@ -52,18 +52,18 @@ file.
 
 ## What shipped
 
-`imap.accounts` in `config.json`, plus `imap.folders` for several folders of one account. Each
+`imap.accounts` in `config.json`, plus `imap.folders` for the mailboxes of one account. Each
 entry inherits the primary account's *connection*, so a second mailbox on the same server needs only
 its username to log in. Folder names are not inherited: INBOX is exported only when you name it
-([wave 54](../waves/54-inbox-arrived-without-being-named.md)).
+([wave 54](../waves/54-inbox-arrived-without-being-named.md),
+[wave 55](../waves/55-folder-and-folders-were-the-same-list.md)).
 
 ```json
 "imap": {
   "server": "mail.example.invalid",
   "username": "work@example.invalid",
-  "folder": "INBOX",
-  "folders": ["Archive"],
-  "accounts": [{"username": "home@example.invalid", "label": "home", "folder": "INBOX"}]
+  "folders": ["INBOX", "Archive"],
+  "accounts": [{"username": "home@example.invalid", "label": "home", "folders": ["INBOX"]}]
 }
 ```
 
@@ -105,9 +105,16 @@ everything underneath it would vanish from every stage. Slugs replace it, and a 
 **Each unit records which account exported it**, in `unit_metadata.json`, so a merged timeline row
 can be traced back to a mailbox without inferring it from the path.
 
-**INBOX is not assumed** ([wave 54](../waves/54-inbox-arrived-without-being-named.md)). Name it in
-`folder` or `folders`. An extra account that lists `folders` does not also export INBOX, and an
-account that names none is skipped rather than defaulted.
+**INBOX is not assumed** ([wave 54](../waves/54-inbox-arrived-without-being-named.md)).
+Name it in `folders`. Write the name as the mail client shows it, umlauts
+included — the IMAP wire form is handled, not configured
+([wave 56](../waves/56-select-encoded-the-folder-as-ascii.md)). NFC and NFD
+spellings of one umlaut are the same mailbox; SELECT uses the LIST name
+([wave 57](../waves/57-the-server-spelled-o-as-two-characters.md)). The settings object has that one list
+([wave 55](../waves/55-folder-and-folders-were-the-same-list.md)); older
+`folder` / `FOLDER` spellings still join it. An extra account that lists
+`folders` does not also export INBOX, and an account that names none is
+skipped rather than defaulted.
 
 **The operator move for an existing archive is `corpus nest-mail`**
 ([wave 52](../waves/52-the-chat-sat-in-the-same-dated-folder.md),

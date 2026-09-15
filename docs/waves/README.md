@@ -428,6 +428,24 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     INBOX, and `import-imap` refuses rather than inventing a stream when
     nothing is named. `folders: ["Archive"]` is Archive alone.
 
+56. [`55-folder-and-folders-were-the-same-list.md`](55-folder-and-folders-were-the-same-list.md)
+    — Wave 55: `ImapSettings` has one list, `folders`. Wave 54 emptied the
+    `folder` default but kept two fields; a leftover `folder` could still name
+    a mailbox the operator did not mean to export. `FOLDER` / `imap.folder` /
+    `IMAP_FOLDER` still join that list so an existing config does not go
+    silent. `corpus config` writes `folders` only.
+
+57. [`56-select-encoded-the-folder-as-ascii.md`](56-select-encoded-the-folder-as-ascii.md)
+    — Wave 56: IMAP mailbox names with non-ASCII are sent as modified UTF-7.
+    `quote_folder` used to hand Unicode to imaplib, which encodes SELECT as
+    ASCII, so a folder named with `ö` raised `UnicodeEncodeError`. Config still
+    holds the name the mail client shows.
+
+58. [`57-the-server-spelled-o-as-two-characters.md`](57-the-server-spelled-o-as-two-characters.md)
+    — Wave 57: SELECT uses the LIST spelling. Config `ö` (NFC) and the
+    server's `o` plus combining diaeresis (NFD) are the same mailbox; matching
+    is NFC identity, the wire name is whatever LIST returned.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -494,4 +512,10 @@ second account exists; `nest-mail` hops `<account>/<period>/`) landed as
 [wave 53](53-the-primary-skipped-the-folder-the-others-used.md).
 Wave 54 (named IMAP folders only; INBOX is not assumed) landed as
 [wave 54](54-inbox-arrived-without-being-named.md).
+Wave 55 (one settings field, `folders`; INBOX only if named there) landed as
+[wave 55](55-folder-and-folders-were-the-same-list.md).
+Wave 56 (IMAP mailbox names with umlauts sent as modified UTF-7) landed as
+[wave 56](56-select-encoded-the-folder-as-ascii.md).
+Wave 57 (SELECT uses the server's Unicode spelling of the mailbox) landed as
+[wave 57](57-the-server-spelled-o-as-two-characters.md).
 Open decisions are #9 and #11.

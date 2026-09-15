@@ -22,7 +22,7 @@ from email_to_disk.settings import ImapSettings, PipelineSettings
 PRIMARY = ImapSettings(
     server="imap.example.invalid",
     username="user@example.invalid",
-    folder="INBOX",
+    folders=("INBOX",),
 )
 SECOND = ImapSettings(
     server="imap.example.invalid",

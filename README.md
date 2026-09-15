@@ -62,8 +62,11 @@ The minimum you need to edit:
 }
 ```
 
-INBOX is exported only when you name it (`FOLDER` / `imap.folder` or `imap.folders`).
-Omitting the key does not assume it.
+INBOX is exported only when you name it in `imap.folders` (legacy `FOLDER` /
+`imap.folder` still count as names in that list).
+Omitting the key does not assume it. Write the name as the mail client shows
+it — umlauts are fine; the IMAP wire form is handled, not configured.
+NFC and NFD spellings of the same umlaut are the same mailbox.
 
 Token counts accept the usual shorthand — `"16k"` is 16384, `"256k"` is 262144 —
 or a plain integer. The same applies to `--num-ctx 32k` and

@@ -218,7 +218,7 @@ def run_config(settings: PipelineSettings, args: argparse.Namespace | None = Non
         return
 
     print(f"Wrote {path} with every setting at its default.")
-    print("Edit imap.server, imap.username, imap.folder (or imap.folders) and output_dir.")
+    print("Edit imap.server, imap.username, imap.folders and output_dir.")
     print("INBOX is exported only when you name it. The password is not stored here -")
     print("run 'corpus secrets' to put it in the Keychain.")
 

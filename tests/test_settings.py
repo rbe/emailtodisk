@@ -32,7 +32,7 @@ def test_defaults_only_when_nothing_else_present(tmp_path: Path):
     settings = PipelineSettings.resolve(config_file=missing_config, env={}, overrides={})
 
     assert settings.imap.server == ""
-    assert settings.imap.folder == ""
+    assert settings.imap.folders == ()
     assert settings.llm.model == "gemma4:12b"
     assert settings.translation.target_language == "German"
     assert str(settings.output_dir) == "Organized_Mailbox"
@@ -59,7 +59,7 @@ def test_config_json_overrides_defaults(tmp_path: Path):
 
     assert settings.imap.server == "imap.example.com"
     assert settings.imap.username == "alice"
-    assert settings.imap.folder == "Work/Inbox"
+    assert settings.imap.folders == ("Work/Inbox",)
     assert str(settings.output_dir) == "out"
     assert settings.translation.target_language == "French"
     # Untouched fields keep their built-in defaults.
@@ -134,7 +134,7 @@ def test_legacy_flat_keys_still_resolve(tmp_path: Path):
 
     assert settings.imap.server == "imap.mail.me.com"
     assert settings.imap.username == "someone@example.com"
-    assert settings.imap.folder == "Tom-Fiete/Tiete_RA"
+    assert settings.imap.folders == ("Tom-Fiete/Tiete_RA",)
     assert str(settings.output_dir) == "Organized_Mailbox"
     assert settings.translation.target_language == "German"
     # PASSWORD must never surface as a settings field.
@@ -154,7 +154,7 @@ def test_flat_legacy_keys_take_precedence_over_nested_form(tmp_path: Path):
 
     assert settings.imap.server == "flat.example.com"
     # Nested-only key (no flat equivalent used) still applies.
-    assert settings.imap.folder == "NestedFolder"
+    assert settings.imap.folders == ("NestedFolder",)
 
 
 def test_nested_config_form_is_read_when_no_flat_key_present(tmp_path: Path):
@@ -690,6 +690,14 @@ def test_default_config_document_omits_per_run_cli_flags():
     assert "allow_remote_providers" not in json.dumps(document)
 
 
+def test_generated_config_names_folders_not_folder():
+    """The settings object has one list. A slot named folder is how INBOX
+    kept arriving as a second field the operator did not mean to export."""
+    document = default_config_document()
+    assert "folder" not in document["imap"]
+    assert document["imap"]["folders"] == ()
+
+
 def test_config_cannot_open_the_remote_gate(tmp_path, capsys):
     path = write_config(tmp_path, {"llm": {"allow_remote_providers": True, "provider": "openai"}})
     settings = PipelineSettings.resolve(config_file=path, env={}, overrides={})
@@ -742,7 +750,6 @@ NON_DEFAULT_VALUES = {
     "output_dir": "./Somewhere_Else",
     "imap.server": "imap.example.invalid",
     "imap.username": "someone@example.invalid",
-    "imap.folder": "Archive",
     "imap.use_ssl": False,
     "imap.port": 993,
     "llm.provider": "openai",
@@ -895,7 +902,7 @@ def test_each_account_gets_its_own_tree(tmp_path):
 
 
 def test_several_folders_of_one_account_get_their_own_trees(tmp_path):
-    account = ImapSettings(server="s", username="u", folder="INBOX", folders=("Archive",))
+    account = ImapSettings(server="s", username="u", folders=("INBOX", "Archive"))
     settings = PipelineSettings(output_dir=tmp_path, imap=account)
 
     assert settings.tree_for(account, "INBOX") == tmp_path / "INBOX"
@@ -932,10 +939,10 @@ def test_the_merged_timeline_needs_no_home_of_its_own(tmp_path):
     assert len(found) == 2, "one walk over output_dir must see both accounts"
 
 
-def test_all_folders_drops_repeats_and_quotes():
-    account = ImapSettings(folder='"INBOX"', folders=("INBOX", "Archive", ""))
+def test_folders_drops_repeats_and_quotes():
+    account = ImapSettings(folders=('"INBOX"', "INBOX", "Archive", ""))
 
-    assert account.all_folders == ("INBOX", "Archive")
+    assert account.folders == ("INBOX", "Archive")
 
 
 # ---------------------------------------------------------------------------
@@ -971,7 +978,7 @@ def test_a_second_folder_gets_its_own_tree(tmp_path):
     having to learn about accounts at all."""
     from email_to_disk.settings import ImapSettings, PipelineSettings
 
-    account = ImapSettings(server="s", username="one@x.test", folder="INBOX", folders=("Archive",))
+    account = ImapSettings(server="s", username="one@x.test", folders=("INBOX", "Archive"))
     settings = PipelineSettings(output_dir=tmp_path, imap=account)
 
     assert settings.tree_for(account, "INBOX") == tmp_path / "INBOX"
@@ -996,14 +1003,13 @@ def test_a_tree_name_never_contains_an_underscore():
 def test_folders_are_deduplicated_and_ordered_with_the_primary_first():
     from email_to_disk.settings import ImapSettings
 
-    account = ImapSettings(folder="INBOX", folders=("Archive", "INBOX", ""))
+    account = ImapSettings(folders=("INBOX", "Archive", "INBOX", ""))
 
-    assert account.all_folders == ("INBOX", "Archive")
+    assert account.folders == ("INBOX", "Archive")
 
 
 def test_a_folders_list_does_not_imply_inbox(tmp_path):
-    """INBOX is exported only when named. `folders` is the rest of the set,
-    not an addition to a default mailbox."""
+    """INBOX is exported only when named. An empty folders list is none, not INBOX."""
     path = tmp_path / "config.json"
     path.write_text(
         json.dumps(
@@ -1020,7 +1026,38 @@ def test_a_folders_list_does_not_imply_inbox(tmp_path):
 
     settings = PipelineSettings.resolve(config_file=path, env={})
 
-    assert settings.imap.all_folders == ("Archive",)
+    assert settings.imap.folders == ("Archive",)
+
+
+def test_legacy_folder_and_folders_join_one_list(tmp_path):
+    """Older configs named one mailbox as folder; it is the same list as folders."""
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "imap": {
+                    "server": "s",
+                    "username": "u@x.test",
+                    "folder": "INBOX",
+                    "folders": ["Archive"],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    settings = PipelineSettings.resolve(config_file=path, env={})
+
+    assert settings.imap.folders == ("INBOX", "Archive")
+
+
+def test_imap_folder_env_joins_folders(tmp_path):
+    settings = PipelineSettings.resolve(
+        config_file=tmp_path / "missing.json",
+        env={"IMAP_FOLDER": "Work/Inbox"},
+        overrides={},
+    )
+    assert settings.imap.folders == ("Work/Inbox",)
 
 
 def test_an_extra_account_does_not_gain_inbox_by_default(tmp_path):
@@ -1043,8 +1080,8 @@ def test_an_extra_account_does_not_gain_inbox_by_default(tmp_path):
 
     extra = PipelineSettings.resolve(config_file=path, env={}).accounts[0]
 
-    assert extra.all_folders == ("Projects",)
-    assert "INBOX" not in extra.all_folders
+    assert extra.folders == ("Projects",)
+    assert "INBOX" not in extra.folders
 
 
 def test_an_extra_account_with_no_named_folder_exports_none(tmp_path):
@@ -1065,7 +1102,7 @@ def test_an_extra_account_with_no_named_folder_exports_none(tmp_path):
 
     extra = PipelineSettings.resolve(config_file=path, env={}).accounts[0]
 
-    assert extra.all_folders == ()
+    assert extra.folders == ()
 
 
 def test_an_extra_account_inherits_the_connection_but_not_the_identity(tmp_path):
@@ -1092,7 +1129,7 @@ def test_an_extra_account_inherits_the_connection_but_not_the_identity(tmp_path)
         "home@example.invalid",
     ]
     assert settings.accounts[0].server == "imap.example.invalid"
-    assert settings.accounts[0].all_folders == ()
+    assert settings.accounts[0].folders == ()
 
 
 def test_an_account_entry_describing_nothing_is_dropped(tmp_path):
@@ -1150,6 +1187,13 @@ def test_password_and_legacy_flat_keys_are_not_unknown(tmp_path, capsys):
         },
     )
     PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
+    assert "unknown keys" not in capsys.readouterr().out
+
+
+def test_legacy_imap_folder_key_is_not_unknown(tmp_path, capsys):
+    config_file = write_config(tmp_path, {"imap": {"server": "s", "folder": "INBOX"}})
+    settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
+    assert settings.imap.folders == ("INBOX",)
     assert "unknown keys" not in capsys.readouterr().out
 
 

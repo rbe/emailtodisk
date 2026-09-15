@@ -13,6 +13,7 @@ from email.message import EmailMessage
 import imaplib
 import json
 from pathlib import Path
+import unicodedata
 
 import pytest
 
@@ -106,6 +107,12 @@ class FakeIMAP:
         self.logged_out = False
         FakeIMAP.instances.append(self)
 
+    def list(self, directory=None, pattern=None):
+        listed = FakeIMAPConfig.listed
+        if listed is None:
+            return ("OK", [])
+        return ("OK", list(listed))
+
     # -- things that must never be called -------------------------------
     def search(self, *args):  # pragma: no cover - guard
         raise AssertionError("sequence-number SEARCH used; UID SEARCH expected")
@@ -181,6 +188,7 @@ class FakeIMAPConfig:
     reject_peek: bool = False
     interrupt_after: int | None = None
     report_uidvalidity: bool = True
+    listed: list[bytes] | None = None
 
 
 class FakeIMAPPlain(FakeIMAP):
@@ -195,6 +203,7 @@ def fake_imap(monkeypatch):
     FakeIMAPConfig.reject_peek = False
     FakeIMAPConfig.interrupt_after = None
     FakeIMAPConfig.report_uidvalidity = True
+    FakeIMAPConfig.listed = None
 
     monkeypatch.setattr(imaplib, "IMAP4_SSL", FakeIMAP)
     monkeypatch.setattr(imaplib, "IMAP4", FakeIMAPPlain)
@@ -206,7 +215,7 @@ def make_settings(tmp_path: Path, **kwargs) -> PipelineSettings:
     imap_kwargs = {
         "server": "imap.example.invalid",
         "username": "user@example.invalid",
-        "folder": "INBOX",
+        "folders": ("INBOX",),
     }
     imap_kwargs.update(kwargs.pop("imap", {}))
     return PipelineSettings(output_dir=tmp_path / "Mailbox", imap=ImapSettings(**imap_kwargs), **kwargs)
@@ -222,7 +231,7 @@ def exported_dirs(base: Path) -> list[Path]:
 
 
 def test_export_refuses_when_no_folder_is_named(tmp_path, fake_imap, capsys):
-    settings = make_settings(tmp_path, imap={"folder": ""})
+    settings = make_settings(tmp_path, imap={"folders": ()})
 
     with pytest.raises(SystemExit) as refused:
         export_emails(settings)
@@ -236,7 +245,7 @@ def test_export_refuses_when_no_folder_is_named(tmp_path, fake_imap, capsys):
 
 def test_a_folders_list_without_folder_exports_only_what_was_named(tmp_path, fake_imap):
     fake_imap.messages = {10: plain_message("Vertrag")}
-    settings = make_settings(tmp_path, imap={"folder": "", "folders": ("Archive",)})
+    settings = make_settings(tmp_path, imap={"folders": ("Archive",)})
 
     export_emails(settings)
 
@@ -474,16 +483,77 @@ def test_plain_connection_defaults_to_port_143(tmp_path, fake_imap):
         ("Tom-Fiete/Tiete_RA", '"Tom-Fiete/Tiete_RA"'),
         ('"Already Quoted"', '"Already Quoted"'),
         ("Odd\"Name", '"Odd\\"Name"'),
+        ("Büro", '"B&APw-ro"'),
+        ("ö", '"&APY-"'),
+        ("a&b", '"a&-b"'),
     ],
 )
 def test_quote_folder(folder, expected):
-    assert quote_folder(folder) == expected
+    quoted = quote_folder(folder)
+    assert quoted == expected
+    quoted.encode("ascii")
+
+
+def test_quote_folder_accepts_an_already_encoded_name():
+    """A LIST-copied modified UTF-7 name must not be double-encoded."""
+    assert quote_folder("B&APw-ro") == quote_folder("Büro")
+
+
+@pytest.mark.parametrize(
+    "human",
+    ["INBOX", "Sent Items", "Tom-Fiete/Tiete_RA", "Büro", "ö", "Ö", "Entwürfe", "a&b"],
+)
+def test_imap_utf7_round_trips(human):
+    from email_to_disk.acquire.imap import decode_imap_utf7, encode_imap_utf7
+
+    assert decode_imap_utf7(encode_imap_utf7(human)) == human
 
 
 def test_selected_folder_is_quoted(tmp_path, fake_imap):
     fake_imap.messages = {10: plain_message()}
-    export_emails(make_settings(tmp_path, imap={"folder": "Tom-Fiete/Tiete_RA"}))
+    export_emails(make_settings(tmp_path, imap={"folders": ("Tom-Fiete/Tiete_RA",)}))
     assert FakeIMAP.instances[0].selected == '"Tom-Fiete/Tiete_RA"'
+
+
+def test_a_folder_with_an_umlaut_is_selected_as_modified_utf7(tmp_path, fake_imap):
+    """imaplib encodes SELECT as ASCII. The mailbox name must already be
+    modified UTF-7 or a German folder raises UnicodeEncodeError."""
+    fake_imap.messages = {10: plain_message()}
+    export_emails(make_settings(tmp_path, imap={"folders": ("INBOX/Büro",)}))
+    assert FakeIMAP.instances[0].selected == '"INBOX/B&APw-ro"'
+
+
+@pytest.mark.parametrize(
+    "line, name",
+    [
+        ('(\\HasNoChildren) "." Notes', "Notes"),
+        ('(\\HasChildren) "." Tom-Fiete', "Tom-Fiete"),
+        ('(\\HasNoChildren) "/" "Sent Items"', "Sent Items"),
+        (
+            '(\\HasNoChildren) "." '
+            + unicodedata.normalize("NFD", "Tom-Fiete.Tiete_Behörden"),
+            unicodedata.normalize("NFD", "Tom-Fiete.Tiete_Behörden"),
+        ),
+    ],
+)
+def test_mailbox_from_list_line(line, name):
+    from email_to_disk.acquire.imap import mailbox_from_list_line
+
+    assert mailbox_from_list_line(line) == name
+
+
+def test_select_uses_the_servers_unicode_spelling(tmp_path, fake_imap):
+    """Config is NFC ö; Apple IMAP lists NFD o+combining. SELECT the LIST name."""
+    nfc = unicodedata.normalize("NFC", "Tom-Fiete.Tiete_Behörden")
+    nfd = unicodedata.normalize("NFD", "Tom-Fiete.Tiete_Behörden")
+    assert nfc != nfd
+    fake_imap.messages = {10: plain_message()}
+    fake_imap.listed = [f'(\\HasNoChildren) "." {nfd}'.encode("utf-8")]
+
+    export_emails(make_settings(tmp_path, imap={"folders": (nfc,)}))
+
+    assert FakeIMAP.instances[0].selected == quote_folder(nfd)
+    assert FakeIMAP.instances[0].selected != quote_folder(nfc)
 
 
 # --------------------------------------------------------------------------
@@ -1673,7 +1743,7 @@ def test_backfilled_identity_comes_from_the_html_not_the_placeholder(tmp_path):
 # --------------------------------------------------------------------------
 
 SECOND_ACCOUNT = ImapSettings(
-    server="imap.example.invalid", username="home@example.invalid", folder="INBOX"
+    server="imap.example.invalid", username="home@example.invalid", folders=("INBOX",)
 )
 
 #: What _tree_slug makes of make_settings' primary username.
@@ -1719,7 +1789,7 @@ def test_a_second_folder_on_the_primary_account_refuses_too(tmp_path, fake_imap)
     export_emails(settings)
 
     with pytest.raises(SystemExit):
-        export_emails(make_settings(tmp_path, imap={"folders": ("Archive",)}))
+        export_emails(make_settings(tmp_path, imap={"folders": ("INBOX", "Archive")}))
 
 
 def test_mail_units_without_a_state_file_still_block_a_second_account(tmp_path, fake_imap):

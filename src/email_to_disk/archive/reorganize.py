@@ -222,7 +222,7 @@ def stream_roots(settings: PipelineSettings) -> list[Path]:
     roots = {
         settings.tree_for(account, folder)
         for account in settings.mail_accounts
-        for folder in account.all_folders
+        for folder in account.folders
     }
     existing = sorted(root for root in roots if root.is_dir())
     return existing or [Path(settings.output_dir)]

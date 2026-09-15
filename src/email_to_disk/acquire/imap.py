@@ -13,12 +13,14 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from email_to_disk.archive import control
+import base64
 import email
 import imaplib
 import json
 from pathlib import Path
 import re
 import sys
+import unicodedata
 
 from email_to_disk.acquire.mime import (
     MESSAGE_POLICY,
@@ -51,6 +53,149 @@ from email_to_disk.archive.storage import (
 )
 
 _UIDVALIDITY_PATTERN = re.compile(rb"UIDVALIDITY\s+(\d+)", re.IGNORECASE)
+# IMAP modified UTF-7 shift sequences (RFC 3501 §5.1.3): "&-" is a literal
+# ampersand; "&" + modified base64 + "-" is a run of non-ASCII.
+_IMAP_UTF7_SHIFT = re.compile(r"&([^-]*)-")
+
+
+def decode_imap_utf7(name: str) -> str:
+    """Mailbox name from the IMAP wire (modified UTF-7) to Unicode."""
+
+    def repl(match: re.Match[str]) -> str:
+        body = match.group(1)
+        if body == "":
+            return "&"
+        padded = body.replace(",", "/")
+        padded += "=" * ((-len(padded)) % 4)
+        try:
+            return base64.b64decode(padded).decode("utf-16-be")
+        except (ValueError, UnicodeDecodeError):
+            return match.group(0)
+
+    return _IMAP_UTF7_SHIFT.sub(repl, name)
+
+
+def encode_imap_utf7(name: str) -> str:
+    """Unicode mailbox name to the IMAP wire (RFC 3501 modified UTF-7).
+
+    Printable US-ASCII except ``&`` is left alone, so ``INBOX`` and
+    ``Tom-Fiete/Tiete_RA`` are unchanged. ``&`` becomes ``&-``. Everything
+    else (German umlauts included) is a UTF-16BE + modified-base64 run.
+    imaplib then encodes the command as ASCII; without this step a folder
+    named with ``ö`` raises ``UnicodeEncodeError``.
+    """
+    human = decode_imap_utf7(name)
+    out: list[str] = []
+    buf: list[str] = []
+
+    def flush() -> None:
+        if not buf:
+            return
+        raw = "".join(buf).encode("utf-16-be")
+        token = base64.b64encode(raw).decode("ascii").rstrip("=").replace("/", ",")
+        out.append("&" + token + "-")
+        buf.clear()
+
+    for ch in human:
+        code = ord(ch)
+        if 0x20 <= code <= 0x7E:
+            flush()
+            out.append("&-" if ch == "&" else ch)
+        else:
+            buf.append(ch)
+    flush()
+    return "".join(out)
+
+
+def mailbox_from_list_line(line: str) -> str | None:
+    """Mailbox name from one IMAP LIST line, or None if the line is unreadable.
+
+    ``(flags) delim name`` — delim is ``NIL`` or a quoted character. The name
+    may be quoted. Modified UTF-7 in the name is decoded.
+    """
+    text = line.strip()
+    if not text.startswith("("):
+        return None
+    depth = 0
+    close = None
+    for index, char in enumerate(text):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                close = index
+                break
+    if close is None:
+        return None
+    rest = text[close + 1 :].strip()
+    if rest[:3].upper() == "NIL":
+        rest = rest[3:].strip()
+    elif rest.startswith('"'):
+        cursor = 1
+        while cursor < len(rest):
+            if rest[cursor] == "\\" and cursor + 1 < len(rest):
+                cursor += 2
+                continue
+            if rest[cursor] == '"':
+                rest = rest[cursor + 1 :].strip()
+                break
+            cursor += 1
+        else:
+            return None
+    else:
+        parts = rest.split(None, 1)
+        if len(parts) < 2:
+            return None
+        rest = parts[1]
+    if len(rest) >= 2 and rest.startswith('"') and rest.endswith('"'):
+        rest = rest[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+    return decode_imap_utf7(rest) if rest else None
+
+
+def _decode_list_item(item: object) -> str | None:
+    if item is None:
+        return None
+    if isinstance(item, (bytes, bytearray)):
+        raw = bytes(item).decode("utf-8", errors="replace")
+    else:
+        raw = str(item)
+    return raw
+
+
+def listed_mailbox_lines(mail: imaplib.IMAP4) -> list[str]:
+    """LIST response lines for this connection, cached for the session."""
+    cached = getattr(mail, "_etd_list_lines", None)
+    if cached is not None:
+        return cached
+    try:
+        status, data = mail.list()
+    except Exception:
+        lines = []
+    else:
+        lines = []
+        if status == "OK" and data:
+            for item in data:
+                decoded = _decode_list_item(item)
+                if decoded:
+                    lines.append(decoded)
+    mail._etd_list_lines = lines  # type: ignore[attr-defined]
+    return lines
+
+
+def resolve_mailbox(mail: imaplib.IMAP4, wanted: str) -> str:
+    """The server's spelling of ``wanted``, matched by NFC identity.
+
+    Config.json is typically NFC (``ö`` as one character). Apple IMAP often
+    lists NFD (``o`` plus combining diaeresis). Those are the same mailbox;
+    SELECT of the NFC form returns NO. Use the LIST name on the wire.
+    """
+    key = unicodedata.normalize("NFC", wanted)
+    for line in listed_mailbox_lines(mail):
+        name = mailbox_from_list_line(line)
+        if name is not None and unicodedata.normalize("NFC", name) == key:
+            return name
+    return wanted
 
 
 # --------------------------------------------------------------------------
@@ -59,13 +204,13 @@ _UIDVALIDITY_PATTERN = re.compile(rb"UIDVALIDITY\s+(\d+)", re.IGNORECASE)
 
 
 def quote_folder(folder: str) -> str:
-    """Quote a mailbox name so folders with spaces and hierarchy separators work.
+    """Quote a mailbox name for SELECT/STATUS so imaplib can send it as ASCII.
 
-    Handles both "Sent Items" and hierarchical names such as
-    "Tom-Fiete/Tiete_RA"; any quotes the user already put in config.json are
-    stripped first so the name is not double-quoted.
+    Config.json holds the name the mail client shows (Unicode is fine). This
+    is the wire form: modified UTF-7, then IMAP quoting. Quotes already in
+    the config value are stripped first so the name is not double-quoted.
     """
-    name = folder.strip().strip("\"'")
+    name = encode_imap_utf7(folder.strip().strip("\"'"))
     escaped = name.replace("\\", "\\\\").replace('"', '\\"')
     return f'"{escaped}"'
 
@@ -73,10 +218,10 @@ def quote_folder(folder: str) -> str:
 def connect_and_select_folder(
     settings: PipelineSettings, account=None, folder: str | None = None
 ) -> imaplib.IMAP4:
-    """Connect to one account and select one of its folders.
+    """Connect to one account and select one named mailbox.
 
-    ``account``/``folder`` default to the primary account's configured folder,
-    which is every call site that existed before several of either did.
+    ``folder`` is required: there is no default mailbox. Callers that walk
+    ``account.folders`` pass each name in.
     """
     account = account if account is not None else settings.imap
     password = get_imap_password(account.username)
@@ -95,8 +240,13 @@ def connect_and_select_folder(
     mail = imap_class(account.server, port)
     mail.login(account.username, password)
 
-    target_folder = (folder if folder is not None else account.folder).strip("\"'")
-    status, _ = mail.select(quote_folder(target_folder))
+    if not (folder or "").strip():
+        print("ERROR: no IMAP folder named. INBOX is not assumed.")
+        sys.exit(1)
+    target_folder = folder.strip("\"'")
+    wire_name = resolve_mailbox(mail, target_folder)
+    mail._etd_mailbox = wire_name  # type: ignore[attr-defined]
+    status, _ = mail.select(quote_folder(wire_name))
 
     if status != "OK":
         print(
@@ -104,10 +254,9 @@ def connect_and_select_folder(
             f" {status})"
         )
         print("\nAvailable folders on your server:")
-        _, folders = mail.list()
-        if folders:
-            for f in folders:
-                print("  ", f.decode("utf-8", errors="ignore"))
+        for raw in listed_mailbox_lines(mail):
+            name = mailbox_from_list_line(raw)
+            print("  ", raw if name is None else decode_imap_utf7(raw))
         mail.logout()
         sys.exit(1)
 
@@ -120,6 +269,7 @@ def read_uidvalidity(mail: imaplib.IMAP4, folder: str) -> int | None:
     Prefers the untagged response left behind by SELECT (no extra round trip)
     and falls back to an explicit STATUS.
     """
+    folder = getattr(mail, "_etd_mailbox", folder)
     try:
         _, data = mail.response("UIDVALIDITY")
     except Exception:
@@ -562,19 +712,19 @@ def export_emails(settings: PipelineSettings) -> None:
     for account in settings.mail_accounts:
         if not account.server:
             continue
-        folders = account.all_folders
+        folders = account.folders
         if not folders:
             print(
                 f"Skipping {account.name}: no folder named. "
-                "Set folder or folders in config.json; INBOX is not assumed."
+                "Set imap.folders in config.json; INBOX is not assumed."
             )
             continue
-        streams.extend((account, folder) for folder in folders)
+        streams.extend((account, named) for named in folders)
 
     if not streams:
         print(
-            "ERROR: no IMAP folders named. Set imap.folder or imap.folders "
-            "(and the same keys on each extra account). INBOX is not assumed."
+            "ERROR: no IMAP folders named. Set imap.folders "
+            "(and the same key on each extra account). INBOX is not assumed."
         )
         raise SystemExit(1)
 

@@ -23,7 +23,7 @@ severity govern order, not the number.
 
 | area | file | Open | Partially fixed | Fixed | Closed | Total |
 |---|---|---|---|---|---|---|
-| Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 0 | 0 | 14 | 0 | **14** |
+| Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 0 | 0 | 16 | 0 | **16** |
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 9 | 0 | **9** |
 | Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 1 | 18 | 2 | **21** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 11 | 1 | **12** |
@@ -37,10 +37,10 @@ severity govern order, not the number.
 |---|---|---|---|---|---|
 | **Open** | 0 | 0 | 0 | 0 | **0** |
 | **Partially fixed** | 0 | 0 | 1 | 0 | **1** |
-| **Fixed** | 10 | 25 | 33 | 9 | **77** |
+| **Fixed** | 10 | 27 | 33 | 9 | **79** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
-| **Total** | 10 | 25 | 37 | 9 | **81** |
+| **Total** | 10 | 27 | 37 | 9 | **83** |
 
 [54](analysis.md) is now fixed: the extraction schema bounded how many records could come back
 and not how long any of them could be, so constrained decoding could not stop a model repeating
@@ -204,9 +204,9 @@ and [19](../features/19-absence-queries.md)), not fixes.
 
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
-against a table showing 39, which is what hand-counting buys. Current tally: **81** entries,
-**0** Open, **1** Partially fixed ([39](analysis.md)), **77** Fixed,
-**3** Closed, severity totals 10 Critical / 25 High / 37 Medium / 9 Low.
+against a table showing 39, which is what hand-counting buys. Current tally: **83** entries,
+**0** Open, **1** Partially fixed ([39](analysis.md)), **79** Fixed,
+**3** Closed, severity totals 10 Critical / 27 High / 37 Medium / 9 Low.
 Bugs 63 and 64 are the last §7.4 cluster ([wave 40](../waves/40-a-recorded-no-hid-the-page-that-said-otherwise.md)):
 63 is the recurring "unknown written as a negative" shape in the *reader* (bug 53 was the
 writer); 64 is NFC-vs-NFD lookup at the filename boundary, now closed by normalising to NFC

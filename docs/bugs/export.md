@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 14 · **Total: 14**
+**In this file:** Fixed: 16 · **Total: 16**
 
 ---
 
@@ -124,6 +124,28 @@ result: has_html_body=True body_from_html=True body_chars=129
 ```
 
 The real offer text (amount, validity date) now reaches `message_body.txt`; the placeholder sentence is discarded instead. Probe: `probe-export/p12.py` (adapted).
+
+#### 82. A mailbox name with `ö` could not be SELECTed
+
+**Severity:** High · **Status:** Fixed
+
+`quote_folder` quoted the name the operator wrote and handed it to `imaplib.IMAP4.select`. imaplib encodes every command argument with `self._encoding`, which starts as `ascii`. A folder whose name contains `ö` (`'\\xf6'`) therefore raised `UnicodeEncodeError` before the server saw SELECT.
+
+There is nothing to configure. `imap.folders` holds the name the mail client shows; JSON is already UTF-8. The wire form is IMAP modified UTF-7 (RFC 3501 §5.1.3). `quote_folder` now encodes that, so `"Büro"` is sent as `"B&APw-ro"` and still encodes as ASCII. An already-encoded LIST copy is decoded first so it is not double-shifted. `ExportState.folder` and `tree_for` keep the Unicode spelling.
+
+ENABLE UTF8=ACCEPT was considered and not taken: it is optional, it changes the whole session encoding, and a dual path would mis-encode on servers that do not offer it. Modified UTF-7 is the IMAP4rev1 mailbox encoding.
+
+Pinned by `test_quote_folder` (`Büro`, `ö`, `a&b`), `test_imap_utf7_round_trips`, `test_quote_folder_accepts_an_already_encoded_name`, and `test_a_folder_with_an_umlaut_is_selected_as_modified_utf7`. Closed as [wave 56](../waves/56-select-encoded-the-folder-as-ascii.md).
+
+#### 83. SELECT used `ö` while the server listed `o` plus a combining accent
+
+**Severity:** High · **Status:** Fixed
+
+The same mailbox as bug 82, after the UTF-7 fix. Config.json held NFC `Behörden` (`ö` = U+00F6). LIST returned NFD `Behörden` (`o` = U+006F, combining diaeresis = U+0308). They NFC-normalise to the same string and look identical; they are not equal, and the modified UTF-7 forms differ, so SELECT returned NO.
+
+The same class as [bug 64](extraction.md) (filename lookup). The fix is not "always NFC": SELECT must use the **server's** spelling. After login, LIST is cached, names are matched by NFC identity, and `quote_folder` encodes the LIST name. `ExportState.folder` keeps the operator's spelling.
+
+Pinned by `test_select_uses_the_servers_unicode_spelling` and `test_mailbox_from_list_line`. Closed as [wave 57](../waves/57-the-server-spelled-o-as-two-characters.md).
 
 ### Medium
 

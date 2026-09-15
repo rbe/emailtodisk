@@ -93,6 +93,12 @@ Equal `<account>/<folder>/` trees for every IMAP stream once a second account ex
 landed as [wave 53](docs/waves/53-the-primary-skipped-the-folder-the-others-used.md).
 Named IMAP folders only (INBOX is not assumed) landed as
 [wave 54](docs/waves/54-inbox-arrived-without-being-named.md).
+One settings field, `folders`, landed as
+[wave 55](docs/waves/55-folder-and-folders-were-the-same-list.md).
+IMAP mailbox names with umlauts (modified UTF-7 on the wire) landed as
+[wave 56](docs/waves/56-select-encoded-the-folder-as-ascii.md).
+SELECT uses the server's Unicode spelling of the mailbox landed as
+[wave 57](docs/waves/57-the-server-spelled-o-as-two-characters.md).
 Open decisions: #9 and #11.
 [Feature 34](docs/features/34-pdf-comment-anchoring.md)
 landed as [wave 27](docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).

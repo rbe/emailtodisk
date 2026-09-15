@@ -89,7 +89,7 @@ class NestStats:
 def primary_stream_root(settings: PipelineSettings) -> Path:
     """Where the primary IMAP stream must live under the current configuration."""
     primary = settings.imap
-    folders = primary.all_folders
+    folders = primary.folders
     if not folders:
         return Path(settings.output_dir)
     return settings.tree_for(primary, folders[0])
@@ -143,7 +143,7 @@ def pending_relocations(settings: PipelineSettings) -> list[tuple[Path, Path]]:
 
     if settings.accounts:
         for account in settings.mail_accounts:
-            folders = account.all_folders
+            folders = account.folders
             if not folders:
                 continue
             dest = settings.tree_for(account, folders[0]).resolve()

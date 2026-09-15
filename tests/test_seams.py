@@ -66,6 +66,9 @@ class FakeIMAP:
     def login(self, user, password):
         return ("OK", [b"logged in"])
 
+    def list(self, directory=None, pattern=None):
+        return ("OK", [])
+
     def select(self, folder):
         return ("OK", [str(len(self.messages)).encode()])
 
