@@ -422,6 +422,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     and moves `.acquisition.sqlite3` with it; `import-imap` refuses until that
     has run. One account, one folder is still `output_dir`.
 
+55. [`54-inbox-arrived-without-being-named.md`](54-inbox-arrived-without-being-named.md)
+    — Wave 54: IMAP export walks only named folders. `folder` no longer
+    defaults to INBOX, extra accounts no longer coerce a missing folder to
+    INBOX, and `import-imap` refuses rather than inventing a stream when
+    nothing is named. `folders: ["Archive"]` is Archive alone.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -486,4 +492,6 @@ root) landed as
 Wave 53 (equal `<account>/<folder>/` trees for every IMAP stream once a
 second account exists; `nest-mail` hops `<account>/<period>/`) landed as
 [wave 53](53-the-primary-skipped-the-folder-the-others-used.md).
+Wave 54 (named IMAP folders only; INBOX is not assumed) landed as
+[wave 54](54-inbox-arrived-without-being-named.md).
 Open decisions are #9 and #11.

@@ -32,7 +32,13 @@ from email_to_disk.acquire.mime import (
 from email_to_disk.archive.body_outcome import ALARMING, BodyOutcome, parse_outcome
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.secrets import get_imap_password
-from email_to_disk.settings import DEFAULT_CONFIG_FILE, PipelineSettings, build_overrides, resolve_or_exit
+from email_to_disk.settings import (
+    DEFAULT_CONFIG_FILE,
+    ImapSettings,
+    PipelineSettings,
+    build_overrides,
+    resolve_or_exit,
+)
 from email_to_disk.archive.identity import digest_text, identity_for, same_message
 from email_to_disk.archive.nest_mail import mail_lives_at, pending_relocations
 from email_to_disk.archive.storage import (
@@ -549,17 +555,28 @@ def refuse_relocating_existing_mail(settings: PipelineSettings) -> None:
 
 
 def export_emails(settings: PipelineSettings) -> None:
-    """Export every configured account, and every folder within each."""
+    """Export every configured account, and every *named* folder within each."""
     refuse_relocating_existing_mail(settings)
 
-    streams = [
-        (account, folder)
-        for account in settings.mail_accounts
-        if account.server
-        for folder in account.all_folders
-    ]
+    streams: list[tuple[ImapSettings, str]] = []
+    for account in settings.mail_accounts:
+        if not account.server:
+            continue
+        folders = account.all_folders
+        if not folders:
+            print(
+                f"Skipping {account.name}: no folder named. "
+                "Set folder or folders in config.json; INBOX is not assumed."
+            )
+            continue
+        streams.extend((account, folder) for folder in folders)
+
     if not streams:
-        streams = [(settings.imap, settings.imap.folder)]
+        print(
+            "ERROR: no IMAP folders named. Set imap.folder or imap.folders "
+            "(and the same keys on each extra account). INBOX is not assumed."
+        )
+        raise SystemExit(1)
 
     for index, (account, folder) in enumerate(streams, 1):
         if len(streams) > 1:

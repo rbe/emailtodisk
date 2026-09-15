@@ -189,20 +189,26 @@ def parse_int(
 class ImapSettings:
     server: str = ""
     username: str = ""
-    folder: str = "INBOX"
+    #: The mailbox to export. Empty means none named: INBOX is not implied.
+    #: Name it here, or in ``folders``, if you want it.
+    folder: str = ""
     use_ssl: bool = True
     port: int | None = None
     #: A name for this account, used for its directory when more than one is
     #: configured. Empty means "derive one from the username", so an account
     #: needs no extra configuration to be exported alongside another.
     label: str = ""
-    #: Additional folders to export from this account. Empty means ``folder``
-    #: alone, which is every configuration that existed before feature 10.
+    #: Further named mailboxes of this account. Empty means ``folder`` alone.
+    #: These are not added to an implicit INBOX.
     folders: tuple[str, ...] = ()
 
     @property
     def all_folders(self) -> tuple[str, ...]:
-        """Every folder to export from this account, in order, without repeats."""
+        """Every *named* folder to export from this account, without repeats.
+
+        ``folder`` then ``folders``, skipping blanks. INBOX is included only
+        when one of those names it.
+        """
         ordered = [self.folder, *self.folders]
         seen: list[str] = []
         for name in ordered:
@@ -395,9 +401,11 @@ def _extra_accounts(raw: object, layer: dict) -> tuple["ImapSettings", ...]:
     """Accounts declared beyond the primary one, from ``imap.accounts``.
 
     Each entry inherits the primary account's connection defaults, so a second
-    mailbox on the same server needs only its username. An entry with no server
-    *and* no username describes nothing and is dropped rather than becoming an
-    account that fails to connect halfway through a long export.
+    mailbox on the same server needs only its username. Folder names are not
+    inherited: INBOX is not assumed, and an entry that names none exports
+    none. An entry with no server *and* no username describes nothing and is
+    dropped rather than becoming an account that fails to connect halfway
+    through a long export.
     """
     if not isinstance(raw, list):
         return ()
@@ -413,7 +421,7 @@ def _extra_accounts(raw: object, layer: dict) -> tuple["ImapSettings", ...]:
             ImapSettings(
                 server=server,
                 username=username,
-                folder=str(entry.get("folder", "INBOX") or "INBOX"),
+                folder=str(entry.get("folder", "") or ""),
                 use_ssl=bool(entry.get("use_ssl", layer["imap.use_ssl"])),
                 port=parse_int(
                     entry.get("port", layer["imap.port"]),
@@ -569,7 +577,7 @@ def _default_layer() -> dict[str, Any]:
         "output_dir": "./Organized_Mailbox",
         "imap.server": "",
         "imap.username": "",
-        "imap.folder": "INBOX",
+        "imap.folder": "",
         "imap.folders": (),
         "imap.label": "",
         "imap.accounts": (),

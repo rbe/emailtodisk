@@ -53,8 +53,9 @@ file.
 ## What shipped
 
 `imap.accounts` in `config.json`, plus `imap.folders` for several folders of one account. Each
-entry inherits the primary account's connection, so a second mailbox on the same server needs only
-its username:
+entry inherits the primary account's *connection*, so a second mailbox on the same server needs only
+its username to log in. Folder names are not inherited: INBOX is exported only when you name it
+([wave 54](../waves/54-inbox-arrived-without-being-named.md)).
 
 ```json
 "imap": {
@@ -62,7 +63,7 @@ its username:
   "username": "work@example.invalid",
   "folder": "INBOX",
   "folders": ["Archive"],
-  "accounts": [{"username": "home@example.invalid", "label": "home"}]
+  "accounts": [{"username": "home@example.invalid", "label": "home", "folder": "INBOX"}]
 }
 ```
 
@@ -103,6 +104,10 @@ everything underneath it would vanish from every stage. Slugs replace it, and a 
 
 **Each unit records which account exported it**, in `unit_metadata.json`, so a merged timeline row
 can be traced back to a mailbox without inferring it from the path.
+
+**INBOX is not assumed** ([wave 54](../waves/54-inbox-arrived-without-being-named.md)). Name it in
+`folder` or `folders`. An extra account that lists `folders` does not also export INBOX, and an
+account that names none is skipped rather than defaulted.
 
 **The operator move for an existing archive is `corpus nest-mail`**
 ([wave 52](../waves/52-the-chat-sat-in-the-same-dated-folder.md),

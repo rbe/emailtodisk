@@ -70,6 +70,8 @@ landed as
 Equal `<account>/<folder>/` trees (every IMAP stream, once a second account
 exists) landed as
 [wave 53](../../docs/waves/53-the-primary-skipped-the-folder-the-others-used.md).
+Named IMAP folders only (INBOX is not assumed) landed as
+[wave 54](../../docs/waves/54-inbox-arrived-without-being-named.md).
 Open decisions: #9 and #11.
 [Feature 34](../../docs/features/34-pdf-comment-anchoring.md) landed as
 [wave 27](../../docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).

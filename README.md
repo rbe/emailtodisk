@@ -62,6 +62,9 @@ The minimum you need to edit:
 }
 ```
 
+INBOX is exported only when you name it (`FOLDER` / `imap.folder` or `imap.folders`).
+Omitting the key does not assume it.
+
 Token counts accept the usual shorthand — `"16k"` is 16384, `"256k"` is 262144 —
 or a plain integer. The same applies to `--num-ctx 32k` and
 `EMAIL_TO_DISK_LLM_NUM_CTX`.

@@ -221,6 +221,41 @@ def exported_dirs(base: Path) -> list[Path]:
 # --------------------------------------------------------------------------
 
 
+def test_export_refuses_when_no_folder_is_named(tmp_path, fake_imap, capsys):
+    settings = make_settings(tmp_path, imap={"folder": ""})
+
+    with pytest.raises(SystemExit) as refused:
+        export_emails(settings)
+
+    assert refused.value.code == 1
+    assert FakeIMAP.instances == []
+    out = capsys.readouterr().out
+    assert "no IMAP folders named" in out
+    assert "INBOX is not assumed" in out
+
+
+def test_a_folders_list_without_folder_exports_only_what_was_named(tmp_path, fake_imap):
+    fake_imap.messages = {10: plain_message("Vertrag")}
+    settings = make_settings(tmp_path, imap={"folder": "", "folders": ("Archive",)})
+
+    export_emails(settings)
+
+    assert FakeIMAP.instances[0].selected == '"Archive"'
+    assert not (settings.output_dir / "INBOX").exists()
+
+
+def test_an_extra_account_with_no_named_folder_is_skipped(tmp_path, fake_imap, capsys):
+    fake_imap.messages = {10: plain_message("Vertrag")}
+    extra = ImapSettings(server="imap.example.invalid", username="home@example.invalid")
+    settings = make_settings(tmp_path, accounts=(extra,))
+
+    export_emails(settings)
+
+    assert len(FakeIMAP.instances) == 1
+    assert "Skipping home@example.invalid" in capsys.readouterr().out
+    assert not (settings.output_dir / "home-example.invalid").exists()
+
+
 def test_export_uses_uid_search_and_fetch(tmp_path, fake_imap):
     fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
     settings = make_settings(tmp_path)

@@ -32,7 +32,7 @@ def test_defaults_only_when_nothing_else_present(tmp_path: Path):
     settings = PipelineSettings.resolve(config_file=missing_config, env={}, overrides={})
 
     assert settings.imap.server == ""
-    assert settings.imap.folder == "INBOX"
+    assert settings.imap.folder == ""
     assert settings.llm.model == "gemma4:12b"
     assert settings.translation.target_language == "German"
     assert str(settings.output_dir) == "Organized_Mailbox"
@@ -1001,8 +1001,76 @@ def test_folders_are_deduplicated_and_ordered_with_the_primary_first():
     assert account.all_folders == ("INBOX", "Archive")
 
 
+def test_a_folders_list_does_not_imply_inbox(tmp_path):
+    """INBOX is exported only when named. `folders` is the rest of the set,
+    not an addition to a default mailbox."""
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "imap": {
+                    "server": "s",
+                    "username": "u@x.test",
+                    "folders": ["Archive"],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    settings = PipelineSettings.resolve(config_file=path, env={})
+
+    assert settings.imap.all_folders == ("Archive",)
+
+
+def test_an_extra_account_does_not_gain_inbox_by_default(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "imap": {
+                    "server": "s",
+                    "username": "work@x.test",
+                    "folder": "INBOX",
+                    "accounts": [
+                        {"username": "home@x.test", "folders": ["Projects"]},
+                    ],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    extra = PipelineSettings.resolve(config_file=path, env={}).accounts[0]
+
+    assert extra.all_folders == ("Projects",)
+    assert "INBOX" not in extra.all_folders
+
+
+def test_an_extra_account_with_no_named_folder_exports_none(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "imap": {
+                    "server": "s",
+                    "username": "work@x.test",
+                    "folder": "INBOX",
+                    "accounts": [{"username": "home@x.test"}],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    extra = PipelineSettings.resolve(config_file=path, env={}).accounts[0]
+
+    assert extra.all_folders == ()
+
+
 def test_an_extra_account_inherits_the_connection_but_not_the_identity(tmp_path):
-    """A second mailbox on the same server needs only its username."""
+    """A second mailbox on the same server needs only its username to connect.
+    Folder names are not inherited; INBOX is not assumed."""
     config = tmp_path / "config.json"
     config.write_text(
         json.dumps(
@@ -1024,6 +1092,7 @@ def test_an_extra_account_inherits_the_connection_but_not_the_identity(tmp_path)
         "home@example.invalid",
     ]
     assert settings.accounts[0].server == "imap.example.invalid"
+    assert settings.accounts[0].all_folders == ()
 
 
 def test_an_account_entry_describing_nothing_is_dropped(tmp_path):

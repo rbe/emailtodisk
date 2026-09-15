@@ -97,7 +97,7 @@ which is exactly the collateral damage the fixtures catch. The two instruments a
 
 ## Raised, not yet scheduled
 
-These wait on a decision the owner has not made, or on a measurement. Feature 35 has shipped as [wave 50](waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md). Wave 51 ([wave 51](waves/51-the-citation-landed-on-a-directory-listing.md)) shipped citation-to-summary, `query --says-attached`, and `query --unresolved-people` (INDEX_VERSION 8; DECISIONS #19 settled). Wave 52 ([wave 52](waves/52-the-chat-sat-in-the-same-dated-folder.md)) shipped `corpus nest-mail` (ACQ-1's operator move). Wave 53 ([wave 53](waves/53-the-primary-skipped-the-folder-the-others-used.md)) nested a folder slug under every account once a second IMAP account exists. They are not the next wave.
+These wait on a decision the owner has not made, or on a measurement. Feature 35 has shipped as [wave 50](waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md). Wave 51 ([wave 51](waves/51-the-citation-landed-on-a-directory-listing.md)) shipped citation-to-summary, `query --says-attached`, and `query --unresolved-people` (INDEX_VERSION 8; DECISIONS #19 settled). Wave 52 ([wave 52](waves/52-the-chat-sat-in-the-same-dated-folder.md)) shipped `corpus nest-mail` (ACQ-1's operator move). Wave 53 ([wave 53](waves/53-the-primary-skipped-the-folder-the-others-used.md)) nested a folder slug under every account once a second IMAP account exists. Wave 54 ([wave 54](waves/54-inbox-arrived-without-being-named.md)) exports only named IMAP folders; INBOX is not assumed. They are not the next wave.
 
 | # | item | recommendation |
 |---|---|---|
