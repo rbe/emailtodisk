@@ -462,34 +462,19 @@ def test_bad_top_k_in_config_is_reported_with_its_key(tmp_path):
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("value", ["1", "true", "True", "TRUE", "yes", "on"])
-def test_allow_remote_env_truthy_values_enable_it(tmp_path, value):
-    missing_config = tmp_path / "does-not-exist.json"
-    settings = PipelineSettings.resolve(
-        config_file=missing_config, env={"EMAIL_TO_DISK_LLM_ALLOW_REMOTE": value}, overrides={}
-    )
-    assert settings.llm.allow_remote_providers is True
-
-
-@pytest.mark.parametrize("value", ["0", "false", "False", "no", "off"])
-def test_allow_remote_env_falsy_values_keep_it_disabled(tmp_path, value):
-    missing_config = tmp_path / "does-not-exist.json"
-    settings = PipelineSettings.resolve(
-        config_file=missing_config, env={"EMAIL_TO_DISK_LLM_ALLOW_REMOTE": value}, overrides={}
-    )
-    assert settings.llm.allow_remote_providers is False
-
-
-@pytest.mark.parametrize("value", ["off", "disabled", "nope", "never", "flase", "banana"])
-def test_allow_remote_env_unrecognised_values_fail_closed(tmp_path, value):
-    """The bug: any value outside the old deny-list used to enable remote providers.
-    Every unrecognised value must now resolve to False, the safe direction for
-    this flag, matching the privacy gate's own fail-closed posture."""
+@pytest.mark.parametrize(
+    "value", ["1", "true", "True", "TRUE", "yes", "on", "0", "false", "off", "disabled", "banana"]
+)
+def test_allow_remote_env_cannot_open_the_gate(tmp_path, value, capsys):
+    """Feature 35: a sticky env var is how correspondence leaves by accident.
+    EMAIL_TO_DISK_LLM_ALLOW_REMOTE used to parse with a deny-list (bug: 'off'
+    enabled it). It now cannot open the gate at all, any spelling."""
     missing_config = tmp_path / "does-not-exist.json"
     settings = PipelineSettings.resolve(
         config_file=missing_config, env={"EMAIL_TO_DISK_LLM_ALLOW_REMOTE": value}, overrides={}
     )
     assert settings.llm.allow_remote_providers is False
+    assert "EMAIL_TO_DISK_LLM_ALLOW_REMOTE is ignored" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("value", ["1", "true", "yes", "on"])
@@ -700,6 +685,45 @@ def test_default_config_document_omits_per_run_cli_flags():
     document = default_config_document()
     for flag in ("force", "verbose", "retry_failed", "inplace", "files", "patterns"):
         assert flag not in document
+    # Feature 35: a slot for this is how a setting nobody remembers would
+    # send correspondence off-machine.
+    assert "allow_remote_providers" not in json.dumps(document)
+
+
+def test_config_cannot_open_the_remote_gate(tmp_path, capsys):
+    path = write_config(tmp_path, {"llm": {"allow_remote_providers": True, "provider": "openai"}})
+    settings = PipelineSettings.resolve(config_file=path, env={}, overrides={})
+    assert settings.llm.allow_remote_providers is False
+    assert settings.llm.provider == "openai"
+    assert "llm.allow_remote_providers in config.json is ignored" in capsys.readouterr().out
+
+
+def test_remote_flag_opens_the_gate_for_one_invocation(tmp_path):
+    args = argparse.Namespace(remote="openai", model="gpt-4o", dir=str(tmp_path))
+    settings = PipelineSettings.resolve(
+        config_file=None, env={}, overrides=build_overrides(args)
+    )
+    assert settings.llm.allow_remote_providers is True
+    assert settings.llm.provider == "openai"
+    assert settings.llm.model == "gpt-4o"
+    assert settings.llm.host == "https://api.openai.com/v1"
+
+
+def test_remote_openai_keeps_a_host_the_operator_named(tmp_path):
+    args = argparse.Namespace(remote="openai", host="https://api.together.xyz/v1", dir=str(tmp_path))
+    settings = PipelineSettings.resolve(
+        config_file=None, env={}, overrides=build_overrides(args)
+    )
+    assert settings.llm.host == "https://api.together.xyz/v1"
+
+
+def test_remote_without_the_dest_does_not_open_the_gate(tmp_path):
+    """A command that never advertised --remote cannot sneak the gate open."""
+    args = argparse.Namespace(dir=str(tmp_path), model="gemma4:12b")
+    settings = PipelineSettings.resolve(
+        config_file=None, env={}, overrides=build_overrides(args)
+    )
+    assert settings.llm.allow_remote_providers is False
 
 
 # A legal value that differs from the default, for every key the generated
@@ -727,7 +751,6 @@ NON_DEFAULT_VALUES = {
     "llm.num_ctx": 8192,
     "llm.timeout": 900,
     "llm.max_retries": 5,
-    "llm.allow_remote_providers": True,
     "llm.debug_payloads": True,
     "llm.enable_thinking": True,
     "llm.temperature": 0.5,

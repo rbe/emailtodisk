@@ -288,3 +288,35 @@ def test_both_console_scripts_point_at_the_one_entry_point():
     scripts = (root / "pyproject.toml").read_text(encoding="utf-8")
     assert 'corpus = "email_to_disk.cli:main"' in scripts
     assert 'email-pipeline = "email_to_disk.cli:main"' in scripts
+
+
+def test_remote_is_on_the_commands_that_call_the_model():
+    """Feature 35: --remote is the only opener, and only on commands that
+    would send correspondence. A dest on query would be a flag that parses
+    and does nothing, which is how --only shipped broken."""
+    llm_commands = {"all", "summarize", "translate", "relate", "budget"}
+    for name in llm_commands:
+        dests = _parser_dests(name)
+        assert "remote" in dests, name
+        assert "host" in dests, name
+    for name in ("query", "index", "render", "report", "annotate"):
+        dests = _parser_dests(name)
+        assert "remote" not in dests, name
+
+
+def test_remote_flag_parses_the_provider_and_not_a_boolean():
+    from email_to_disk.cli import build_parser
+
+    args = build_parser().parse_args(["summarize", "--remote", "openai", "--model", "gpt-4o"])
+    assert args.remote == "openai"
+    assert args.model == "gpt-4o"
+
+
+def test_remote_rejects_an_unknown_provider():
+    import pytest
+
+    from email_to_disk.cli import build_parser
+
+    parser = build_parser()
+    with pytest.raises(SystemExit):
+        parser.parse_args(["summarize", "--remote", "anthropic"])

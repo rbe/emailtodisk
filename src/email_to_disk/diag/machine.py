@@ -106,7 +106,7 @@ def settings_facts(settings: PipelineSettings) -> list[Fact]:
         Fact("Context window", f"{llm.num_ctx} tokens"),
         Fact("Timeout", f"{llm.timeout}s"),
         Fact("Retries", str(llm.max_retries)),
-        Fact("Remote providers", "allowed" if llm.allow_remote_providers else "refused (local-only gate)"),
+        Fact("Remote providers", "this run only" if llm.allow_remote_providers else "refused (local-only gate)"),
     ]
     space = _free_space(settings.output_dir.parent if settings.output_dir.parent.exists() else ".")
     if space:

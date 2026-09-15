@@ -553,7 +553,7 @@ class TestUnload:
     def test_a_provider_that_cannot_unload_says_so(self):
         from email_to_disk.llm.openai_provider import OpenAIProvider
 
-        with pytest.raises(NotImplementedError, match="Stop the server"):
+        with pytest.raises(NotImplementedError, match="hosted model"):
             OpenAIProvider().unload()
 
     def test_unloading_a_running_run_warns_first(

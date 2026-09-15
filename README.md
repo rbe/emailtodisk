@@ -1,14 +1,16 @@
 # EmailToDisk
 
-A general-purpose, **fully local** pipeline that exports an IMAP mailbox to disk,
+A general-purpose pipeline that exports an IMAP mailbox to disk,
 extracts the text of every attachment, and turns the result into verifiable typed
 records and a chronological timeline.
 
-Nothing leaves the machine. Inference runs against Ollama on localhost, and the
+**Local by default.** Inference runs against Ollama on localhost, and the
 provider layer refuses by construction to send message content anywhere else —
-including a non-loopback Ollama host — unless you explicitly opt in. A loopback
-name is not enough: env proxies are ignored, and a redirect off this machine is
-refused.
+including a non-loopback Ollama host — unless this run passed `--remote PROVIDER`.
+That flag is not a default and will not stick; a config.json value cannot open
+the gate. Every `analysis.json` records where it was computed, so `report` can
+answer which of the archive left the machine. A loopback name is not enough:
+env proxies are ignored, and a redirect off the named host is refused.
 
 ## Pipeline
 
@@ -113,13 +115,24 @@ writes the same thing — a tree of *analysis units*, a folder of related docume
 plus a `unit_metadata.json` naming its `kind`. Everything after them is identical
 whichever one ran.
 
-The five marked `[expensive]` hit IMAP, the filesystem or a local model, and
+The five marked `[expensive]` hit IMAP, the filesystem or a model, and
 `all` chains three of them. The rest make **no LLM calls**. `render`,
 `report`, `reverify`, `threads`, `index`, `query` and `annotate` read what is
 already on disk. Of those, `render` rewrites summaries and the timeline, `index`
 writes a database of its own (never the mailbox), and `annotate` writes
 `annotations.json` into the unit. `reorganize` also makes no LLM calls, but it
 moves unit folders and rebuilds derived state — `--dry-run` first.
+
+`--remote PROVIDER` on `summarize`, `relate`, `translate`, `budget`, and `all`
+sends correspondence off this machine **for that run only**. It is not stored
+and is not a fallback if the local model fails. Combine with `--model`, and
+scope it (`--archive-dir`, `--only-kind`) rather than pointing it at the whole
+archive.
+
+```bash
+uv run corpus summarize --remote openai --model gpt-4o --archive-dir ./hard-scans
+uv run corpus relate --remote openai --model gpt-4o --limit 50
+```
 
 ### When a run misbehaves
 

@@ -28,7 +28,7 @@ Your default stance: a claim without a number or a run behind it is not a result
 ## Non-negotiable rules (from CLAUDE.md)
 
 - **Never point the pipeline at a real mailbox.** Measure against `make testdata` → `.bench/mailbox/` and the fact fixtures. Never `rm -rf .bench`.
-- **No network.** The local-only gate fails closed; a measurement that needs it switched off is not a measurement you may take.
+- **No network.** Tests stay hermetic. A measurement that needs a hosted model is not a measurement you may take; mock HTTP or use the local server.
 - **Do not run `summarize`, `convert`, `export` or `translate`** on the archive to satisfy curiosity. `report`, `query`, `threads` and `reverify` are read-only and cost nothing — reach for those first.
 
 ## How to measure

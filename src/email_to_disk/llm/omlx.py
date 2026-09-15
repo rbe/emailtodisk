@@ -90,6 +90,7 @@ class OMLXProvider(BaseLLMProvider):
     # No reasoning field in the OpenAI protocol: deliberation arrives in
     # `content`, which is why it can be enabled here and pays for itself.
     thinking_channel = "in_content"
+    unreachable_hint = "Is oMLX running?"
 
     def __init__(
         self,
@@ -286,7 +287,7 @@ class OMLXProvider(BaseLLMProvider):
         except urllib.error.URLError as e:
             raise RuntimeError(
                 f"Failed to connect to an OpenAI-compatible server at {self.host}.\n"
-                f"Is oMLX running? Error: {e}"
+                f"{self.unreachable_hint} Error: {e}"
             ) from e
         except (json.JSONDecodeError, OSError) as e:
             raise RuntimeError(f"Unexpected response from {url}: {e}") from e
@@ -379,7 +380,7 @@ class OMLXProvider(BaseLLMProvider):
             except urllib.error.URLError as e:
                 if attempt == self.max_retries:
                     raise RuntimeError(
-                        f"Failed to connect to {self.host}. Is oMLX running?\nError: {e}"
+                        f"Failed to connect to {self.host}. {self.unreachable_hint}\nError: {e}"
                     ) from e
                 last_exc = e
             except TimeoutError as e:

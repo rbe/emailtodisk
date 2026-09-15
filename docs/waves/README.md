@@ -386,6 +386,14 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     and git history untouched. DECISIONS #1 closed: `unit_summary.md`, pairing
     with `unit_metadata.json`. Feature 35 held; #9 and #11 remain open.
 
+51. [`50-correspondence-leaves-the-machine-only-when-this-run-asks.md`](50-correspondence-leaves-the-machine-only-when-this-run-asks.md)
+    — Wave 50: feature 35. `--remote PROVIDER` opens the local-only gate for one
+    invocation; `config.json` and `EMAIL_TO_DISK_LLM_ALLOW_REMOTE` cannot.
+    Opening prints the host. A local failure does not retry hosted. The hop
+    tests from wave 36 still refuse a proxy and a redirect off the named host.
+    `OpenAIProvider` speaks chat-completions. Tests stay hermetic. `CLAUDE.md`
+    replaced in the same change. #9 and #11 remain open.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -439,5 +447,6 @@ deliberate leave); feature 14b landed as
 [wave 48](48-every-message-rewrote-the-map.md); feature 29 (the coordinated
 rename pass — `corpus`, `import-imap`, `unit_summary.md`) landed as
 [wave 49](49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md).
-[Feature 35](../features/35-remote-models-on-explicit-request.md) is held.
+[Feature 35](../features/35-remote-models-on-explicit-request.md) landed as
+[wave 50](50-correspondence-leaves-the-machine-only-when-this-run-asks.md).
 Open decisions are #9 and #11.

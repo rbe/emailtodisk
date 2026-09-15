@@ -2,9 +2,9 @@
 
 Design ideas, one file per idea. Two sources: the three audits behind
 [`docs/bugs/`](../bugs/README.md), and capability proposals from the project owner. These are
-things worth a conversation, not a backlog. None of them proposes a new runtime dependency, and
-none weakens the local-only guarantee; where a report considered and rejected a dependency,
-that's called out explicitly.
+things worth a conversation, not a backlog. None of them proposes a new runtime dependency.
+The local-only guarantee is the default; [feature 35](35-remote-models-on-explicit-request.md)
+opens it only on `--remote PROVIDER` for one run.
 
 Ideas 1–6 were originally one document, split here into one file per idea so a reader chasing a
 single idea (or a single cross-reference from `docs/bugs/`) doesn't have to page through the
@@ -74,8 +74,9 @@ the Phase 4 remainder (ACQ-5–8, L8, leftover `resolve()` callers) landed as
 14b landed as [wave 48](../waves/48-every-message-rewrote-the-map.md); feature 29
 (the coordinated rename pass — `corpus`, `import-imap`, `unit_summary.md`) landed as
 [wave 49](../waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md).
-[Feature 35](35-remote-models-on-explicit-request.md) is held. Open decisions are
-#9 (`people.json` editing) and #11 (input/output split inside unit folders).
+[Feature 35](35-remote-models-on-explicit-request.md) landed as
+[wave 50](../waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md).
+Open decisions are #9 (`people.json` editing) and #11 (input/output split inside unit folders).
 
 | idea | shipped in | in one line |
 |---|---|---|
@@ -114,6 +115,7 @@ the Phase 4 remainder (ACQ-5–8, L8, leftover `resolve()` callers) landed as
 | [24. Explain traces beside the message, and machine-readable](24-explain-artifacts-per-message.md) | [wave 34](../waves/34-the-trace-lived-at-the-root-away-from-the-records.md) | `EXPLAIN.json` (the structured record, prompt embedded) and `EXPLAIN.md` (rendered from it) beside each traced unit; `EXPLAIN.md` at the archive root as the run index. Stale banner when `analysis.json` carries a different `prompt_hash`. History keyed on prompt id and `report` reading traces are deliberately deferred. |
 | [22. Recording what happened away from the archive](22-off-channel-resolution.md) | [wave 35](../waves/35-a-phone-call-is-not-a-quote.md) | `annotate` writes sibling `annotations.json` against `(source_file, quote)`; `index` (v7) reads it; `query --unanswered` excludes a matching span. Captioned on `unit_summary.md`, not the timeline. Does not create events. |
 | **[29. Naming what this became](29-naming-what-this-became.md)** | [wave 49](../waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md) | `corpus` replaces `email-pipeline` as the console script (`email-pipeline` kept as alias); `import-imap` / `import-files` / `import-chat` replace `export` / `import` / `import-chat` (`export` and `import` kept as aliases); `--archive-dir` is the primary flag (`--dir` alias, `dest` unchanged); `unit_summary.md` replaces `email_summary.md` (old name kept in `ANALYSIS_OUTPUT_NAMES`, read never written). Python package `email_to_disk` and git history untouched. DECISIONS #1 closed: `unit_summary.md`. |
+| **[35. Remote models on explicit request](35-remote-models-on-explicit-request.md)** | [wave 50](../waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md) | `--remote PROVIDER` opens the gate for one invocation; config.json and env cannot. Loud, naming the host. No fallback. `OpenAIProvider` speaks chat-completions. Schema 6 already records where each analysis was computed. Tests stay hermetic. `CLAUDE.md` replaced in the same change. |
 
 Three are **partly delivered**. [Feature 17](17-query-and-navigation-ui.md) has its store, its
 person model, its query surface, and all three relation tiers — and deliberately not its UI.
@@ -181,8 +183,14 @@ repairs was measured and refuted.
 
 The owner's proposals — originally 7, 8, 10–14, 16, 17 and 22–25, then 29–35 — plus the
 documents they forced out. Most are marked **[BUILT]** or **[PARTLY DELIVERED]** in the list;
-the remaining unbuilt page is [35](35-remote-models-on-explicit-request.md) (held —
-it amends a hard rule). Feature 29 (CLI/artifact names) landed as
+the remaining unbuilt pages are the partly-delivered leftovers on
+[7](07-externalise-prompts-and-templates.md) (output templates),
+[4](04-extraction-coverage-reporting.md) (per-chunk counters),
+[9](09-source-abstraction.md) (formal `Source` interface, deliberately open),
+and [17](17-query-and-navigation-ui.md) (the UI). Feature 35 (remote models)
+landed as
+[wave 50](../waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md).
+Feature 29 (CLI/artifact names) landed as
 [wave 49](../waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md). Four of them ([10](10-multiple-accounts-and-folders.md),
 [11](11-directory-as-input-source.md), [12](12-text-and-markdown-as-input.md),
 [13](13-chat-exports-as-a-source.md)) turned out to be one feature wearing four hats, so the
@@ -405,7 +413,7 @@ page because it made decisions of its own.
     a sticky note has a point and no span, and an annotation over a scanned page has no words to
     intersect with. **Shipped as stated** ([wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md)):
     the quote sits in the existing comments section; inline reflow was not built.
-35. [Remote models, when the user asks for one](35-remote-models-on-explicit-request.md) — the owner
+35. **[BUILT]** [Remote models, when the user asks for one](35-remote-models-on-explicit-request.md) — the owner
     amends the local-only hard rule. Most of the machinery is already there and not by accident:
     `allow_remote_providers` exists and fails closed, and schema 6 already records where each
     analysis was computed, which [25](25-provider-capabilities-and-inference-provenance.md) built
@@ -413,6 +421,8 @@ page because it made decisions of its own.
     loud and naming the host, scoped in practice, and a test suite that stays hermetic
     unconditionally. Also records the cost nobody expects: `--redo-changed-model` compares a model
     *name*, and a hosted model's name outlives its weights.
+    **Shipped as stated** ([wave 50](../waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md)):
+    `--remote` is the only opener; config.json and env cannot.
 
 ## Suggested sequencing
 
@@ -466,7 +476,8 @@ feature 14b landed as
 [wave 48](../waves/48-every-message-rewrote-the-map.md);
 feature 29 (the coordinated rename pass) landed as
 [wave 49](../waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md).
-Feature 35 (remote models) is **held** — it amends a hard rule.
+[Feature 35](35-remote-models-on-explicit-request.md) landed as
+[wave 50](../waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md).
 [Feature 34](34-pdf-comment-anchoring.md) landed as
 [wave 27](../waves/27-a-comment-needs-the-text-it-was-written-about.md). Phase 2
 product landed as

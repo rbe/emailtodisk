@@ -225,9 +225,10 @@ class LLMSettings:
     num_ctx: int = 16384
     timeout: int = 600
     max_retries: int = 3
-    # Privacy gate (see email_to_disk.llm.factory): this pipeline processes sensitive
-    # personal correspondence, so any non-local provider (or an Ollama host that isn't
-    # loopback) is refused unless this is explicitly set to True.
+    # Privacy gate (see email_to_disk.llm.factory). True only for one
+    # invocation, set by ``--remote PROVIDER``. Not a config.json value and
+    # not an environment variable: a sticky setting is how correspondence
+    # leaves the machine by accident. Feature 35.
     allow_remote_providers: bool = False
     # Print a one-line summary of every request: the calling method (and, for
     # the structured ladder, which tier) plus every non-content field. Message
@@ -575,7 +576,6 @@ def _default_layer() -> dict[str, Any]:
         "llm.num_ctx": 16384,
         "llm.timeout": 600,
         "llm.max_retries": 3,
-        "llm.allow_remote_providers": False,
         "llm.debug_payloads": False,
         "llm.enable_thinking": False,
         "llm.temperature": 0.0,
@@ -618,9 +618,12 @@ def default_config_document() -> dict[str, Any]:
 
     Two deliberate omissions. The bare (undotted) keys in the layer - ``force``,
     ``verbose``, ``files`` and friends - are per-run CLI flags, not settings, so
-    they have no place in a config file. And there is no ``PASSWORD`` field: the
-    password belongs in the Keychain (see ``secrets.py``), and offering a slot
-    for it here is what invites it to be typed in plaintext.
+    they have no place in a config file. ``llm.allow_remote_providers`` is the
+    same kind of thing: it is set only by ``--remote`` for one invocation, and
+    offering a slot for it here is how a setting nobody remembers turning on
+    would send correspondence off-machine. And there is no ``PASSWORD`` field:
+    the password belongs in the Keychain (see ``secrets.py``), and offering a
+    slot for it here is what invites it to be typed in plaintext.
     """
     document: dict[str, Any] = {}
     for key, value in _default_layer().items():
@@ -668,6 +671,9 @@ def _known_nested_config_keys() -> dict[str, frozenset[str]]:
         section, _, name = key.partition(".")
         sections.setdefault(section, set()).add(name)
     sections.setdefault("imap", set()).add("password")
+    # Known so an older config is not "unknown"; ignored so it cannot open
+    # the gate. Feature 35: only ``--remote`` does that.
+    sections.setdefault("llm", set()).add("allow_remote_providers")
     return {section: frozenset(names) for section, names in sections.items()}
 
 
@@ -842,7 +848,11 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
     if "max_retries" in llm_section:
         layer["llm.max_retries"] = llm_section["max_retries"]
     if "allow_remote_providers" in llm_section:
-        layer["llm.allow_remote_providers"] = llm_section["allow_remote_providers"]
+        print(
+            "Warning: llm.allow_remote_providers in config.json is ignored. "
+            "A sticky setting is how correspondence leaves the machine by accident. "
+            "Pass --remote PROVIDER on the command that needs it."
+        )
     if "debug_payloads" in llm_section:
         layer["llm.debug_payloads"] = llm_section["debug_payloads"]
     if "enable_thinking" in llm_section:
@@ -954,8 +964,10 @@ def _env_layer(env: Mapping[str, str]) -> dict[str, Any]:
     if env.get("EMAIL_TO_DISK_LLM_MAX_RETRIES"):
         layer["llm.max_retries"] = int(env["EMAIL_TO_DISK_LLM_MAX_RETRIES"])
     if env.get("EMAIL_TO_DISK_LLM_ALLOW_REMOTE"):
-        layer["llm.allow_remote_providers"] = _parse_bool_env(
-            env["EMAIL_TO_DISK_LLM_ALLOW_REMOTE"], safe_default=False
+        print(
+            "Warning: EMAIL_TO_DISK_LLM_ALLOW_REMOTE is ignored. "
+            "A sticky setting is how correspondence leaves the machine by accident. "
+            "Pass --remote PROVIDER on the command that needs it."
         )
     if env.get("EMAIL_TO_DISK_LLM_TEMPERATURE"):
         layer["llm.temperature"] = float(env["EMAIL_TO_DISK_LLM_TEMPERATURE"])
@@ -992,6 +1004,23 @@ def _env_layer(env: Mapping[str, str]) -> dict[str, Any]:
     return layer
 
 
+def _llm_host_for_layer(layer: dict[str, Any]) -> str:
+    """``--remote openai`` against the Ollama default host means api.openai.com.
+
+    A host the operator named (``--host``, config, env) is kept, including a
+    loopback proxy. Lazy import: settings must not import the provider layer
+    at module load.
+    """
+    host = str(layer["llm.host"])
+    if not layer.get("llm.allow_remote_providers"):
+        return host
+    if str(layer["llm.provider"]) != "openai":
+        return host
+    from email_to_disk.llm.openai_provider import hosted_openai_host
+
+    return hosted_openai_host(host)
+
+
 def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
     # .expanduser() only: "~/mail" is a common, unambiguous convention for "my
     # home directory" and Path already has a safe, well-defined expansion for
@@ -1021,13 +1050,13 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
         llm=LLMSettings(
             provider=layer["llm.provider"],
             model=layer["llm.model"],
-            host=layer["llm.host"],
+            host=_llm_host_for_layer(layer),
             num_ctx=parse_token_count(layer["llm.num_ctx"], name="llm.num_ctx"),
             timeout=parse_int(layer["llm.timeout"], name="llm.timeout", minimum=1),
             max_retries=parse_int(
                 layer["llm.max_retries"], name="llm.max_retries", minimum=0
             ),
-            allow_remote_providers=bool(layer["llm.allow_remote_providers"]),
+            allow_remote_providers=bool(layer.get("llm.allow_remote_providers", False)),
             debug_payloads=bool(layer["llm.debug_payloads"]),
             enable_thinking=bool(layer["llm.enable_thinking"]),
             temperature=parse_temperature(layer["llm.temperature"], name="llm.temperature"),
@@ -1072,6 +1101,8 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
 CLI_ARG_MAPPING: dict[str, str] = {
     "dir": "output_dir",
     "model": "llm.model",
+    "host": "llm.host",
+    "remote": "llm.provider",
     "num_ctx": "llm.num_ctx",
     "num_predict": "llm.num_predict",
     "debug_payloads": "llm.debug_payloads",
@@ -1116,4 +1147,11 @@ def build_overrides(args: Any, mapping: Mapping[str, str] = CLI_ARG_MAPPING) -> 
         if isinstance(value, list):
             value = tuple(value)
         overrides[key] = value
+    # ``--remote PROVIDER`` selects the provider (via the mapping above) and
+    # opens the gate for this invocation only. Mapping the dest to
+    # ``llm.provider`` is not enough: without this, a config.json that named
+    # ``openai`` would still be refused, which is correct, but the flag that
+    # is supposed to open the gate would not.
+    if getattr(args, "remote", None):
+        overrides["llm.allow_remote_providers"] = True
     return overrides

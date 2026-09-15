@@ -280,3 +280,66 @@ def test_create_provider_still_refuses_a_remote_ollama_host():
 def test_urlopen_is_the_provider_entry():
     """Call sites must go through transport.urlopen, not urllib.request.urlopen."""
     assert urlopen is not urllib.request.urlopen
+
+
+def test_config_naming_openai_does_not_open_the_gate(tmp_path):
+    """Feature 35: the gate opens only on --remote, never because config.json
+    selected a hosted provider. Wave 36 already pinned this; keep it."""
+    settings = PipelineSettings.resolve(
+        config_file=None,
+        env={},
+        overrides={"output_dir": str(tmp_path), "llm.provider": "openai"},
+    )
+    assert settings.llm.provider == "openai"
+    assert settings.llm.allow_remote_providers is False
+    with pytest.raises(RemoteProviderNotAllowedError, match="--remote"):
+        create_provider(settings.llm)
+
+
+def test_the_gate_opens_only_on_the_explicit_override(tmp_path, capsys):
+    settings = PipelineSettings.resolve(
+        config_file=None,
+        env={},
+        overrides={
+            "output_dir": str(tmp_path),
+            "llm.provider": "openai",
+            "llm.allow_remote_providers": True,
+        },
+    )
+    provider = create_provider(settings.llm)
+    assert provider.inference_local is False
+    assert "REMOTE INFERENCE" in capsys.readouterr().out
+
+
+def test_a_remote_origin_still_cannot_redirect_off_the_named_host():
+    """Feature 35: env proxies and off-machine redirects remain refused even
+    when the named host is remote."""
+    assert (
+        redirect_is_allowed(
+            "https://api.openai.com/v1/chat/completions",
+            "https://evil.example/stolen",
+        )
+        is False
+    )
+    assert (
+        redirect_is_allowed(
+            "https://api.openai.com/v1/chat/completions",
+            "https://api.openai.com/v1/other",
+        )
+        is True
+    )
+
+
+def test_the_pipeline_does_not_catch_the_gate_and_retry_hosted():
+    """Never a fallback: a local failure must not construct a hosted provider."""
+    root = Path(__file__).resolve().parent.parent / "src" / "email_to_disk"
+    for path in (
+        root / "analysis" / "pipeline.py",
+        root / "analysis" / "translator.py",
+        root / "analysis" / "explain.py",
+        root / "index" / "adjudicate.py",
+        root / "llm" / "budget.py",
+    ):
+        text = path.read_text(encoding="utf-8")
+        assert "RemoteProviderNotAllowedError" not in text, path.name
+        assert text.count("create_provider(") <= 2, path.name

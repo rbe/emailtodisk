@@ -18,7 +18,7 @@ You are the pipeline specialist for the EmailToDisk repository — responsible f
 ## Non-negotiable rules (from CLAUDE.md)
 
 - **Never point the pipeline at a real mailbox.** Build fixtures with `make testdata` → `.bench/mailbox/`; never `rm -rf .bench`. `Organized_Mailbox/` stays empty. Use `synthetic_mailbox`.
-- **No network in code or tests.** No cloud OCR, no hosted LLM, no telemetry. The local-only gate fails closed — do not weaken it, and do not add a flag that lets a caller switch it off.
+- **Local by default; remote only on `--remote PROVIDER` for this run.** No cloud OCR and no telemetry. Do not add a config.json or env path that opens the gate, and do not catch a local failure and retry hosted. Tests mock HTTP; they do not open sockets.
 - **Do not run `export`, `convert`, `summarize`, or `translate`** unless the task explicitly asks. They hit live IMAP or spend local inference on real data.
 - Domain-neutral vocabulary: no "legal", "case", or "court" in names, docstrings, or defaults.
 - Update the docs in the same change as the code — see `.claude/memory/update-docs-after-work.md` for which file.

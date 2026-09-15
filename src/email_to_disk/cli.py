@@ -35,6 +35,7 @@ from email_to_disk.analysis.pipeline import (
 from email_to_disk.analysis.explain import MAX_EXPLAIN, explain_mailbox
 from email_to_disk.diag import report_diag
 from email_to_disk.llm.budget import report_budget
+from email_to_disk.llm.factory import PROVIDER_REGISTRY
 from email_to_disk.archive import control
 from email_to_disk.acquire.duplicates import dedupe_mailbox
 from email_to_disk.analysis.translator import translate_markdown_exports
@@ -505,6 +506,29 @@ def _add_llm_options(parser: argparse.ArgumentParser) -> None:
         "--model", type=str, default=None, help="LLM model (default: gemma4:12b)"
     )
     parser.add_argument(
+        "--host",
+        type=str,
+        default=None,
+        help=(
+            "LLM server URL (default: http://localhost:11434). "
+            "With --remote openai and this unset, https://api.openai.com/v1"
+        ),
+    )
+    parser.add_argument(
+        "--remote",
+        type=str,
+        default=None,
+        metavar="PROVIDER",
+        choices=sorted(PROVIDER_REGISTRY),
+        help=(
+            "Use this provider off-machine for THIS run only. Never a default, never "
+            "stored. Correspondence will leave the machine; every analysis.json records "
+            "that. Not a fallback if the local model fails. Scope it: --archive-dir for "
+            "one folder, --only-kind for units holding a given kind. Combine with --model "
+            "(and --host for an OpenAI-compatible endpoint that is not api.openai.com)"
+        ),
+    )
+    parser.add_argument(
         "--num-ctx",
         type=str,
         default=None,
@@ -726,7 +750,9 @@ def build_parser() -> argparse.ArgumentParser:
             "Run 'corpus <command> --help' for a command's own options.\n"
             "\n"
             "import-imap, convert, summarize, translate and relate cost network, disk\n"
-            "or local inference. annotate writes annotations.json with no model calls.\n"
+            "or local inference. --remote PROVIDER sends correspondence off this\n"
+            "machine for that run only; it is not a default and will not stick.\n"
+            "annotate writes annotations.json with no model calls.\n"
             "render, report, reverify, threads, index, query, dedupe, reorganize,\n"
             "control, stats and config read what is already there and make no model\n"
             "calls. reorganize also moves unit folders and rewrites derived state.\n"
@@ -917,6 +943,7 @@ def build_parser() -> argparse.ArgumentParser:
             "corpus look emptier than it is"
         ),
     )
+    _add_llm_options(sub["relate"])
     sub["relate"].add_argument(
         "--limit",
         type=int,

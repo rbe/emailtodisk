@@ -53,9 +53,8 @@ def redirect_is_allowed(origin: str, target: str) -> bool:
     """True when following *target* cannot send the body to a new machine.
 
     Loopback to loopback is the same machine even when the literal changes
-    (``localhost`` → ``127.0.0.1``). A remote host, used only when the
-    operator opted into ``allow_remote_providers``, may redirect to itself.
-    Anything else is a hop the gate did not name.
+    (``localhost`` → ``127.0.0.1``).     A remote host, used only when the operator passed ``--remote``, may
+    redirect to itself. Anything else is a hop the gate did not name.
     """
     if is_loopback_host(target):
         return True

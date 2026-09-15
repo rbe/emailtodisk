@@ -521,15 +521,19 @@ class TestLocalOnlyGate:
 
     def test_openai_provider_is_refused_by_default(self):
         settings = LLMSettings(provider="openai")
-        with pytest.raises(RemoteProviderNotAllowedError):
+        with pytest.raises(RemoteProviderNotAllowedError, match="--remote"):
             create_provider(settings)
 
-    def test_openai_provider_allowed_with_explicit_flag_but_still_unimplemented(self):
+    def test_openai_provider_allowed_with_the_per_run_flag(self, capsys):
         settings = LLMSettings(provider="openai", allow_remote_providers=True)
         provider = create_provider(settings)
         assert isinstance(provider, OpenAIProvider)
-        with pytest.raises(NotImplementedError):
-            provider.generate("prompt")
+        assert provider.host == "https://api.openai.com/v1"
+        assert provider.inference_local is False
+        assert provider.inference_host == "https://api.openai.com/v1"
+        out = capsys.readouterr().out
+        assert "REMOTE INFERENCE" in out
+        assert "api.openai.com" in out
 
     def test_unknown_provider_name_raises(self):
         settings = LLMSettings(provider="does-not-exist")

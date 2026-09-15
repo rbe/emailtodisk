@@ -151,13 +151,16 @@ Four decisions, three of them the page's own open questions:
 **No re-run.** These fields are in `ANALYSIS_JSON_SCHEMA`, the storage contract, not in
 `EXTRACTION_JSON_SCHEMA`, so `prompt_id` is unchanged and nothing became stale.
 
-**Still open from this page:** the policy question at the top — whether the local-only constraint
-should relax for fixtures, for one stage, or for an archive marked non-sensitive. Nothing here
-relaxes it. And the translator still names the stage and the language pair in its front matter
-without naming the provider; same argument, smaller blast radius.
+**The policy question this page left open is now settled elsewhere.**
+[Feature 35](35-remote-models-on-explicit-request.md) / [wave 50](../waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md)
+opened the gate on `--remote PROVIDER` per run, not for fixtures, not for one
+stage, not for an archive marked non-sensitive. The translator still names the
+stage and the language pair in its front matter without naming the provider;
+same argument, smaller blast radius.
 
 **Capability leftovers this page named and that still have not shipped:** `--explain` refusing on
-`thinking_channel: none` (the OpenAI stub already raises `NotImplementedError`); defaulting
+`thinking_channel: none` (the OpenAI stub's `NotImplementedError` is now a hosted
+provider that still has `thinking_channel: none`); defaulting
 `enable_thinking` on where the grammar is real and deliberation is in `content`. Both are
 measurement or product, not parity.
 

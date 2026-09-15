@@ -80,3 +80,42 @@ implementation and not before:
 > never from a config default. Every analysis records where it was computed (schema 6), so the
 > archive can always answer which of its contents left the machine. Tests remain hermetic and
 > offline unconditionally.
+
+---
+
+## What shipped
+
+Wave 50. The five refusals, as written.
+
+**Never a default, never sticky.** `--remote PROVIDER` on `all`, `summarize`, `translate`,
+`relate`, and `budget`. `config.json` and `EMAIL_TO_DISK_LLM_ALLOW_REMOTE` cannot open the
+gate; both warn and are ignored. `corpus config` does not emit a slot for
+`allow_remote_providers`.
+
+**Never a fallback.** A local failure still raises. Call sites do not catch
+`RemoteProviderNotAllowedError` and retry hosted.
+
+**Loud, naming the host, un-suppressible.** `create_provider` prints `REMOTE INFERENCE` with
+the provider and the URL it will call. No quiet flag.
+
+**Scoped in practice.** Help text names `--archive-dir` and `--only-kind`. No new granularity.
+
+**The test suite stays hermetic.** Wave 36's hop tests stay, and gain a sibling: a remote
+origin still cannot redirect off the named host. HTTP in the new client is mocked.
+
+**The hosted client.** `OpenAIProvider` speaks chat-completions (subclassing the oMLX
+protocol class, not bending locality). `--remote openai` against the Ollama default host
+rewrites to `https://api.openai.com/v1`; `--host` keeps a named endpoint. API key from
+`OPENAI_API_KEY`, then `EMAIL_TO_DISK_LLM_API_KEY`, then Keychain — never config.json.
+`is_local_for` is always false, even on loopback.
+
+**`report` already answered "how many left the machine".** Schema 6 / the Inference section.
+No new field. `--redo-changed-model` still compares a name; recording a hosted snapshot id
+was deliberately left for a later schema bump.
+
+**`CLAUDE.md` replaced with the wording above**, in the same change.
+
+**Decided:** `--remote` is the only opener, including over a config that names `openai`.
+A sticky setting is how correspondence leaves the machine by accident. That is why the
+pre-existing `allow_remote_providers` config/env path was closed rather than kept as a
+second door.

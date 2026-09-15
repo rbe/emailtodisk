@@ -57,8 +57,10 @@ remains a deliberate leave); feature 14b landed as
 [Feature 29](../../docs/features/29-naming-what-this-became.md) (the coordinated
 rename pass — `corpus`, `import-imap`, `unit_summary.md`) landed as
 [wave 49](../../docs/waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md).
-[Feature 35](../../docs/features/35-remote-models-on-explicit-request.md) is
-held. Open decisions: #9 and #11.
+[Feature 35](../../docs/features/35-remote-models-on-explicit-request.md)
+landed as
+[wave 50](../../docs/waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md).
+Open decisions: #9 and #11.
 [Feature 34](../../docs/features/34-pdf-comment-anchoring.md) landed as
 [wave 27](../../docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
 Phase 2 product is
@@ -120,6 +122,9 @@ Staleness axes besides `--force`: `--redo-before`, `--redo-changed-sources`,
 `--redo-changed-prompt`, `--redo-changed-model`.
 `summarize --explain N` reads the model's reasoning about the prompt (grammar
 off — it explains the prompt, not a run).
+`--remote PROVIDER` on `summarize` / `relate` / `translate` / `budget` / `all`
+sends correspondence off-machine for that run only. Config and env cannot open
+the gate. Not a fallback.
 
 ## Index, query, relate
 

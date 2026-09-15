@@ -21,7 +21,11 @@ Working agreements (not derivable from code):
 ## Hard rules
 
 - **Never point the pipeline at a real mailbox.** `make testdata` → `.bench/mailbox/` (do not `rm -rf .bench`). `Organized_Mailbox/` stays empty. Use `synthetic_mailbox`.
-- **No network in code or tests.** No cloud OCR, no hosted LLM, no telemetry. The local-only gate fails closed — do not weaken it.
+> **Local by default; remote only on an explicit, per-run request.** No cloud OCR and no telemetry,
+> ever. A hosted model may be used when the operator asks for it by flag (`--remote PROVIDER`),
+> never as a fallback and never from a config default. Every analysis records where it was
+> computed (schema 6), so the archive can always answer which of its contents left the machine.
+> Tests remain hermetic and offline unconditionally.
 - **Do not run `import-imap` (alias: `export`), `convert`, `summarize`, or `translate` unless asked.**
 - Domain-neutral vocabulary: no "legal", "case", or "court" in names, docstrings, or defaults.
 - **Update the docs in the same change as the work.** The record is how the project tracks itself — [which file](.claude/memory/update-docs-after-work.md), and [`wave-doc`](.claude/skills/wave-doc/SKILL.md) for the numbering and the house form. Do not leave a wave, bug, feature, decision, or artifact describing a world the code no longer is.
@@ -79,7 +83,8 @@ Feature 14b landed as
 pass — `corpus`, `import-imap`, `unit_summary.md`) landed as
 [wave 49](docs/waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md).
 [Feature 35](docs/features/35-remote-models-on-explicit-request.md)
-is held. Open decisions: #9 and #11.
+landed as [wave 50](docs/waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md).
+Open decisions: #9 and #11.
 [Feature 34](docs/features/34-pdf-comment-anchoring.md)
 landed as [wave 27](docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
 Phase 2 product (L1/I7, I1, L5, I4/I5/I6)

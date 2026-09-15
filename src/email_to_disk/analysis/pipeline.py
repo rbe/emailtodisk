@@ -619,6 +619,19 @@ def main() -> None:
     )
     parser.add_argument("--model", type=str, default=None)
     parser.add_argument(
+        "--host",
+        type=str,
+        default=None,
+        help="LLM server URL. With --remote openai and this unset, https://api.openai.com/v1",
+    )
+    parser.add_argument(
+        "--remote",
+        type=str,
+        default=None,
+        metavar="PROVIDER",
+        help="Use this provider off-machine for THIS run only",
+    )
+    parser.add_argument(
         "--strategy",
         type=str,
         default=None,
