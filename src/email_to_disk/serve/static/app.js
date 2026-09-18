@@ -9,6 +9,7 @@ const state = {
   cardName: "",
   mergeFilter: "",
   mergeTarget: "",
+  stayName: "",
   list: [],
   filter: "",
   selected: null,
@@ -80,6 +81,22 @@ function currentItem() {
   return items[i] || null;
 }
 
+function displayedItem() {
+  if (state.stayName && state.people) {
+    const row = (state.people.directory || []).find((item) => item.name === state.stayName);
+    if (row) {
+      return {
+        kind: "person",
+        name: row.name,
+        mentions: row.mentions,
+        stay: true,
+        aliases: row.aliases || [],
+      };
+    }
+  }
+  return currentItem();
+}
+
 function placeCursor(previousName) {
   const items = queueItems();
   if (!items.length) {
@@ -115,24 +132,33 @@ function quoteText(row) {
 
 function renderPeople() {
   const data = state.people;
-  const item = currentItem();
+  const item = displayedItem();
   $("people-empty").hidden = Boolean(item);
   $("people-card").hidden = !item;
   if (!data) return;
   $("people-counts").textContent =
     `${data.queue} in queue · ${data.people} people · ${data.review} review · ${data.ignore} ignored · ${data.distinct || 0} distinct`;
-  $("people-progress").textContent = item
-    ? `${state.cursor + 1} of ${queueItems().length}`
-    : "queue empty";
+  $("people-progress").textContent = item && item.stay
+    ? "merged — Next continues the queue"
+    : item
+      ? `${state.cursor + 1} of ${queueItems().length}`
+      : "queue empty";
   if (!item) return;
-  $("card-kind").textContent = isReview(item) ? "ambiguous name" : "stub";
+  $("card-kind").textContent = item.stay
+    ? "person"
+    : isReview(item)
+      ? "ambiguous name"
+      : "stub";
   $("card-name").textContent = item.name;
   $("card-meta").textContent = `${item.mentions} mentions`;
-  $("card-hint").textContent = isReview(item)
-    ? "This spelling is on more than one mailbox. Click every address that belongs to this person, then Keep. Or say they are two different people."
-    : "A stub is a name that is not yet a person. Click every address that belongs to them, then Keep. Or ignore, or merge into someone already in people.json.";
-  $("btn-distinct").hidden = !isReview(item);
-  $("btn-keep").hidden = false;
+  $("card-hint").textContent = item.stay
+    ? "This spelling now belongs to this person. Next opens the next queue card; the merge list stays as it is."
+    : isReview(item)
+      ? "This spelling is on more than one mailbox. Click every address that belongs to this person, then Keep. Or say they are two different people."
+      : "A stub is a name that is not yet a person. Click every address that belongs to them, then Keep. Or ignore, or merge into someone already in people.json.";
+  $("btn-distinct").hidden = item.stay || !isReview(item);
+  $("btn-keep").hidden = Boolean(item.stay);
+  $("btn-ignore").hidden = Boolean(item.stay);
   renderIdentities();
   renderEvidence();
   if (!$("merge-panel").hidden) renderMergeList();
@@ -275,8 +301,14 @@ async function loadPeople() {
   showError("");
   const previous = currentItem() && currentItem().name;
   state.people = await getJson("/api/people");
-  placeCursor(previous);
-  const item = currentItem();
+  if (state.stayName) {
+    if (state.cursor >= queueItems().length) {
+      state.cursor = Math.max(0, queueItems().length - 1);
+    }
+  } else {
+    placeCursor(previous);
+  }
+  const item = displayedItem();
   if (item) {
     resetPicked(item.name);
     state.card = await getJson(`/api/people/card?name=${encodeURIComponent(item.name)}`);
@@ -357,11 +389,12 @@ function fillEditor(row) {
   $("editor-save").hidden = row.status !== "kept" && row.status !== "stub";
 }
 
-async function act(url, payload) {
+async function act(url, payload, after) {
   showError("");
   try {
     await postJson(url, payload);
     $("keep-address").value = "";
+    if (after) after();
     await reloadView();
   } catch (err) {
     showError(err.message);
@@ -455,8 +488,11 @@ function renderMergeList() {
       const selected = row.name === state.mergeTarget ? " selected" : "";
       return `<li class="${selected.trim()}" data-merge="${escapeHtml(row.name)}">
         <span class="badge">${escapeHtml(row.status)}</span>
-        <span>${escapeHtml(row.name)}${extra ? ` <span class="muted">${escapeHtml(extra)}</span>` : ""}</span>
-        <button type="button" class="merge" data-merge-go="${escapeHtml(row.name)}">Merge</button>
+        <span class="who">
+          <span class="who-name">${escapeHtml(row.name)}</span>
+          <button type="button" class="merge" data-merge-go="${escapeHtml(row.name)}">Merge</button>
+          ${extra ? `<span class="muted">${escapeHtml(extra)}</span>` : ""}
+        </span>
       </li>`;
     })
     .join("") || "<li>Nothing matches.</li>";
@@ -470,6 +506,10 @@ function renderMergeList() {
   $("merge-list").querySelectorAll("[data-merge-go]").forEach((button) => {
     button.addEventListener("click", (event) => {
       event.stopPropagation();
+      if (state.stayName) {
+        showError("Next opens the next queue card, then Merge writes it.");
+        return;
+      }
       state.mergeTarget = button.dataset.mergeGo;
       actMerge();
     });
@@ -488,6 +528,10 @@ function showMergePanel(open) {
 }
 
 function actMerge() {
+  if (state.stayName) {
+    showError("Next opens the next queue card, then Merge writes it.");
+    return;
+  }
   const item = currentItem();
   if (!item) return;
   const target = state.mergeTarget;
@@ -495,7 +539,9 @@ function actMerge() {
     showError("Pick the person this name belongs to.");
     return;
   }
-  return act("/api/people/merge", { source: item.name, target });
+  return act("/api/people/merge", { source: item.name, target }, () => {
+    state.stayName = target;
+  });
 }
 
 function actSave() {
@@ -533,6 +579,24 @@ async function actRebuild() {
 }
 
 function shiftCard(delta) {
+  if (state.stayName) {
+    state.stayName = "";
+    if (delta > 0) {
+      const held = currentItem();
+      if (!held) {
+        renderPeople();
+        return;
+      }
+      resetPicked(held.name);
+      getJson(`/api/people/card?name=${encodeURIComponent(held.name)}`)
+        .then((card) => {
+          state.card = card;
+          renderPeople();
+        })
+        .catch((err) => showError(err.message));
+      return;
+    }
+  }
   const items = queueItems();
   if (!items.length) return;
   state.cursor = (state.cursor + delta + items.length) % items.length;

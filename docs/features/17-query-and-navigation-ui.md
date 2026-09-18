@@ -1056,4 +1056,10 @@ Enter merges when one row remains; Merge on the row writes immediately.
 A write no longer closes the picker or clears the filter. The next card can
 use the same short list; Enter repeats the last chosen person.
 
+## What shipped: the card stays until Next ([wave 68](../waves/68-the-merge-jumped-to-the-next-name.md))
+
+Merge sits next to the person name. A write holds that person until Next;
+the filter stays for the following queue card.
+
+
 

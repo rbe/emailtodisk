@@ -198,7 +198,7 @@ def test_workshop_page_is_packaged(tmp_path):
     assert "All on this message" in text
     assert b"merge-filter" in response.body
     assert b"merge-target" not in response.body
-    assert b"stays open" in response.body
+    assert b"stays on that" in response.body
     assert "renderMergeList" in text
     assert "previousName !== item.name" not in text
     assert '$("merge-panel").hidden = true' not in text
@@ -206,6 +206,8 @@ def test_workshop_page_is_packaged(tmp_path):
     assert "if (!wasOpen)" in text
     assert "function reloadView" in text
     assert 'if (!$("merge-panel").hidden) $("merge-filter").focus()' in text
+    assert "who-name" in text
+    assert "state.stayName" in text
 
 
 def test_the_flag_is_wired_to_the_command():

@@ -209,9 +209,16 @@ label { display: grid; gap: 0.2rem; font-size: 0.95rem; color: var(--muted); }
   margin-top: 0.4rem;
 }
 .picker .directory li {
-  grid-template-columns: 5rem 1fr auto;
+  grid-template-columns: 5rem 1fr;
   align-items: center;
 }
+.picker .who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.55rem;
+}
+.picker .who-name { font-weight: 600; }
 .picker .directory li.selected { outline: 1px solid var(--merge); }
 .picker .directory button.merge {
   display: inline-block;

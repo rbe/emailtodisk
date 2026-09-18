@@ -486,6 +486,10 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     — Wave 67: the merge picker keeps its filter after a write, so the next
     card can use the same short list.
 
+69. [`68-the-merge-jumped-to-the-next-name.md`](68-the-merge-jumped-to-the-next-name.md)
+    — Wave 68: Merge sits next to the person; the card stays on that person
+    until Next.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -578,4 +582,6 @@ Wave 66 (Merge into… is a searchable list) landed as
 [wave 66](66-merge-into-was-a-combo-box.md).
 Wave 67 (the merge list stays open after a write) landed as
 [wave 67](67-the-merge-list-closed-after-one-name.md).
+Wave 68 (Merge sits next to the name; the card stays until Next) landed as
+[wave 68](68-the-merge-jumped-to-the-next-name.md).
 Open decision is #11.

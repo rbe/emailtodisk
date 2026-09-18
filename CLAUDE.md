@@ -119,6 +119,8 @@ Merge into… is a searchable list of people, landed as
 [wave 66](docs/waves/66-merge-into-was-a-combo-box.md).
 The merge list stays open after a write, landed as
 [wave 67](docs/waves/67-the-merge-list-closed-after-one-name.md).
+Merge sits next to the name and the card stays until Next, landed as
+[wave 68](docs/waves/68-the-merge-jumped-to-the-next-name.md).
 Open decision: #11.
 [Feature 34](docs/features/34-pdf-comment-anchoring.md)
 landed as [wave 27](docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
