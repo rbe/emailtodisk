@@ -28,7 +28,8 @@ from email_to_disk.index.query import QuerySpec, UnresolvedPeople, open_index, u
 
 DRAFT_NOTE = (
     "Draft from unresolved mentions. Merge aliases that are one human; "
-    "move names that are not people into ignore. Ambiguous names are in "
+    "move names that are not people into ignore, or mark a place, role, "
+    "organisation or building as a topic. Ambiguous names are in "
     "review and are not applied until you add them to people with "
     "distinguishing aliases (usually addresses)."
 )
@@ -64,6 +65,18 @@ def _ignore_keys(document: dict) -> set[str]:
         key = normalise(str(item))
         if key:
             keys.add(key)
+    return keys
+
+
+def _topic_keys(document: dict) -> set[str]:
+    keys: set[str] = set()
+    for entry in _as_list(document.get("topics")):
+        if not isinstance(entry, dict):
+            continue
+        for raw in (entry.get("name"), *_as_list(entry.get("aliases"))):
+            key = normalise(str(raw or ""))
+            if key:
+                keys.add(key)
     return keys
 
 
@@ -104,7 +117,7 @@ def build_draft(
     distinct = [str(item).strip() for item in _as_list(existing.get("distinct")) if str(item).strip()]
     distinct_keys = {normalise(item) for item in distinct}
     people = [] if replace else _people_entries(existing)
-    claimed = _claimed_keys(people) | ignore_keys | distinct_keys
+    claimed = _claimed_keys(people) | ignore_keys | distinct_keys | _topic_keys(existing)
 
     added = 0
     review: list[dict] = []
@@ -134,6 +147,13 @@ def build_draft(
         "generated_by": GENERATOR,
         "note": DRAFT_NOTE,
     }
+    topics = [
+        dict(entry)
+        for entry in _as_list(existing.get("topics"))
+        if isinstance(entry, dict) and str(entry.get("name") or "").strip()
+    ]
+    if topics:
+        document["topics"] = topics
     return document, added, len(review)
 
 

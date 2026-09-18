@@ -351,7 +351,12 @@ name; after a write the card stays on that person until Next, with the filter
 still applied. Query pages every hit, opens the unit, and picks a person from
 the same searchable list rather than a typed spelling. A card that is scrambled
 OCR, not a person, goes on Redo (`reanalyze.json`): Convert and Summarize run
-on that folder only (`convert --unit` / `summarize --unit --force`). The queue's
+on that folder only (`convert --unit` / `summarize --unit --force`). Place,
+Role, Organisation and Building move a spelling into `topics` so
+`query --person Kindergarten` lists the messages that mention it and the
+people on those messages. The workshop is a sidebar and two columns: merge
+and an opened unit sit on the right, with links to the files in that folder.
+The queue's
 first cards are often ambiguous names:
 Keep with an address attaches that spelling to one mailbox; "these are two
 different people" writes `distinct` so a later `--draft --add` does not

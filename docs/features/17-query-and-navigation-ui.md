@@ -1080,6 +1080,23 @@ Re-analyze appends the unit path to `reanalyze.json`. Convert and
 Summarize on that list are `convert --unit` / `summarize --unit --force`
 for that folder only. The index is rebuilt only when asked.
 
+## What shipped: a kindergarten is not a person ([wave 72](../waves/72-the-stub-named-a-kindergarten-not-a-person.md))
+
+**Decided:** a spelling that names a place, role, organisation or
+building is a collective in `people.json` `topics`, not ignore and not a
+person. `query --person Kindergarten` matches units that mention it;
+people on those messages are listed as participants. A later draft does
+not re-offer it.
+
+**Decided:** `corpus serve` stays a stdlib JSON API and a loopback static
+workshop. A React/TypeScript frontend belongs with the project this UI
+will merge into, not as a second stack here. FastAPI is not a
+prerequisite for an API that already exists. The workshop is a sidebar
+and two panes: merge and an opened unit sit on the right. Address chips
+toggle on one click. Open unit lists the files in the folder;
+`/api/file` serves one archive-relative path inside a unit and refuses
+`..`.
+
 
 
 

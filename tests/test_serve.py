@@ -268,7 +268,17 @@ def test_workshop_page_is_packaged(tmp_path):
     assert b'name="kind"' in response.body
     assert b"Previous page" in response.body
     assert "openUnit" in text
-    assert "actReanalyze" in text
+    assert "bindChipsOnce" in text
+    assert "syncChipPressed" in text
+    assert "root.dataset.bound" in text
+    assert "actTopic" in text
+    assert 'row.kind !== "topic"' in text
+    assert "/api/file" in text
+    assert b"shell" in response.body
+    assert b"pane-detail" in response.body
+    assert b"btn-topic-place" in response.body
+    assert b"Person or place" in response.body
+    assert b"nav-redo" in response.body
     assert "loadRedo" in text
     assert b"nav-redo" in response.body
     assert b"btn-reanalyze" in response.body
@@ -481,3 +491,49 @@ def test_reanalyze_missing_unit_is_404(tmp_path, settings_for):
         settings=settings_for(root),
     )
     assert response.status == 404
+
+
+def test_place_status_leaves_the_queue_and_stays_queryable(tmp_path):
+    root = _archive(tmp_path)
+    response = dispatch(
+        root,
+        _req("POST", "/api/people/status", {"name": "Menu 1", "status": "place"}),
+    )
+    assert response.status == 200, response.body
+    body = json.loads(response.body)
+    assert body["state"]["topics"] == 1
+    names = {item["name"] for item in body["state"]["queue_items"]}
+    assert "Menu 1" not in names
+    stored = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
+    assert stored["topics"][0]["name"] == "Menu 1"
+    assert stored["topics"][0]["kind"] == "place"
+    queried = dispatch(root, _req("POST", "/api/query", {"person": "Menu 1"}))
+    assert queried.status == 200, queried.body
+    payload = json.loads(queried.body)
+    assert payload["matched_units"] >= 1
+    assert any("place" in note for note in payload["notes"])
+    hit = payload["units"][0]
+    assert any(row["address"] == "anna@example.test" for row in hit["participants"])
+
+
+def test_open_unit_serves_an_attachment(tmp_path):
+    folder = unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [Participant("Anna Beispiel", "anna@example.test", "sender")],
+        [event()],
+    )
+    (folder / "invoice.pdf").write_bytes(b"%PDF-1.4 test")
+    build_index(ArchiveStorage(tmp_path))
+    detail = dispatch(tmp_path, _req("GET", "/api/unit?path=2024-01-15_0930_a_1001"))
+    assert detail.status == 200, detail.body
+    files = json.loads(detail.body)["files"]
+    assert any(row["filename"] == "invoice.pdf" for row in files)
+    served = dispatch(
+        tmp_path, _req("GET", "/api/file?path=2024-01-15_0930_a_1001/invoice.pdf")
+    )
+    assert served.status == 200
+    assert served.body == b"%PDF-1.4 test"
+    assert served.content_type == "application/pdf"
+    refused = dispatch(tmp_path, _req("GET", "/api/file?path=../outside.pdf"))
+    assert refused.status == 400

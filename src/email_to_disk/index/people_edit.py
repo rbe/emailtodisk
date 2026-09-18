@@ -11,6 +11,15 @@ from email_to_disk.index.people import is_address, normalise
 from email_to_disk.index.people_draft import _as_list, _people_entries
 
 
+TOPIC_KINDS = ("place", "role", "org", "building")
+TOPIC_LABELS = {
+    "place": "place",
+    "role": "role",
+    "org": "organisation",
+    "building": "building",
+}
+
+
 def save_person(
     document: dict,
     name: str,
@@ -60,13 +69,19 @@ def save_person(
                 "kept": True,
             }
         )
-    if not found:
-        return document, "That name is not in people.json."
-    return {**document, "people": people}, ""
+    if found:
+        return {**document, "people": people}, ""
+    return _save_topic(
+        document,
+        name,
+        aliases=tidy,
+        notes=notes_text,
+        display=display_name,
+    )
 
 
 def set_status(document: dict, name: str, status: str) -> tuple[dict, str]:
-    """Move a spelling between kept, stub, ignore, review and distinct."""
+    """Move a spelling between kept, stub, ignore, review, distinct and collectives."""
     from email_to_disk.index.people_queue import (
         ignore_name,
         keep_name,
@@ -75,21 +90,41 @@ def set_status(document: dict, name: str, status: str) -> tuple[dict, str]:
     )
 
     wanted_status = str(status or "").strip().casefold()
+    if wanted_status in TOPIC_KINDS:
+        return mark_topic(document, name, wanted_status)
     if wanted_status not in {"kept", "stub", "ignore", "review", "distinct"}:
-        return document, "Status must be kept, stub, ignore, review or distinct."
+        return document, (
+            "Status must be kept, stub, ignore, review, distinct, "
+            "place, role, org or building."
+        )
     wanted = normalise(name)
     if not wanted:
         return document, "Name is empty."
     if wanted_status == "ignore":
+        document, err = ignore_name(document, name)
+        if not err:
+            return document, err
+        document, err = _topic_to_stub(document, name)
+        if err:
+            return document, err
         return ignore_name(document, name)
     if wanted_status == "kept":
         if _in_ignore(document, wanted):
             document, err = restore_name(document, name)
             if err:
                 return document, err
+        document, err = keep_name(document, name)
+        if not err:
+            return document, err
+        document, err = _topic_to_stub(document, name)
+        if err:
+            return document, err
         return keep_name(document, name)
     if wanted_status == "stub":
-        return _unkeep_person(document, name)
+        document, err = _unkeep_person(document, name)
+        if err:
+            document, err = _topic_to_stub(document, name)
+        return document, err
     if wanted_status == "review":
         return _move_to_review(document, name)
     return mark_distinct(document, name)
@@ -178,7 +213,10 @@ def _move_to_review(document: dict, name: str) -> tuple[dict, str]:
         if isinstance(row, dict):
             review.append(row)
     if not found:
-        return document, "That name is not in people.json."
+        document, err = _topic_to_stub(document, name)
+        if err:
+            return document, "That name is not in people.json."
+        return _move_to_review(document, name)
     if not already:
         review.append({"value": found, "mentions": mentions})
     return {
@@ -188,3 +226,192 @@ def _move_to_review(document: dict, name: str) -> tuple[dict, str]:
         "ignore": _string_list(document, "ignore"),
         "distinct": distinct,
     }, ""
+
+
+def topic_kind(document: dict, name: str) -> str:
+    """The collective kind for this spelling, or empty if it is not a topic."""
+    wanted = normalise(name)
+    if not wanted:
+        return ""
+    for entry in _topic_entries(document):
+        keys = {normalise(str(entry.get("name") or ""))}
+        keys.update(
+            normalise(str(item))
+            for item in _as_list(entry.get("aliases"))
+            if str(item).strip()
+        )
+        if wanted in keys:
+            kind = str(entry.get("kind") or "place").strip().casefold()
+            return kind if kind in TOPIC_KINDS else "place"
+    return ""
+
+
+def mark_topic(document: dict, name: str, kind: str) -> tuple[dict, str]:
+    """The spelling names a place, role, organisation or building, not a person."""
+    wanted_kind = str(kind or "").strip().casefold()
+    if wanted_kind not in TOPIC_KINDS:
+        return document, "Kind must be place, role, org or building."
+    wanted = normalise(name)
+    if not wanted:
+        return document, "Name is empty."
+    found, aliases, notes, document = _lift_spelling(document, wanted)
+    if not found:
+        return document, "That name is not in people.json."
+    topics: list[dict] = []
+    replaced = False
+    for entry in _topic_entries(document):
+        entry_name = str(entry.get("name") or "").strip()
+        if normalise(entry_name) == wanted:
+            topics.append(
+                {
+                    **entry,
+                    "name": found,
+                    "aliases": aliases or entry.get("aliases") or [found],
+                    "kind": wanted_kind,
+                    "notes": notes if notes is not None else str(entry.get("notes") or ""),
+                }
+            )
+            replaced = True
+            continue
+        topics.append(entry)
+    if not replaced:
+        topics.append(
+            {
+                "name": found,
+                "aliases": aliases or [found],
+                "kind": wanted_kind,
+                "notes": notes or "",
+            }
+        )
+    return {**document, "topics": topics}, ""
+
+
+def _topic_entries(document: dict) -> list[dict]:
+    rows: list[dict] = []
+    for entry in _as_list(document.get("topics")):
+        if isinstance(entry, dict) and str(entry.get("name") or "").strip():
+            rows.append(dict(entry))
+    return rows
+
+
+def _save_topic(
+    document: dict,
+    name: str,
+    *,
+    aliases: list[str],
+    notes: str,
+    display: str,
+) -> tuple[dict, str]:
+    wanted = normalise(name)
+    topics: list[dict] = []
+    found = False
+    for entry in _topic_entries(document):
+        entry_name = str(entry.get("name") or "").strip()
+        if normalise(entry_name) != wanted:
+            topics.append(entry)
+            continue
+        found = True
+        new_name = display if display and display != entry_name else entry_name
+        tidy = list(aliases)
+        if new_name and new_name not in tidy:
+            tidy.insert(0, new_name)
+        if entry_name and entry_name not in tidy:
+            tidy.insert(1 if tidy and tidy[0] == new_name else 0, entry_name)
+        topics.append(
+            {
+                **entry,
+                "name": new_name,
+                "aliases": tidy or [new_name or entry_name],
+                "notes": notes,
+            }
+        )
+    if not found:
+        return document, "That name is not in people.json."
+    return {**document, "topics": topics}, ""
+
+
+def _topic_to_stub(document: dict, name: str) -> tuple[dict, str]:
+    wanted = normalise(name)
+    topics: list[dict] = []
+    found = ""
+    aliases: list[str] = []
+    for entry in _topic_entries(document):
+        entry_name = str(entry.get("name") or "").strip()
+        if normalise(entry_name) == wanted:
+            found = entry_name
+            aliases = [
+                str(item).strip()
+                for item in _as_list(entry.get("aliases"))
+                if str(item).strip()
+            ]
+            continue
+        topics.append(entry)
+    if not found:
+        return document, "That name is not in people.json."
+    people = _people_entries(document)
+    if not any(normalise(str(entry.get("name") or "")) == wanted for entry in people):
+        people.append({"name": found, "aliases": aliases or [found]})
+    return {**document, "people": people, "topics": topics}, ""
+
+
+def _lift_spelling(
+    document: dict, wanted: str
+) -> tuple[str, list[str], str | None, dict]:
+    """Take a spelling out of people/review/ignore/distinct/topics."""
+    found = ""
+    aliases: list[str] = []
+    notes: str | None = None
+    people: list[dict] = []
+    for entry in _people_entries(document):
+        entry_name = str(entry.get("name") or "").strip()
+        if normalise(entry_name) == wanted:
+            found = entry_name
+            aliases = [
+                str(item).strip()
+                for item in _as_list(entry.get("aliases"))
+                if str(item).strip()
+            ]
+            notes = "" if entry.get("notes") is None else str(entry.get("notes"))
+            continue
+        people.append(entry)
+    review: list[dict] = []
+    for row in _as_list(document.get("review")):
+        value = _review_value(row)
+        if value and normalise(value) == wanted:
+            found = found or value
+            continue
+        if isinstance(row, dict):
+            review.append(row)
+    ignore: list[str] = []
+    for item in _string_list(document, "ignore"):
+        if normalise(item) == wanted:
+            found = found or item
+            continue
+        ignore.append(item)
+    distinct: list[str] = []
+    for item in _string_list(document, "distinct"):
+        if normalise(item) == wanted:
+            found = found or item
+            continue
+        distinct.append(item)
+    topics: list[dict] = []
+    for entry in _topic_entries(document):
+        entry_name = str(entry.get("name") or "").strip()
+        if normalise(entry_name) == wanted:
+            found = found or entry_name
+            aliases = aliases or [
+                str(item).strip()
+                for item in _as_list(entry.get("aliases"))
+                if str(item).strip()
+            ]
+            notes = str(entry.get("notes") or "") if notes is None else notes
+            continue
+        topics.append(entry)
+    return found, aliases, notes, {
+        **document,
+        "people": people,
+        "review": review,
+        "ignore": ignore,
+        "distinct": distinct,
+        "topics": topics,
+    }

@@ -53,7 +53,7 @@ from email_to_disk.index.reanalyze import (
     remove_unit,
     write_document as write_reanalyze_document,
 )
-from email_to_disk.index.unit_view import unit_detail
+from email_to_disk.index.unit_view import unit_detail, unit_file
 from email_to_disk.index.saved_queries import (
     SAVED_QUERIES_FILENAME,
     canonical_name,
@@ -206,6 +206,7 @@ def _state_payload(root: Path, document: dict) -> dict:
         "people_names": people_names(document),
         "directory": list_entries(document, counts),
         "distinct": len(document.get("distinct") or []),
+        "topics": len(document.get("topics") or []),
     }
 
 
@@ -613,6 +614,20 @@ def dispatch(
         if detail.get("error"):
             return _json_error(int(detail.get("status") or 404), str(detail["error"]))
         return _json_ok(detail)
+    if method == "GET" and path == "/api/file":
+        token = (parse_qs(parsed.query).get("path") or [""])[0]
+        payload = unit_file(root, token)
+        if payload.get("error"):
+            return _json_error(int(payload.get("status") or 404), str(payload["error"]))
+        return ServeResponse(
+            200,
+            payload["body"],
+            content_type=str(payload.get("content_type") or "application/octet-stream"),
+            extra_headers={
+                "Content-Disposition": str(payload.get("disposition") or "inline"),
+                "Cache-Control": "no-store",
+            },
+        )
     if method == "POST" and path in {"/api/query", "/api/query/save"}:
         payload, err = _read_json(request)
         if err is not None:

@@ -141,7 +141,7 @@ function renderPeople() {
   $("people-card").hidden = !item;
   if (!data) return;
   $("people-counts").textContent =
-    `${data.queue} in queue · ${data.people} people · ${data.review} review · ${data.ignore} ignored · ${data.distinct || 0} distinct`;
+    `${data.queue} in queue · ${data.people} people · ${data.review} review · ${data.ignore} ignored · ${data.distinct || 0} distinct · ${data.topics || 0} collectives`;
   $("people-progress").textContent = item && item.stay
     ? "merged — Next continues the queue"
     : item
@@ -163,6 +163,10 @@ function renderPeople() {
   $("btn-distinct").hidden = item.stay || !isReview(item);
   $("btn-keep").hidden = Boolean(item.stay);
   $("btn-ignore").hidden = Boolean(item.stay);
+  ["place", "role", "org", "building"].forEach((kind) => {
+    const button = $(`btn-topic-${kind}`);
+    if (button) button.hidden = Boolean(item.stay);
+  });
   renderIdentities();
   renderEvidence();
   if (!$("merge-panel").hidden) renderMergeList();
@@ -202,20 +206,36 @@ function chipButton(addr) {
   return `<button type="button" class="chip${on ? " on" : ""}" data-addr="${escapeHtml(addr)}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(addr)}</button>`;
 }
 
-function bindChips(root) {
+function syncChipPressed() {
+  const root = $("card-chips");
+  if (!root) return;
   root.querySelectorAll("[data-addr]").forEach((button) => {
-    button.addEventListener("click", () => {
-      togglePicked(button.dataset.addr);
-      button.classList.toggle("on", state.picked.has(button.dataset.addr));
-      button.setAttribute("aria-pressed", state.picked.has(button.dataset.addr) ? "true" : "false");
-    });
+    const on = state.picked.has(button.dataset.addr);
+    button.classList.toggle("on", on);
+    button.setAttribute("aria-pressed", on ? "true" : "false");
   });
-  root.querySelectorAll("[data-cluster]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const addrs = button.dataset.cluster.split("\u001e").filter(Boolean);
-      addrs.forEach((addr) => state.picked.add(addr));
-      renderEvidence();
-    });
+}
+
+function bindChipsOnce() {
+  const root = $("card-chips");
+  if (!root || root.dataset.bound) return;
+  root.dataset.bound = "1";
+  root.addEventListener("click", (event) => {
+    const cluster = event.target.closest("[data-cluster]");
+    if (cluster && root.contains(cluster)) {
+      event.preventDefault();
+      cluster.dataset.cluster.split("\u001e").filter(Boolean).forEach((addr) => {
+        state.picked.add(addr);
+      });
+      syncChipPressed();
+      return;
+    }
+    const chip = event.target.closest("[data-addr]");
+    if (chip && root.contains(chip)) {
+      event.preventDefault();
+      togglePicked(chip.dataset.addr);
+      syncChipPressed();
+    }
   });
 }
 
@@ -298,7 +318,8 @@ function renderEvidence() {
     html = `<p class="muted">No email addresses co-occur with this spelling in the index.</p>`;
   }
   chips.innerHTML = html;
-  bindChips(chips);
+  bindChipsOnce();
+  syncChipPressed();
 }
 
 async function loadPeople() {
@@ -388,7 +409,7 @@ function fillEditor(row) {
   $("editor-name").textContent = row.name;
   $("editor-status-line").textContent = `${row.status} · ${row.mentions} mentions`;
   $("editor-display").value = row.name || "";
-  $("editor-bucket").value = ["kept", "stub", "ignore", "review", "distinct"].includes(row.status)
+  $("editor-bucket").value = ["kept", "stub", "ignore", "review", "distinct", "place", "role", "org", "building"].includes(row.status)
     ? row.status
     : "kept";
   $("editor-address").value = row.address || "";
@@ -414,6 +435,12 @@ function actIgnore() {
   const item = currentItem();
   if (!item) return;
   return act("/api/people/ignore", { name: item.name });
+}
+
+function actTopic(kind) {
+  const item = currentItem();
+  if (!item) return;
+  return act("/api/people/status", { name: item.name, status: kind });
 }
 
 function actKeep() {
@@ -700,8 +727,12 @@ function actReanalyze() {
 function bindPeople() {
   $("btn-prev").addEventListener("click", () => shiftCard(-1));
   $("btn-next").addEventListener("click", () => shiftCard(1));
+  bindChipsOnce();
   $("btn-keep").addEventListener("click", actKeep);
   $("btn-ignore").addEventListener("click", actIgnore);
+  ["place", "role", "org", "building"].forEach((kind) => {
+    $(`btn-topic-${kind}`).addEventListener("click", () => actTopic(kind));
+  });
   $("btn-distinct").addEventListener("click", actDistinct);
   $("btn-merge-toggle").addEventListener("click", () => showMergePanel());
   $("btn-reanalyze").addEventListener("click", actReanalyze);
@@ -820,7 +851,7 @@ function renderPersonPicker() {
   const needle = ($("q-person-filter").value || "").trim().toLowerCase();
   const chosen = $("q-person").value;
   const rows = (state.list || []).filter((row) => {
-    if (row.kind && row.kind !== "person") return false;
+    if (row.kind && row.kind !== "person" && row.kind !== "topic") return false;
     if (!needle) return true;
     const hay = `${row.name} ${row.status} ${(row.aliases || []).join(" ")} ${row.address || ""}`.toLowerCase();
     return hay.includes(needle);
@@ -849,9 +880,10 @@ function renderResults(body) {
   const count = body.matched_units != null ? body.matched_units : (body.hit_count || hits.length);
   const offset = body.offset || 0;
   const limit = body.limit || 25;
-  $("query-meta").textContent = `${count} units · showing ${offset + 1}–${offset + hits.length || 0}`.replace("–0", "–0");
+  $("query-meta").textContent = `${count} units · ${hits.length} on this page (${offset + 1}–${offset + hits.length})`;
   if (!count) $("query-meta").textContent = "0 units";
-  else $("query-meta").textContent = `${count} units · ${hits.length} on this page (${offset + 1}–${offset + hits.length})`;
+  const notes = (body.notes || []).filter(Boolean).join(" ");
+  if (notes) $("query-meta").textContent += ` — ${notes}`;
   $("query-results").innerHTML = hits
     .map((hit) => {
       const title = hit.subject || hit.path || hit.unit_id;
@@ -895,6 +927,14 @@ async function openUnit(path) {
   const mates = (detail.thread_mates || [])
     .map((item) => `<button type="button" class="secondary unit-link" data-unit="${escapeHtml(item)}">${escapeHtml(item)}</button>`)
     .join(" ");
+  const files = (detail.files || []).filter((row) => row.role !== "generated");
+  const fileLinks = files
+    .map((row) => {
+      const href = `/api/file?path=${encodeURIComponent(row.path || "")}`;
+      const kind = row.role === "sidecar" ? "extracted" : "attachment";
+      return `<li><a href="${escapeHtml(href)}" target="_blank" rel="noopener">${escapeHtml(row.filename || row.path || "")}</a><span class="muted">${escapeHtml(kind)}</span></li>`;
+    })
+    .join("");
   $("unit-detail").hidden = false;
   $("unit-detail").innerHTML = `
     <h2>${escapeHtml(detail.subject || detail.path || "")}</h2>
@@ -903,12 +943,14 @@ async function openUnit(path) {
     ${people ? `<p class="caption">${escapeHtml(people)}</p>` : ""}
     ${detail.gist ? `<p>${escapeHtml(detail.gist)}</p>` : ""}
     ${events ? `<ul class="records">${events}</ul>` : ""}
+    ${fileLinks ? `<p class="caption">Files in this unit</p><ul class="files">${fileLinks}</ul>` : ""}
     ${mates ? `<p class="caption">Associated messages</p><div class="row">${mates}</div>` : ""}
     <pre class="excerpt">${escapeHtml(detail.excerpt || "")}</pre>
     <div class="row">
       <button type="button" class="secondary" id="unit-reanalyze">Re-analyze</button>
     </div>
   `;
+  $("unit-detail").scrollIntoView({ block: "nearest" });
   $("unit-detail").querySelectorAll("[data-unit]").forEach((button) => {
     button.addEventListener("click", () => openUnit(button.dataset.unit));
   });

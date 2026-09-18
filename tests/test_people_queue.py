@@ -237,14 +237,21 @@ def test_list_entries_covers_every_bucket():
         "review": [{"value": "Anna", "mentions": 3}],
         "ignore": ["family"],
         "distinct": ["Alex"],
+        "topics": [{"name": "Kindergarten", "aliases": ["Kindergarten"], "kind": "place"}],
     }
-    rows = list_entries(document, {"kept": 9, "stub": 2, "anna": 3, "family": 1, "alex": 4})
+    rows = list_entries(
+        document,
+        {"kept": 9, "stub": 2, "anna": 3, "family": 1, "alex": 4, "kindergarten": 6},
+    )
     by_status = {row["status"]: row["name"] for row in rows}
     assert by_status["kept"] == "Kept"
     assert by_status["stub"] == "Stub"
     assert by_status["review"] == "Anna"
     assert by_status["ignore"] == "family"
     assert by_status["distinct"] == "Alex"
+    assert by_status["place"] == "Kindergarten"
+    topic = next(row for row in rows if row["kind"] == "topic")
+    assert topic["status"] == "place"
     kept = next(row for row in rows if row["status"] == "kept")
     assert kept["address"] == "kept@example.test"
 

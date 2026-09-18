@@ -174,20 +174,49 @@ def _people_for(conn: sqlite3.Connection, value: str) -> list[int]:
     return [int(r[0]) for r in rows]
 
 
+def _topic_kind_for(conn: sqlite3.Connection, value: str) -> str:
+    """Collective kind from people.json beside this index, or empty."""
+    import json
+    from pathlib import Path
+
+    from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
+    from email_to_disk.index.people_edit import topic_kind
+
+    row = conn.execute("PRAGMA database_list").fetchone()
+    file = str(row[2] if row else "")
+    if not file:
+        return ""
+    path = Path(file).resolve().parent / MANUAL_PEOPLE_FILENAME
+    if not path.is_file():
+        return ""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    return topic_kind(data, value)
+
+
 def _units_for_person(
     conn: sqlite3.Connection, value: str, notes: list[str]
 ) -> set[int]:
     """Units where this person is mentioned, resolved if possible, literally if not."""
+    from email_to_disk.index.people_edit import TOPIC_LABELS
+
+    topic = _topic_kind_for(conn, value)
     row = conn.execute(
         "SELECT value, owners, domain FROM shared_names WHERE normalised = ?", (normalise(value),)
     ).fetchone()
-    if row is not None:
+    if row is not None and not topic:
         where = f" all on {row[2]}" if row[2] else ""
         notes.append(
-            f"'{value}' is a display name on {row[1]} different addresses{where}, so it names "
-            "an organisation or a role rather than a person. Query one of its addresses instead."
+            f"'{value}' is a display name on {row[1]} different addresses{where}. "
+            "Units below mention that string; people on those messages are listed "
+            "as participants."
         )
 
+    units: set[int] = set()
     people = _people_for(conn, value)
     if people:
         placeholders = ",".join("?" * len(people))
@@ -195,25 +224,34 @@ def _units_for_person(
             f"SELECT DISTINCT unit_id FROM mentions WHERE person_id IN ({placeholders})",
             people,
         ).fetchall()
-        if len(people) > 1:
+        units.update(int(r[0]) for r in rows)
+        if not topic and len(people) > 1:
             notes.append(
                 f"'{value}' names {len(people)} people in this archive; "
                 "all of them are included. Use an address to pick one."
             )
-        return {int(r[0]) for r in rows}
+        if not topic:
+            return units
 
-    # Not a known alias. The string may still occur as an unresolved mention -
-    # a model-authored actor nobody has merged yet - and returning those is more
-    # honest than reporting nothing found.
+    # A collective, or a string that is not a known alias. Mentions of that
+    # spelling still name the units; people on those messages are participants.
     rows = conn.execute(
         "SELECT DISTINCT unit_id FROM mentions WHERE normalised = ?", (normalise(value),)
     ).fetchall()
-    if rows:
+    units.update(int(r[0]) for r in rows)
+    if topic:
+        label = TOPIC_LABELS.get(topic, topic)
+        notes.append(
+            f"'{value}' is a {label} in people.json, not a person. "
+            f"Matched {len(units)} unit(s) that mention it; people on those "
+            "messages are listed as participants."
+        )
+    elif not people and rows:
         notes.append(
             f"'{value}' is not a resolved person; matched {len(rows)} unit(s) "
             "on the literal string only. `people.json` can merge it."
         )
-    return {int(r[0]) for r in rows}
+    return units
 
 
 def _units_for_role(conn: sqlite3.Connection, value: str, role: str) -> set[int]:

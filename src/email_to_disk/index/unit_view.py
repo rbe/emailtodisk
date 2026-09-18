@@ -8,11 +8,14 @@ what the index does not store. It never writes.
 
 from __future__ import annotations
 
+import mimetypes
 import sqlite3
 from pathlib import Path
+from urllib.parse import quote
 
 from email_to_disk.analysis import store
 from email_to_disk.analysis.serde import event_to_dict
+from email_to_disk.archive.provenance import written_sidecars
 from email_to_disk.archive.storage import (
     BODY_FILENAME,
     EMAIL_SUMMARY_FILENAME,
@@ -22,6 +25,7 @@ from email_to_disk.archive.storage import (
     _read_unit_kind,
 )
 from email_to_disk.archive.units import LEGACY_EMAIL_SUMMARY_FILENAME
+from email_to_disk.index.build import _document_role
 from email_to_disk.index.query import open_index, thread_mates
 
 EXCERPT_CAP = 8000
@@ -66,6 +70,7 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
         "participants": [],
         "excerpt": _excerpt(target),
         "thread_mates": [],
+        "files": _unit_files(target, canonical, metadata),
     }
 
     analysis = _load_analysis(target)
@@ -106,9 +111,59 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
                 for person in people
             ]
         payload["thread_mates"] = thread_mates(conn, row["path"])
+        indexed = _files_from_index(conn, int(row["id"]), canonical)
+        if indexed:
+            payload["files"] = indexed
     finally:
         conn.close()
     return payload
+
+
+def unit_file(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict:
+    """Bytes for one file inside a unit, or ``error`` / ``status``.
+
+    The path is archive-relative. ``..``, absolute paths, and files that are
+    not inside a unit folder are refused. The handler maps this onto HTTP;
+    this function opens no socket.
+    """
+    root = (
+        storage_or_root.base_path
+        if isinstance(storage_or_root, ArchiveStorage)
+        else Path(storage_or_root)
+    ).resolve()
+    relative, err, status = _safe_relative(path)
+    if err:
+        return {"error": err, "status": status}
+
+    try:
+        target = (root / relative).resolve()
+    except (OSError, ValueError):
+        return {"error": "Unit path is outside the archive.", "status": 400}
+    try:
+        target.relative_to(root)
+    except ValueError:
+        return {"error": "Unit path is outside the archive.", "status": 400}
+    if not target.is_file():
+        return {"error": f"No file at {relative!r}.", "status": 404}
+    if _unit_dir_for(root, target) is None:
+        return {"error": "File is not inside a unit.", "status": 404}
+    guessed, _encoding = mimetypes.guess_type(target.name)
+    content_type = guessed or "application/octet-stream"
+    ascii_name = target.name.encode("ascii", "replace").decode("ascii").replace('"', "'")
+    disposition = (
+        f'inline; filename="{ascii_name}"; filename*=UTF-8\'\'{quote(target.name)}'
+    )
+    try:
+        body = target.read_bytes()
+    except OSError:
+        return {"error": f"No file at {relative!r}.", "status": 404}
+    return {
+        "body": body,
+        "content_type": content_type,
+        "disposition": disposition,
+        "filename": target.name,
+        "path": str(target.relative_to(root)),
+    }
 
 
 def _safe_relative(path: str) -> tuple[str, str, int]:
@@ -137,6 +192,72 @@ def _looks_like_unit(unit_dir: Path) -> bool:
     return (unit_dir / UNIT_METADATA_FILENAME).is_file() or (
         unit_dir / LEGACY_UNIT_METADATA_FILENAME
     ).is_file()
+
+
+def _unit_dir_for(root: Path, target: Path) -> Path | None:
+    current = target.parent
+    while True:
+        try:
+            current.relative_to(root)
+        except ValueError:
+            return None
+        if _looks_like_unit(current):
+            return current
+        if current == root:
+            return None
+        current = current.parent
+
+
+def _declared_inputs(metadata: dict | None) -> frozenset[str]:
+    names: list[str] = []
+    for key in ("documents", "attachments"):
+        for item in (metadata or {}).get(key) or []:
+            text = str(item).strip()
+            if text:
+                names.append(text)
+    return frozenset(names)
+
+
+def _unit_files(unit_dir: Path, canonical: str, metadata: dict | None) -> list[dict]:
+    try:
+        names = sorted(path.name for path in unit_dir.iterdir() if path.is_file())
+    except OSError:
+        return []
+    recorded = frozenset(written_sidecars(unit_dir))
+    declared = _declared_inputs(metadata)
+    files: list[dict] = []
+    for name in names:
+        role = _document_role(
+            name,
+            recorded_sidecars=recorded,
+            declared_inputs=declared,
+            sibling_names=names,
+            translation_languages=(),
+        )
+        files.append(
+            {
+                "filename": name,
+                "role": role,
+                "path": f"{canonical}/{name}",
+            }
+        )
+    return files
+
+
+def _files_from_index(conn: sqlite3.Connection, unit_id: int, canonical: str) -> list[dict]:
+    rows = conn.execute(
+        "SELECT filename, role FROM documents WHERE unit_id = ? ORDER BY filename",
+        (unit_id,),
+    ).fetchall()
+    return [
+        {
+            "filename": str(row[0] or ""),
+            "role": str(row[1] or ""),
+            "path": f"{canonical}/{row[0]}",
+        }
+        for row in rows
+        if str(row[0] or "").strip()
+    ]
 
 
 def _excerpt(unit_dir: Path) -> str:

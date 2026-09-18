@@ -502,6 +502,11 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     — Wave 71: a queue card that is scrambled OCR goes on a redo list;
     convert and summarise run on that folder only.
 
+73. [`72-the-stub-named-a-kindergarten-not-a-person.md`](72-the-stub-named-a-kindergarten-not-a-person.md)
+    — Wave 72: a place, role or building is a collective you can query;
+    the workshop is two panes, chips toggle once, and an open unit lists
+    its files.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -602,4 +607,6 @@ Wave 70 (query pages hits and opens the unit) landed as
 [wave 70](70-the-query-named-a-folder-not-a-fact.md).
 Wave 71 (a scan filed as a person goes on a redo list) landed as
 [wave 71](71-the-card-named-a-scan-not-a-person.md).
+Wave 72 (a collective is not a person; the workshop is two panes) landed as
+[wave 72](72-the-stub-named-a-kindergarten-not-a-person.md).
 Open decision is #11.

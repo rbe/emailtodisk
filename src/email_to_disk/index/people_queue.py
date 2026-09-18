@@ -367,7 +367,7 @@ def restore_name(document: dict, name: str) -> tuple[dict, str]:
 
 
 def list_entries(document: dict, counts: dict[str, int]) -> list[dict]:
-    """Everyone the file knows: people, review, ignore, distinct."""
+    """Everyone the file knows: people, review, ignore, distinct, topics."""
     rows: list[dict] = []
     for entry in _people_entries(document):
         name = str(entry.get("name") or "").strip()
@@ -429,6 +429,26 @@ def list_entries(document: dict, counts: dict[str, int]) -> list[dict]:
                 "name": name,
                 "aliases": [],
                 "address": "",
+                "mentions": counts.get(key, 0),
+            }
+        )
+    for entry in _as_list(document.get("topics")):
+        if not isinstance(entry, dict):
+            continue
+        name = str(entry.get("name") or "").strip()
+        if not name:
+            continue
+        key = normalise(name)
+        aliases = [str(a).strip() for a in _as_list(entry.get("aliases")) if str(a).strip()]
+        kind = str(entry.get("kind") or "place").strip() or "place"
+        rows.append(
+            {
+                "kind": "topic",
+                "status": kind,
+                "name": name,
+                "aliases": aliases,
+                "address": "",
+                "notes": "" if entry.get("notes") is None else str(entry.get("notes")),
                 "mentions": counts.get(key, 0),
             }
         )

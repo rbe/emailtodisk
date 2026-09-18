@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
+
 from email_to_disk.archive.storage import ArchiveStorage, EMAIL_SUMMARY_FILENAME
 from email_to_disk.index.build import build_index
-from email_to_disk.index.unit_view import EXCERPT_CAP, unit_detail
+from email_to_disk.index.unit_view import EXCERPT_CAP, unit_detail, unit_file
 from tests.test_index_query import ANNA, corpus, event, unit
 
 
@@ -81,3 +83,42 @@ def test_unit_detail_includes_thread_mates(tmp_path):
     build_index(ArchiveStorage(tmp_path))
     payload = unit_detail(tmp_path, "2024-01-16_0930_b_1002")
     assert payload["thread_mates"] == ["2024-01-15_0930_a_1001"]
+
+
+def test_unit_detail_lists_an_attachment(tmp_path):
+    folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
+    (folder / "invoice.pdf").write_bytes(b"%PDF-1.4 test")
+    meta = json.loads((folder / "unit_metadata.json").read_text(encoding="utf-8"))
+    meta["attachments"] = ["invoice.pdf"]
+    (folder / "unit_metadata.json").write_text(json.dumps(meta), encoding="utf-8")
+
+    payload = unit_detail(tmp_path, "2024-01-15_0930_a_1001")
+    names = {row["filename"]: row for row in payload["files"]}
+    assert "invoice.pdf" in names
+    assert names["invoice.pdf"]["role"] == "input"
+    assert names["invoice.pdf"]["path"] == "2024-01-15_0930_a_1001/invoice.pdf"
+
+
+def test_unit_file_serves_bytes_inside_a_unit(tmp_path):
+    folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
+    (folder / "invoice.pdf").write_bytes(b"%PDF-1.4 test")
+
+    payload = unit_file(tmp_path, "2024-01-15_0930_a_1001/invoice.pdf")
+    assert "error" not in payload
+    assert payload["body"] == b"%PDF-1.4 test"
+    assert payload["content_type"] == "application/pdf"
+    assert "invoice.pdf" in payload["disposition"]
+
+
+def test_unit_file_refuses_a_path_that_escapes_the_archive(tmp_path):
+    unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
+    payload = unit_file(tmp_path, "../secret.pdf")
+    assert payload["status"] == 400
+
+
+def test_unit_file_refuses_a_file_that_is_not_in_a_unit(tmp_path):
+    unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
+    (tmp_path / "people.json").write_text("{}", encoding="utf-8")
+    payload = unit_file(tmp_path, "people.json")
+    assert payload["status"] == 404
+    assert "not inside a unit" in payload["error"]

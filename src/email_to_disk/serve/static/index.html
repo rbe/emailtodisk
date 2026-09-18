@@ -8,20 +8,22 @@
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <header class="top">
-    <p class="mark">corpus</p>
-    <nav>
-      <a href="/" id="nav-people">Queue</a>
-      <a href="/list" id="nav-list">List</a>
-      <a href="/query" id="nav-query">Query</a>
-      <a href="/redo" id="nav-redo">Redo</a>
-    </nav>
-    <p class="hint" id="status" hidden></p>
-  </header>
-  <main id="main">
-    <p class="error" id="error" hidden></p>
+  <div class="shell">
+    <aside class="side">
+      <p class="mark">corpus</p>
+      <nav>
+        <a href="/" id="nav-people">Queue</a>
+        <a href="/list" id="nav-list">List</a>
+        <a href="/query" id="nav-query">Query</a>
+        <a href="/redo" id="nav-redo">Redo</a>
+      </nav>
+      <p class="hint" id="status" hidden></p>
+    </aside>
+    <div class="workspace">
+      <p class="error" id="error" hidden></p>
 
     <section id="view-people">
+      <div class="pane pane-list" id="main">
       <p class="progress" id="people-progress"></p>
       <p class="caption" id="people-counts"></p>
       <p class="empty" id="people-empty" hidden>
@@ -36,9 +38,6 @@
           Mentions is how often this spelling occurs in the index, not how many
           people it names.
         </p>
-        <ul class="identities" id="card-identities" hidden></ul>
-        <div id="card-quotes" class="quotes"></div>
-        <div id="card-chips"></div>
         <div class="row">
           <label>
             Address
@@ -57,9 +56,30 @@
           <button type="button" id="btn-keep" class="keep">Keep</button>
           <button type="button" id="btn-distinct" class="merge">These are two different people</button>
           <button type="button" id="btn-ignore" class="ignore">Ignore</button>
+          <button type="button" id="btn-topic-place" class="secondary">Place</button>
+          <button type="button" id="btn-topic-role" class="secondary">Role</button>
+          <button type="button" id="btn-topic-org" class="secondary">Organisation</button>
+          <button type="button" id="btn-topic-building" class="secondary">Building</button>
           <button type="button" id="btn-merge-toggle" class="merge">Merge into…</button>
           <button type="button" id="btn-reanalyze" class="secondary">Re-analyze</button>
         </div>
+        <div class="keys">
+          <span><kbd>←</kbd> <kbd>→</kbd> previous / next</span>
+          <span><kbd>K</kbd> keep</span>
+          <span><kbd>D</kbd> two different people</span>
+          <span><kbd>I</kbd> ignore</span>
+          <span><kbd>M</kbd> merge</span>
+        </div>
+      </article>
+      <div class="row">
+        <button type="button" id="btn-ignore-below" class="secondary">Ignore below this count</button>
+        <button type="button" id="btn-rebuild" class="secondary">Rebuild index</button>
+      </div>
+      </div>
+      <div class="pane pane-detail">
+        <ul class="identities" id="card-identities" hidden></ul>
+        <div id="card-quotes" class="quotes"></div>
+        <div id="card-chips"></div>
         <div class="picker" id="merge-panel" hidden>
           <p class="caption">
             Pick the person this spelling belongs to. Search by name or address.
@@ -76,21 +96,11 @@
           <p class="caption" id="merge-counts"></p>
           <ul class="directory" id="merge-list"></ul>
         </div>
-        <div class="keys">
-          <span><kbd>←</kbd> <kbd>→</kbd> previous / next</span>
-          <span><kbd>K</kbd> keep</span>
-          <span><kbd>D</kbd> two different people</span>
-          <span><kbd>I</kbd> ignore</span>
-          <span><kbd>M</kbd> merge</span>
-        </div>
-      </article>
-      <div class="row">
-        <button type="button" id="btn-ignore-below" class="secondary">Ignore below this count</button>
-        <button type="button" id="btn-rebuild" class="secondary">Rebuild index</button>
       </div>
     </section>
 
     <section id="view-list" hidden>
+      <div class="pane pane-list">
       <h1>People</h1>
       <p class="caption">
         Everyone in people.json: kept people, stubs still in the queue, review
@@ -102,14 +112,17 @@
         <input id="list-filter" type="search" autocomplete="off" placeholder="name, address, status">
       </label>
       <ul class="directory" id="directory"></ul>
+      </div>
+      <div class="pane pane-detail">
       <div class="card editor" id="editor" hidden>
         <h2 id="editor-name"></h2>
         <p class="caption" id="editor-status-line"></p>
         <p class="caption">
           This is the person record. Add aliases (identities), an address, and
           notes. Status moves the spelling between kept, the queue, ignore,
-          review, and two-different-people. Ignore and review store only the
-          spelling; notes on those rows are dropped.
+          review, two-different-people, and collectives (place, role,
+          organisation, building). A collective is not a person: query it to
+          see who appears on the messages that mention it.
         </p>
         <label>
           Display name
@@ -123,6 +136,10 @@
             <option value="ignore">ignore</option>
             <option value="review">review (identity question)</option>
             <option value="distinct">two different people</option>
+            <option value="place">place</option>
+            <option value="role">role</option>
+            <option value="org">organisation</option>
+            <option value="building">building</option>
           </select>
         </label>
         <label>
@@ -156,9 +173,11 @@
         </div>
         <div id="editor-quotes" class="quotes"></div>
       </div>
+      </div>
     </section>
 
     <section id="view-query" hidden>
+      <div class="pane pane-list">
       <h1>Query</h1>
       <p class="caption">
         The same filters as <code>corpus query</code>. Empty means do not filter.
@@ -186,7 +205,7 @@
         </label>
       </form>
       <div class="picker" id="q-person-picker">
-        <p class="caption">Person — pick from people.json, do not type a spelling.</p>
+        <p class="caption">Person or place — pick from people.json, do not type a spelling.</p>
         <input id="q-person" type="hidden">
         <label>
           Search people
@@ -239,10 +258,14 @@
         <button type="button" id="q-next" class="secondary">Next page</button>
       </div>
       <div id="query-results" class="results"></div>
+      </div>
+      <div class="pane pane-detail">
       <article class="card" id="unit-detail" hidden></article>
+      </div>
     </section>
 
     <section id="view-redo" hidden>
+      <div class="pane pane-list">
       <h1>Redo</h1>
       <p class="caption">
         Units to convert and summarise again. A queue card that is scrambled
@@ -272,8 +295,13 @@
         adds its folder here.
       </p>
       <ul class="jobs" id="redo-list"></ul>
+      </div>
+      <div class="pane pane-detail">
+        <p class="caption">Open a unit from Query to read it here. Convert and Summarize run on the folder named on the left.</p>
+      </div>
     </section>
-  </main>
+    </div>
+  </div>
   <script src="/static/app.js"></script>
 </body>
 </html>

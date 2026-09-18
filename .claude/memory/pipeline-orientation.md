@@ -106,6 +106,8 @@ Query pages every hit and opens the unit, landed as
 [wave 70](../../docs/waves/70-the-query-named-a-folder-not-a-fact.md).
 A scan filed as a person goes on a redo list, landed as
 [wave 71](../../docs/waves/71-the-card-named-a-scan-not-a-person.md).
+A place, role or building is a queryable collective; the workshop is two panes, landed as
+[wave 72](../../docs/waves/72-the-stub-named-a-kindergarten-not-a-person.md).
 Open decision: #11.
 [Feature 34](../../docs/features/34-pdf-comment-anchoring.md) landed as
 [wave 27](../../docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
