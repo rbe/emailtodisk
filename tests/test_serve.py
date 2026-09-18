@@ -181,6 +181,8 @@ def test_query_is_clickable_queryspec(tmp_path):
     assert response.status == 200
     body = json.loads(response.body)
     assert body["matched_units"] >= 1
+    assert "records" in body["units"][0]
+    assert "offset" in body
 
     saved = dispatch(
         root,
@@ -189,6 +191,27 @@ def test_query_is_clickable_queryspec(tmp_path):
     assert saved.status == 200
     listed = dispatch(root, _req("GET", "/api/queries"))
     assert "quoted-span" in json.loads(listed.body)["names"]
+
+
+def test_query_pages_and_opens_a_unit(tmp_path):
+    from tests.test_index_query import corpus
+
+    root = corpus(tmp_path)
+    first = dispatch(root, _req("POST", "/api/query", {"limit": 1, "offset": 0}))
+    assert first.status == 200, first.body
+    page0 = json.loads(first.body)
+    second = dispatch(root, _req("POST", "/api/query", {"limit": 1, "offset": 1}))
+    page1 = json.loads(second.body)
+    assert page0["matched_units"] == page1["matched_units"]
+    assert page0["units"][0]["path"] != page1["units"][0]["path"]
+    path = page0["units"][0]["path"]
+    detail = dispatch(root, _req("GET", f"/api/unit?path={path}"))
+    assert detail.status == 200, detail.body
+    body = json.loads(detail.body)
+    assert body["path"] == path
+    assert "excerpt" in body
+    refused = dispatch(root, _req("GET", "/api/unit?path=../outside"))
+    assert refused.status == 400
 
 
 def test_two_absence_questions_are_refused(tmp_path):
@@ -241,6 +264,10 @@ def test_workshop_page_is_packaged(tmp_path):
     assert 'if (!$("merge-panel").hidden) $("merge-filter").focus()' in text
     assert "who-name" in text
     assert "state.stayName" in text
+    assert b"q-person-filter" in response.body
+    assert b'name="kind"' in response.body
+    assert b"Previous page" in response.body
+    assert "openUnit" in text
 
 
 def test_the_flag_is_wired_to_the_command():

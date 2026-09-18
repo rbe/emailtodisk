@@ -66,6 +66,9 @@ class QuerySpec:
     as_of: str = ""
     near_miss_threshold: float = 0.8
     limit: int = 25
+    #: Skip this many matched units before filling ``limit``. Paging, not a
+    #: filter: ``matched_units`` is still the full count. Empty means 0.
+    offset: int = 0
 
     @property
     def uses_people(self) -> bool:
@@ -104,6 +107,13 @@ class EventHit:
 
 
 @dataclass
+class ParticipantHit:
+    name: str
+    address: str
+    role: str
+
+
+@dataclass
 class UnitHit:
     path: str
     date: str
@@ -113,6 +123,8 @@ class UnitHit:
     #: The span that claims a file came with this message. Set by
     #: `--says-attached`, which is a unit-level finding: no event asserts it.
     attachment_claim: str = ""
+    participants: list[ParticipantHit] = field(default_factory=list)
+    thread_mates: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -464,6 +476,95 @@ def _note_absence_denominator(conn: sqlite3.Connection, result: QueryResult) -> 
         )
 
 
+def thread_mates(conn: sqlite3.Connection, unit_path: str) -> list[str]:
+    """Other unit paths sharing a reply chain with ``unit_path``.
+
+    Walks only ``threads.parent_unit_id`` / ``threads.unit_id``: the parent,
+    the children, and anything reachable through those edges. No subject
+    matching and no invented links. Returns [] when the unit is missing from
+    the index, when ``threads`` is absent, or when the unit sits alone.
+    """
+    try:
+        row = conn.execute(
+            "SELECT id FROM units WHERE path = ?", (unit_path,)
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return []
+    if row is None:
+        return []
+    uid = int(row[0] if not isinstance(row, sqlite3.Row) else row["id"])
+
+    try:
+        edges = conn.execute(
+            "SELECT unit_id, parent_unit_id FROM threads "
+            "WHERE parent_unit_id IS NOT NULL"
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+
+    children: dict[int, list[int]] = {}
+    parent_of: dict[int, int] = {}
+    for child, parent in edges:
+        child_id, parent_id = int(child), int(parent)
+        children.setdefault(parent_id, []).append(child_id)
+        parent_of[child_id] = parent_id
+
+    seen = {uid}
+    cursor = uid
+    while cursor in parent_of:
+        cursor = parent_of[cursor]
+        if cursor in seen:
+            break
+        seen.add(cursor)
+
+    component = {cursor}
+    stack = [cursor]
+    while stack:
+        node = stack.pop()
+        for child in children.get(node, ()):
+            if child not in component:
+                component.add(child)
+                stack.append(child)
+
+    component.discard(uid)
+    if not component:
+        return []
+    placeholders = ",".join("?" * len(component))
+    paths = conn.execute(
+        f"SELECT path FROM units WHERE id IN ({placeholders}) ORDER BY path",
+        sorted(component),
+    ).fetchall()
+    return [str(r[0] if not isinstance(r, sqlite3.Row) else r["path"]) for r in paths]
+
+
+def _participants_for_unit(
+    conn: sqlite3.Connection, unit_id: int
+) -> list[ParticipantHit]:
+    rows = conn.execute(
+        "SELECT name, address, role FROM participants WHERE unit_id = ? ORDER BY id",
+        (unit_id,),
+    ).fetchall()
+    hits: list[ParticipantHit] = []
+    for row in rows:
+        if isinstance(row, sqlite3.Row):
+            hits.append(
+                ParticipantHit(
+                    name=row["name"] or "",
+                    address=row["address"] or "",
+                    role=row["role"] or "",
+                )
+            )
+        else:
+            hits.append(
+                ParticipantHit(
+                    name=row[0] or "",
+                    address=row[1] or "",
+                    role=row[2] or "",
+                )
+            )
+    return hits
+
+
 def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     """Every unit matching every filter, with the events that matched inside it.
 
@@ -547,7 +648,10 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
                 "SELECT unit_id, uncertain_because FROM threads WHERE uncertain_because <> ''"
             )
         }
+    offset = spec.offset if spec.offset > 0 else 0
+    position = -1
     for row in order:
+        position += 1
         events = conn.execute(
             "SELECT * FROM events WHERE unit_id = ?"
             + (f" AND {where}" if where else "")
@@ -579,7 +683,10 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
                 result.overdue += 1
             hits.append(hit)
         result.matched_events += len(hits)
+        if position < offset:
+            continue
         if len(result.units) < spec.limit:
+            unit_id = int(row["id"])
             result.units.append(
                 UnitHit(
                     path=row["path"],
@@ -590,6 +697,8 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
                     attachment_claim=(
                         row["attachment_claim"] if spec.says_attached else ""
                     ),
+                    participants=_participants_for_unit(conn, unit_id),
+                    thread_mates=thread_mates(conn, row["path"]),
                 )
             )
     result.shown_units = len(result.units)
@@ -651,7 +760,10 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
 
     summary = f"{result.matched_units} unit(s) matched"
     if result.shown_units < result.matched_units:
-        summary += f", {result.shown_units} shown (--limit {spec.limit})"
+        paging = f"--limit {spec.limit}"
+        if spec.offset:
+            paging += f", --offset {spec.offset}"
+        summary += f", {result.shown_units} shown ({paging})"
     summary += f" · {result.matched_events} record(s)"
     lines.append(summary)
     if spec.says_attached:
@@ -690,6 +802,8 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
         "matched_units": result.matched_units,
         "shown_units": result.shown_units,
         "matched_records": result.matched_events,
+        "offset": spec.offset if spec.offset > 0 else 0,
+        "limit": spec.limit,
         "uncertain": result.uncertain,
         "overdue": {"as_of": spec.as_of, "total": result.overdue},
         "people_coverage": {
@@ -707,6 +821,15 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
                 "subject": unit.subject,
                 "source_kind": unit.source_kind,
                 "attachment_claim": unit.attachment_claim,
+                "participants": [
+                    {
+                        "name": person.name,
+                        "address": person.address,
+                        "role": person.role,
+                    }
+                    for person in unit.participants
+                ],
+                "thread_mates": list(unit.thread_mates),
                 "records": [
                     {
                         "date": hit.date,
@@ -903,6 +1026,7 @@ def spec_from_args(args, *, near_miss_threshold: float = 0.8) -> QuerySpec:
         as_of=str(getattr(args, "as_of", "") or ""),
         near_miss_threshold=float(near_miss_threshold),
         limit=int(getattr(args, "limit", 25) or 25),
+        offset=max(0, int(getattr(args, "offset", 0) or 0)),
     )
 
 
@@ -1015,6 +1139,7 @@ def run_query(settings, args=None) -> None:
             payload,
             near_miss_threshold=settings.analysis.near_miss_threshold,
             limit=flags.limit,
+            offset=flags.offset,
         )
     else:
         spec = flags

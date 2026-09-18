@@ -6,8 +6,8 @@ those questions on disk in the same shape the command already uses. One JSON
 object at the archive root, next to ``people.json``: the operator names a
 question, ``--load`` asks it again.
 
-Limit and ``near_miss_threshold`` stay invocation settings, not part of the
-saved question. Filters intersect at run time the same way they do on the
+Limit, offset and ``near_miss_threshold`` stay invocation settings, not part of
+the saved question. Filters intersect at run time the same way they do on the
 CLI; loading a spec does not combine with a second set of filters.
 
 [Feature 17](../../../docs/features/17-query-and-navigation-ui.md).
@@ -67,6 +67,7 @@ def spec_from_payload(
     *,
     near_miss_threshold: float,
     limit: int,
+    offset: int = 0,
 ) -> QuerySpec:
     def many(name: str) -> tuple[str, ...]:
         raw = payload.get(name) or ()
@@ -94,6 +95,7 @@ def spec_from_payload(
         as_of=str(payload.get("as_of") or ""),
         near_miss_threshold=near_miss_threshold,
         limit=limit,
+        offset=max(0, int(offset or 0)),
     )
 
 

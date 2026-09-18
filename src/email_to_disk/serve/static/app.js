@@ -15,6 +15,7 @@ const state = {
   filter: "",
   selected: null,
   results: null,
+  queryOffset: 0,
 };
 
 function nav() {
@@ -743,31 +744,38 @@ function queryPayload() {
   const recipient = $("q-recipient").value.trim();
   const since = $("q-since").value.trim();
   const until = $("q-until").value.trim();
-  const kind = $("q-kind").value.trim();
+  const kinds = checkedValues("kind");
   if (text) payload.text = text;
   if (person) payload.person = person;
   if (sender) payload.sender = sender;
   if (recipient) payload.recipient = recipient;
   if (since) payload.since = since;
   if (until) payload.until = until;
-  if (kind) payload.kinds = kind;
+  if (kinds.length) payload.kinds = kinds;
   if ($("q-unresolved").checked) payload.unresolved_people = true;
   if ($("q-unanswered").checked) payload.unanswered = true;
   if ($("q-says").checked) payload.says_attached = true;
   if ($("q-verified").checked) payload.verified_only = true;
   const sources = checkedValues("source_kind");
   if (sources.length) payload.source_kinds = sources;
+  payload.limit = 25;
+  payload.offset = state.queryOffset || 0;
   return payload;
 }
 
 function fillQuery(spec) {
   $("q-text").value = spec.text || "";
-  $("q-person").value = Array.isArray(spec.person) ? spec.person.join(", ") : (spec.person || "");
+  const person = Array.isArray(spec.person) ? (spec.person[0] || "") : (spec.person || "");
+  $("q-person").value = person;
+  $("q-person-chosen").textContent = person ? `Selected: ${person}` : "No person selected.";
   $("q-sender").value = Array.isArray(spec.sender) ? spec.sender.join(", ") : (spec.sender || "");
   $("q-recipient").value = Array.isArray(spec.recipient) ? spec.recipient.join(", ") : (spec.recipient || "");
   $("q-since").value = spec.since || "";
   $("q-until").value = spec.until || "";
-  $("q-kind").value = Array.isArray(spec.kinds) ? spec.kinds.join(", ") : (spec.kinds || "");
+  const kinds = new Set(Array.isArray(spec.kinds) ? spec.kinds : (spec.kinds ? [spec.kinds] : []));
+  document.querySelectorAll('input[name="kind"]').forEach((el) => {
+    el.checked = kinds.has(el.value);
+  });
   $("q-unresolved").checked = Boolean(spec.unresolved_people);
   $("q-unanswered").checked = Boolean(spec.unanswered);
   $("q-says").checked = Boolean(spec.says_attached);
@@ -778,18 +786,101 @@ function fillQuery(spec) {
   });
 }
 
+function renderPersonPicker() {
+  const box = $("q-person-list");
+  if (!box) return;
+  const needle = ($("q-person-filter").value || "").trim().toLowerCase();
+  const chosen = $("q-person").value;
+  const rows = (state.list || []).filter((row) => {
+    if (row.kind && row.kind !== "person") return false;
+    if (!needle) return true;
+    const hay = `${row.name} ${row.status} ${(row.aliases || []).join(" ")} ${row.address || ""}`.toLowerCase();
+    return hay.includes(needle);
+  });
+  box.innerHTML = rows
+    .slice(0, 40)
+    .map((row) => {
+      const on = row.name === chosen ? " selected" : "";
+      return `<li class="${on.trim()}" data-person="${escapeHtml(row.name)}">
+        <span class="badge">${escapeHtml(row.status || "")}</span>
+        <span class="who-name">${escapeHtml(row.name)}</span>
+      </li>`;
+    })
+    .join("") || "<li>Nothing matches.</li>";
+  box.querySelectorAll("li[data-person]").forEach((li) => {
+    li.addEventListener("click", () => {
+      $("q-person").value = li.dataset.person;
+      $("q-person-chosen").textContent = `Selected: ${li.dataset.person}`;
+      renderPersonPicker();
+    });
+  });
+}
+
 function renderResults(body) {
   const hits = body.units || body.hits || [];
   const count = body.matched_units != null ? body.matched_units : (body.hit_count || hits.length);
-  $("query-meta").textContent = `${count} units`;
+  const offset = body.offset || 0;
+  const limit = body.limit || 25;
+  $("query-meta").textContent = `${count} units · showing ${offset + 1}–${offset + hits.length || 0}`.replace("–0", "–0");
+  if (!count) $("query-meta").textContent = "0 units";
+  else $("query-meta").textContent = `${count} units · ${hits.length} on this page (${offset + 1}–${offset + hits.length})`;
   $("query-results").innerHTML = hits
     .map((hit) => {
       const title = hit.subject || hit.path || hit.unit_id;
       const when = hit.date || "";
       const kind = hit.source_kind || hit.source_type || "";
-      return `<article class="hit"><h3>${escapeHtml(title)}</h3><p class="muted path">${escapeHtml(when)} · ${escapeHtml(kind)}</p><p class="path">${escapeHtml(hit.path || "")}</p></article>`;
+      const people = (hit.participants || [])
+        .map((row) => row.name || row.address)
+        .filter(Boolean)
+        .join(", ");
+      const records = (hit.records || [])
+        .map((row) => `<li><strong>${escapeHtml(row.kind || "")}</strong> ${escapeHtml(row.description || "")}</li>`)
+        .join("");
+      const mates = (hit.thread_mates || [])
+        .map((path) => `<button type="button" class="secondary unit-link" data-unit="${escapeHtml(path)}">${escapeHtml(path)}</button>`)
+        .join(" ");
+      return `<article class="hit">
+        <h3>${escapeHtml(title)}</h3>
+        <p class="muted path">${escapeHtml(when)} · ${escapeHtml(kind)}</p>
+        <p class="path">${escapeHtml(hit.path || "")}</p>
+        ${people ? `<p class="caption">${escapeHtml(people)}</p>` : ""}
+        ${records ? `<ul class="records">${records}</ul>` : "<p class=\"muted\">No records on this page of the filter.</p>"}
+        ${mates ? `<p class="caption">Associated messages</p><div class="row">${mates}</div>` : ""}
+        <button type="button" class="keep unit-open" data-unit="${escapeHtml(hit.path || "")}">Open unit</button>
+      </article>`;
     })
     .join("") || "<p class=\"muted\">No hits.</p>";
+  $("query-results").querySelectorAll("[data-unit]").forEach((button) => {
+    button.addEventListener("click", () => openUnit(button.dataset.unit));
+  });
+}
+
+async function openUnit(path) {
+  showError("");
+  const detail = await getJson(`/api/unit?path=${encodeURIComponent(path)}`);
+  const events = (detail.events || [])
+    .map((row) => `<li><strong>${escapeHtml(row.kind || "")}</strong> ${escapeHtml(row.description || row.gist || "")}</li>`)
+    .join("");
+  const people = (detail.participants || [])
+    .map((row) => `${row.name || ""} ${row.address || ""}`.trim())
+    .join(" · ");
+  const mates = (detail.thread_mates || [])
+    .map((item) => `<button type="button" class="secondary unit-link" data-unit="${escapeHtml(item)}">${escapeHtml(item)}</button>`)
+    .join(" ");
+  $("unit-detail").hidden = false;
+  $("unit-detail").innerHTML = `
+    <h2>${escapeHtml(detail.subject || detail.path || "")}</h2>
+    <p class="muted">${escapeHtml(detail.date || "")} · ${escapeHtml(detail.source_kind || "")}</p>
+    <p class="path">${escapeHtml(detail.path || "")}</p>
+    ${people ? `<p class="caption">${escapeHtml(people)}</p>` : ""}
+    ${detail.gist ? `<p>${escapeHtml(detail.gist)}</p>` : ""}
+    ${events ? `<ul class="records">${events}</ul>` : ""}
+    ${mates ? `<p class="caption">Associated messages</p><div class="row">${mates}</div>` : ""}
+    <pre class="excerpt">${escapeHtml(detail.excerpt || "")}</pre>
+  `;
+  $("unit-detail").querySelectorAll("[data-unit]").forEach((button) => {
+    button.addEventListener("click", () => openUnit(button.dataset.unit));
+  });
 }
 
 async function loadSaved() {
@@ -833,9 +924,21 @@ async function loadNamedQuery() {
 }
 
 function bindQuery() {
-  $("btn-run").addEventListener("click", () => runQuery().catch((err) => showError(err.message)));
+  $("btn-run").addEventListener("click", () => {
+    state.queryOffset = 0;
+    runQuery().catch((err) => showError(err.message));
+  });
   $("btn-save").addEventListener("click", () => saveQuery().catch((err) => showError(err.message)));
   $("btn-load").addEventListener("click", () => loadNamedQuery().catch((err) => showError(err.message)));
+  $("q-prev").addEventListener("click", () => {
+    state.queryOffset = Math.max(0, (state.queryOffset || 0) - 25);
+    runQuery().catch((err) => showError(err.message));
+  });
+  $("q-next").addEventListener("click", () => {
+    state.queryOffset = (state.queryOffset || 0) + 25;
+    runQuery().catch((err) => showError(err.message));
+  });
+  $("q-person-filter").addEventListener("input", renderPersonPicker);
 }
 
 async function boot() {
@@ -850,6 +953,10 @@ async function boot() {
       $("view-list").hidden = true;
       $("view-query").hidden = false;
       await loadSaved();
+      const people = await getJson("/api/people");
+      state.list = people.directory || [];
+      $("q-person-chosen").textContent = "No person selected.";
+      renderPersonPicker();
     } else if (state.view === "list") {
       $("view-people").hidden = true;
       $("view-list").hidden = false;

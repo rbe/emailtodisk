@@ -10,6 +10,7 @@ than quietly dropped.
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 
 from email_to_disk.analysis import store
@@ -30,6 +31,7 @@ from email_to_disk.index.query import (
     render_text,
     run_query,
     search,
+    thread_mates,
 )
 from email_to_disk.index.schema import index_path
 from email_to_disk.archive.storage import ArchiveStorage
@@ -358,6 +360,83 @@ def test_query_json_carries_the_coverage_numbers(tmp_path):
         "unresolved",
     }
     assert payload["units"][0]["records"][0]["kind"]
+    assert payload["offset"] == 0
+    assert payload["limit"] == 25
+    assert payload["units"][0]["participants"]
+    assert "thread_mates" in payload["units"][0]
+
+
+def test_offset_pages_matched_units_without_changing_the_count(tmp_path):
+    for i in range(30):
+        day = i + 1
+        unit(
+            tmp_path,
+            f"2024-01-{day:02d}_0930_u_{1000 + i}",
+            [ANNA],
+            [event(date=f"2024-01-{day:02d}")],
+            date=f"2024-01-{day:02d}T09:30:00",
+        )
+    build_index(ArchiveStorage(tmp_path))
+
+    first = ask(tmp_path, offset=0, limit=25)
+    second = ask(tmp_path, offset=25, limit=25)
+
+    assert first.matched_units == 30
+    assert second.matched_units == 30
+    assert first.shown_units == 25
+    assert second.shown_units == 5
+    first_paths = [u.path for u in first.units]
+    second_paths = [u.path for u in second.units]
+    assert first_paths != second_paths
+    assert not set(first_paths) & set(second_paths)
+    assert len(set(first_paths) | set(second_paths)) == 30
+    payload = render_json(second, QuerySpec(offset=25, limit=25))
+    assert payload["offset"] == 25
+    assert payload["limit"] == 25
+    assert payload["shown_units"] == 5
+
+
+def test_thread_mates_are_the_parent_and_child(tmp_path):
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [ANNA],
+        [event()],
+        message_id="<a@example.test>",
+    )
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [ANNA],
+        [event()],
+        date="2024-01-16T09:30:00",
+        message_id="<b@example.test>",
+        in_reply_to=["<a@example.test>"],
+    )
+    build_index(ArchiveStorage(tmp_path))
+    conn = open_index(tmp_path)
+    try:
+        assert thread_mates(conn, "2024-01-15_0930_a_1001") == [
+            "2024-01-16_0930_b_1002"
+        ]
+        assert thread_mates(conn, "2024-01-16_0930_b_1002") == [
+            "2024-01-15_0930_a_1001"
+        ]
+        assert thread_mates(conn, "no-such-unit") == []
+        payload = render_json(search(conn, QuerySpec()), QuerySpec())
+    finally:
+        conn.close()
+    by_path = {row["path"]: row["thread_mates"] for row in payload["units"]}
+    assert by_path["2024-01-15_0930_a_1001"] == ["2024-01-16_0930_b_1002"]
+    assert by_path["2024-01-16_0930_b_1002"] == ["2024-01-15_0930_a_1001"]
+
+
+def test_thread_mates_without_a_threads_table_are_empty(tmp_path):
+    conn = sqlite3.connect(tmp_path / "bare.sqlite")
+    conn.execute("CREATE TABLE units (id INTEGER PRIMARY KEY, path TEXT)")
+    conn.execute("INSERT INTO units (path) VALUES ('2024-01-15_0930_a_1001')")
+    assert thread_mates(conn, "2024-01-15_0930_a_1001") == []
+    conn.close()
 
 
 def test_nothing_matched_is_a_sentence_not_an_empty_screen(tmp_path):

@@ -167,8 +167,12 @@
           <input id="q-text" type="search" autocomplete="off">
         </label>
         <label>
-          Person
-          <input id="q-person" type="text" autocomplete="off">
+          Since
+          <input id="q-since" type="text" placeholder="2021-01" autocomplete="off">
+        </label>
+        <label>
+          Until
+          <input id="q-until" type="text" placeholder="2024-12" autocomplete="off">
         </label>
         <label>
           Sender
@@ -178,19 +182,29 @@
           Recipient
           <input id="q-recipient" type="text" autocomplete="off">
         </label>
-        <label>
-          Since
-          <input id="q-since" type="text" placeholder="2021-01" autocomplete="off">
-        </label>
-        <label>
-          Until
-          <input id="q-until" type="text" placeholder="2024-12" autocomplete="off">
-        </label>
-        <label>
-          Kind
-          <input id="q-kind" type="text" autocomplete="off">
-        </label>
       </form>
+      <div class="picker" id="q-person-picker">
+        <p class="caption">Person — pick from people.json, do not type a spelling.</p>
+        <input id="q-person" type="hidden">
+        <label>
+          Search people
+          <input id="q-person-filter" type="search" autocomplete="off"
+            placeholder="name or address">
+        </label>
+        <p class="caption" id="q-person-chosen"></p>
+        <ul class="directory" id="q-person-list"></ul>
+      </div>
+      <p class="caption">Kind</p>
+      <div class="row" id="q-kinds">
+        <label><input type="checkbox" name="kind" value="appointment"> appointment</label>
+        <label><input type="checkbox" name="kind" value="deadline"> deadline</label>
+        <label><input type="checkbox" name="kind" value="payment"> payment</label>
+        <label><input type="checkbox" name="kind" value="decision"> decision</label>
+        <label><input type="checkbox" name="kind" value="request"> request</label>
+        <label><input type="checkbox" name="kind" value="commitment"> commitment</label>
+        <label><input type="checkbox" name="kind" value="statement"> statement</label>
+        <label><input type="checkbox" name="kind" value="other"> other</label>
+      </div>
       <div class="row">
         <label><input type="checkbox" name="source_kind" value="email"> email</label>
         <label><input type="checkbox" name="source_kind" value="chat"> chat</label>
@@ -218,7 +232,12 @@
         <button type="button" id="btn-load" class="secondary">Load</button>
       </div>
       <p class="caption" id="query-meta"></p>
+      <div class="row">
+        <button type="button" id="q-prev" class="secondary">Previous page</button>
+        <button type="button" id="q-next" class="secondary">Next page</button>
+      </div>
       <div id="query-results" class="results"></div>
+      <article class="card" id="unit-detail" hidden></article>
     </section>
   </main>
   <script src="/static/app.js"></script>

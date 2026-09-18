@@ -494,6 +494,10 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     — Wave 69: the people list edits notes, identities and status, and can
     merge a record after a mistaken queue write.
 
+71. [`70-the-query-named-a-folder-not-a-fact.md`](70-the-query-named-a-folder-not-a-fact.md)
+    — Wave 70: query pages every hit, opens the unit, and picks a person
+    from people.json rather than a typed spelling.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -590,4 +594,6 @@ Wave 68 (Merge sits next to the name; the card stays until Next) landed as
 [wave 68](68-the-merge-jumped-to-the-next-name.md).
 Wave 69 (the people list is an editor) landed as
 [wave 69](69-the-list-could-not-undo-a-merge.md).
+Wave 70 (query pages hits and opens the unit) landed as
+[wave 70](70-the-query-named-a-folder-not-a-fact.md).
 Open decision is #11.

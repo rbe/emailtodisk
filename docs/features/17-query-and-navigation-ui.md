@@ -1067,6 +1067,13 @@ Display name, status, address, aliases and notes. Apply status moves
 kept / stub / ignore / review / distinct. Merge into… on the editor uses
 the same searchable list. Ignore and review store only the spelling.
 
+## What shipped: query pages and opens the unit ([wave 70](../waves/70-the-query-named-a-folder-not-a-fact.md))
+
+Offset paging, event kinds as checkboxes, a people.json picker instead of
+a typed person, records on each hit, and Open unit for gist, events,
+excerpt and thread mates.
+
+
 
 
 

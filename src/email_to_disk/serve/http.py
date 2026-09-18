@@ -42,6 +42,7 @@ from email_to_disk.index.query import (
     render_json,
     search,
 )
+from email_to_disk.index.unit_view import unit_detail
 from email_to_disk.index.saved_queries import (
     SAVED_QUERIES_FILENAME,
     canonical_name,
@@ -393,16 +394,20 @@ def _handle_query_post(root: Path, parsed, payload: dict, *, near_miss_threshold
         stored = get_payload(document, handle)
         if stored is None:
             return _json_error(404, f"No saved query named {handle!r}.")
+        limit, offset = _page(payload)
         spec = spec_from_payload(
             stored,
             near_miss_threshold=near_miss_threshold,
-            limit=int(payload.get("limit") or 25),
+            limit=limit,
+            offset=offset,
         )
     else:
+        limit, offset = _page(payload)
         spec = spec_from_payload(
             payload,
             near_miss_threshold=near_miss_threshold,
-            limit=int(payload.get("limit") or 25),
+            limit=limit,
+            offset=offset,
         )
     refusal = combination_refusal(spec)
     if refusal:
@@ -415,6 +420,18 @@ def _handle_query_post(root: Path, parsed, payload: dict, *, near_miss_threshold
     finally:
         conn.close()
     return _json_ok(render_json(result, spec))
+
+
+def _page(payload: dict) -> tuple[int, int]:
+    try:
+        limit = max(1, int(payload.get("limit") or 25))
+    except (TypeError, ValueError):
+        limit = 25
+    try:
+        offset = max(0, int(payload.get("offset") or 0))
+    except (TypeError, ValueError):
+        offset = 0
+    return limit, offset
 
 
 def _handle_index_post(root: Path) -> ServeResponse:
@@ -462,6 +479,12 @@ def dispatch(root: Path, request: ServeRequest, *, near_miss_threshold: float = 
         return _handle_people_post(root, parsed, payload)
     if method == "GET" and path == "/api/queries":
         return _handle_query_get(root)
+    if method == "GET" and path == "/api/unit":
+        token = (parse_qs(parsed.query).get("path") or [""])[0]
+        detail = unit_detail(root, token)
+        if detail.get("error"):
+            return _json_error(int(detail.get("status") or 404), str(detail["error"]))
+        return _json_ok(detail)
     if method == "POST" and path in {"/api/query", "/api/query/save"}:
         payload, err = _read_json(request)
         if err is not None:

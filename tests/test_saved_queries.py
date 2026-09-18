@@ -41,6 +41,7 @@ def args(**kwargs):
         "grade": "",
         "as_of": "",
         "limit": 25,
+        "offset": 0,
         "json": False,
         "save_as": None,
         "load_name": None,
@@ -64,7 +65,13 @@ def test_empty_filters_are_omitted_from_the_payload():
     assert round_trip.kinds == ("payment",)
     assert round_trip.since == "2024-01"
     assert round_trip.limit == 50
+    assert round_trip.offset == 0
     assert round_trip.person == ()
+
+    paged = spec_from_payload(payload, near_miss_threshold=0.8, limit=25, offset=25)
+    assert paged.offset == 25
+    assert paged.limit == 25
+    assert "offset" not in payload
 
 
 def test_save_then_load_asks_the_same_question(tmp_path, settings_for, capsys):
@@ -140,3 +147,6 @@ def test_the_flags_are_wired_to_query():
     loaded = build_parser().parse_args(["query", "--load", "payments", "--list"])
     assert loaded.load_name == "payments"
     assert loaded.list_saved is True
+    paged = build_parser().parse_args(["query", "--kind", "payment", "--offset", "25"])
+    assert paged.offset == 25
+    assert paged.limit == 25

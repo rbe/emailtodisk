@@ -1,0 +1,160 @@
+"""One archive unit, as a dict the query UI can page to.
+
+``query.search`` returns a page of hits; this is the follow-up for a single
+path. It reads the index when one exists (participants, thread mates, the
+columns already on ``units``) and ``analysis.json`` / the summary or body for
+what the index does not store. It never writes.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+from email_to_disk.analysis import store
+from email_to_disk.analysis.serde import event_to_dict
+from email_to_disk.archive.storage import (
+    BODY_FILENAME,
+    EMAIL_SUMMARY_FILENAME,
+    LEGACY_UNIT_METADATA_FILENAME,
+    UNIT_METADATA_FILENAME,
+    ArchiveStorage,
+    _read_unit_kind,
+)
+from email_to_disk.archive.units import LEGACY_EMAIL_SUMMARY_FILENAME
+from email_to_disk.index.query import open_index, thread_mates
+
+EXCERPT_CAP = 8000
+
+
+def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict:
+    """Facts for one archive-relative unit path.
+
+    Returns an ``error`` string (and ``status`` 400 or 404) when the path
+    escapes the archive or names nothing. Callers map that onto HTTP; this
+    function opens no socket.
+    """
+    root = (
+        storage_or_root.base_path
+        if isinstance(storage_or_root, ArchiveStorage)
+        else Path(storage_or_root)
+    ).resolve()
+    relative, err, status = _safe_relative(path)
+    if err:
+        return {"error": err, "status": status}
+
+    try:
+        target = (root / relative).resolve()
+    except (OSError, ValueError):
+        return {"error": "Unit path is outside the archive.", "status": 400}
+    try:
+        target.relative_to(root)
+    except ValueError:
+        return {"error": "Unit path is outside the archive.", "status": 400}
+    if not target.is_dir() or not _looks_like_unit(target):
+        return {"error": f"No unit at {relative!r}.", "status": 404}
+
+    canonical = str(target.relative_to(root))
+    metadata = ArchiveStorage.load_unit_metadata(target)
+    payload: dict = {
+        "path": canonical,
+        "date": str((metadata or {}).get("date") or ""),
+        "subject": str((metadata or {}).get("subject") or ""),
+        "source_kind": _read_unit_kind(metadata).value,
+        "gist": "",
+        "events": [],
+        "participants": [],
+        "excerpt": _excerpt(target),
+        "thread_mates": [],
+    }
+
+    analysis = _load_analysis(target)
+    if analysis is not None:
+        payload["gist"] = analysis.gist or ""
+        payload["events"] = [event_to_dict(event) for event in analysis.events]
+        payload["participants"] = [
+            {"name": person.name, "address": person.address, "role": person.role}
+            for person in analysis.participants
+        ]
+
+    conn = open_index(root, quiet=True)
+    if conn is None:
+        return payload
+    try:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute(
+            "SELECT id, path, date, subject, source_kind FROM units WHERE path = ?",
+            (canonical,),
+        ).fetchone()
+        if row is None:
+            return payload
+        payload["path"] = row["path"]
+        payload["date"] = row["date"] or payload["date"]
+        payload["subject"] = row["subject"] or payload["subject"]
+        payload["source_kind"] = row["source_kind"] or payload["source_kind"]
+        people = conn.execute(
+            "SELECT name, address, role FROM participants WHERE unit_id = ? ORDER BY id",
+            (int(row["id"]),),
+        ).fetchall()
+        if people:
+            payload["participants"] = [
+                {
+                    "name": person["name"] or "",
+                    "address": person["address"] or "",
+                    "role": person["role"] or "",
+                }
+                for person in people
+            ]
+        payload["thread_mates"] = thread_mates(conn, row["path"])
+    finally:
+        conn.close()
+    return payload
+
+
+def _safe_relative(path: str) -> tuple[str, str, int]:
+    """Canonical archive-relative path, or an error and a 400/404 status."""
+    raw = (path or "").strip().replace("\\", "/")
+    if not raw or raw in {".", "./"}:
+        return "", "No unit path.", 404
+    if raw.startswith("/") or raw.startswith("~"):
+        return "", "Unit path is outside the archive.", 400
+    # A Windows drive prefix has no business inside an archive-relative path.
+    if len(raw) >= 2 and raw[1] == ":":
+        return "", "Unit path is outside the archive.", 400
+    parts: list[str] = []
+    for part in raw.split("/"):
+        if part in ("", "."):
+            continue
+        if part == ".." or "\x00" in part:
+            return "", "Unit path is outside the archive.", 400
+        parts.append(part)
+    if not parts:
+        return "", "No unit path.", 404
+    return "/".join(parts), "", 0
+
+
+def _looks_like_unit(unit_dir: Path) -> bool:
+    return (unit_dir / UNIT_METADATA_FILENAME).is_file() or (
+        unit_dir / LEGACY_UNIT_METADATA_FILENAME
+    ).is_file()
+
+
+def _excerpt(unit_dir: Path) -> str:
+    for name in (EMAIL_SUMMARY_FILENAME, LEGACY_EMAIL_SUMMARY_FILENAME, BODY_FILENAME):
+        file = unit_dir / name
+        if not file.is_file():
+            continue
+        try:
+            text = file.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        if text:
+            return text[:EXCERPT_CAP]
+    return ""
+
+
+def _load_analysis(unit_dir: Path):
+    try:
+        return store.load(unit_dir, upgrade_in_place=False)
+    except store.AnalysisStoreError:
+        return None
