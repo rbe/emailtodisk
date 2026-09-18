@@ -82,12 +82,136 @@ class Completion:
     and we spent a run reading only half of it. Production ignores it - the
     provider asks for ``think: false`` - but the field is here so that reading
     only ``text`` is a visible choice rather than an invisible assumption.
+
+    ``field_lengths`` and ``usage_counts`` are the rest of the payload we were
+    given, as numbers: every string (and nested) key's character length, and
+    every token-count integer. They exist because ``text`` and ``thinking``
+    are two names we chose; a third key holding 7000 characters of
+    deliberation would otherwise look like 8192 tokens and a thousand
+    characters of JSON.
     """
 
     text: str
     thinking: str
     done_reason: str
     eval_count: int = 0
+    field_lengths: tuple[tuple[str, int], ...] = ()
+    usage_counts: tuple[tuple[str, int], ...] = ()
+
+
+#: A truncated completion shorter than this is printed in full. Chosen so a
+#: ~1000-character partial JSON (8192 tokens, 988 characters — the shape that
+#: could not be told from a long answer) is visible, while a 17k-character
+#: runaway is clipped.
+TRUNCATION_SNIPPET_LIMIT = 2000
+_SNIPPET_HEAD = 800
+_SNIPPET_TAIL = 400
+
+
+def clip_truncation_text(text: str, *, limit: int = TRUNCATION_SNIPPET_LIMIT) -> str:
+    """Bound a truncated completion for an error message.
+
+    Head and tail both survive so a repeating tail is visible even when the
+    opening keys already filled the budget.
+    """
+    if len(text) <= limit:
+        return text
+    omitted = len(text) - _SNIPPET_HEAD - _SNIPPET_TAIL
+    return (
+        f"{text[:_SNIPPET_HEAD]}\n"
+        f"… [{omitted} characters omitted] …\n"
+        f"{text[-_SNIPPET_TAIL:]}"
+    )
+
+
+#: Ollama's KV-cache token list. Serialising it on truncation would dwarf the
+#: JSON we are trying to show; it is not a generation channel.
+_SKIP_FIELD_LENGTH_KEYS = frozenset({"context"})
+
+
+def payload_field_lengths(
+    mapping: dict, *, prefix: str = ""
+) -> tuple[tuple[str, int], ...]:
+    """Character lengths of string and nested fields; never the bodies.
+
+    Integers are not lengths — ``token_usage_fields`` counts those. Measured
+    on the raw payload, before ``strip()``, so whitespace padding that
+    ``text`` then drops still has a number.
+    """
+    rows: list[tuple[str, int]] = []
+    for key in sorted(mapping, key=str):
+        if str(key) in _SKIP_FIELD_LENGTH_KEYS:
+            continue
+        value = mapping[key]
+        name = f"{prefix}.{key}" if prefix else str(key)
+        if isinstance(value, str):
+            rows.append((name, len(value)))
+        elif isinstance(value, dict):
+            rows.extend(payload_field_lengths(value, prefix=name))
+        elif isinstance(value, list):
+            rows.append((name, len(json.dumps(value, ensure_ascii=False))))
+    return tuple(rows)
+
+
+def token_usage_fields(mapping: dict) -> tuple[tuple[str, int], ...]:
+    """Integer token-count fields as the server sent them, not only eval_count."""
+    rows: list[tuple[str, int]] = []
+    for key in sorted(mapping, key=str):
+        value = mapping[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        key_s = str(key)
+        if key_s.endswith(("_count", "_tokens")) or "token" in key_s.lower():
+            rows.append((key_s, int(value)))
+    return tuple(rows)
+
+
+def _format_named_ints(label: str, pairs: tuple[tuple[str, int], ...]) -> str | None:
+    if not pairs:
+        return None
+    body = " ".join(f"{name}={n}" for name, n in pairs)
+    return f"{label}: {body}"
+
+
+def truncated_payload_report(completion: Completion) -> str:
+    """Reasoning length, unread-key lengths, and a bounded copy of the JSON.
+
+    ``text`` is ``content`` / ``response``; ``thinking`` is ``reasoning_content``
+    on oMLX and ``thinking`` on Ollama. The production parse reads only
+    ``text``, so 8192 generated tokens with a thousand characters of JSON is
+    undiagnosable until this third number is in the error: the tokens may have
+    gone to a side channel that was captured and then ignored. ``field_lengths``
+    is every message key, so a name we do not copy into ``thinking`` cannot
+    hide 7000 characters; ``usage_counts`` is every token integer the server
+    sent, so ``reasoning_tokens`` is visible even when the text field is empty.
+    """
+    n_json = len(completion.text)
+    n_think = len(completion.thinking)
+    lines = [
+        f"{n_json} characters of partial JSON and {n_think} characters of reasoning."
+    ]
+    if completion.eval_count and n_json:
+        ratio = completion.eval_count / n_json
+        lines.append(
+            f"{completion.eval_count} tokens / {n_json} chars = {ratio:.1f} tokens/char "
+            f"(JSON costs ~0.3; a high ratio means the tokens did not land in the JSON)."
+        )
+    elif completion.eval_count and n_json == 0:
+        lines.append(
+            f"{completion.eval_count} tokens produced no JSON; look at the reasoning count."
+        )
+    fields = _format_named_ints("response fields", completion.field_lengths)
+    if fields:
+        lines.append(fields)
+    usage = _format_named_ints("usage", completion.usage_counts)
+    if usage:
+        lines.append(usage)
+    lines.append("Partial JSON:")
+    lines.append(clip_truncation_text(completion.text) if completion.text else "(empty)")
+    if completion.thinking:
+        lines.append("Reasoning:")
+        lines.append(clip_truncation_text(completion.thinking))
+    return "\n".join(lines)
 
 
 class OllamaProvider(BaseLLMProvider):
@@ -263,8 +387,7 @@ class OllamaProvider(BaseLLMProvider):
         hit_the_cap = bool(self.num_predict) and completion.eval_count >= self.num_predict
         if completion.done_reason != "length" and not hit_the_cap:
             return
-        length = len(completion.text)
-        if length == 0:
+        if not completion.text:
             # Not a runaway: a thinking model that never reached its answer.
             # Ollama keeps chain-of-thought in a separate "thinking" field, so
             # the whole budget can burn with "response" still empty.
@@ -285,9 +408,10 @@ class OllamaProvider(BaseLLMProvider):
             )
         raise ResponseTruncated(
             f"Ollama stopped at the num_predict limit ({self.num_predict} tokens) with "
-            f"{length} characters of partial JSON, so the response is incomplete rather "
-            f"than merely unparseable. Not retrying: the prompt and model are unchanged, "
-            f"so another attempt runs away the same way under a looser format.\n"
+            f"{truncated_payload_report(completion)} "
+            f"The response is incomplete rather than merely unparseable. Not retrying: "
+            f"the prompt and model are unchanged, so another attempt runs away the same "
+            f"way under a looser format.\n"
             f"{cause}"
         )
 
@@ -477,6 +601,8 @@ class OllamaProvider(BaseLLMProvider):
                 thinking=(res_data.get("thinking") or "").strip(),
                 done_reason=str(res_data.get("done_reason", "") or ""),
                 eval_count=int(res_data.get("eval_count") or 0),
+                field_lengths=payload_field_lengths(res_data),
+                usage_counts=token_usage_fields(res_data),
             )
             self.last_completion_tokens = completion.eval_count
             # eval_duration is the generation alone, in nanoseconds; Ollama

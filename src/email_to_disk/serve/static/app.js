@@ -1,0 +1,741 @@
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  view: "people",
+  people: null,
+  card: null,
+  cursor: 0,
+  picked: new Set(),
+  cardName: "",
+  mergeFilter: "",
+  mergeTarget: "",
+  list: [],
+  filter: "",
+  selected: null,
+  results: null,
+};
+
+function nav() {
+  const path = location.pathname;
+  if (path === "/query") return "query";
+  if (path === "/list") return "list";
+  return "people";
+}
+
+function setNav() {
+  const view = nav();
+  const mark = (id, on) => {
+    const el = $(id);
+    el.classList.toggle("active", on);
+    if (on) el.setAttribute("aria-current", "page");
+    else el.removeAttribute("aria-current");
+  };
+  mark("nav-people", view === "people");
+  mark("nav-list", view === "list");
+  mark("nav-query", view === "query");
+}
+
+async function getJson(url) {
+  const response = await fetch(url, { credentials: "same-origin" });
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error || response.statusText);
+  return body;
+}
+
+async function postJson(url, payload) {
+  const response = await fetch(url, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload || {}),
+  });
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error || response.statusText);
+  return body;
+}
+
+function showError(message) {
+  const el = $("error");
+  el.hidden = !message;
+  el.textContent = message || "";
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function queueItems() {
+  return (state.people && state.people.queue_items) || [];
+}
+
+function currentItem() {
+  const items = queueItems();
+  if (!items.length) return null;
+  const cursor = Number(state.cursor) || 0;
+  const i = ((cursor % items.length) + items.length) % items.length;
+  return items[i] || null;
+}
+
+function placeCursor(previousName) {
+  const items = queueItems();
+  if (!items.length) {
+    state.cursor = 0;
+    return;
+  }
+  if (previousName) {
+    const found = items.findIndex((item) => item.name === previousName);
+    if (found >= 0) {
+      state.cursor = found;
+      return;
+    }
+  }
+  if (state.cursor >= items.length) state.cursor = items.length - 1;
+  if (state.cursor < 0) state.cursor = 0;
+}
+
+function isReview(item) {
+  return (item && item.kind) === "review";
+}
+
+function chipAddress(row) {
+  if (!row) return "";
+  if (typeof row === "string") return row;
+  return row.address || "";
+}
+
+function quoteText(row) {
+  if (!row) return "";
+  if (typeof row === "string") return row;
+  return row.quote || "";
+}
+
+function renderPeople() {
+  const data = state.people;
+  const item = currentItem();
+  $("people-empty").hidden = Boolean(item);
+  $("people-card").hidden = !item;
+  if (!data) return;
+  $("people-counts").textContent =
+    `${data.queue} in queue · ${data.people} people · ${data.review} review · ${data.ignore} ignored · ${data.distinct || 0} distinct`;
+  $("people-progress").textContent = item
+    ? `${state.cursor + 1} of ${queueItems().length}`
+    : "queue empty";
+  if (!item) return;
+  $("card-kind").textContent = isReview(item) ? "ambiguous name" : "stub";
+  $("card-name").textContent = item.name;
+  $("card-meta").textContent = `${item.mentions} mentions`;
+  $("card-hint").textContent = isReview(item)
+    ? "This spelling is on more than one mailbox. Click every address that belongs to this person, then Keep. Or say they are two different people."
+    : "A stub is a name that is not yet a person. Click every address that belongs to them, then Keep. Or ignore, or merge into someone already in people.json.";
+  $("btn-distinct").hidden = !isReview(item);
+  $("btn-keep").hidden = false;
+  renderIdentities();
+  renderEvidence();
+  if (!$("merge-panel").hidden) renderMergeList();
+}
+
+function renderIdentities() {
+  const card = state.card;
+  const item = currentItem();
+  const box = $("card-identities");
+  const identities = (card && card.identities) || [];
+  if (!item || !isReview(item) || identities.length === 0) {
+    box.innerHTML = "";
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  box.innerHTML = identities
+    .map((row, index) => {
+      const already = row.person
+        ? `already in people.json as ${row.person}`
+        : "not yet a person";
+      const units = row.units ? `${row.units} messages` : "in the index";
+      const label = `${row.address} · ${units} · ${already}`;
+      return `<li><span>${escapeHtml(label)}</span><button type="button" data-attach="${index}">This is that person</button></li>`;
+    })
+    .join("");
+  box.querySelectorAll("[data-attach]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const row = identities[Number(button.dataset.attach)];
+      if (row) actAttach(row.address, row.person || item.name);
+    });
+  });
+}
+
+function chipButton(addr) {
+  const on = state.picked.has(addr);
+  return `<button type="button" class="chip${on ? " on" : ""}" data-addr="${escapeHtml(addr)}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(addr)}</button>`;
+}
+
+function bindChips(root) {
+  root.querySelectorAll("[data-addr]").forEach((button) => {
+    button.addEventListener("click", () => {
+      togglePicked(button.dataset.addr);
+      button.classList.toggle("on", state.picked.has(button.dataset.addr));
+      button.setAttribute("aria-pressed", state.picked.has(button.dataset.addr) ? "true" : "false");
+    });
+  });
+  root.querySelectorAll("[data-cluster]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const addrs = button.dataset.cluster.split("\u001e").filter(Boolean);
+      addrs.forEach((addr) => state.picked.add(addr));
+      renderEvidence();
+    });
+  });
+}
+
+function togglePicked(addr) {
+  if (!addr) return;
+  if (state.picked.has(addr)) state.picked.delete(addr);
+  else state.picked.add(addr);
+}
+
+function collectedAddresses() {
+  const seen = new Set();
+  const out = [];
+  const add = (value) => {
+    const text = String(value || "").trim();
+    if (!text) return;
+    const key = text.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(text);
+  };
+  state.picked.forEach(add);
+  const field = $("keep-address") ? $("keep-address").value : "";
+  field.split(/[\s,;]+/).forEach(add);
+  return out;
+}
+
+function resetPicked(name) {
+  if (state.cardName !== name) {
+    state.picked = new Set();
+    state.cardName = name || "";
+  }
+}
+
+function renderEvidence() {
+  const card = state.card;
+  const quotes = $("card-quotes");
+  const chips = $("card-chips");
+  if (!card) {
+    quotes.innerHTML = "";
+    chips.innerHTML = "";
+    return;
+  }
+  const quoteRows = card.quotes || [];
+  quotes.innerHTML = quoteRows.length
+    ? quoteRows
+        .map((row) => {
+          const text = quoteText(row);
+          const where = (row && row.path) || "";
+          return `<blockquote><p>${escapeHtml(text)}</p>${where ? `<small>${escapeHtml(where)}</small>` : ""}</blockquote>`;
+        })
+        .join("")
+    : "<p class=\"muted\">No quotes in the index for this spelling.</p>";
+  const clusters = card.clusters || [];
+  const clustered = new Set();
+  let html = "";
+  if (clusters.length) {
+    html += `<p class="caption">Addresses on the same message. Click each one that belongs to this person, or take all of them, then Keep.</p>`;
+    clusters.forEach((cluster) => {
+      const addrs = (cluster.addresses || []).map(chipAddress).filter(Boolean);
+      addrs.forEach((addr) => clustered.add(addr.toLowerCase()));
+      const when = cluster.date || "";
+      const where = cluster.path || "";
+      const packed = addrs.join("\u001e");
+      html += `<div class="cluster">`;
+      html += `<p class="caption">${escapeHtml(when)}${where ? ` · ${escapeHtml(where)}` : ""}`;
+      if (addrs.length > 1) {
+        html += ` <button type="button" class="secondary" data-cluster="${escapeHtml(packed)}">All on this message</button>`;
+      }
+      html += `</p><div class="chips">${addrs.map(chipButton).join(" ")}</div></div>`;
+    });
+  }
+  const leftover = (card.addresses || [])
+    .map(chipAddress)
+    .filter((addr) => addr && !clustered.has(addr.toLowerCase()));
+  if (leftover.length) {
+    html += `<p class="caption">Also seen with this spelling.</p>`;
+    html += `<div class="chips">${leftover.map(chipButton).join(" ")}</div>`;
+  }
+  if (!html) {
+    html = `<p class="muted">No email addresses co-occur with this spelling in the index.</p>`;
+  }
+  chips.innerHTML = html;
+  bindChips(chips);
+}
+
+async function loadPeople() {
+  showError("");
+  const previous = currentItem() && currentItem().name;
+  state.people = await getJson("/api/people");
+  placeCursor(previous);
+  const item = currentItem();
+  if (item) {
+    resetPicked(item.name);
+    state.card = await getJson(`/api/people/card?name=${encodeURIComponent(item.name)}`);
+  } else {
+    resetPicked("");
+    state.card = null;
+  }
+  renderPeople();
+}
+
+async function reloadView() {
+  if (nav() === "list") {
+    await loadList();
+    return;
+  }
+  await loadPeople();
+  if (!$("merge-panel").hidden) $("merge-filter").focus();
+}
+
+async function loadList() {
+  showError("");
+  const data = await getJson("/api/people");
+  state.people = data;
+  state.list = data.directory || [];
+  renderList();
+}
+
+function renderList() {
+  const needle = state.filter.trim().toLowerCase();
+  const rows = (state.list || []).filter((row) => {
+    if (!needle) return true;
+    const hay = `${row.name} ${row.status} ${(row.aliases || []).join(" ")} ${row.address || ""}`.toLowerCase();
+    return hay.includes(needle);
+  });
+  $("list-counts").textContent = `${rows.length} of ${state.list.length} in people.json`;
+  $("directory").innerHTML = rows
+    .map((row) => `<li data-name="${escapeHtml(row.name)}" data-status="${escapeHtml(row.status)}">
+      <span class="badge">${escapeHtml(row.status)}</span>
+      <span>${escapeHtml(row.name)}</span>
+      <span class="muted">${row.mentions}</span>
+    </li>`)
+    .join("") || "<li>Nothing matches.</li>";
+  $("directory").querySelectorAll("li[data-name]").forEach((li) => {
+    li.addEventListener("click", () => openEditor(li.dataset.name, li.dataset.status));
+  });
+  if (state.selected) {
+    const still = rows.find((row) => row.name === state.selected.name && row.status === state.selected.status);
+    if (still) fillEditor(still);
+    else {
+      state.selected = null;
+      $("editor").hidden = true;
+    }
+  }
+}
+
+async function openEditor(name, status) {
+  const row = (state.list || []).find((item) => item.name === name && item.status === status);
+  if (!row) return;
+  state.selected = row;
+  fillEditor(row);
+  try {
+    state.card = await getJson(`/api/people/card?name=${encodeURIComponent(name)}`);
+    $("editor-quotes").innerHTML = (state.card.quotes || [])
+      .map((row) => `<blockquote>${escapeHtml(quoteText(row))}</blockquote>`)
+      .join("");
+  } catch (err) {
+    $("editor-quotes").textContent = err.message;
+  }
+}
+
+function fillEditor(row) {
+  $("editor").hidden = false;
+  $("editor-name").textContent = row.name;
+  $("editor-status").textContent = `${row.status} · ${row.mentions} mentions`;
+  $("editor-address").value = row.address || "";
+  $("editor-aliases").value = (row.aliases || []).join("\n");
+  $("editor-restore").hidden = row.status !== "ignore";
+  $("editor-save").hidden = row.status !== "kept" && row.status !== "stub";
+}
+
+async function act(url, payload) {
+  showError("");
+  try {
+    await postJson(url, payload);
+    $("keep-address").value = "";
+    await reloadView();
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+function actIgnore() {
+  const item = currentItem();
+  if (!item) return;
+  return act("/api/people/ignore", { name: item.name });
+}
+
+function actKeep() {
+  const item = currentItem();
+  if (!item) return;
+  const addresses = collectedAddresses();
+  if (isReview(item)) {
+    if (!addresses.length) {
+      showError("Click every address that belongs to this person, then Keep. Or say they are two different people.");
+      return;
+    }
+    return act("/api/people/attach", {
+      name: item.name,
+      address: addresses[0],
+      addresses: addresses.slice(1),
+      display: item.name,
+    });
+  }
+  return act("/api/people/keep", {
+    name: item.name,
+    address: addresses[0] || "",
+    addresses: addresses.slice(1),
+  });
+}
+
+function actAttach(address, display) {
+  const item = currentItem();
+  if (!item) return;
+  const extras = collectedAddresses().filter((itemAddr) => itemAddr.toLowerCase() !== String(address || "").toLowerCase());
+  return act("/api/people/attach", {
+    name: item.name,
+    address,
+    addresses: extras,
+    display: display || item.name,
+  });
+}
+
+function actDistinct() {
+  const item = currentItem();
+  if (!item || !isReview(item)) return;
+  return act("/api/people/distinct", { name: item.name });
+}
+
+function mergeCandidates() {
+  const item = currentItem();
+  const rows = ((state.people && state.people.directory) || []).filter((row) => {
+    if (row.kind !== "person") return false;
+    if (item && row.name === item.name) return false;
+    return true;
+  });
+  rows.sort((a, b) => {
+    if (a.status !== b.status) return a.status === "kept" ? -1 : 1;
+    const mentions = (b.mentions || 0) - (a.mentions || 0);
+    if (mentions) return mentions;
+    return String(a.name).localeCompare(String(b.name));
+  });
+  return rows;
+}
+
+function filteredMergeRows() {
+  const needle = (state.mergeFilter || "").trim().toLowerCase();
+  return mergeCandidates().filter((row) => {
+    if (!needle) return true;
+    const hay = `${row.name} ${row.status} ${(row.aliases || []).join(" ")} ${row.address || ""}`.toLowerCase();
+    return hay.includes(needle);
+  });
+}
+
+function renderMergeList() {
+  const item = currentItem();
+  if (item && state.mergeTarget === item.name) state.mergeTarget = "";
+  const all = mergeCandidates();
+  const rows = filteredMergeRows();
+  $("merge-counts").textContent = `${rows.length} of ${all.length}`;
+  $("merge-list").innerHTML = rows
+    .map((row) => {
+      const extra = (row.aliases || [])
+        .filter((alias) => alias !== row.name)
+        .slice(0, 4)
+        .join(" · ");
+      const selected = row.name === state.mergeTarget ? " selected" : "";
+      return `<li class="${selected.trim()}" data-merge="${escapeHtml(row.name)}">
+        <span class="badge">${escapeHtml(row.status)}</span>
+        <span>${escapeHtml(row.name)}${extra ? ` <span class="muted">${escapeHtml(extra)}</span>` : ""}</span>
+        <button type="button" class="merge" data-merge-go="${escapeHtml(row.name)}">Merge</button>
+      </li>`;
+    })
+    .join("") || "<li>Nothing matches.</li>";
+  $("merge-list").querySelectorAll("li[data-merge]").forEach((li) => {
+    li.addEventListener("click", (event) => {
+      if (event.target.closest("[data-merge-go]")) return;
+      state.mergeTarget = li.dataset.merge;
+      renderMergeList();
+    });
+  });
+  $("merge-list").querySelectorAll("[data-merge-go]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      state.mergeTarget = button.dataset.mergeGo;
+      actMerge();
+    });
+  });
+}
+
+function showMergePanel(open) {
+  const panel = $("merge-panel");
+  const wasOpen = !panel.hidden;
+  panel.hidden = open === false ? true : (open === true ? false : !panel.hidden);
+  if (!panel.hidden) {
+    $("merge-filter").value = state.mergeFilter;
+    renderMergeList();
+    if (!wasOpen) $("merge-filter").focus();
+  }
+}
+
+function actMerge() {
+  const item = currentItem();
+  if (!item) return;
+  const target = state.mergeTarget;
+  if (!target) {
+    showError("Pick the person this name belongs to.");
+    return;
+  }
+  return act("/api/people/merge", { source: item.name, target });
+}
+
+function actSave() {
+  if (!state.selected) return;
+  return act("/api/people/save", {
+    name: state.selected.name,
+    address: $("editor-address").value.trim(),
+    aliases: $("editor-aliases").value,
+  });
+}
+
+function actRestore() {
+  if (!state.selected) return;
+  return act("/api/people/restore", { name: state.selected.name });
+}
+
+function actIgnoreBelow() {
+  const item = currentItem();
+  const mentions = item ? item.mentions : 0;
+  if (!mentions) {
+    showError("Open a card so Ignore below knows the mention count.");
+    return;
+  }
+  return act("/api/people/ignore-below", { threshold: mentions });
+}
+
+async function actRebuild() {
+  showError("");
+  try {
+    await postJson("/api/index", {});
+    await reloadView();
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+function shiftCard(delta) {
+  const items = queueItems();
+  if (!items.length) return;
+  state.cursor = (state.cursor + delta + items.length) % items.length;
+  const item = currentItem();
+  resetPicked(item.name);
+  getJson(`/api/people/card?name=${encodeURIComponent(item.name)}`)
+    .then((card) => {
+      state.card = card;
+      renderPeople();
+    })
+    .catch((err) => showError(err.message));
+}
+
+function bindPeople() {
+  $("btn-prev").addEventListener("click", () => shiftCard(-1));
+  $("btn-next").addEventListener("click", () => shiftCard(1));
+  $("btn-keep").addEventListener("click", actKeep);
+  $("btn-ignore").addEventListener("click", actIgnore);
+  $("btn-distinct").addEventListener("click", actDistinct);
+  $("btn-merge-toggle").addEventListener("click", () => showMergePanel());
+  $("merge-filter").addEventListener("input", () => {
+    state.mergeFilter = $("merge-filter").value;
+    renderMergeList();
+  });
+  $("merge-filter").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    const rows = filteredMergeRows();
+    if (rows.length === 1) {
+      state.mergeTarget = rows[0].name;
+      actMerge();
+    } else if (state.mergeTarget) {
+      actMerge();
+    } else {
+      showError("Type until one person remains, or click Merge on a row.");
+    }
+  });
+  $("btn-ignore-below").addEventListener("click", actIgnoreBelow);
+  $("btn-rebuild").addEventListener("click", actRebuild);
+  $("list-filter").addEventListener("input", () => {
+    state.filter = $("list-filter").value;
+    renderList();
+  });
+  $("editor-save").addEventListener("click", actSave);
+  $("editor-restore").addEventListener("click", actRestore);
+  $("keep-address").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      actKeep();
+    }
+  });
+}
+
+function peopleKeys(event) {
+  if (event.metaKey || event.ctrlKey) return;
+  const tag = (event.target && event.target.tagName) || "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  const item = currentItem();
+  if (event.key === "ArrowLeft") shiftCard(-1);
+  if (event.key === "ArrowRight") shiftCard(1);
+  if (event.altKey) return;
+  if (event.key === "[" ) shiftCard(-1);
+  if (event.key === "]" ) shiftCard(1);
+  if (!item || nav() !== "people") return;
+  if (event.key === "k" || event.key === "K") actKeep();
+  if (event.key === "i" || event.key === "I") actIgnore();
+  if (event.key === "d" || event.key === "D") actDistinct();
+  if (event.key === "m" || event.key === "M") showMergePanel();
+}
+
+function checkedValues(name) {
+  return [...document.querySelectorAll(`input[name="${name}"]:checked`)].map((el) => el.value);
+}
+
+function queryPayload() {
+  const payload = {};
+  const text = $("q-text").value.trim();
+  const person = $("q-person").value.trim();
+  const sender = $("q-sender").value.trim();
+  const recipient = $("q-recipient").value.trim();
+  const since = $("q-since").value.trim();
+  const until = $("q-until").value.trim();
+  const kind = $("q-kind").value.trim();
+  if (text) payload.text = text;
+  if (person) payload.person = person;
+  if (sender) payload.sender = sender;
+  if (recipient) payload.recipient = recipient;
+  if (since) payload.since = since;
+  if (until) payload.until = until;
+  if (kind) payload.kinds = kind;
+  if ($("q-unresolved").checked) payload.unresolved_people = true;
+  if ($("q-unanswered").checked) payload.unanswered = true;
+  if ($("q-says").checked) payload.says_attached = true;
+  if ($("q-verified").checked) payload.verified_only = true;
+  const sources = checkedValues("source_kind");
+  if (sources.length) payload.source_kinds = sources;
+  return payload;
+}
+
+function fillQuery(spec) {
+  $("q-text").value = spec.text || "";
+  $("q-person").value = Array.isArray(spec.person) ? spec.person.join(", ") : (spec.person || "");
+  $("q-sender").value = Array.isArray(spec.sender) ? spec.sender.join(", ") : (spec.sender || "");
+  $("q-recipient").value = Array.isArray(spec.recipient) ? spec.recipient.join(", ") : (spec.recipient || "");
+  $("q-since").value = spec.since || "";
+  $("q-until").value = spec.until || "";
+  $("q-kind").value = Array.isArray(spec.kinds) ? spec.kinds.join(", ") : (spec.kinds || "");
+  $("q-unresolved").checked = Boolean(spec.unresolved_people);
+  $("q-unanswered").checked = Boolean(spec.unanswered);
+  $("q-says").checked = Boolean(spec.says_attached);
+  $("q-verified").checked = Boolean(spec.verified_only);
+  const sources = new Set(spec.source_kinds || []);
+  document.querySelectorAll('input[name="source_kind"]').forEach((el) => {
+    el.checked = sources.has(el.value);
+  });
+}
+
+function renderResults(body) {
+  const hits = body.units || body.hits || [];
+  const count = body.matched_units != null ? body.matched_units : (body.hit_count || hits.length);
+  $("query-meta").textContent = `${count} units`;
+  $("query-results").innerHTML = hits
+    .map((hit) => {
+      const title = hit.subject || hit.path || hit.unit_id;
+      const when = hit.date || "";
+      const kind = hit.source_kind || hit.source_type || "";
+      return `<article class="hit"><h3>${escapeHtml(title)}</h3><p class="muted path">${escapeHtml(when)} · ${escapeHtml(kind)}</p><p class="path">${escapeHtml(hit.path || "")}</p></article>`;
+    })
+    .join("") || "<p class=\"muted\">No hits.</p>";
+}
+
+async function loadSaved() {
+  const body = await getJson("/api/queries");
+  const names = body.names || body.saved || [];
+  $("saved-list").innerHTML = names
+    .map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`)
+    .join("");
+  state.savedQueries = body.queries || {};
+}
+
+async function runQuery() {
+  showError("");
+  const body = await postJson("/api/query", queryPayload());
+  state.results = body;
+  renderResults(body);
+}
+
+async function saveQuery() {
+  const name = $("saved-name").value.trim();
+  if (!name) {
+    showError("Name the query before saving.");
+    return;
+  }
+  showError("");
+  await postJson("/api/query/save", { name, ...queryPayload() });
+  await loadSaved();
+}
+
+async function loadNamedQuery() {
+  const name = $("saved-list").value;
+  if (!name) return;
+  showError("");
+  const stored = (state.savedQueries || {})[name];
+  if (stored) {
+    fillQuery(stored);
+    return;
+  }
+  const spec = await getJson(`/api/queries`);
+  fillQuery((spec.queries || {})[name] || {});
+}
+
+function bindQuery() {
+  $("btn-run").addEventListener("click", () => runQuery().catch((err) => showError(err.message)));
+  $("btn-save").addEventListener("click", () => saveQuery().catch((err) => showError(err.message)));
+  $("btn-load").addEventListener("click", () => loadNamedQuery().catch((err) => showError(err.message)));
+}
+
+async function boot() {
+  state.view = nav();
+  setNav();
+  bindPeople();
+  bindQuery();
+  document.addEventListener("keydown", peopleKeys);
+  try {
+    if (state.view === "query") {
+      $("view-people").hidden = true;
+      $("view-list").hidden = true;
+      $("view-query").hidden = false;
+      await loadSaved();
+    } else if (state.view === "list") {
+      $("view-people").hidden = true;
+      $("view-list").hidden = false;
+      $("view-query").hidden = true;
+      await loadList();
+    } else {
+      $("view-people").hidden = false;
+      $("view-list").hidden = true;
+      $("view-query").hidden = true;
+      await loadPeople();
+    }
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+boot();

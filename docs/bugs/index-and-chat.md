@@ -6,7 +6,7 @@ areas that did not exist when the original audits ran. Part of the bug tracker s
 feature on the owner's archive and finding that the number that should have moved could not.
 Bug 73 is the 22 August audit's I3, folded here because `--until` lives on the derived index.
 
-**In this file:** Fixed: 3 · **Total: 3**
+**In this file:** Fixed: 4 · **Total: 4**
 
 ---
 
@@ -58,6 +58,16 @@ moved from "nothing after" to answered by a stated edge.
 **What it cost to find.** The run that exposed it was read as a *result*: 3 cross-segment edges,
 therefore 3 graph edges, therefore a tiny but real gain. The graph had none. Entry 56 below is why
 that was not visible.
+
+---
+
+#### 84. `--draft` after deleting people.json wrote an empty file because the index still named those stubs
+
+**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/index/people_draft.py` (`mention_counts`, `run_people`) — found on the first archive that drafted, indexed, then deleted `people.json`
+
+`query --unresolved-people` lists `unknown` and `ambiguous` only. Wave 59's `--counts` and `--ignore-below` took their mention numbers from that listing. Indexing a `{name, aliases: [itself]}` stub sets `mentions.resolution = 'manual'`, so the string leaves the listing. `--ignore-below` then could not see the junk tail; a deleted `people.json` followed by `--draft` wrote 0 people and looked like success. The strings were still people in `.index.sqlite3`.
+
+Pinned by `test_ignore_below_still_moves_stubs_after_they_were_indexed` and `test_redraft_after_deleting_people_json_warns_until_the_index_is_rebuilt`. Closed as [wave 60](../waves/60-the-stubs-were-still-people-after-the-file-was-gone.md).
 
 ---
 

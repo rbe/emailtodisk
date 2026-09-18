@@ -30,7 +30,11 @@ from pathlib import Path
 
 from email_to_disk.analysis import store
 from email_to_disk.analysis.analyzers import get_analyzer
-from email_to_disk.analysis.analyzers.structured import system_prompt_for
+from email_to_disk.analysis.analyzers.structured import (
+    action_key,
+    event_key,
+    system_prompt_for,
+)
 from email_to_disk.analysis.prompts import prompt_id
 from email_to_disk.analysis.render import render_email_summary
 from email_to_disk.analysis.shards import write_timeline
@@ -270,6 +274,35 @@ def _holds_kind(analysis: EmailAnalysis | None, kinds: tuple[str, ...]) -> bool:
     return any(event.kind.value in wanted for event in analysis.events)
 
 
+def _has_duplicate_records(analysis: EmailAnalysis) -> bool:
+    """Whether the stored analysis holds the same record more than once.
+
+    Bug 51: every copy verifies, so drop rate cannot see it. Re-running the
+    unit under current code applies ``merge_results`` and frees the slots the
+    repetition spent.
+    """
+    events = analysis.events
+    actions = analysis.action_items
+    return len(events) != len({event_key(event) for event in events}) or len(
+        actions
+    ) != len({action_key(item) for item in actions})
+
+
+def _is_repair_target(analysis: EmailAnalysis | None) -> bool:
+    """Units ``summarize --only-repair`` may touch.
+
+    Missing analyses, repeated records, and a 100% verification drop. Zero
+    events with nothing to verify are not a miss the model can fill; they stay
+    out so this flag cannot become ``--force`` over quiet chats.
+    """
+    if analysis is None:
+        return True
+    if _has_duplicate_records(analysis):
+        return True
+    summary = analysis.verification
+    return bool(summary.total) and summary.drop_rate >= 1.0
+
+
 def process_mailbox_timeline(
     settings: PipelineSettings,
     redo_before: str | None = None,
@@ -277,6 +310,7 @@ def process_mailbox_timeline(
     redo_changed_prompt: bool = False,
     redo_changed_model: bool = False,
     only_kinds: tuple[str, ...] = (),
+    only_repair: bool = False,
 ) -> None:
     """Analyze every exported email, then write the master timeline once."""
     storage = ArchiveStorage(settings.output_dir)
@@ -316,7 +350,7 @@ def process_mailbox_timeline(
     # from disk after the loop - see the comment on that loop for why.
     included: set[Path] = set()
     analyzed = reused = failed = skipped = resummarised = reprompted = 0
-    remodelled = restricted = 0
+    remodelled = restricted = repair_waiting = 0
 
     stopped_early = False
     for idx, unit_dir in enumerate(unit_dirs, 1):
@@ -356,6 +390,14 @@ def process_mailbox_timeline(
             restricted += 1
             continue
 
+        if only_repair and not _is_repair_target(existing):
+            if existing is not None:
+                analyses.append(existing)
+                included.add(unit_dir)
+                reused += 1
+            restricted += 1
+            continue
+
         if existing is not None and _is_stale(existing, redo_before):
             # Produced before the cutoff: treat it as if it were not there.
             existing = None
@@ -383,6 +425,8 @@ def process_mailbox_timeline(
             remodelled += 1
             existing = None
         if existing is not None and not settings.force:
+            if only_repair:
+                repair_waiting += 1
             analyses.append(existing)
             included.add(unit_dir)
             reused += 1
@@ -436,8 +480,17 @@ def process_mailbox_timeline(
         near_miss_threshold=settings.analysis.near_miss_threshold,
     )
     skipped_note = f", {skipped} skipped (unreadable analysis.json)" if skipped else ""
+    restriction = (
+        "--only-repair" if only_repair else ("--only-kind" if only_kinds else "")
+    )
     restricted_note = (
-        f", {restricted} left alone by --only-kind" if restricted else ""
+        f", {restricted} left alone by {restriction}" if restricted and restriction else ""
+    )
+    waiting_note = (
+        f", {repair_waiting} repair target(s) reused (pass --force to re-analyse "
+        "duplicates and 100% drop)"
+        if repair_waiting
+        else ""
     )
     changed_note = f", {resummarised} redone because their sources changed" if resummarised else ""
     prompt_note = f", {reprompted} redone under a changed prompt" if reprompted else ""
@@ -454,7 +507,8 @@ def process_mailbox_timeline(
     print(stopped_note) if stopped_note else None
     print(
         f"\nFinished. {analyzed} analyzed, {reused} reused from analysis.json,"
-        f" {failed} failed{skipped_note}{restricted_note}{changed_note}{prompt_note}{model_note}."
+        f" {failed} failed{skipped_note}{restricted_note}{waiting_note}"
+        f"{changed_note}{prompt_note}{model_note}."
         f" Timeline written with {len(analyses)} message(s)."
     )
 

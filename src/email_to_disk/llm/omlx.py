@@ -30,7 +30,15 @@ from typing import TYPE_CHECKING
 
 from .base import BaseLLMProvider, parse_object
 from .debug import describe_payload
-from .ollama import Completion, ResponseTruncated, _backoff_delay, _lenient_json_parse
+from .ollama import (
+    Completion,
+    ResponseTruncated,
+    _backoff_delay,
+    _lenient_json_parse,
+    payload_field_lengths,
+    token_usage_fields,
+    truncated_payload_report,
+)
 from .transport import is_loopback_host, urlopen
 
 if TYPE_CHECKING:
@@ -410,7 +418,11 @@ class OMLXProvider(BaseLLMProvider):
         choices = data.get("choices") or [{}]
         choice = choices[0] if isinstance(choices[0], dict) else {}
         message = choice.get("message") or {}
+        if not isinstance(message, dict):
+            message = {}
         usage = data.get("usage") or {}
+        if not isinstance(usage, dict):
+            usage = {}
         completion = Completion(
             text=(message.get("content") or "").strip(),
             # Some OpenAI-compatible servers expose a thinking model's
@@ -418,6 +430,8 @@ class OMLXProvider(BaseLLMProvider):
             thinking=(message.get("reasoning_content") or "").strip(),
             done_reason=str(choice.get("finish_reason") or ""),
             eval_count=int(usage.get("completion_tokens") or 0),
+            field_lengths=payload_field_lengths(message),
+            usage_counts=token_usage_fields(usage),
         )
         self.last_completion_tokens = completion.eval_count
         # `total_time` is generation only; the server reports the weight load
@@ -458,9 +472,9 @@ class OMLXProvider(BaseLLMProvider):
             f"{self.host} stopped at the max_tokens limit ({self.num_predict}) after "
             f"{completion.eval_count} generated token(s), finish_reason="
             f"{completion.done_reason or 'unset'!r}, with "
-            f"{len(completion.text)} characters of partial JSON. Not retrying: the "
-            f"prompt and model are unchanged, so another attempt runs away the same "
-            f"way under a looser format.\n"
+            f"{truncated_payload_report(completion)}\n"
+            f"Not retrying: the prompt and model are unchanged, so another attempt "
+            f"runs away the same way under a looser format.\n"
             f"Two causes, with opposite remedies. Either the model is repeating itself, "
             f"in which case lowering llm.num_predict caps the waste - or the response was "
             f"genuinely long, in which case RAISING llm.num_predict (with llm.timeout to "

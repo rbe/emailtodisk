@@ -446,6 +446,46 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     server's `o` plus combining diaeresis (NFD) are the same mailbox; matching
     is NFC identity, the wire name is whatever LIST returned.
 
+59. [`58-the-listing-was-not-a-people-file.md`](58-the-listing-was-not-a-people-file.md)
+    — Wave 58: `people --draft` writes `people.json` stubs from unresolved
+    mentions (DECISIONS #9); `summarize --only-repair` re-runs the quality tail.
+
+60. [`59-the-question-lived-in-the-shell-history.md`](59-the-question-lived-in-the-shell-history.md)
+    — Wave 59: `query --save` / `--load` write `queries.json`; `people --counts`
+    and `--ignore-below` trim junk stubs. The files a people queue will write.
+
+61. [`60-the-stubs-were-still-people-after-the-file-was-gone.md`](60-the-stubs-were-still-people-after-the-file-was-gone.md)
+    — Wave 60: `--counts` / `--ignore-below` count indexed stubs; `--draft`
+    writes nothing when the index still has the deleted file's aliases.
+
+62. [`61-the-workshop-bound-only-this-machine.md`](61-the-workshop-bound-only-this-machine.md)
+    — Wave 61: `corpus serve` is a loopback people queue and a clickable
+    QuerySpec. Non-loopback binds are refused; there is no override.
+
+63. [`62-the-cap-named-a-count-not-the-text.md`](62-the-cap-named-a-count-not-the-text.md)
+    — Wave 62: a truncated generation reports reasoning length and a bounded
+    copy of the JSON, so 8192 tokens and 988 characters can be told apart.
+
+64. [`63-keep-did-nothing-on-two-people.md`](63-keep-did-nothing-on-two-people.md)
+    — Wave 63: an ambiguous workshop card can attach to one mailbox or record
+    two different people; `/list` is everyone in people.json.
+
+65. [`64-the-unread-keys-had-no-length.md`](64-the-unread-keys-had-no-length.md)
+    — Wave 64: a truncated generation names every completion-field length and
+    every token-count the server sent; `make quote-stall` writes the nested-quote
+    unit outside the testdata corpus.
+
+66. [`65-one-message-had-several-mailboxes.md`](65-one-message-had-several-mailboxes.md)
+    — Wave 65: Keep attaches every selected address from the same message to
+    one person; two mailboxes that already name two people.json rows refuse.
+
+67. [`66-merge-into-was-a-combo-box.md`](66-merge-into-was-a-combo-box.md)
+    — Wave 66: Merge into… is a searchable list of people, not a combo box.
+
+68. [`67-the-merge-list-closed-after-one-name.md`](67-the-merge-list-closed-after-one-name.md)
+    — Wave 67: the merge picker keeps its filter after a write, so the next
+    card can use the same short list.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -518,4 +558,24 @@ Wave 56 (IMAP mailbox names with umlauts sent as modified UTF-7) landed as
 [wave 56](56-select-encoded-the-folder-as-ascii.md).
 Wave 57 (SELECT uses the server's Unicode spelling of the mailbox) landed as
 [wave 57](57-the-server-spelled-o-as-two-characters.md).
-Open decisions are #9 and #11.
+Wave 58 (`people --draft`, `summarize --only-repair`; DECISIONS #9 settled) landed as
+[wave 58](58-the-listing-was-not-a-people-file.md).
+Wave 59 (`query --save` / `--load`, `people --counts` / `--ignore-below`) landed as
+[wave 59](59-the-question-lived-in-the-shell-history.md).
+Wave 60 (indexed stubs still count; a stale-index re-draft writes nothing) landed as
+[wave 60](60-the-stubs-were-still-people-after-the-file-was-gone.md).
+Wave 61 (`corpus serve`, loopback people workshop and clickable QuerySpec) landed as
+[wave 61](61-the-workshop-bound-only-this-machine.md).
+Wave 62 (truncation error reports reasoning length and a bounded copy of the JSON) landed as
+[wave 62](62-the-cap-named-a-count-not-the-text.md).
+Wave 63 (review cards attach or mark distinct; people list) landed as
+[wave 63](63-keep-did-nothing-on-two-people.md).
+Wave 64 (truncation names unread key lengths; `make quote-stall`) landed as
+[wave 64](64-the-unread-keys-had-no-length.md).
+Wave 65 (Keep takes every selected address from the same message) landed as
+[wave 65](65-one-message-had-several-mailboxes.md).
+Wave 66 (Merge into… is a searchable list) landed as
+[wave 66](66-merge-into-was-a-combo-box.md).
+Wave 67 (the merge list stays open after a write) landed as
+[wave 67](67-the-merge-list-closed-after-one-name.md).
+Open decision is #11.

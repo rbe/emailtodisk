@@ -128,6 +128,11 @@ That check exists because for a while `budget` printed *"constrained decoding: g
 run that had none: it was reporting what the backend is **capable** of rather than what the current
 settings **deliver**. Those are different claims, and only the second one is any use to you.
 
+When a unit then fails at the token cap, the error itself is the next instrument: it names
+characters of JSON *and* of reasoning, the tokens-per-character ratio, and a bounded copy of
+the JSON. 8192 tokens with a thousand characters of unparseable JSON is no longer a count you
+have to interpret by hand.
+
 ## 7. The rest of what `budget` tells you
 
 While you have it open, it checks four other things that are each set independently and have to

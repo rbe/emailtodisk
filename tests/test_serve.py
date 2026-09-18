@@ -1,0 +1,331 @@
+"""corpus serve: loopback gate, people workshop, QuerySpec. No live socket."""
+
+from __future__ import annotations
+
+import json
+
+from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.index.build import build_index
+from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
+from email_to_disk.analysis.schema import Participant
+from email_to_disk.serve.bind import BindNotAllowed, listen_address
+from email_to_disk.serve.http import ServeRequest, dispatch
+from tests.test_index_query import event, unit
+
+
+def _req(method, path, body=None, headers=None, host="127.0.0.1", port=8765):
+    hdrs = {"Host": f"{host}:{port}"}
+    if headers:
+        hdrs.update(headers)
+    raw = b""
+    if body is not None:
+        raw = json.dumps(body).encode("utf-8")
+    return ServeRequest(method, path, raw, hdrs, host, port)
+
+
+def _archive(tmp_path):
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [Participant("Anna Beispiel", "anna@example.test", "sender")],
+        [
+            event(actors=("Menu 1",)),
+            event(actors=("Menu 1",)),
+            event(actors=("die Sachbearbeiterin",)),
+            event(actors=("die Sachbearbeiterin",)),
+            event(actors=("die Sachbearbeiterin",)),
+        ],
+    )
+    build_index(ArchiveStorage(tmp_path))
+    (tmp_path / MANUAL_PEOPLE_FILENAME).write_text(
+        json.dumps(
+            {
+                "people": [
+                    {"name": "Menu 1", "aliases": ["Menu 1"]},
+                    {"name": "die Sachbearbeiterin", "aliases": ["die Sachbearbeiterin"]},
+                ],
+                "review": [],
+                "ignore": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def test_non_loopback_bind_is_refused():
+    try:
+        listen_address("0.0.0.0", 8765)
+    except BindNotAllowed as exc:
+        assert "0.0.0.0" in str(exc)
+        assert "loopback" in str(exc).lower()
+    else:
+        raise AssertionError("0.0.0.0 must not bind")
+    try:
+        listen_address("192.168.1.4", 80)
+    except BindNotAllowed:
+        pass
+    else:
+        raise AssertionError("LAN bind must not succeed")
+    host, port = listen_address("127.0.0.1", 8765)
+    assert host == "127.0.0.1"
+    assert port == 8765
+    listen_address("localhost", 8765)
+    listen_address("::1", 8765)
+
+
+def test_foreign_host_header_is_forbidden(tmp_path):
+    root = _archive(tmp_path)
+    response = dispatch(
+        root,
+        _req("GET", "/api/people", headers={"Host": "example.com"}),
+    )
+    assert response.status == 403
+
+
+def test_cross_origin_post_is_forbidden(tmp_path):
+    root = _archive(tmp_path)
+    response = dispatch(
+        root,
+        _req(
+            "POST",
+            "/api/people/ignore",
+            {"name": "Menu 1"},
+            headers={"Origin": "http://evil.example"},
+        ),
+    )
+    assert response.status == 403
+    payload = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
+    names = {row["name"] for row in payload["people"]}
+    assert "Menu 1" in names
+
+
+def test_people_queue_keep_and_ignore(tmp_path):
+    root = _archive(tmp_path)
+    listed = dispatch(root, _req("GET", "/api/people"))
+    assert listed.status == 200
+    body = json.loads(listed.body)
+    names = {item["name"] for item in body["queue_items"]}
+    assert names == {"Menu 1", "die Sachbearbeiterin"}
+    assert body["queue"] == len(body["queue_items"])
+    assert body["has_index"] is True
+    assert "index" not in body
+
+    kept = dispatch(
+        root,
+        _req("POST", "/api/people/keep", {"name": "die Sachbearbeiterin"}),
+    )
+    assert kept.status == 200
+    ignored = dispatch(root, _req("POST", "/api/people/ignore", {"name": "Menu 1"}))
+    assert ignored.status == 200
+    payload = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
+    people = payload["people"]
+    assert len(people) == 1
+    assert people[0]["name"] == "die Sachbearbeiterin"
+    assert people[0]["kept"] is True
+    assert "Menu 1" in payload["ignore"]
+    after = json.loads(dispatch(root, _req("GET", "/api/people")).body)
+    assert after["queue"] == 0
+
+
+def test_same_origin_post_is_allowed(tmp_path):
+    root = _archive(tmp_path)
+    response = dispatch(
+        root,
+        _req(
+            "POST",
+            "/api/people/ignore",
+            {"name": "Menu 1"},
+            headers={"Origin": "http://127.0.0.1:8765"},
+        ),
+    )
+    assert response.status == 200
+
+
+def test_query_is_clickable_queryspec(tmp_path):
+    root = _archive(tmp_path)
+    response = dispatch(
+        root,
+        _req("POST", "/api/query", {"text": "quoted"}),
+    )
+    assert response.status == 200
+    body = json.loads(response.body)
+    assert body["matched_units"] >= 1
+
+    saved = dispatch(
+        root,
+        _req("POST", "/api/query/save", {"name": "quoted-span", "text": "quoted"}),
+    )
+    assert saved.status == 200
+    listed = dispatch(root, _req("GET", "/api/queries"))
+    assert "quoted-span" in json.loads(listed.body)["names"]
+
+
+def test_two_absence_questions_are_refused(tmp_path):
+    root = _archive(tmp_path)
+    response = dispatch(
+        root,
+        _req(
+            "POST",
+            "/api/query",
+            {"unanswered": True, "says_attached": True},
+        ),
+    )
+    assert response.status == 400
+    assert b"separate questions" in response.body
+
+
+def test_workshop_page_is_packaged(tmp_path):
+    response = dispatch(tmp_path, _req("GET", "/"))
+    assert response.status == 200
+    assert b"People" in response.body
+    assert b"Previous" in response.body
+    assert b"These are two different people" in response.body
+    assert b"Address" in response.body
+    assert b"All on this message" in response.body
+    css = dispatch(tmp_path, _req("GET", "/static/app.css"))
+    assert css.status == 200
+    assert css.content_type.startswith("text/css")
+    listed = dispatch(tmp_path, _req("GET", "/list"))
+    assert listed.status == 200
+    script = dispatch(tmp_path, _req("GET", "/static/app.js"))
+    assert b"ArrowLeft" in script.body
+    assert b"ArrowRight" in script.body
+    text = script.body.decode("utf-8")
+    assert "state.cursor" in text
+    assert "state.people.index" not in text
+    assert "state.picked" in text
+    assert "All on this message" in text
+    assert b"merge-filter" in response.body
+    assert b"merge-target" not in response.body
+    assert b"stays open" in response.body
+    assert "renderMergeList" in text
+    assert "previousName !== item.name" not in text
+    assert '$("merge-panel").hidden = true' not in text
+    assert "showMergePanel(false)" not in text
+    assert "if (!wasOpen)" in text
+    assert "function reloadView" in text
+    assert 'if (!$("merge-panel").hidden) $("merge-filter").focus()' in text
+
+
+def test_the_flag_is_wired_to_the_command():
+    from email_to_disk.cli import build_parser
+
+    parsed = build_parser().parse_args(["serve", "--bind", "127.0.0.1", "--port", "9000"])
+    assert parsed.bind_host == "127.0.0.1"
+    assert parsed.bind_port == 9000
+
+
+def test_serve_bind_dest_is_not_llm_host():
+    """`--bind` must not clobber llm.host via CLI_ARG_MAPPING (the --force trap)."""
+    from email_to_disk.cli import build_parser
+    from email_to_disk.settings import CLI_ARG_MAPPING
+
+    parsed = build_parser().parse_args(["serve", "--bind", "localhost"])
+    assert parsed.bind_host == "localhost"
+    assert "bind_host" not in CLI_ARG_MAPPING
+    assert not hasattr(parsed, "host")
+
+
+def _review_archive(tmp_path):
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [Participant("Anna", "one@example.test", "sender")],
+        [event(actors=("Anna",)), event(actors=("Anna",))],
+    )
+    unit(
+        tmp_path,
+        "2024-02-15_0930_b_1002",
+        [Participant("Anna", "two@example.test", "sender")],
+        [event(actors=("Anna",)), event(actors=("Anna",))],
+    )
+    build_index(ArchiveStorage(tmp_path))
+    (tmp_path / MANUAL_PEOPLE_FILENAME).write_text(
+        json.dumps(
+            {
+                "people": [],
+                "review": [{"value": "Anna", "resolution": "ambiguous", "mentions": 4}],
+                "ignore": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def test_review_attach_writes_one_person(tmp_path):
+    root = _review_archive(tmp_path)
+    listed = json.loads(dispatch(root, _req("GET", "/api/people")).body)
+    assert listed["queue_items"][0]["kind"] == "review"
+    assert any(row["status"] == "review" for row in listed["directory"])
+    card = json.loads(
+        dispatch(root, _req("GET", "/api/people/card?name=Anna")).body
+    )
+    addresses = {row["address"] for row in card["identities"]}
+    assert addresses == {"one@example.test", "two@example.test"}
+    attached = dispatch(
+        root,
+        _req(
+            "POST",
+            "/api/people/attach",
+            {"name": "Anna", "address": "one@example.test"},
+        ),
+    )
+    assert attached.status == 200
+    payload = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
+    assert payload["review"] == []
+    assert "one@example.test" in payload["people"][0]["aliases"]
+    assert payload["people"][0]["kept"] is True
+
+
+def test_keep_accepts_several_addresses(tmp_path):
+    root = _archive(tmp_path)
+    kept = dispatch(
+        root,
+        _req(
+            "POST",
+            "/api/people/keep",
+            {
+                "name": "die Sachbearbeiterin",
+                "address": "one@example.test",
+                "addresses": ["two@example.test"],
+            },
+        ),
+    )
+    assert kept.status == 200
+    payload = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
+    person = next(row for row in payload["people"] if row["name"] == "die Sachbearbeiterin")
+    assert "one@example.test" in person["aliases"]
+    assert "two@example.test" in person["aliases"]
+
+
+def test_review_distinct_leaves_the_spelling_unresolved(tmp_path):
+    root = _review_archive(tmp_path)
+    response = dispatch(
+        root,
+        _req("POST", "/api/people/distinct", {"name": "Anna"}),
+    )
+    assert response.status == 200
+    payload = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
+    assert payload["review"] == []
+    assert payload["people"] == []
+    assert payload["distinct"] == ["Anna"]
+    after = json.loads(dispatch(root, _req("GET", "/api/people")).body)
+    assert after["queue"] == 0
+    assert after["distinct"] == 1
+
+
+def test_review_merge_into_an_existing_person(tmp_path):
+    root = _review_archive(tmp_path)
+    payload = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
+    payload["people"] = [{"name": "Anna B", "aliases": ["Anna B", "one@example.test"]}]
+    (root / MANUAL_PEOPLE_FILENAME).write_text(json.dumps(payload), encoding="utf-8")
+    merged = dispatch(
+        root,
+        _req("POST", "/api/people/merge", {"source": "Anna", "target": "Anna B"}),
+    )
+    assert merged.status == 200, merged.body
+    saved = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
+    assert saved["review"] == []
+    assert "Anna" in saved["people"][0]["aliases"]

@@ -35,6 +35,9 @@ dev = [
 [tool.hatch.build.targets.wheel]
 packages = ["src/email_to_disk"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"src/email_to_disk/serve/static" = "email_to_disk/serve/static"
+
 [tool.pytest.ini_options]
 markers = [
     # Needs a running local model. Skipped unless --run-model is passed, so the

@@ -24,6 +24,7 @@ from tests.fixtures.mailbox import (
     build_messages,
     eml_bytes,
 )
+from tests.fixtures.quote_stall import NESTED_TITLE, write_quote_stall_mailbox
 from tests.fixtures.chat import (
     COVERAGE_SPECS,
     ChatExportSpec,
@@ -59,6 +60,8 @@ __all__ = [
     "build_mailbox",
     "build_messages",
     "eml_bytes",
+    "NESTED_TITLE",
+    "write_quote_stall_mailbox",
     "COVERAGE_SPECS",
     "ChatExportSpec",
     "ChatLine",

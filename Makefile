@@ -1,4 +1,4 @@
-.PHONY: help setup config run clean check-deps testdata test test-ocr test-model test-relations diag probe
+.PHONY: help setup config run clean check-deps testdata quote-stall test test-ocr test-model test-relations diag probe
 
 # Default target when running `make`
 help:
@@ -8,6 +8,7 @@ help:
 	@echo "  make run            - Execute the full email pipeline"
 	@echo "  make check-deps     - Verify system dependencies (ffmpeg, ollama)"
 	@echo "  make testdata       - Build a synthetic mailbox into .bench/mailbox/ (no network, no real mail)"
+	@echo "  make quote-stall    - One nested-quote unit into .bench/quote-stall/ (not the testdata corpus)"
 	@echo "  make test           - Hermetic suite (pytest -q; no network, no model, no OCR)"
 	@echo "  make test-ocr       - Real Tesseract over a rendered page (needs tesseract + osd)"
 	@echo "  make test-model     - What the local model extracts from the fact fixtures"
@@ -61,6 +62,13 @@ testdata:
 	@uv run python -c "from pathlib import Path; from tests.fixtures import build_mailbox; build_mailbox(Path('.bench/mailbox'))"
 	@echo "==> Done. Browse it with: find .bench/mailbox -maxdepth 3"
 	@echo "==> Point the pipeline at it, e.g.: uv run corpus convert --archive-dir .bench/mailbox"
+
+quote-stall:
+	@echo "==> Building the nested-quote unit into .bench/quote-stall/ (fully local, no network)..."
+	@rm -rf .bench/quote-stall
+	@mkdir -p .bench
+	@uv run python -c "from pathlib import Path; from tests.fixtures import write_quote_stall_mailbox; write_quote_stall_mailbox(Path('.bench/quote-stall'))"
+	@echo "==> Done. Summarize it with: uv run corpus summarize --archive-dir .bench/quote-stall --force --debug-payloads"
 
 # 7. Tests. pytest's own output is the result: pass/fail counts, and a
 # traceback for anything that failed. `make test` is hermetic; the three

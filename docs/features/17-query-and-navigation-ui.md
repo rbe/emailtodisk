@@ -2,9 +2,10 @@
 
 One design idea proposed by the project owner, part of the set indexed in [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each other and what they have in common.
 
-**Status: PARTLY DELIVERED.** Store, person model, `query`, and all three relation tiers shipped.
-The UI did not. Proposal text below is kept as written; later *What shipped* sections record
-what actually landed.
+**Status: PARTLY DELIVERED.** Store, person model, `query`, all three relation tiers, and a
+loopback UI (`corpus serve`, [wave 61](../waves/61-the-workshop-bound-only-this-machine.md))
+shipped. Embeddings did not. Proposal text below is kept as written; later *What shipped*
+sections record what actually landed.
 
 ---
 
@@ -415,12 +416,15 @@ The design is a list of refusals, and they are the point:
   keeps what the model wrote; resolution is a layer above them, so getting it wrong costs a
   rebuild and never an archive.
 
-**`people.json` at the archive root** is the manual merge path, and it is the one thing in the
-index that is *not* derived: a rebuild reads it back rather than regenerating it. A hand-written
+**`people.json` at the archive root** is the merge path, and it is the one thing in the
+index that is *not* derived: a rebuild reads it back rather than regenerating it.
+`corpus people --draft` ([wave 58](../waves/58-the-listing-was-not-a-people-file.md))
+starts it from unresolved mentions; you revise aliases, then `index`. A hand-written
 entry can join two addresses into one person, or name a person who has no address at all — which
 is how a user says that two free-text actor strings are the same human. A broken or unreadable
 file is ignored with a warning rather than failing the build: the index is still worth having
-without the merges.
+without the merges. The index reads only the `people` list; `review` and `ignore` are draft
+metadata.
 
 **The number that decides whether any of this can be trusted is printed**: `index` reports
 resolved, ambiguous and unresolved mentions as counts and a share, and never prints a name or an
@@ -958,7 +962,8 @@ in a denominator note. `--json` carries `units_with_a_recorded_list`, `claiming`
 refused: separate questions have separate denominators.
 
 **Per-person absence** (who went quiet, per person) is still open and still waits on the
-entity model. The UI and embeddings are also still open.
+entity model. Embeddings are still open. The UI shipped as
+[`corpus serve`](#what-shipped-corpus-serve-wave-61).
 
 ## What shipped: `--unresolved-people` ([wave 51](../waves/51-the-citation-landed-on-a-directory-listing.md))
 
@@ -970,7 +975,85 @@ name no individual and the count is the useful thing.
 `index` continues to print the resolution breakdown as counts and never prints names or
 addresses.
 
-DECISIONS #9 (`people.json` editing) remains open. `--unresolved-people` is now how you
-determine whether the unreachable count is merge-shaped (a small number of strings each
-responsible for many unresolved mentions, worth an afternoon) or noise-shaped (many unique
-one-off strings, where a merge pass would cost more than it gains).
+DECISIONS #9 (`people.json` editing) is settled in
+[wave 58](../waves/58-the-listing-was-not-a-people-file.md): `corpus people --draft`
+writes stubs from this listing; ambiguous names go to `review` and are not merged.
+`--unresolved-people` remains the listing, and still writes nothing.
+
+## What shipped: `people --draft` ([wave 58](../waves/58-the-listing-was-not-a-people-file.md))
+
+**Decided:** a draft is not a merge. Unknown strings become `{name, aliases: [itself]}`
+stubs. Ambiguous strings go to `review` and are never applied until the operator adds
+distinguishing aliases. `shared` names stay out. `ignore` is how a rejected stub stays
+rejected. `--add` keeps hand edits; `--force` replaces the people list and keeps `ignore`.
+`--min-mentions` defaults to 2.
+
+`query` still writes nothing unless `--save`. Rebuild with `index` after editing.
+
+`summarize --only-repair` shipped in the same wave: a restriction that re-runs missing
+analyses, duplicate records, and 100% drop, not a fifth staleness axis and not
+`--force` over quiet units.
+
+## What shipped: saved queries and `--ignore-below` ([wave 59](../waves/59-the-question-lived-in-the-shell-history.md))
+
+**Decided:** a reusable question is a named `QuerySpec` in `queries.json`, not
+shell history. `--save NAME` writes and still runs; `--load NAME` is the whole
+question (extra filters refused; `--limit` / `--json` still apply); `--list`
+does not need an index. Limit is presentation, not part of the saved question.
+
+`people --counts` prints mention buckets over the current stubs. `--ignore-below N`
+moves unedited stubs (and review rows) below that count into `ignore`. Merge
+stays a later action that names both strings. `corpus serve` is not this wave.
+
+## What shipped: indexed stubs still count ([wave 60](../waves/60-the-stubs-were-still-people-after-the-file-was-gone.md))
+
+`--counts` and `--ignore-below` take mention counts from the table, including
+strings this index already resolved as people. `--draft` writes nothing when
+that would produce an empty people list against an index that still holds a
+deleted file's aliases. Deleting `people.json` does not rebuild the index.
+
+## What shipped: `corpus serve` ([wave 61](../waves/61-the-workshop-bound-only-this-machine.md))
+
+**Decided:** the first socket binds loopback only, with no override. `--bind`
+any other address is a refusal, not a warning. The Host header must name
+loopback; a cross-origin POST is refused. Paths and bodies are not logged.
+
+The people workshop is a queue, not a spreadsheet: unedited stubs and review
+rows, frequent names first, J keep / K ignore / M merge. Keep marks `kept` on
+the stub; merge names both strings; review rows stay ambiguous. The query
+screen is a `QuerySpec` form over the same `queries.json` the CLI writes.
+Unit pages and embeddings are not this wave.
+
+The UI and embeddings are no longer both open: the UI shipped; embeddings
+still wait on a query lexical match cannot answer.
+
+## What shipped: attach, distinct, and the list ([wave 63](../waves/63-keep-did-nothing-on-two-people.md))
+
+First usage of the wave 61 queue put ambiguous review rows first. Keep and
+Merge did nothing useful on those cards; chips were any co-occurring
+`participants.address`; `[` / `]` need Option on a German layout.
+
+**Decided:** a review card's verbs are "this spelling is one person" (attach
+to a mailbox, or merge into a person already in `people.json`) or "these are
+two different people" (`distinct`, so `--draft --add` does not re-offer).
+Keep without an address still refuses. Chips are emails only; click fills
+Address, then Keep attaches. Arrow keys and visible buttons move the queue.
+`/list` is everyone in the file: kept, stub, review, ignore, distinct.
+
+## What shipped: several addresses, one person ([wave 65](../waves/65-one-message-had-several-mailboxes.md))
+
+Chips toggle. **All on this message** selects every email on that unit. Keep
+writes all of them as aliases. Two mailboxes that already name two
+people.json rows are refused rather than merged.
+
+## What shipped: a searchable merge list ([wave 66](../waves/66-merge-into-was-a-combo-box.md))
+
+Merge into… is a search field and a list of person rows, not a combo box.
+Enter merges when one row remains; Merge on the row writes immediately.
+
+## What shipped: the merge list stays open ([wave 67](../waves/67-the-merge-list-closed-after-one-name.md))
+
+A write no longer closes the picker or clears the filter. The next card can
+use the same short list; Enter repeats the last chosen person.
+
+

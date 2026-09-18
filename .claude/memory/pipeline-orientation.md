@@ -78,7 +78,27 @@ IMAP mailbox names with umlauts (modified UTF-7 on the wire) landed as
 [wave 56](../../docs/waves/56-select-encoded-the-folder-as-ascii.md).
 SELECT uses the server's Unicode spelling of the mailbox landed as
 [wave 57](../../docs/waves/57-the-server-spelled-o-as-two-characters.md).
-Open decisions: #9 and #11.
+`people --draft` and `summarize --only-repair` landed as
+[wave 58](../../docs/waves/58-the-listing-was-not-a-people-file.md)
+(DECISIONS #9). `query --save` / `--load` and `people --ignore-below` landed as
+[wave 59](../../docs/waves/59-the-question-lived-in-the-shell-history.md).
+Indexed stubs still count; a stale-index re-draft writes nothing, landed as
+[wave 60](../../docs/waves/60-the-stubs-were-still-people-after-the-file-was-gone.md).
+`corpus serve` (loopback people workshop) landed as
+[wave 61](../../docs/waves/61-the-workshop-bound-only-this-machine.md).
+A truncated generation now reports reasoning length and a bounded copy of the JSON, landed as
+[wave 62](../../docs/waves/62-the-cap-named-a-count-not-the-text.md).
+Review cards attach or mark distinct; the people list is everyone in people.json, landed as
+[wave 63](../../docs/waves/63-keep-did-nothing-on-two-people.md).
+A truncated generation names every completion-field length; `make quote-stall` writes the nested-quote unit, landed as
+[wave 64](../../docs/waves/64-the-unread-keys-had-no-length.md).
+Keep attaches every selected address from the same message to one person, landed as
+[wave 65](../../docs/waves/65-one-message-had-several-mailboxes.md).
+Merge into… is a searchable list of people, landed as
+[wave 66](../../docs/waves/66-merge-into-was-a-combo-box.md).
+The merge list stays open after a write, landed as
+[wave 67](../../docs/waves/67-the-merge-list-closed-after-one-name.md).
+Open decision: #11.
 [Feature 34](../../docs/features/34-pdf-comment-anchoring.md) landed as
 [wave 27](../../docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
 Phase 2 product is
@@ -111,6 +131,7 @@ uv run corpus import-chat --backfill-fingerprints    # metadata-only; before --r
 ```bash
 make test              # hermetic suite, ~15s (also: uv run pytest -q)
 make testdata          # synthetic mailbox in .bench/mailbox/
+make quote-stall       # one nested-quote unit in .bench/quote-stall/
 make test-ocr          # real Tesseract; opt-in, not auto-detected
 make test-model        # local model vs fact fixtures
 make test-relations    # tier 3 vs a known answer relation
@@ -133,9 +154,12 @@ uv run corpus nest-mail --dry-run    # mail shallower than account/folder → th
 ([docs/backends.md](../../docs/backends.md)). On oMLX, `llm.enable_thinking`
 silently drops the grammar.
 
-`summarize --only-kind K` is a *restriction*, not a fifth staleness axis: it
-narrows what `--force` applies to. It **reuses** rather than skips, so the
-timeline is not rewritten missing what it left alone.
+`summarize --only-kind K` and `summarize --only-repair` are *restrictions*, not
+a fifth staleness axis: they narrow what `--force` applies to. They **reuse**
+rather than skip, so the timeline is not rewritten missing what they left
+alone. `--only-repair` is missing analyses, duplicate records, and 100% drop
+— not quiet units that extracted zero events. Combining the two flags is
+refused.
 
 Staleness axes besides `--force`: `--redo-before`, `--redo-changed-sources`,
 `--redo-changed-prompt`, `--redo-changed-model`.
@@ -163,7 +187,9 @@ People: an address is an anchor; a chat display name is an anchor inside its
 conversation, fed from the export's speaker list (`unit_metadata.json`) not
 from the model; a name otherwise resolves only on a unique exact match;
 anything else stays an unresolved row that is counted, not dropped.
-`people.json` at the archive root is the hand-written merge path and the one
+`people.json` at the archive root is the merge path — `corpus people --draft`
+writes stubs from unresolved mentions; you revise, then `index`. Deleting the
+file does not undo an index; rebuild first, then draft again. The one
 thing a rebuild reads back. Feature 14a is why the read index shipped ahead of
 the state store; 14b (wave 48) is the write-path half. Feature 17 is what the
 person model refuses to do.
@@ -175,10 +201,18 @@ uv run corpus annotate UNIT --quote "..." --note "..."
 uv run corpus query --unanswered
 uv run corpus query --says-attached       # claims_attachment=1 AND attachment_count=0
 uv run corpus query --unresolved-people   # list unknown/ambiguous strings, grouped by count
+uv run corpus people --draft              # write people.json stubs; revise, then index
+uv run corpus people --counts             # mention buckets over those stubs (including after index)
+uv run corpus people --ignore-below 5     # unedited low-count stubs → ignore
+uv run corpus serve                       # loopback queue + list + QuerySpec
+uv run corpus query --kind payment --save payments
+uv run corpus query --load payments
+uv run corpus summarize --only-repair --force   # missing / duplicates / 100% drop only
 ```
 
 `query` answers feature 17's four example queries from that index and opens
-**no socket**. Filters intersect. Unverified records are shown and marked, not
+**no socket**. `corpus serve` is the loopback UI over the same files; it is
+refused on any non-loopback bind. Filters intersect. Unverified records are shown and marked, not
 hidden — a search reports what is present. `query --unanswered` is an absence
 claim, so it defaults to verified records (`--grade` lowers that; `--as-of`
 marks overdue). A query through the person model prints how many mentions it

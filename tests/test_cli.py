@@ -182,9 +182,13 @@ def test_the_two_listing_questions_live_on_query_only():
 
     A dest on `index` would mean a build decided a finding, and one on `render`
     would mean a document did - both are questions an operator asks.
+    `people --draft` is the writer; query writes nothing unless `--save`.
     """
     query = _parser_dests("query")
-    assert {"says_attached", "unresolved_people"} <= query
+    assert {"says_attached", "unresolved_people", "save_as", "load_name", "list_saved"} <= query
+    people = _parser_dests("people")
+    assert {"draft", "add", "replace", "min_mentions", "counts", "ignore_below"} <= people
+    assert "draft" not in query
     for name in ("index", "render"):
         dests = _parser_dests(name)
         assert "says_attached" not in dests, name

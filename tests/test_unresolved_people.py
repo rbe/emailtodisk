@@ -4,8 +4,7 @@
 report is not where a name belongs. But a count on its own cannot be acted on:
 unreachable mentions are either merge-shaped, and `people.json` can settle them
 by hand, or they are not people at all. This listing is the difference, and it is
-a listing only: DECISIONS #9 is still hand-edit `people.json`, so nothing here
-writes it.
+a listing only: `people --draft` writes stubs; DECISIONS #9 is draft-then-revise, not an automatic merge.
 """
 
 from __future__ import annotations
@@ -147,10 +146,9 @@ def test_the_listing_writes_nothing(tmp_path):
     result = listing(tmp_path)
 
     assert result.groups
-    # DECISIONS #9: the merge path is a hand-edited file, and a command that
-    # wrote it would decide identity on the operator's behalf.
+    # The listing still writes nothing; people --draft is the writer.
     assert not (tmp_path / MANUAL_PEOPLE_FILENAME).exists()
-    assert any("hand-edited" in note for note in result.notes)
+    assert any("people --draft" in note for note in result.notes)
 
 
 def test_json_is_the_rows_plus_the_excluded_count(tmp_path):

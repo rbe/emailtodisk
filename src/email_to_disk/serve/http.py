@@ -1,0 +1,545 @@
+"""HTTP dispatch for ``corpus serve``. No framework; stdlib only.
+
+The handler never logs a path or a body: names in the archive must not
+become a second copy in a server log. Mutations write ``people.json``;
+they do not rebuild the index unless the caller asks.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.index.build import build_index
+from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
+from email_to_disk.index.people_draft import (
+    ignore_below,
+    load_people_document,
+    mention_counts,
+    write_people_document,
+)
+from email_to_disk.index.people_queue import (
+    FREQUENT_MENTIONS,
+    attach_to_address,
+    card_evidence,
+    ignore_name,
+    keep_name,
+    list_entries,
+    mark_distinct,
+    merge_names,
+    people_names,
+    queue_items,
+    restore_name,
+    save_person,
+)
+from email_to_disk.index.query import (
+    combination_refusal,
+    open_index,
+    render_json,
+    search,
+)
+from email_to_disk.index.saved_queries import (
+    SAVED_QUERIES_FILENAME,
+    canonical_name,
+    get_payload,
+    load_queries_document,
+    put_query,
+    spec_from_payload,
+    write_queries_document,
+)
+from email_to_disk.serve.bind import host_header_is_loopback, origin_is_this_server
+
+
+STATIC_DIR = Path(__file__).parent / "static"
+_MAX_BODY = 1_000_000
+_STATIC = {
+    "index.html": "text/html; charset=utf-8",
+    "app.css": "text/css; charset=utf-8",
+    "app.js": "text/javascript; charset=utf-8",
+}
+
+
+@dataclass(frozen=True)
+class ServeRequest:
+    method: str
+    path: str
+    body: bytes = b""
+    headers: dict[str, str] = field(default_factory=dict)
+    bind_host: str = "127.0.0.1"
+    bind_port: int = 8765
+
+
+@dataclass(frozen=True)
+class ServeResponse:
+    status: int
+    body: bytes
+    content_type: str = "application/json; charset=utf-8"
+    extra_headers: dict[str, str] = field(default_factory=dict)
+
+
+def _header(request: ServeRequest, name: str) -> str:
+    wanted = name.lower()
+    for key, value in request.headers.items():
+        if key.lower() == wanted:
+            return str(value or "")
+    return ""
+
+
+def _json_error(status: int, message: str) -> ServeResponse:
+    payload = json.dumps({"error": message}, ensure_ascii=False).encode("utf-8")
+    return ServeResponse(status, payload)
+
+
+def _json_ok(payload: dict, status: int = 200) -> ServeResponse:
+    return ServeResponse(
+        status,
+        json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+    )
+
+
+def _gate(request: ServeRequest) -> ServeResponse | None:
+    host = _header(request, "Host")
+    if not host_header_is_loopback(host):
+        return _json_error(
+            403,
+            "Host header must name loopback. corpus serve is not reachable "
+            "as another hostname.",
+        )
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        origin = _header(request, "Origin")
+        if origin:
+            if not origin_is_this_server(
+                origin, bind_host=request.bind_host, bind_port=request.bind_port
+            ):
+                return _json_error(403, "Cross-origin writes are refused.")
+        else:
+            referer = _header(request, "Referer")
+            if referer:
+                parsed = urlparse(referer)
+                origin_from_referer = f"{parsed.scheme}://{parsed.netloc}"
+                if not origin_is_this_server(
+                    origin_from_referer,
+                    bind_host=request.bind_host,
+                    bind_port=request.bind_port,
+                ):
+                    return _json_error(403, "Cross-origin writes are refused.")
+    return None
+
+
+def _read_json(request: ServeRequest) -> tuple[dict | None, ServeResponse | None]:
+    if not request.body:
+        return {}, None
+    if len(request.body) > _MAX_BODY:
+        return None, _json_error(413, "Request body is too large.")
+    try:
+        data = json.loads(request.body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None, _json_error(400, "Body is not JSON.")
+    if not isinstance(data, dict):
+        return None, _json_error(400, "Body must be a JSON object.")
+    return data, None
+
+
+def _people_path(root: Path) -> Path:
+    return root / MANUAL_PEOPLE_FILENAME
+
+
+def _load_people(root: Path) -> tuple[dict | None, ServeResponse | None]:
+    path = _people_path(root)
+    document = load_people_document(path)
+    if document is None:
+        return None, _json_error(
+            409,
+            "people.json exists but is not readable JSON. Fix it by hand.",
+        )
+    if not path.exists():
+        return None, _json_error(
+            404,
+            "No people.json. Draft one first: corpus people --draft",
+        )
+    return document, None
+
+
+def _counts(root: Path) -> dict[str, int]:
+    conn = open_index(root, quiet=True)
+    if conn is None:
+        return {}
+    try:
+        return mention_counts(conn)
+    finally:
+        conn.close()
+
+
+def _state_payload(root: Path, document: dict) -> dict:
+    counts = _counts(root)
+    queue = queue_items(document, counts)
+    frequent = sum(1 for item in queue if item["frequent"])
+    index_conn = open_index(root, quiet=True)
+    has_index = index_conn is not None
+    if index_conn is not None:
+        index_conn.close()
+    return {
+        "people": len(document.get("people") or []),
+        "review": len(document.get("review") or []),
+        "ignore": len(document.get("ignore") or []),
+        "queue": len(queue),
+        "frequent": frequent,
+        "frequent_at": FREQUENT_MENTIONS,
+        "has_index": has_index,
+        "queue_items": queue,
+        "people_names": people_names(document),
+        "directory": list_entries(document, counts),
+        "distinct": len(document.get("distinct") or []),
+    }
+
+
+def _save(root: Path, document: dict) -> None:
+    write_people_document(_people_path(root), document)
+
+
+def _payload_mailboxes(payload: dict) -> tuple[str, list[str]]:
+    extra = payload.get("addresses") or []
+    if isinstance(extra, str):
+        extra = [line.strip() for line in extra.replace(";", ",").split(",")]
+    return str(payload.get("address") or ""), [str(item) for item in extra]
+
+
+def _maybe_reindex(root: Path, payload: dict) -> bool:
+    if not payload.get("reindex"):
+        return False
+    build_index(ArchiveStorage(root))
+    return True
+
+
+def _handle_people_get(root: Path, parsed) -> ServeResponse:
+    document, error = _load_people(root)
+    if error is not None:
+        return error
+    assert document is not None
+    query = parse_qs(parsed.query)
+    name = (query.get("name") or [""])[0]
+    if parsed.path == "/api/people/card" or name:
+        wanted = name.strip()
+        if not wanted:
+            return _json_error(400, "name is required.")
+        counts = _counts(root)
+        items = queue_items(document, counts)
+        match = next((item for item in items if item["name"] == wanted), None)
+        if match is None:
+            match = next(
+                (item for item in list_entries(document, counts) if item["name"] == wanted),
+                None,
+            )
+        if match is None:
+            return _json_error(404, "That name is not in people.json.")
+        evidence = {"quotes": [], "units": 0, "addresses": [], "identities": [], "clusters": []}
+        conn = open_index(root, quiet=True)
+        if conn is not None:
+            try:
+                evidence = card_evidence(conn, wanted, document)
+            finally:
+                conn.close()
+        return _json_ok({**match, **evidence, "state": _state_payload(root, document)})
+    return _json_ok(_state_payload(root, document))
+
+
+def _handle_people_post(root: Path, parsed, payload: dict) -> ServeResponse:
+    document, error = _load_people(root)
+    if error is not None:
+        return error
+    assert document is not None
+    path = parsed.path.rstrip("/") or "/"
+    message = ""
+    if path == "/api/people/ignore":
+        document, message = ignore_name(document, str(payload.get("name") or ""))
+    elif path == "/api/people/keep":
+        address, extra = _payload_mailboxes(payload)
+        document, message = keep_name(
+            document,
+            str(payload.get("name") or ""),
+            address=address,
+            addresses=extra,
+        )
+    elif path == "/api/people/merge":
+        document, message = merge_names(
+            document,
+            str(payload.get("source") or payload.get("from") or ""),
+            str(payload.get("target") or payload.get("into") or ""),
+        )
+    elif path == "/api/people/attach":
+        address, extra = _payload_mailboxes(payload)
+        document, message = attach_to_address(
+            document,
+            str(payload.get("name") or ""),
+            address,
+            display=str(payload.get("display") or ""),
+            addresses=extra,
+        )
+    elif path == "/api/people/distinct":
+        document, message = mark_distinct(document, str(payload.get("name") or ""))
+    elif path == "/api/people/restore":
+        document, message = restore_name(document, str(payload.get("name") or ""))
+    elif path == "/api/people/save":
+        aliases = payload.get("aliases") or []
+        if isinstance(aliases, str):
+            aliases = [line.strip() for line in aliases.splitlines()]
+        document, message = save_person(
+            document,
+            str(payload.get("name") or ""),
+            aliases=[str(item) for item in aliases],
+            address=str(payload.get("address") or ""),
+        )
+    elif path == "/api/people/ignore-below":
+        try:
+            raw_threshold = payload.get("threshold", payload.get("mentions"))
+            threshold = int(raw_threshold or 0)
+        except (TypeError, ValueError):
+            return _json_error(400, "threshold must be an integer.")
+        if threshold < 1:
+            return _json_error(400, "threshold must be at least 1.")
+        document, moved = ignore_below(document, _counts(root), threshold=threshold)
+        _save(root, document)
+        rebuilt = _maybe_reindex(root, payload)
+        fresh, err = _load_people(root)
+        if err is not None:
+            return err
+        assert fresh is not None
+        return _json_ok(
+            {
+                "moved": moved,
+                "reindexed": rebuilt,
+                "state": _state_payload(root, fresh),
+            }
+        )
+    else:
+        return _json_error(404, "No such people action.")
+    if message:
+        return _json_error(400, message)
+    _save(root, document)
+    rebuilt = _maybe_reindex(root, payload)
+    fresh, err = _load_people(root)
+    if err is not None:
+        return err
+    assert fresh is not None
+    return _json_ok({"reindexed": rebuilt, "state": _state_payload(root, fresh)})
+
+
+def _handle_query_get(root: Path) -> ServeResponse:
+    path = root / SAVED_QUERIES_FILENAME
+    document = load_queries_document(path)
+    if document is None:
+        return _json_error(
+            409,
+            "queries.json exists but is not readable JSON. Fix it by hand.",
+        )
+    names = sorted(str(name) for name in (document.get("queries") or {}))
+    queries = {
+        name: (document.get("queries") or {}).get(name)
+        for name in names
+    }
+    return _json_ok({"names": names, "queries": queries})
+
+
+def _handle_query_post(root: Path, parsed, payload: dict, *, near_miss_threshold: float) -> ServeResponse:
+    path = parsed.path.rstrip("/") or "/"
+    if path == "/api/query/save":
+        handle = canonical_name(str(payload.get("name") or ""))
+        if handle is None:
+            return _json_error(
+                400,
+                "Name must be lowercase letters, digits and hyphens.",
+            )
+        spec = spec_from_payload(
+            payload.get("spec") if isinstance(payload.get("spec"), dict) else payload,
+            near_miss_threshold=near_miss_threshold,
+            limit=int(payload.get("limit") or 25),
+        )
+        refusal = combination_refusal(spec)
+        if refusal:
+            return _json_error(400, refusal)
+        file_path = root / SAVED_QUERIES_FILENAME
+        document = load_queries_document(file_path)
+        if document is None:
+            return _json_error(
+                409,
+                "queries.json exists but is not readable JSON. Fix it by hand.",
+            )
+        write_queries_document(file_path, put_query(document, handle, spec))
+        return _json_ok({"name": handle})
+    if path != "/api/query":
+        return _json_error(404, "No such query action.")
+    load_name = str(payload.get("load") or "")
+    if load_name:
+        handle = canonical_name(load_name) or load_name.strip().casefold()
+        file_path = root / SAVED_QUERIES_FILENAME
+        document = load_queries_document(file_path)
+        if document is None:
+            return _json_error(
+                409,
+                "queries.json exists but is not readable JSON. Fix it by hand.",
+            )
+        stored = get_payload(document, handle)
+        if stored is None:
+            return _json_error(404, f"No saved query named {handle!r}.")
+        spec = spec_from_payload(
+            stored,
+            near_miss_threshold=near_miss_threshold,
+            limit=int(payload.get("limit") or 25),
+        )
+    else:
+        spec = spec_from_payload(
+            payload,
+            near_miss_threshold=near_miss_threshold,
+            limit=int(payload.get("limit") or 25),
+        )
+    refusal = combination_refusal(spec)
+    if refusal:
+        return _json_error(400, refusal)
+    conn = open_index(root, quiet=True)
+    if conn is None:
+        return _json_error(404, "No index. Build one first: corpus index")
+    try:
+        result = search(conn, spec)
+    finally:
+        conn.close()
+    return _json_ok(render_json(result, spec))
+
+
+def _handle_index_post(root: Path) -> ServeResponse:
+    stats = build_index(ArchiveStorage(root))
+    return _json_ok({"units": stats.units, "events": stats.events})
+
+
+def _static(name: str) -> ServeResponse:
+    if name not in _STATIC:
+        return _json_error(404, "Not found.")
+    path = STATIC_DIR / name
+    if not path.is_file():
+        return _json_error(404, "Not found.")
+    return ServeResponse(
+        200,
+        path.read_bytes(),
+        content_type=_STATIC[name],
+        extra_headers={"Cache-Control": "no-store"},
+    )
+
+
+def dispatch(root: Path, request: ServeRequest, *, near_miss_threshold: float = 0.8) -> ServeResponse:
+    """One request, no socket. Tests call this; the HTTP wrapper calls this."""
+    blocked = _gate(request)
+    if blocked is not None:
+        return blocked
+    method = request.method.upper()
+    parsed = urlparse(request.path)
+    path = parsed.path.rstrip("/") or "/"
+
+    if method == "GET" and path in {"/", "/people", "/query", "/list"}:
+        return _static("index.html")
+    if method == "GET" and path.startswith("/static/"):
+        return _static(path.rsplit("/", 1)[-1])
+
+    if method == "GET" and path in {"/api/people", "/api/people/queue"}:
+        return _handle_people_get(root, parsed)
+    if method == "GET" and path == "/api/people/card":
+        return _handle_people_get(root, parsed)
+    if method == "POST" and path.startswith("/api/people/"):
+        payload, err = _read_json(request)
+        if err is not None:
+            return err
+        assert payload is not None
+        return _handle_people_post(root, parsed, payload)
+    if method == "GET" and path == "/api/queries":
+        return _handle_query_get(root)
+    if method == "POST" and path in {"/api/query", "/api/query/save"}:
+        payload, err = _read_json(request)
+        if err is not None:
+            return err
+        assert payload is not None
+        return _handle_query_post(
+            root, parsed, payload, near_miss_threshold=near_miss_threshold
+        )
+    if method == "POST" and path == "/api/index":
+        return _handle_index_post(root)
+
+    return _json_error(404, "Not found.")
+
+
+def run_serve(settings, args=None) -> None:
+    """``corpus serve``. Loopback HTTP; writes people.json / queries.json on demand."""
+    import http.server
+    import socket
+    import socketserver
+
+    from email_to_disk.serve.bind import BindNotAllowed, DEFAULT_HOST, DEFAULT_PORT, listen_address
+
+    raw_host = str(getattr(args, "bind_host", None) or DEFAULT_HOST) if args is not None else DEFAULT_HOST
+    raw_port = getattr(args, "bind_port", None) if args is not None else None
+    port = DEFAULT_PORT if raw_port is None else int(raw_port)
+    try:
+        host, port = listen_address(raw_host, port)
+    except BindNotAllowed as exc:
+        print(str(exc))
+        return
+
+    root = Path(settings.output_dir)
+    threshold = float(settings.analysis.near_miss_threshold)
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format, *args):  # noqa: A002
+            return
+
+        def _collect(self) -> ServeRequest:
+            length = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(length) if length > 0 else b""
+            headers = {str(k): str(v) for k, v in self.headers.items()}
+            return ServeRequest(
+                method=self.command,
+                path=self.path,
+                body=body,
+                headers=headers,
+                bind_host=host,
+                bind_port=port,
+            )
+
+        def _write(self, response: ServeResponse) -> None:
+            self.send_response(response.status)
+            self.send_header("Content-Type", response.content_type)
+            self.send_header("Content-Length", str(len(response.body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for key, value in response.extra_headers.items():
+                self.send_header(key, value)
+            self.end_headers()
+            self.wfile.write(response.body)
+
+        def do_GET(self):  # noqa: N802
+            self._write(dispatch(root, self._collect(), near_miss_threshold=threshold))
+
+        def do_POST(self):  # noqa: N802
+            self._write(dispatch(root, self._collect(), near_miss_threshold=threshold))
+
+        def do_HEAD(self):  # noqa: N802
+            response = dispatch(root, self._collect(), near_miss_threshold=threshold)
+            self.send_response(response.status)
+            self.send_header("Content-Type", response.content_type)
+            self.send_header("Content-Length", str(len(response.body)))
+            self.end_headers()
+
+    class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+        daemon_threads = True
+        allow_reuse_address = True
+        address_family = socket.AF_INET6 if ":" in host else socket.AF_INET
+
+    # 127.0.0.1 is the default; ::1 is requested explicitly via --bind.
+    httpd = Server((host, port), Handler)
+    display = f"[{host}]" if ":" in host and not host.startswith("[") else host
+    print(f"corpus serve: http://{display}:{port}")
+    print("Loopback only. Queue at / — list at /list — query at /query. Ctrl-C to stop.")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    finally:
+        httpd.server_close()

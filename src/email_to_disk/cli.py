@@ -9,6 +9,8 @@ from email_to_disk.analysis.report import run_report
 from email_to_disk.index.build import run_index
 from email_to_disk.index.adjudicate import run_relate
 from email_to_disk.index.query import run_query
+from email_to_disk.index.people_draft import run_people
+from email_to_disk.serve import run_serve
 from email_to_disk.acquire.mail_exporter import export_emails
 from email_to_disk.convert import print_stats_summary, run_extraction
 from email_to_disk.secrets import KeychainSecretProvider, SERVICE_NAME, migrate_plaintext_password
@@ -140,6 +142,10 @@ def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = 
     # stale. A prompt change aimed at one kind then costs the units that hold
     # that kind rather than the whole archive.
     only_kinds = tuple(getattr(args, "only_kinds", None) or ()) if args is not None else ()
+    only_repair = bool(getattr(args, "only_repair", False)) if args is not None else False
+    if only_kinds and only_repair:
+        print("Choose one restriction: --only-kind or --only-repair, not both.")
+        return
     process_mailbox_timeline(
         settings,
         redo_before=redo_before,
@@ -147,6 +153,7 @@ def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = 
         redo_changed_prompt=redo_prompt,
         redo_changed_model=redo_model,
         only_kinds=only_kinds,
+        only_repair=only_repair,
     )
 
 
@@ -543,7 +550,8 @@ def _add_llm_options(parser: argparse.ArgumentParser) -> None:
             "Use this provider off-machine for THIS run only. Never a default, never "
             "stored. Correspondence will leave the machine; every analysis.json records "
             "that. Not a fallback if the local model fails. Scope it: --archive-dir for "
-            "one folder, --only-kind for units holding a given kind. Combine with --model "
+            "one folder, --only-kind for units holding a given kind, --only-repair for "
+            "the quality tail. Combine with --model "
             "(and --host for an OpenAI-compatible endpoint that is not api.openai.com)"
         ),
     )
@@ -727,7 +735,9 @@ COMMANDS: tuple[Command, ...] = (
     Command("render", "Rebuild summaries and the sharded timeline from analysis.json (no LLM calls)", run_render),
     Command("report", "Report on stored analysis.json files: coverage, verification, event mix (no LLM calls, writes nothing)", run_report),
     Command("index", "Build the derived SQLite query index from the archive (no LLM calls, changes nothing in the archive)", run_index),
-    Command("query", "Ask the index about people, facts, dates and text (no LLM calls, writes nothing)", run_query),
+    Command("query", "Ask the index about people, facts, dates and text (no LLM calls; --save writes queries.json)", run_query),
+    Command("people", "Draft or revise people.json from unresolved mentions (no LLM calls; then index)", run_people),
+    Command("serve", "Loopback UI: people queue, list and clickable queries (no LLM calls; writes people.json / queries.json)", run_serve),
     Command("annotate", "Note an off-channel resolution against a quoted span (no LLM calls; writes annotations.json)", run_annotate),
     Command("relate", "Ask the model whether a candidate record answers an obligation (LLM calls; resumable)", run_relate),
     Command("reverify", "Re-check stored records against their sources (no LLM calls)", run_reverify),
@@ -773,9 +783,11 @@ def build_parser() -> argparse.ArgumentParser:
             "or local inference. --remote PROVIDER sends correspondence off this\n"
             "machine for that run only; it is not a default and will not stick.\n"
             "annotate writes annotations.json with no model calls.\n"
-            "render, report, reverify, threads, index, query, dedupe, reorganize,\n"
+            "render, report, reverify, threads, index, query, people, serve, dedupe, reorganize,\n"
             "nest-mail, control, stats and config read what is already there and make no model\n"
-            "calls. reorganize and nest-mail also move unit folders and rewrite derived state.\n"
+            "calls. people --draft writes people.json stubs to revise; people --counts and\n"
+            "--ignore-below trim junk stubs. serve is loopback-only (queue, list, query). query --save writes queries.json. reorganize and\n"
+            "also move unit folders and rewrite derived state.\n"
             "budget makes exactly one short call, to measure this machine's speed."
         ),
     )
@@ -870,6 +882,18 @@ def build_parser() -> argparse.ArgumentParser:
             "kind costs those units instead of the whole archive. Note the blind "
             "spot: selecting on prior kinds can show a kind turning into "
             "something else and can never show something else turning into it"
+        ),
+    )
+    sub["summarize"].add_argument(
+        "--only-repair",
+        action="store_true",
+        default=False,
+        help=(
+            "Re-analyse only units with no analysis, repeated records (bug 51), "
+            "or a 100%% verification drop, and reuse every other analysis. A "
+            "restriction like --only-kind, not a fifth staleness axis. Missing "
+            "analyses run without --force; duplicates and total-drop units need "
+            "--force. Does not re-run units that simply extracted zero events"
         ),
     )
     sub["summarize"].add_argument(
@@ -1009,7 +1033,7 @@ def build_parser() -> argparse.ArgumentParser:
             "List the mention strings the person model could not reach - unknown or "
             "ambiguous - with a count and a reason, so an unreachable number can be "
             "read as merge-shaped or not. A string naming an organisation or a role "
-            "(`shared`) is counted and excluded. Writes nothing: `people.json` is hand-edited"
+            "(`shared`) is counted and excluded. Writes nothing: draft with `people --draft`"
         ),
     )
     sub["query"].add_argument(
@@ -1032,7 +1056,99 @@ def build_parser() -> argparse.ArgumentParser:
     sub["query"].add_argument(
         "--limit", type=int, default=25, metavar="N", help="Show at most N units (default 25)"
     )
+    sub["query"].add_argument(
+        "--save",
+        dest="save_as",
+        default=None,
+        metavar="NAME",
+        help=(
+            "Write this question to queries.json under NAME (lowercase letters, "
+            "digits, hyphens) and still run it"
+        ),
+    )
+    sub["query"].add_argument(
+        "--load",
+        dest="load_name",
+        default=None,
+        metavar="NAME",
+        help="Run a question previously stored with --save. Other filters are refused",
+    )
+    sub["query"].add_argument(
+        "--list",
+        dest="list_saved",
+        action="store_true",
+        default=False,
+        help="List saved query names from queries.json and stop",
+    )
     _add_json(sub["query"])
+
+    sub["people"].add_argument(
+        "--draft",
+        action="store_true",
+        default=False,
+        help=(
+            "Write people.json from unresolved mention strings. Unknown names "
+            "become stubs you revise; ambiguous names go to review and are not "
+            "merged. Shared organisation/role names are omitted"
+        ),
+    )
+    sub["people"].add_argument(
+        "--add",
+        action="store_true",
+        default=False,
+        help="Append new unknown stubs to an existing people.json (keep your edits)",
+    )
+    sub["people"].add_argument(
+        "--force",
+        dest="replace",
+        action="store_true",
+        default=False,
+        help="Replace the people list from a fresh draft; keep the ignore list",
+    )
+    sub["people"].add_argument(
+        "--min-mentions",
+        dest="min_mentions",
+        type=int,
+        default=2,
+        metavar="N",
+        help="Skip unknown strings seen fewer than N times (default 2)",
+    )
+    sub["people"].add_argument(
+        "--counts",
+        action="store_true",
+        default=False,
+        help=(
+            "Print how the current people.json stubs sit against mention counts, "
+            "so --ignore-below has a number. Writes nothing"
+        ),
+    )
+    sub["people"].add_argument(
+        "--ignore-below",
+        dest="ignore_below",
+        type=int,
+        default=None,
+        metavar="N",
+        help=(
+            "Move unedited stubs (and review rows) with fewer than N mentions into "
+            "ignore. Counts include names this index already resolved. Rows with "
+            "extra aliases or an address stay"
+        ),
+    )
+    sub["serve"].add_argument(
+        "--bind",
+        dest="bind_host",
+        default="127.0.0.1",
+        metavar="HOST",
+        help="Listen address (default 127.0.0.1). Any non-loopback address is refused",
+    )
+    sub["serve"].add_argument(
+        "--port",
+        dest="bind_port",
+        type=int,
+        default=8765,
+        metavar="N",
+        help="Listen port (default 8765)",
+    )
 
     sub["annotate"].add_argument(
         "unit",

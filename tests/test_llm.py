@@ -180,10 +180,33 @@ class TestGenerate:
             with pytest.raises(ResponseTruncated) as excinfo:
                 provider.generate_structured("prompt", schema={"type": "object"})
 
-        assert "EMPTY" in str(excinfo.value)
-        assert "thinking model" in str(excinfo.value)
+        message = str(excinfo.value)
+        assert "EMPTY" in message
+        assert "thinking model" in message
+        assert "0 characters of reasoning" in message
+        assert "(empty)" in message
         # The literal backslash-n that used to land in the user's terminal.
-        assert "\\n" not in str(excinfo.value)
+        assert "\\n" not in message
+
+    def test_empty_response_shows_the_thinking_channel_when_it_was_filled(self):
+        provider = _provider(num_predict=4096)
+        thinking = "Thinking Process:\n1. Analyze the request..."
+        with patch("email_to_disk.llm.ollama.urlopen") as mock_urlopen:
+            mock_urlopen.return_value = _ok_response(
+                {
+                    "response": "",
+                    "thinking": thinking,
+                    "done_reason": "length",
+                    "eval_count": 4096,
+                }
+            )
+            with pytest.raises(ResponseTruncated) as excinfo:
+                provider.generate_structured("prompt", schema={"type": "object"})
+
+        message = str(excinfo.value)
+        assert f"{len(thinking)} characters of reasoning" in message
+        assert thinking in message
+        assert "produced no JSON" in message
 
     def test_generate_defaults_are_deterministic_and_unfiltered(self):
         """Constructor defaults: temperature 0, no nucleus/top-k filtering, fixed seed."""
@@ -621,6 +644,9 @@ class TestTruncatedResponses:
         assert "repeating itself" in message
         assert "lowering llm.num_predict" in message
         assert "RAISING llm.num_predict" in message
+        assert "{" in message
+        assert "characters of partial JSON" in message
+        assert "characters of reasoning" in message
 
     def test_a_complete_but_malformed_response_still_climbs_the_ladder(self):
         """The distinction that matters: malformed-but-complete may genuinely be
@@ -656,6 +682,78 @@ class TestTruncatedResponses:
                 "language": "German"
             }
         assert mock_urlopen.call_count == 1
+
+
+def test_a_short_truncated_payload_is_shown_in_full():
+    from email_to_disk.llm.ollama import (
+        Completion,
+        clip_truncation_text,
+        truncated_payload_report,
+    )
+
+    text = '{"gist": "' + ("x" * 900)
+    assert clip_truncation_text(text) == text
+    report = truncated_payload_report(
+        Completion(text=text, thinking="", done_reason="length", eval_count=8192)
+    )
+    assert text in report
+    assert "0 characters of reasoning" in report
+    assert f"{8192 / len(text):.1f} tokens/char" in report
+
+
+def test_truncation_report_names_unread_keys_without_printing_them():
+    from email_to_disk.llm.ollama import Completion, truncated_payload_report
+
+    hidden = "x" * 7000
+    report = truncated_payload_report(
+        Completion(
+            text='{"gist": "',
+            thinking="",
+            done_reason="length",
+            eval_count=8192,
+            field_lengths=(("content", 11), ("hidden_channel", 7000)),
+            usage_counts=(("completion_tokens", 8192), ("prompt_tokens", 21)),
+        )
+    )
+    assert "hidden_channel=7000" in report
+    assert "content=11" in report
+    assert "prompt_tokens=21" in report
+    assert "completion_tokens=8192" in report
+    assert hidden not in report
+
+
+def test_payload_field_lengths_skips_context_and_counts_raw_strings():
+    from email_to_disk.llm.ollama import payload_field_lengths, token_usage_fields
+
+    padded = '{"gist": "ok"}' + (" " * 100)
+    lengths = payload_field_lengths(
+        {
+            "response": padded,
+            "thinking": "",
+            "context": [1, 2, 3, 4],
+            "eval_count": 8192,
+        }
+    )
+    assert ("response", len(padded)) in lengths
+    assert ("thinking", 0) in lengths
+    assert all(name != "context" for name, _ in lengths)
+    usage = token_usage_fields(
+        {"eval_count": 8192, "prompt_eval_count": 21, "eval_duration": 1_000_000}
+    )
+    assert ("eval_count", 8192) in usage
+    assert ("prompt_eval_count", 21) in usage
+    assert all(name != "eval_duration" for name, _ in usage)
+
+
+def test_clip_keeps_head_and_tail_of_a_runaway():
+    from email_to_disk.llm.ollama import TRUNCATION_SNIPPET_LIMIT, clip_truncation_text
+
+    text = "HEAD" + ("x" * (TRUNCATION_SNIPPET_LIMIT + 1000)) + "TAIL"
+    clipped = clip_truncation_text(text)
+    assert clipped.startswith("HEAD")
+    assert clipped.endswith("TAIL")
+    assert "characters omitted" in clipped
+    assert len(clipped) < len(text)
 
 
 class TestTruncationDoesNotDiscardGoodAnswers:

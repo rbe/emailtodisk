@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>corpus · People</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <p class="mark">corpus</p>
+    <nav>
+      <a href="/" id="nav-people">Queue</a>
+      <a href="/list" id="nav-list">List</a>
+      <a href="/query" id="nav-query">Query</a>
+    </nav>
+    <p class="hint" id="status" hidden></p>
+  </header>
+  <main id="main">
+    <p class="error" id="error" hidden></p>
+
+    <section id="view-people">
+      <p class="progress" id="people-progress"></p>
+      <p class="caption" id="people-counts"></p>
+      <p class="empty" id="people-empty" hidden>
+        The queue is empty. Everyone still in people.json is on the List.
+      </p>
+      <article class="card" id="people-card" hidden>
+        <p class="kind" id="card-kind">name</p>
+        <h1 class="name" id="card-name"></h1>
+        <p class="stamp" id="card-meta"></p>
+        <p class="caption" id="card-hint"></p>
+        <p class="caption">
+          Mentions is how often this spelling occurs in the index, not how many
+          people it names.
+        </p>
+        <ul class="identities" id="card-identities" hidden></ul>
+        <div id="card-quotes" class="quotes"></div>
+        <div id="card-chips"></div>
+        <div class="row">
+          <label>
+            Address
+            <input id="keep-address" type="text" autocomplete="off"
+              placeholder="name@example.test">
+          </label>
+        </div>
+        <p class="caption">
+          An address is an email. Click every chip that belongs to this person.
+          <strong>All on this message</strong> selects every address on that mail.
+          Extra addresses can be typed here, separated by commas, then Keep.
+        </p>
+        <div class="row">
+          <button type="button" id="btn-prev" class="secondary">Previous</button>
+          <button type="button" id="btn-next" class="secondary">Next</button>
+          <button type="button" id="btn-keep" class="keep">Keep</button>
+          <button type="button" id="btn-distinct" class="merge">These are two different people</button>
+          <button type="button" id="btn-ignore" class="ignore">Ignore</button>
+          <button type="button" id="btn-merge-toggle" class="merge">Merge into…</button>
+        </div>
+        <div class="picker" id="merge-panel" hidden>
+          <p class="caption">
+            Pick the person this spelling belongs to. Search by name or address.
+            The list stays open after a merge, so the next card can use the same
+            filter. Enter merges when only one row remains, or repeats the last
+            chosen person.
+          </p>
+          <label>
+            Search people
+            <input id="merge-filter" type="search" autocomplete="off"
+              placeholder="name or address">
+          </label>
+          <p class="caption" id="merge-counts"></p>
+          <ul class="directory" id="merge-list"></ul>
+        </div>
+        <div class="keys">
+          <span><kbd>←</kbd> <kbd>→</kbd> previous / next</span>
+          <span><kbd>K</kbd> keep</span>
+          <span><kbd>D</kbd> two different people</span>
+          <span><kbd>I</kbd> ignore</span>
+          <span><kbd>M</kbd> merge</span>
+        </div>
+      </article>
+      <div class="row">
+        <button type="button" id="btn-ignore-below" class="secondary">Ignore below this count</button>
+        <button type="button" id="btn-rebuild" class="secondary">Rebuild index</button>
+      </div>
+    </section>
+
+    <section id="view-list" hidden>
+      <h1>People</h1>
+      <p class="caption">
+        Everyone in people.json: kept people, stubs still in the queue, review
+        spellings, ignored names, and names you marked as two different people.
+      </p>
+      <p class="caption" id="list-counts"></p>
+      <label>
+        Search
+        <input id="list-filter" type="search" autocomplete="off" placeholder="name, address, status">
+      </label>
+      <ul class="directory" id="directory"></ul>
+      <div class="card editor" id="editor" hidden>
+        <h2 id="editor-name"></h2>
+        <p class="caption" id="editor-status"></p>
+        <label>
+          Address
+          <input id="editor-address" type="text" autocomplete="off">
+        </label>
+        <label>
+          Aliases (one per line)
+          <textarea id="editor-aliases"></textarea>
+        </label>
+        <div class="row">
+          <button type="button" id="editor-save" class="keep">Save</button>
+          <button type="button" id="editor-restore" class="secondary">Restore to queue</button>
+        </div>
+        <div id="editor-quotes" class="quotes"></div>
+      </div>
+    </section>
+
+    <section id="view-query" hidden>
+      <h1>Query</h1>
+      <p class="caption">
+        The same filters as <code>corpus query</code>. Empty means do not filter.
+      </p>
+      <form id="query-form" class="grid">
+        <label>
+          Text
+          <input id="q-text" type="search" autocomplete="off">
+        </label>
+        <label>
+          Person
+          <input id="q-person" type="text" autocomplete="off">
+        </label>
+        <label>
+          Sender
+          <input id="q-sender" type="text" autocomplete="off">
+        </label>
+        <label>
+          Recipient
+          <input id="q-recipient" type="text" autocomplete="off">
+        </label>
+        <label>
+          Since
+          <input id="q-since" type="text" placeholder="2021-01" autocomplete="off">
+        </label>
+        <label>
+          Until
+          <input id="q-until" type="text" placeholder="2024-12" autocomplete="off">
+        </label>
+        <label>
+          Kind
+          <input id="q-kind" type="text" autocomplete="off">
+        </label>
+      </form>
+      <div class="row">
+        <label><input type="checkbox" name="source_kind" value="email"> email</label>
+        <label><input type="checkbox" name="source_kind" value="chat"> chat</label>
+        <label><input type="checkbox" name="source_kind" value="document"> document</label>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="q-unanswered"> unanswered</label>
+        <label><input type="checkbox" id="q-says"> says attached</label>
+        <label><input type="checkbox" id="q-unresolved"> unresolved people</label>
+        <label><input type="checkbox" id="q-verified"> verified only</label>
+      </div>
+      <div class="row">
+        <button type="button" id="btn-run" class="keep">Run</button>
+      </div>
+      <div class="row">
+        <label>
+          Save as
+          <input id="saved-name" type="text" placeholder="payments" autocomplete="off">
+        </label>
+        <button type="button" id="btn-save" class="secondary">Save</button>
+        <label>
+          Saved
+          <select id="saved-list"></select>
+        </label>
+        <button type="button" id="btn-load" class="secondary">Load</button>
+      </div>
+      <p class="caption" id="query-meta"></p>
+      <div id="query-results" class="results"></div>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -249,8 +249,94 @@ def test_incomplete_json_at_the_cap_still_refuses_on_omlx():
                           "finish_reason": "length"}],
              "usage": {"completion_tokens": 8192}}
         )
-        with pytest.raises(ResponseTruncated):
+        with pytest.raises(ResponseTruncated) as excinfo:
             provider.generate_structured("p", schema={"type": "object"})
+    message = str(excinfo.value)
+    assert '{"gist": "o' in message
+    assert "0 characters of reasoning" in message
+    assert "tokens/char" in message
+
+
+def test_truncation_counts_unread_message_keys_without_printing_them():
+    """A third message key holding 7000 characters would otherwise look like
+    8192 tokens and a short JSON: we copy only content and reasoning_content."""
+    provider = _provider(num_predict=8192)
+    partial = '{"gist": "'
+    hidden = "x" * 7000
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
+        urlopen.return_value = _ok(
+            {
+                "choices": [{
+                    "message": {
+                        "content": partial,
+                        "hidden_channel": hidden,
+                    },
+                    "finish_reason": "length",
+                }],
+                "usage": {
+                    "completion_tokens": 8192,
+                    "prompt_tokens": 21,
+                    "reasoning_tokens": 0,
+                },
+            }
+        )
+        with pytest.raises(ResponseTruncated) as excinfo:
+            provider.generate_structured("p", schema={"type": "object"})
+    message = str(excinfo.value)
+    assert "hidden_channel=7000" in message
+    assert f"content={len(partial)}" in message
+    assert "prompt_tokens=21" in message
+    assert "reasoning_tokens=0" in message
+    assert hidden not in message
+
+
+def test_truncation_names_reasoning_content_when_the_json_is_short():
+    """8192 tokens and 988 characters of JSON is undiagnosable without the
+    side channel: thinking may have gone to reasoning_content, which the
+    parse never reads."""
+    provider = _provider(num_predict=8192)
+    partial = '{"gist": "Buchung bestätigt"'
+    thinking = "Wait, check whether file is a forbidden extra field."
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
+        urlopen.return_value = _ok(
+            {
+                "choices": [{
+                    "message": {
+                        "content": partial,
+                        "reasoning_content": thinking,
+                    },
+                    "finish_reason": "length",
+                }],
+                "usage": {"completion_tokens": 8192},
+            }
+        )
+        with pytest.raises(ResponseTruncated) as excinfo:
+            provider.generate_structured("p", schema={"type": "object"})
+    message = str(excinfo.value)
+    assert partial in message
+    assert f"{len(thinking)} characters of reasoning" in message
+    assert "Wait, check whether file" in message
+    assert "tokens/char" in message
+
+
+def test_a_long_truncated_payload_is_clipped():
+    from email_to_disk.llm.ollama import TRUNCATION_SNIPPET_LIMIT
+
+    provider = _provider(num_predict=8192)
+    partial = '{"quote": "' + ("x" * (TRUNCATION_SNIPPET_LIMIT + 4000))
+    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
+        urlopen.return_value = _ok(
+            {"choices": [{"message": {"content": partial},
+                          "finish_reason": "length"}],
+             "usage": {"completion_tokens": 8192}}
+        )
+        with pytest.raises(ResponseTruncated) as excinfo:
+            provider.generate_structured("p", schema={"type": "object"})
+    message = str(excinfo.value)
+    assert "characters omitted" in message
+    assert partial not in message
+    assert partial[:40] in message
+    assert partial[-40:] in message
 
 
 def test_enable_thinking_turns_the_suppression_off():

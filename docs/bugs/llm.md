@@ -112,6 +112,13 @@ The "0 characters" is the tell, and it distinguishes this from the runaway that
 [the truncation guard](../waves/README.md) was built for. A runaway produces thousands of
 characters of repeating JSON; this produces none, because the answer never started.
 
+[wave 62](../waves/62-the-cap-named-a-count-not-the-text.md) prints the thinking
+channel's length (and a bounded copy when it is non-empty) on the same error, so
+the same split on oMLX's `reasoning_content` is visible without a second run.
+[Wave 64](../waves/64-the-unread-keys-had-no-length.md) adds every *other* key's
+length and every token-count the server sent, so a name we do not copy cannot
+hide the missing tokens.
+
 Probed directly against the running server (`probe.py`, `probe2.py`, synthetic prompts), which
 found **two** mechanisms behind the same empty `response`, not one:
 

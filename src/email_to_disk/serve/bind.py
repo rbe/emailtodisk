@@ -1,0 +1,69 @@
+"""The bind gate for ``corpus serve``.
+
+A UI is the project's first socket. Every other command opens nothing. The
+corpus never leaves the machine, so the listen address is the same class of
+gate as the LLM provider check: loopback, or a refusal that names what was
+asked and why, never a warning above a server that started anyway.
+
+[Feature 17](../../../docs/features/17-query-and-navigation-ui.md).
+"""
+
+from __future__ import annotations
+
+from email_to_disk.llm.transport import is_loopback_host
+
+
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8765
+
+
+class BindNotAllowed(ValueError):
+    """Raised instead of listening on a non-loopback address."""
+
+
+def listen_address(host: str, port: int) -> tuple[str, int]:
+    """``(host, port)`` to bind, or ``BindNotAllowed``.
+
+    ``host`` is checked as a name, with no DNS. A hostname that merely
+    resolves to loopback is still refused — the same rule as the provider gate.
+    """
+    name = (host or "").strip()
+    if not name:
+        raise BindNotAllowed(
+            "serve needs a bind address. Pass --bind 127.0.0.1; localhost "
+            "is not a convenience default, it is a requirement."
+        )
+    if not is_loopback_host(name):
+        raise BindNotAllowed(
+            f"Refusing to bind {name!r}. corpus serve listens on loopback "
+            "only (127.0.0.1, ::1, localhost), so the archive is not reachable "
+            "from the network. There is no override."
+        )
+    try:
+        parsed = int(port)
+    except (TypeError, ValueError) as exc:
+        raise BindNotAllowed(f"Refusing port {port!r}: not an integer.") from exc
+    if parsed < 1 or parsed > 65535:
+        raise BindNotAllowed(f"Refusing port {parsed}: not in 1–65535.")
+    return name, parsed
+
+
+def host_header_is_loopback(value: str) -> bool:
+    """True when the Host header names this machine, with no DNS."""
+    return is_loopback_host((value or "").strip())
+
+
+def origin_is_this_server(origin: str, *, bind_host: str, bind_port: int) -> bool:
+    """True when Origin is this listen address (browser same-origin)."""
+    raw = (origin or "").strip()
+    if not raw or raw == "null":
+        return False
+    expected = {
+        f"http://{bind_host}:{bind_port}",
+        f"http://127.0.0.1:{bind_port}",
+        f"http://localhost:{bind_port}",
+        f"http://[::1]:{bind_port}",
+    }
+    if bind_host == "::1":
+        expected.add(f"http://[::1]:{bind_port}")
+    return raw.rstrip("/") in expected

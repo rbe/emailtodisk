@@ -99,7 +99,27 @@ IMAP mailbox names with umlauts (modified UTF-7 on the wire) landed as
 [wave 56](docs/waves/56-select-encoded-the-folder-as-ascii.md).
 SELECT uses the server's Unicode spelling of the mailbox landed as
 [wave 57](docs/waves/57-the-server-spelled-o-as-two-characters.md).
-Open decisions: #9 and #11.
+`people --draft` and `summarize --only-repair` landed as
+[wave 58](docs/waves/58-the-listing-was-not-a-people-file.md) (DECISIONS #9).
+`query --save` / `--load` and `people --ignore-below` landed as
+[wave 59](docs/waves/59-the-question-lived-in-the-shell-history.md).
+Indexed stubs still count; a stale-index re-draft writes nothing, landed as
+[wave 60](docs/waves/60-the-stubs-were-still-people-after-the-file-was-gone.md).
+`corpus serve` (loopback people workshop) landed as
+[wave 61](docs/waves/61-the-workshop-bound-only-this-machine.md).
+A truncated generation now reports reasoning length and a bounded copy of the JSON, landed as
+[wave 62](docs/waves/62-the-cap-named-a-count-not-the-text.md).
+Review cards attach or mark distinct; the people list is everyone in people.json, landed as
+[wave 63](docs/waves/63-keep-did-nothing-on-two-people.md).
+A truncated generation names every completion-field length; `make quote-stall` writes the nested-quote unit, landed as
+[wave 64](docs/waves/64-the-unread-keys-had-no-length.md).
+Keep attaches every selected address from the same message to one person, landed as
+[wave 65](docs/waves/65-one-message-had-several-mailboxes.md).
+Merge into… is a searchable list of people, landed as
+[wave 66](docs/waves/66-merge-into-was-a-combo-box.md).
+The merge list stays open after a write, landed as
+[wave 67](docs/waves/67-the-merge-list-closed-after-one-name.md).
+Open decision: #11.
 [Feature 34](docs/features/34-pdf-comment-anchoring.md)
 landed as [wave 27](docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
 Phase 2 product (L1/I7, I1, L5, I4/I5/I6)
@@ -115,8 +135,8 @@ Pipeline: `acquire → convert → summarize → render` (translate opt-in). Fro
 
 ```bash
 uv run corpus import-imap | import-files --from DIR | import-chat --from PATH [--refresh | --backfill-fingerprints]
-make test | testdata | test-ocr | test-model | test-relations | diag | probe F=…
-uv run corpus budget | control | dedupe | reorganize | nest-mail | diag | index | query | annotate | relate
+make test | testdata | quote-stall | test-ocr | test-model | test-relations | diag | probe F=…
+uv run corpus budget | control | dedupe | reorganize | nest-mail | diag | index | query | people | annotate | relate
 ```
 
 `make test` is the suite's entry point; the marked targets need a local model

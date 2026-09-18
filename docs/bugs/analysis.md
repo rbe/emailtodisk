@@ -216,8 +216,9 @@ when it happens, because deduping hides the symptom without recovering what it c
 that spends 19 of its 25 events on one fact has not read the rest of the message, and only the
 raw-versus-deduped counts show that.
 
-**Not fixed retroactively.** Analyses already written keep their duplicates. Re-run `summarize
---force` for the affected messages, or `report` to see how widespread it is first.
+**Not fixed retroactively.** Analyses already written keep their duplicates. `report` shows
+how widespread it is; `summarize --only-repair --force` re-runs those units without
+`--force` over the rest of the archive ([wave 58](../waves/58-the-listing-was-not-a-people-file.md)).
 
 **Still open: why the model repeats.** Repetition penalties are pinned neutral, deliberately —
 [wave 14](../waves/14-the-instrument-was-wrong.md) found `qwen3.5`'s default `presence_penalty`

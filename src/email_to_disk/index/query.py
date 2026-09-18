@@ -819,8 +819,8 @@ def unresolved_people(conn: sqlite3.Connection, spec: QuerySpec) -> UnresolvedPe
             "addresses instead."
         )
     listing.notes.append(
-        "Nothing was written. `people.json` at the archive root is hand-edited; "
-        "rebuild with `corpus index` afterwards."
+        "Nothing was written. Draft stubs with `corpus people --draft`, revise, "
+        "then rebuild with `corpus index`."
     )
     return listing
 
@@ -906,47 +906,147 @@ def spec_from_args(args, *, near_miss_threshold: float = 0.8) -> QuerySpec:
     )
 
 
-def open_index(archive_root) -> sqlite3.Connection | None:
+def open_index(archive_root, *, quiet: bool = False) -> sqlite3.Connection | None:
     """The index, or None with a printed reason. Never builds one as a side effect.
 
     Refusing rather than rebuilding is deliberate. `query` is the cheap command;
     silently spending an archive-wide scan because a file was missing would make
     a one-second question occasionally take a minute, and the user would have no
-    idea which. The message says exactly what to run.
+    idea which. The message says exactly what to run. ``quiet`` is for a
+    caller that will surface the absence itself (the UI), not for hiding it.
     """
     from email_to_disk.index.schema import INDEX_VERSION, index_path
 
     path = index_path(archive_root)
     if not path.exists():
-        print(f"No index at {path}.\nBuild one first:  corpus index")
+        if not quiet:
+            print(f"No index at {path}.\nBuild one first:  corpus index")
         return None
     conn = sqlite3.connect(path)
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version != INDEX_VERSION:
         conn.close()
-        print(
-            f"The index at {path} was built by index version {version}, "
-            f"this is version {INDEX_VERSION}.\nRebuild it:  corpus index"
-        )
+        if not quiet:
+            print(
+                f"The index at {path} was built by index version {version}, "
+                f"this is version {INDEX_VERSION}.\nRebuild it:  corpus index"
+            )
         return None
     return conn
 
 
 def run_query(settings, args=None) -> None:
-    """``corpus query``. Reads the index, makes no model calls, writes nothing."""
+    """``corpus query``. Reads the index; ``--save`` writes ``queries.json``."""
     import json as _json
 
     from email_to_disk.archive.storage import ArchiveStorage
+    from email_to_disk.index.saved_queries import (
+        SAVED_QUERIES_FILENAME,
+        canonical_name,
+        get_payload,
+        load_queries_document,
+        put_query,
+        spec_from_payload,
+        write_queries_document,
+    )
 
     storage = ArchiveStorage(settings.output_dir)
-    conn = open_index(storage.base_path)
-    if conn is None:
+    path = storage.base_path / SAVED_QUERIES_FILENAME
+    save_as = str(getattr(args, "save_as", "") or "") if args is not None else ""
+    load_name = str(getattr(args, "load_name", "") or "") if args is not None else ""
+    list_saved = bool(getattr(args, "list_saved", False) if args is not None else False)
+
+    if list_saved and (save_as or load_name):
+        print("Choose one: --list, --save, or --load.")
         return
-    spec = spec_from_args(args, near_miss_threshold=settings.analysis.near_miss_threshold)
+    if save_as and load_name:
+        print("Choose one: --save or --load, not both.")
+        return
+
+    if list_saved:
+        document = load_queries_document(path)
+        if document is None:
+            print(
+                f"{SAVED_QUERIES_FILENAME} exists but is not readable JSON. "
+                "Fix it by hand rather than listing a file we could not parse."
+            )
+            return
+        names = sorted(str(name) for name in (document.get("queries") or {}))
+        if not names:
+            print(f"No saved queries in {path}.")
+            return
+        print("\n".join(names))
+        return
+
+    flags = spec_from_args(args, near_miss_threshold=settings.analysis.near_miss_threshold)
+    if load_name:
+        key = canonical_name(load_name)
+        if key is None:
+            print(
+                "A saved query name is lowercase letters, digits and hyphens "
+                f"(got {load_name!r})."
+            )
+            return
+        extra = (
+            not flags.is_empty
+            or flags.verified_only
+            or bool(flags.grade)
+            or bool(flags.as_of)
+        )
+        if extra:
+            print(
+                "A loaded query already is the question. Drop the other filters, "
+                "or --save a new name."
+            )
+            return
+        document = load_queries_document(path)
+        if document is None:
+            print(
+                f"{SAVED_QUERIES_FILENAME} exists but is not readable JSON. "
+                "Fix it by hand rather than loading a file we could not parse."
+            )
+            return
+        payload = get_payload(document, key)
+        if payload is None:
+            known = ", ".join(sorted(str(n) for n in (document.get("queries") or {}))) or "(none)"
+            print(f"No saved query {key!r}. Saved: {known}")
+            return
+        spec = spec_from_payload(
+            payload,
+            near_miss_threshold=settings.analysis.near_miss_threshold,
+            limit=flags.limit,
+        )
+    else:
+        spec = flags
+
     refusal = combination_refusal(spec)
     if refusal:
-        conn.close()
         print(refusal)
+        return
+
+    if save_as:
+        key = canonical_name(save_as)
+        if key is None:
+            print(
+                "A saved query name is lowercase letters, digits and hyphens "
+                f"(got {save_as!r})."
+            )
+            return
+        if spec.is_empty:
+            print("Nothing to save: add a filter, then --save NAME.")
+            return
+        document = load_queries_document(path)
+        if document is None:
+            print(
+                f"{SAVED_QUERIES_FILENAME} exists but is not readable JSON. "
+                "Fix it by hand rather than overwriting a named question."
+            )
+            return
+        write_queries_document(path, put_query(document, key, spec))
+        print(f"Saved {key!r} to {path}.")
+
+    conn = open_index(storage.base_path)
+    if conn is None:
         return
 
     as_json = bool(getattr(args, "json", False))

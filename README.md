@@ -100,7 +100,9 @@ report        coverage, verification and event mix over stored analyses
 reverify      re-check stored records against their sources, and repair them
 threads       reconstruct conversations from the threading headers
 index         build the derived SQLite index over the archive
-query         ask that index about people, facts, dates and text
+query         ask that index about people, facts, dates and text (--save / --load)
+people        draft or revise people.json (counts, ignore-below; then index)
+serve         loopback people queue, list and QuerySpec (127.0.0.1 only)
 annotate      note an off-channel resolution against a quoted span (no LLM; writes annotations.json)
 relate        ask the model whether a record answers an obligation   [expensive]
 stats         attachment extraction statistics
@@ -124,9 +126,11 @@ whichever one ran.
 
 The five marked `[expensive]` hit IMAP, the filesystem or a model, and
 `all` chains three of them. The rest make **no LLM calls**. `render`,
-`report`, `reverify`, `threads`, `index`, `query` and `annotate` read what is
+`report`, `reverify`, `threads`, `index`, `query`, `people`, `serve` and `annotate` read what is
 already on disk. Of those, `render` rewrites summaries and the timeline, `index`
-writes a database of its own (never the mailbox), and `annotate` writes
+writes a database of its own (never the mailbox), `people --draft` writes `people.json`
+stubs to revise, `serve` writes `people.json` / `queries.json` from the workshop,
+`query --save` writes `queries.json`, and `annotate` writes
 `annotations.json` into the unit. `reorganize` and `nest-mail` also make no LLM
 calls, but they move unit folders and rebuild derived state — `--dry-run` first.
 `nest-mail` is the operator path when adding a second IMAP account or folder:
@@ -137,7 +141,7 @@ leaves WhatsApp, Telegram and `import-files` units at the archive root.
 `--remote PROVIDER` on `summarize`, `relate`, `translate`, `budget`, and `all`
 sends correspondence off this machine **for that run only**. It is not stored
 and is not a fallback if the local model fails. Combine with `--model`, and
-scope it (`--archive-dir`, `--only-kind`) rather than pointing it at the whole
+scope it (`--archive-dir`, `--only-kind`, `--only-repair`) rather than pointing it at the whole
 archive.
 
 ```bash
@@ -196,6 +200,11 @@ uv run corpus summarize --redo-changed-sources
 # show a kind turning into something else, never something else turning into it.
 uv run corpus summarize --force --only-kind statement
 
+# Re-analyse only the quality tail: missing analysis.json, repeated records
+# (bug 51), or a 100% verification drop. Missing analyses run without --force;
+# the other two need it. Quiet units with zero events are left alone.
+uv run corpus summarize --only-repair --force
+
 # Resume an interrupted --force run: re-analyse only what predates the cutoff.
 # Keyed on the analysis's own generated_at, not file mtime.
 uv run corpus summarize --force --redo-before 2026-08-11T17:00
@@ -240,6 +249,13 @@ uv run corpus query --unanswered   # obligations nothing later answers
 uv run corpus query --unanswered --grade near_miss --as-of 2024-06-01
 uv run corpus query --says-attached          # claimed attachment, nothing recorded
 uv run corpus query --unresolved-people      # mention strings that couldn't be resolved, ranked
+uv run corpus people --draft                 # write people.json stubs; revise, then index
+uv run corpus people --counts                # mention buckets over those stubs (including after index)
+uv run corpus people --ignore-below 5        # move unedited low-count stubs to ignore
+uv run corpus serve                          # loopback people queue, list, QuerySpec
+uv run corpus query --kind payment --save payments
+uv run corpus query --load payments
+uv run corpus query --list
 ```
 
 `query --unanswered` answers the question the typed records exist for: **which
@@ -286,10 +302,10 @@ uv run corpus query --person "Andrea Müller" --kind payment --since 2021-01 --u
 uv run corpus query --to bob@example.test --source-kind chat
 ```
 
-`query` **opens no socket** — this project still has no network-facing surface,
-and that is deliberate: most of what people ask a corpus is a structured join,
-not a search, so a command answers it without a server. Filters intersect, so
-each term narrows.
+`query` **opens no socket**. Most of what people ask a corpus is a structured join,
+not a search, so a command answers it without a server. `corpus serve` is the
+loopback UI over the same index and the same files; it refuses any non-loopback
+bind. Filters intersect, so each term narrows.
 
 Person queries go through a resolution layer that is built out of refusals. An
 address is an anchor; in a chat, a display name is an anchor inside its conversation
@@ -299,9 +315,10 @@ silently taken to mean "A. Mueller". A name two people answer to returns both an
 says so. Everything else stays an unresolved mention — a visible, counted row —
 and every person query prints how much of the corpus it could not reach, because
 an incomplete answer that does not admit it is worse than none. `people.json`
-at the archive root is the hand-written merge path — including overriding a
-demoted display name — and the one thing a rebuild reads back instead of
-regenerating.
+at the archive root is the merge path — `corpus people --draft` writes stubs from
+unresolved mentions; you revise aliases, then `index`. Deleting the file does
+not undo that index. `corpus serve` is a loopback people queue over that file.
+The one thing a rebuild reads back instead of regenerating.
 
 Unverified records are shown and marked (`~`) rather than hidden. That is a
 search reporting what is present. `query --unanswered` is the opposite kind of
@@ -315,9 +332,20 @@ empty list. Units from chat and `import-files` have no recorded list and are
 counted in a separate denominator note, not in the finding.
 
 `query --unresolved-people` lists the mention strings whose resolution is unknown
-or ambiguous, grouped by string and ordered by count, so you can see whether the
-unresolved-share number is a handful of high-frequency names (worth an afternoon
-in `people.json`) or many unique one-offs.
+or ambiguous, grouped by string and ordered by count. `corpus people --draft`
+writes those unknowns as stubs in `people.json` (ambiguous names go to `review`,
+not into people). `people --counts` shows mention buckets, including stubs this
+index already resolved; `--ignore-below N` moves unedited low-count stubs to
+`ignore`. Deleting `people.json` does not reset the index — rebuild, then draft
+again. `corpus serve` is the loopback workshop over the same file, and a QuerySpec
+form over `queries.json`. The queue's first cards are often ambiguous names:
+Keep with an address attaches that spelling to one mailbox; "these are two
+different people" writes `distinct` so a later `--draft --add` does not
+re-offer. `/list` is everyone in the file. Merge into… searches people already
+in the file and stays open so several queue cards can use the same filter.
+`query --save NAME` keeps the
+current filters in `queries.json`; `--load NAME` asks them again. Rebuild with
+`index` after editing people.json.
 
 **Dates carry a time when the text names one.** `DatePrecision` runs
 `minute | day | month | year | unknown`, and a time is recorded only when the
@@ -388,7 +416,9 @@ its length: a model that starts repeating itself will otherwise generate until
 the token budget truncates the JSON, discarding the chunk after paying for it in
 full. A response that stops at the budget is refused outright rather than
 retried under a looser format, because the prompt and model are unchanged and a
-retry runs away the same way.
+retry runs away the same way. The refusal names how many characters of JSON
+and of reasoning came back, and prints a bounded copy of each, so a budget
+spent in a side channel is visible without a second generation.
 
 **Analysis emits typed records, not prose.** The model returns `Event`,
 `ActionItem`, and `Participant` records under a JSON Schema that constrains Ollama's
@@ -479,6 +509,7 @@ first second rather than on message 200.
 
 ```bash
 make testdata         # build a synthetic mailbox in .bench/mailbox/
+make quote-stall      # one nested-quote unit in .bench/quote-stall/ (not the testdata corpus)
 make test             # hermetic suite (pytest -q); no network, no model, no OCR
 make test-ocr         # real Tesseract (needs tesseract + osd data)
 make test-model       # fact fixtures against a local model
@@ -493,4 +524,6 @@ Keychain.
 
 Never point the pipeline at a real mailbox during development — that is what
 `.bench/mailbox/` is for. Prompt-benchmark records live beside it under `.bench/`
-(`*.json` and `corpus-*`); `make testdata` wipes only `mailbox/`.
+(`*.json` and `corpus-*`); `make testdata` wipes only `mailbox/`. `make quote-stall`
+writes a one-unit nested-quote mailbox to `.bench/quote-stall/` and does not
+touch `mailbox/`.
