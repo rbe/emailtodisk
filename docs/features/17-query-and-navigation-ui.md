@@ -1061,5 +1061,12 @@ use the same short list; Enter repeats the last chosen person.
 Merge sits next to the person name. A write holds that person until Next;
 the filter stays for the following queue card.
 
+## What shipped: the list is an editor ([wave 69](../waves/69-the-list-could-not-undo-a-merge.md))
+
+Display name, status, address, aliases and notes. Apply status moves
+kept / stub / ignore / review / distinct. Merge into… on the editor uses
+the same searchable list. Ignore and review store only the spelling.
+
+
 
 

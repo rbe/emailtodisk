@@ -3,6 +3,9 @@
 The file is the same one ``people --draft`` writes and ``index`` reads.
 Keep, ignore, merge, attach and distinct are operator verbs: this module
 names both strings and never guesses that two spellings are one human.
+Save and status live in ``people_edit`` and are re-exported here. Extra
+keys on a person row survive keep, merge, attach and save; ignore, review
+and distinct drop the row because those buckets are spellings, not records.
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ from email_to_disk.index.people_draft import (
     _people_entries,
     is_unedited_stub,
 )
+from email_to_disk.index.people_edit import save_person, set_status
 
 
 FREQUENT_MENTIONS = 5
@@ -245,6 +249,7 @@ def merge_names(document: dict, source: str, target: str) -> tuple[dict, str]:
         seen.add(key)
         aliases.append(value)
     merged = {
+        **source_entry,
         **target_entry,
         "aliases": aliases,
         "kept": True,
@@ -361,36 +366,6 @@ def restore_name(document: dict, name: str) -> tuple[dict, str]:
     return {**document, "people": people, "ignore": ignore}, ""
 
 
-def save_person(
-    document: dict, name: str, *, aliases: list[str], address: str = ""
-) -> tuple[dict, str]:
-    """Replace aliases on an existing person row."""
-    wanted = normalise(name)
-    if not wanted:
-        return document, "Name is empty."
-    tidy = [str(item).strip() for item in aliases if str(item).strip()]
-    extra = str(address or "").strip()
-    if extra:
-        if not is_address(extra):
-            return document, "Address must contain @."
-        if extra not in tidy:
-            tidy.append(extra)
-    people: list[dict] = []
-    found = False
-    for entry in _people_entries(document):
-        entry_name = str(entry.get("name") or "").strip()
-        if normalise(entry_name) != wanted:
-            people.append(entry)
-            continue
-        found = True
-        if entry_name and entry_name not in tidy:
-            tidy.insert(0, entry_name)
-        people.append({**entry, "aliases": tidy or [entry_name], "kept": True})
-    if not found:
-        return document, "That name is not in people.json."
-    return {**document, "people": people}, ""
-
-
 def list_entries(document: dict, counts: dict[str, int]) -> list[dict]:
     """Everyone the file knows: people, review, ignore, distinct."""
     rows: list[dict] = []
@@ -411,6 +386,7 @@ def list_entries(document: dict, counts: dict[str, int]) -> list[dict]:
                 "name": name,
                 "aliases": aliases,
                 "address": address,
+                "notes": "" if entry.get("notes") is None else str(entry.get("notes")),
                 "mentions": counts.get(key, 0),
             }
         )

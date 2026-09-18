@@ -128,6 +128,36 @@ def test_people_queue_keep_and_ignore(tmp_path):
     assert after["queue"] == 0
 
 
+def test_editor_saves_notes_and_moves_status(tmp_path):
+    root = _archive(tmp_path)
+    dispatch(root, _req("POST", "/api/people/keep", {"name": "Menu 1"}))
+    saved = dispatch(
+        root,
+        _req(
+            "POST",
+            "/api/people/save",
+            {
+                "name": "Menu 1",
+                "aliases": ["Menu 1"],
+                "notes": "not a person — OCR",
+                "display": "Menu 1",
+            },
+        ),
+    )
+    assert saved.status == 200, saved.body
+    payload = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
+    person = next(row for row in payload["people"] if row["name"] == "Menu 1")
+    assert person["notes"] == "not a person — OCR"
+    moved = dispatch(
+        root,
+        _req("POST", "/api/people/status", {"name": "Menu 1", "status": "ignore"}),
+    )
+    assert moved.status == 200, moved.body
+    payload = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
+    assert "Menu 1" in payload["ignore"]
+    assert all(row["name"] != "Menu 1" for row in payload["people"])
+
+
 def test_same_origin_post_is_allowed(tmp_path):
     root = _archive(tmp_path)
     response = dispatch(
@@ -199,6 +229,9 @@ def test_workshop_page_is_packaged(tmp_path):
     assert b"merge-filter" in response.body
     assert b"merge-target" not in response.body
     assert b"stays on that" in response.body
+    assert b"editor-notes" in response.body
+    assert b"editor-bucket" in response.body
+    assert b"Apply status" in response.body
     assert "renderMergeList" in text
     assert "previousName !== item.name" not in text
     assert '$("merge-panel").hidden = true' not in text

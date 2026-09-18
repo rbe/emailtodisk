@@ -34,6 +34,7 @@ from email_to_disk.index.people_queue import (
     queue_items,
     restore_name,
     save_person,
+    set_status,
 )
 from email_to_disk.index.query import (
     combination_refusal,
@@ -291,6 +292,14 @@ def _handle_people_post(root: Path, parsed, payload: dict) -> ServeResponse:
             str(payload.get("name") or ""),
             aliases=[str(item) for item in aliases],
             address=str(payload.get("address") or ""),
+            notes=str(payload.get("notes") or ""),
+            display=str(payload.get("display") or ""),
+        )
+    elif path == "/api/people/status":
+        document, message = set_status(
+            document,
+            str(payload.get("name") or ""),
+            str(payload.get("status") or ""),
         )
     elif path == "/api/people/ignore-below":
         try:

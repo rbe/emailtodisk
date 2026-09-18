@@ -15,6 +15,8 @@ from email_to_disk.index.people_queue import (
     merge_names,
     queue_items,
     restore_name,
+    save_person,
+    set_status,
 )
 from email_to_disk.index.query import open_index
 from email_to_disk.analysis.schema import Participant
@@ -313,3 +315,175 @@ def test_card_evidence_groups_mailboxes_from_the_same_message(tmp_path):
     addresses = {row["address"] for row in cluster["addresses"]}
     assert {"anna@work.test", "anna@home.test", "other@example.test"} <= addresses
     assert len(cluster["addresses"]) >= 2
+
+
+def test_save_person_notes_round_trip():
+    document = {
+        "people": [
+            {
+                "name": "Anna B",
+                "aliases": ["Anna B"],
+                "kept": True,
+                "role": "hand-written",
+            }
+        ],
+        "review": [],
+        "ignore": [],
+    }
+    document, err = save_person(
+        document, "Anna B", aliases=["Anna B"], notes="merged by mistake once"
+    )
+    assert err == ""
+    person = document["people"][0]
+    assert person["notes"] == "merged by mistake once"
+    assert person["kept"] is True
+    assert person["role"] == "hand-written"
+    listed = next(row for row in list_entries(document, {}) if row["name"] == "Anna B")
+    assert listed["notes"] == "merged by mistake once"
+    document, err = save_person(document, "Anna B", aliases=["Anna B"], notes="")
+    assert err == ""
+    assert document["people"][0]["notes"] == ""
+
+
+def test_merge_names_preserves_notes_on_the_target():
+    document = {
+        "people": [
+            {
+                "name": "Anna B",
+                "aliases": ["Anna B"],
+                "notes": "keep this",
+                "role": "target-only",
+            },
+            {"name": "A. Beispiel", "aliases": ["A. Beispiel"], "notes": "source", "via": "ocr"},
+        ],
+        "review": [],
+        "ignore": [],
+    }
+    document, err = merge_names(document, "A. Beispiel", "Anna B")
+    assert err == ""
+    person = document["people"][0]
+    assert person["name"] == "Anna B"
+    assert person["notes"] == "keep this"
+    assert person["role"] == "target-only"
+    assert person["via"] == "ocr"
+    assert "A. Beispiel" in person["aliases"]
+
+
+def test_set_status_ignore_then_kept():
+    document = {
+        "people": [{"name": "Menu 1", "aliases": ["Menu 1"], "kept": True}],
+        "review": [],
+        "ignore": [],
+    }
+    document, err = set_status(document, "Menu 1", "ignore")
+    assert err == ""
+    assert document["people"] == []
+    assert document["ignore"] == ["Menu 1"]
+    document, err = set_status(document, "Menu 1", "kept")
+    assert err == ""
+    assert document["ignore"] == []
+    assert document["people"][0]["name"] == "Menu 1"
+    assert document["people"][0]["kept"] is True
+    assert queue_items(document, {"menu 1": 2}) == []
+
+
+def test_set_status_kept_then_ignore():
+    document = {
+        "people": [{"name": "Menu 1", "aliases": ["Menu 1"]}],
+        "review": [],
+        "ignore": [],
+    }
+    document, err = set_status(document, "Menu 1", "kept")
+    assert err == ""
+    assert document["people"][0]["kept"] is True
+    document, err = set_status(document, "Menu 1", "ignore")
+    assert err == ""
+    assert document["people"] == []
+    assert document["ignore"] == ["Menu 1"]
+
+
+def test_set_status_review_from_a_stub_removes_it_from_people():
+    document = {
+        "people": [{"name": "OCR junk", "aliases": ["OCR junk"]}],
+        "review": [],
+        "ignore": [],
+        "distinct": [],
+    }
+    document, err = set_status(document, "OCR junk", "review")
+    assert err == ""
+    assert document["people"] == []
+    assert document["review"][0]["value"] == "OCR junk"
+    assert queue_items(document, {"ocr junk": 4})[0]["kind"] == "review"
+
+
+def test_set_status_ignore_then_review():
+    document = {
+        "people": [],
+        "review": [],
+        "ignore": ["maybe-a-person"],
+        "distinct": [],
+    }
+    document, err = set_status(document, "maybe-a-person", "review")
+    assert err == ""
+    assert document["ignore"] == []
+    assert document["people"] == []
+    assert document["review"][0]["value"] == "maybe-a-person"
+
+
+def test_set_status_stub_clears_kept_and_keeps_aliases():
+    document = {
+        "people": [
+            {
+                "name": "Anna B",
+                "aliases": ["Anna B", "anna@example.test"],
+                "kept": True,
+                "notes": "still here",
+            }
+        ],
+        "review": [],
+        "ignore": [],
+    }
+    document, err = set_status(document, "Anna B", "stub")
+    assert err == ""
+    person = document["people"][0]
+    assert person["kept"] is False
+    assert person["aliases"] == ["Anna B", "anna@example.test"]
+    assert person["notes"] == "still here"
+    assert is_unedited_stub(person) is False
+
+
+def test_save_person_rename_via_display_keeps_the_old_name_as_alias():
+    document = {
+        "people": [
+            {"name": "Anna", "aliases": ["Anna", "anna@example.test"], "kept": True}
+        ],
+        "review": [],
+        "ignore": [],
+    }
+    document, err = save_person(
+        document,
+        "Anna",
+        aliases=["Anna", "anna@example.test"],
+        display="Anna Beispiel",
+    )
+    assert err == ""
+    person = document["people"][0]
+    assert person["name"] == "Anna Beispiel"
+    assert "Anna" in person["aliases"]
+    assert "Anna Beispiel" in person["aliases"]
+    assert "anna@example.test" in person["aliases"]
+    assert person["kept"] is True
+
+
+def test_save_person_refuses_a_colliding_display_name():
+    document = {
+        "people": [
+            {"name": "Anna B", "aliases": ["Anna B"]},
+            {"name": "Alex", "aliases": ["Alex"]},
+        ],
+        "review": [],
+        "ignore": [],
+    }
+    updated, err = save_person(document, "Alex", aliases=["Alex"], display="Anna B")
+    assert "another person" in err
+    assert [row["name"] for row in updated["people"]] == ["Anna B", "Alex"]

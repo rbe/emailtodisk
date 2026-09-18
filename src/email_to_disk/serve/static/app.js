@@ -10,6 +10,7 @@ const state = {
   mergeFilter: "",
   mergeTarget: "",
   stayName: "",
+  editorMergeFilter: "",
   list: [],
   filter: "",
   selected: null,
@@ -383,10 +384,15 @@ function fillEditor(row) {
   $("editor").hidden = false;
   $("editor-name").textContent = row.name;
   $("editor-status").textContent = `${row.status} · ${row.mentions} mentions`;
+  $("editor-display").value = row.name || "";
+  $("editor-bucket").value = ["kept", "stub", "ignore", "review", "distinct"].includes(row.status)
+    ? row.status
+    : "kept";
   $("editor-address").value = row.address || "";
   $("editor-aliases").value = (row.aliases || []).join("\n");
-  $("editor-restore").hidden = row.status !== "ignore";
-  $("editor-save").hidden = row.status !== "kept" && row.status !== "stub";
+  $("editor-notes").value = row.notes || "";
+  $("editor-save").hidden = false;
+  renderEditorMergeList();
 }
 
 async function act(url, payload, after) {
@@ -448,11 +454,11 @@ function actDistinct() {
   return act("/api/people/distinct", { name: item.name });
 }
 
-function mergeCandidates() {
-  const item = currentItem();
+function mergeCandidates(exceptName) {
+  const skip = exceptName || (currentItem() && currentItem().name) || "";
   const rows = ((state.people && state.people.directory) || []).filter((row) => {
     if (row.kind !== "person") return false;
-    if (item && row.name === item.name) return false;
+    if (skip && row.name === skip) return false;
     return true;
   });
   rows.sort((a, b) => {
@@ -516,6 +522,50 @@ function renderMergeList() {
   });
 }
 
+function filteredEditorMergeRows() {
+  const needle = (state.editorMergeFilter || "").trim().toLowerCase();
+  const skip = state.selected && state.selected.name;
+  return mergeCandidates(skip).filter((row) => {
+    if (!needle) return true;
+    const hay = `${row.name} ${row.status} ${(row.aliases || []).join(" ")} ${row.address || ""}`.toLowerCase();
+    return hay.includes(needle);
+  });
+}
+
+function renderEditorMergeList() {
+  if (!$("editor-merge-list")) return;
+  const skip = state.selected && state.selected.name;
+  const all = mergeCandidates(skip);
+  const rows = filteredEditorMergeRows();
+  $("editor-merge-counts").textContent = `${rows.length} of ${all.length}`;
+  $("editor-merge-list").innerHTML = rows
+    .map((row) => {
+      const extra = (row.aliases || [])
+        .filter((alias) => alias !== row.name)
+        .slice(0, 4)
+        .join(" · ");
+      return `<li data-merge="${escapeHtml(row.name)}">
+        <span class="badge">${escapeHtml(row.status)}</span>
+        <span class="who">
+          <span class="who-name">${escapeHtml(row.name)}</span>
+          <button type="button" class="merge" data-editor-merge-go="${escapeHtml(row.name)}">Merge</button>
+          ${extra ? `<span class="muted">${escapeHtml(extra)}</span>` : ""}
+        </span>
+      </li>`;
+    })
+    .join("") || "<li>Nothing matches.</li>";
+  $("editor-merge-list").querySelectorAll("[data-editor-merge-go]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (!state.selected) return;
+      act("/api/people/merge", {
+        source: state.selected.name,
+        target: button.dataset.editorMergeGo,
+      });
+    });
+  });
+}
+
 function showMergePanel(open) {
   const panel = $("merge-panel");
   const wasOpen = !panel.hidden;
@@ -546,16 +596,26 @@ function actMerge() {
 
 function actSave() {
   if (!state.selected) return;
+  const name = state.selected.name;
   return act("/api/people/save", {
-    name: state.selected.name,
+    name,
+    display: $("editor-display").value.trim(),
     address: $("editor-address").value.trim(),
     aliases: $("editor-aliases").value,
+    notes: $("editor-notes").value,
+  }, () => {
+    const renamed = $("editor-display").value.trim();
+    if (renamed) state.selected = { ...state.selected, name: renamed, status: "kept" };
   });
 }
 
-function actRestore() {
+function actStatus() {
   if (!state.selected) return;
-  return act("/api/people/restore", { name: state.selected.name });
+  const status = $("editor-bucket").value;
+  return act("/api/people/status", {
+    name: $("editor-display").value.trim() || state.selected.name,
+    status,
+  });
 }
 
 function actIgnoreBelow() {
@@ -641,7 +701,11 @@ function bindPeople() {
     renderList();
   });
   $("editor-save").addEventListener("click", actSave);
-  $("editor-restore").addEventListener("click", actRestore);
+  $("editor-status").addEventListener("click", actStatus);
+  $("editor-merge-filter").addEventListener("input", () => {
+    state.editorMergeFilter = $("editor-merge-filter").value;
+    renderEditorMergeList();
+  });
   $("keep-address").addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();

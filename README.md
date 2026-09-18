@@ -341,9 +341,9 @@ again. `corpus serve` is the loopback workshop over the same file, and a QuerySp
 form over `queries.json`. The queue's first cards are often ambiguous names:
 Keep with an address attaches that spelling to one mailbox; "these are two
 different people" writes `distinct` so a later `--draft --add` does not
-re-offer. `/list` is everyone in the file. Merge into… searches people already
-in the file. Merge sits next to the name; after a write the card stays on
-that person until Next, with the filter still applied.
+re-offer. `/list` is everyone in the file, and an editor: notes, identities,
+status, and merge into an existing person. Merge sits next to the name; after a
+write the card stays on that person until Next, with the filter still applied.
 `query --save NAME` keeps the
 current filters in `queries.json`; `--load NAME` asks them again. Rebuild with
 `index` after editing people.json.

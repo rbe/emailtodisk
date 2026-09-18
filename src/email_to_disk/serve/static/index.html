@@ -103,6 +103,26 @@
       <div class="card editor" id="editor" hidden>
         <h2 id="editor-name"></h2>
         <p class="caption" id="editor-status"></p>
+        <p class="caption">
+          This is the person record. Add aliases (identities), an address, and
+          notes. Status moves the spelling between kept, the queue, ignore,
+          review, and two-different-people. Ignore and review store only the
+          spelling; notes on those rows are dropped.
+        </p>
+        <label>
+          Display name
+          <input id="editor-display" type="text" autocomplete="off">
+        </label>
+        <label>
+          Status
+          <select id="editor-bucket">
+            <option value="kept">kept person</option>
+            <option value="stub">stub (back in the queue)</option>
+            <option value="ignore">ignore</option>
+            <option value="review">review (identity question)</option>
+            <option value="distinct">two different people</option>
+          </select>
+        </label>
         <label>
           Address
           <input id="editor-address" type="text" autocomplete="off">
@@ -111,9 +131,26 @@
           Aliases (one per line)
           <textarea id="editor-aliases"></textarea>
         </label>
+        <label>
+          Notes
+          <textarea id="editor-notes" placeholder="who this is, how you know, what to watch for"></textarea>
+        </label>
         <div class="row">
           <button type="button" id="editor-save" class="keep">Save</button>
-          <button type="button" id="editor-restore" class="secondary">Restore to queue</button>
+          <button type="button" id="editor-status" class="secondary">Apply status</button>
+        </div>
+        <div class="picker" id="editor-merge-panel">
+          <p class="caption">
+            Merge this record into someone already in people.json. Search, then
+            Merge next to the name.
+          </p>
+          <label>
+            Search people
+            <input id="editor-merge-filter" type="search" autocomplete="off"
+              placeholder="name or address">
+          </label>
+          <p class="caption" id="editor-merge-counts"></p>
+          <ul class="directory" id="editor-merge-list"></ul>
         </div>
         <div id="editor-quotes" class="quotes"></div>
       </div>

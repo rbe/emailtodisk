@@ -490,6 +490,10 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     — Wave 68: Merge sits next to the person; the card stays on that person
     until Next.
 
+70. [`69-the-list-could-not-undo-a-merge.md`](69-the-list-could-not-undo-a-merge.md)
+    — Wave 69: the people list edits notes, identities and status, and can
+    merge a record after a mistaken queue write.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -584,4 +588,6 @@ Wave 67 (the merge list stays open after a write) landed as
 [wave 67](67-the-merge-list-closed-after-one-name.md).
 Wave 68 (Merge sits next to the name; the card stays until Next) landed as
 [wave 68](68-the-merge-jumped-to-the-next-name.md).
+Wave 69 (the people list is an editor) landed as
+[wave 69](69-the-list-could-not-undo-a-merge.md).
 Open decision is #11.

@@ -1,0 +1,190 @@
+"""Editor verbs for a person row in ``people.json``.
+
+Save and status sit here so ``people_queue`` stays the queue, merge and
+list. Extra keys on a person row survive save; ignore, review and distinct
+still drop the row because those buckets are spellings, not records.
+"""
+
+from __future__ import annotations
+
+from email_to_disk.index.people import is_address, normalise
+from email_to_disk.index.people_draft import _as_list, _people_entries
+
+
+def save_person(
+    document: dict,
+    name: str,
+    *,
+    aliases: list[str],
+    address: str = "",
+    notes: str = "",
+    display: str = "",
+) -> tuple[dict, str]:
+    """Replace aliases, notes and display name on an existing person row."""
+    wanted = normalise(name)
+    if not wanted:
+        return document, "Name is empty."
+    tidy = [str(item).strip() for item in aliases if str(item).strip()]
+    extra = str(address or "").strip()
+    if extra:
+        if not is_address(extra):
+            return document, "Address must contain @."
+        if extra not in tidy:
+            tidy.append(extra)
+    notes_text = "" if notes is None else str(notes)
+    display_name = str(display or "").strip()
+    people: list[dict] = []
+    found = False
+    for entry in _people_entries(document):
+        entry_name = str(entry.get("name") or "").strip()
+        if normalise(entry_name) != wanted:
+            people.append(entry)
+            continue
+        found = True
+        new_name = (
+            display_name if display_name and display_name != entry_name else entry_name
+        )
+        if new_name != entry_name and _display_taken(document, new_name, skip=wanted):
+            return document, "That name already belongs to another person."
+        if new_name and new_name not in tidy:
+            tidy.insert(0, new_name)
+        if entry_name and entry_name not in tidy:
+            at = 1 if new_name and tidy and tidy[0] == new_name else 0
+            tidy.insert(at, entry_name)
+        people.append(
+            {
+                **entry,
+                "name": new_name,
+                "aliases": tidy or [new_name or entry_name],
+                "notes": notes_text,
+                "kept": True,
+            }
+        )
+    if not found:
+        return document, "That name is not in people.json."
+    return {**document, "people": people}, ""
+
+
+def set_status(document: dict, name: str, status: str) -> tuple[dict, str]:
+    """Move a spelling between kept, stub, ignore, review and distinct."""
+    from email_to_disk.index.people_queue import (
+        ignore_name,
+        keep_name,
+        mark_distinct,
+        restore_name,
+    )
+
+    wanted_status = str(status or "").strip().casefold()
+    if wanted_status not in {"kept", "stub", "ignore", "review", "distinct"}:
+        return document, "Status must be kept, stub, ignore, review or distinct."
+    wanted = normalise(name)
+    if not wanted:
+        return document, "Name is empty."
+    if wanted_status == "ignore":
+        return ignore_name(document, name)
+    if wanted_status == "kept":
+        if _in_ignore(document, wanted):
+            document, err = restore_name(document, name)
+            if err:
+                return document, err
+        return keep_name(document, name)
+    if wanted_status == "stub":
+        return _unkeep_person(document, name)
+    if wanted_status == "review":
+        return _move_to_review(document, name)
+    return mark_distinct(document, name)
+
+
+def _display_taken(document: dict, display: str, *, skip: str) -> bool:
+    key = normalise(display)
+    if not key:
+        return False
+    for entry in _people_entries(document):
+        entry_key = normalise(str(entry.get("name") or ""))
+        if entry_key and entry_key != skip and entry_key == key:
+            return True
+    return False
+
+
+def _string_list(document: dict, field: str) -> list[str]:
+    return [str(item).strip() for item in _as_list(document.get(field)) if str(item).strip()]
+
+
+def _review_value(row: object) -> str:
+    if not isinstance(row, dict):
+        return ""
+    return str(row.get("value") or "").strip()
+
+
+def _in_ignore(document: dict, wanted: str) -> bool:
+    return wanted in {normalise(item) for item in _string_list(document, "ignore")}
+
+
+def _unkeep_person(document: dict, name: str) -> tuple[dict, str]:
+    from email_to_disk.index.people_queue import restore_name
+
+    wanted = normalise(name)
+    if _in_ignore(document, wanted):
+        return restore_name(document, name)
+    people: list[dict] = []
+    found = False
+    for entry in _people_entries(document):
+        entry_name = str(entry.get("name") or "").strip()
+        if normalise(entry_name) != wanted:
+            people.append(entry)
+            continue
+        found = True
+        people.append({**entry, "kept": False})
+    if not found:
+        return document, "That name is not in people.json."
+    return {**document, "people": people}, ""
+
+
+def _move_to_review(document: dict, name: str) -> tuple[dict, str]:
+    """The spelling is an identity question, not a person record."""
+    from email_to_disk.index.people_queue import restore_name
+
+    wanted = normalise(name)
+    if _in_ignore(document, wanted):
+        document, err = restore_name(document, name)
+        if err:
+            return document, err
+    found = ""
+    people: list[dict] = []
+    for entry in _people_entries(document):
+        entry_name = str(entry.get("name") or "").strip()
+        if normalise(entry_name) == wanted:
+            found = entry_name
+            continue
+        people.append(entry)
+    distinct: list[str] = []
+    for item in _string_list(document, "distinct"):
+        if normalise(item) == wanted:
+            found = found or item
+            continue
+        distinct.append(item)
+    review: list[dict] = []
+    already = False
+    mentions = 0
+    for row in _as_list(document.get("review")):
+        value = _review_value(row)
+        if value and normalise(value) == wanted:
+            already = True
+            found = found or value
+            if isinstance(row, dict):
+                mentions = int(row.get("mentions") or 0)
+                review.append(row)
+            continue
+        if isinstance(row, dict):
+            review.append(row)
+    if not found:
+        return document, "That name is not in people.json."
+    if not already:
+        review.append({"value": found, "mentions": mentions})
+    return {
+        **document,
+        "people": people,
+        "review": review,
+        "ignore": _string_list(document, "ignore"),
+        "distinct": distinct,
+    }, ""
