@@ -148,6 +148,25 @@ def is_dangling(unit_dir: Path, source_file: str, quote: str) -> bool:
     return (source_file, quote) not in cited
 
 
+def resolve_unit_dirs(storage: ArchiveStorage, tokens: Sequence[str]) -> list[Path]:
+    """Resolve each token to a unit directory. The first missing token raises.
+
+    One walk per token, through ``find_unit_dir``. Callers that already know a
+    folder is absent should not fall through to converting or summarising the
+    rest of the archive.
+    """
+    found: list[Path] = []
+    seen: set[Path] = set()
+    for token in tokens:
+        path = find_unit_dir(storage, token)
+        key = path.resolve()
+        if key in seen:
+            continue
+        seen.add(key)
+        found.append(path)
+    return found
+
+
 def find_unit_dir(storage: ArchiveStorage, token: str) -> Path:
     """Resolve a folder name or archive-relative path to one unit directory."""
     needle = str(token or "").strip().rstrip("/\\")

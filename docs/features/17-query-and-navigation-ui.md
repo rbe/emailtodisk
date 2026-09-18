@@ -1073,6 +1073,13 @@ Offset paging, event kinds as checkboxes, a people.json picker instead of
 a typed person, records on each hit, and Open unit for gist, events,
 excerpt and thread mates.
 
+## What shipped: a scan is a redo, not a person ([wave 71](../waves/71-the-card-named-a-scan-not-a-person.md))
+
+**Decided:** a queue card that is scrambled OCR is not a person record.
+Re-analyze appends the unit path to `reanalyze.json`. Convert and
+Summarize on that list are `convert --unit` / `summarize --unit --force`
+for that folder only. The index is rebuilt only when asked.
+
 
 
 

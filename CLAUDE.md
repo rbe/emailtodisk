@@ -125,6 +125,8 @@ The people list is an editor for notes, identities and status, landed as
 [wave 69](docs/waves/69-the-list-could-not-undo-a-merge.md).
 Query pages every hit and opens the unit, landed as
 [wave 70](docs/waves/70-the-query-named-a-folder-not-a-fact.md).
+A scan filed as a person goes on a redo list, landed as
+[wave 71](docs/waves/71-the-card-named-a-scan-not-a-person.md).
 Open decision: #11.
 [Feature 34](docs/features/34-pdf-comment-anchoring.md)
 landed as [wave 27](docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).

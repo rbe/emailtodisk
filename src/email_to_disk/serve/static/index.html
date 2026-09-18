@@ -14,6 +14,7 @@
       <a href="/" id="nav-people">Queue</a>
       <a href="/list" id="nav-list">List</a>
       <a href="/query" id="nav-query">Query</a>
+      <a href="/redo" id="nav-redo">Redo</a>
     </nav>
     <p class="hint" id="status" hidden></p>
   </header>
@@ -57,6 +58,7 @@
           <button type="button" id="btn-distinct" class="merge">These are two different people</button>
           <button type="button" id="btn-ignore" class="ignore">Ignore</button>
           <button type="button" id="btn-merge-toggle" class="merge">Merge into…</button>
+          <button type="button" id="btn-reanalyze" class="secondary">Re-analyze</button>
         </div>
         <div class="picker" id="merge-panel" hidden>
           <p class="caption">
@@ -102,7 +104,7 @@
       <ul class="directory" id="directory"></ul>
       <div class="card editor" id="editor" hidden>
         <h2 id="editor-name"></h2>
-        <p class="caption" id="editor-status"></p>
+        <p class="caption" id="editor-status-line"></p>
         <p class="caption">
           This is the person record. Add aliases (identities), an address, and
           notes. Status moves the spelling between kept, the queue, ignore,
@@ -238,6 +240,38 @@
       </div>
       <div id="query-results" class="results"></div>
       <article class="card" id="unit-detail" hidden></article>
+    </section>
+
+    <section id="view-redo" hidden>
+      <h1>Redo</h1>
+      <p class="caption">
+        Units to convert and summarise again. A queue card that is scrambled
+        OCR, not a person, belongs here. Convert rewrites the sidecar on that
+        folder only; Summarize re-runs analysis on that folder only
+        (<code>convert --unit</code> / <code>summarize --unit --force</code>).
+        Rebuild the index afterwards so query and the people queue see the
+        new extraction.
+      </p>
+      <div class="row">
+        <label>
+          Unit path
+          <input id="redo-path" type="text" autocomplete="off"
+            placeholder="2024-01/2024-01-15_0930_a_1001">
+        </label>
+        <label>
+          Reason
+          <input id="redo-reason" type="text" autocomplete="off"
+            placeholder="scrambled OCR">
+        </label>
+        <button type="button" id="redo-add" class="keep">Add</button>
+        <button type="button" id="redo-index" class="secondary">Rebuild index</button>
+      </div>
+      <p class="caption" id="redo-counts"></p>
+      <p class="empty" id="redo-empty" hidden>
+        The redo list is empty. Re-analyze on a queue card or an open unit
+        adds its folder here.
+      </p>
+      <ul class="jobs" id="redo-list"></ul>
     </section>
   </main>
   <script src="/static/app.js"></script>

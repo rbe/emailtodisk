@@ -51,7 +51,11 @@ from email_to_disk.analysis.verify import summary_line, verify_analysis
 from email_to_disk.archive import control
 from email_to_disk.llm import create_provider
 from email_to_disk.settings import PipelineSettings, build_overrides, resolve_or_exit
-from email_to_disk.archive.annotations import load as load_annotations
+from email_to_disk.archive.annotations import (
+    AnnotationError,
+    load as load_annotations,
+    resolve_unit_dirs,
+)
 from email_to_disk.archive.storage import (
     ANALYSIS_OUTPUT_NAMES,
     BODY_FILENAME,
@@ -311,10 +315,24 @@ def process_mailbox_timeline(
     redo_changed_model: bool = False,
     only_kinds: tuple[str, ...] = (),
     only_repair: bool = False,
+    only_units: tuple[str, ...] = (),
 ) -> None:
-    """Analyze every exported email, then write the master timeline once."""
+    """Analyze every exported email, then write the master timeline once.
+
+    ``only_units`` is a restriction like ``--only-kind``, not a fifth
+    staleness axis: it names which folders may be re-analysed. A missing
+    folder is a refusal; the rest of the archive is not walked. Units this
+    run does not touch still reach the timeline from disk.
+    """
     storage = ArchiveStorage(settings.output_dir)
-    unit_dirs = storage.list_unit_dirs()
+    if only_units:
+        try:
+            unit_dirs = resolve_unit_dirs(storage, only_units)
+        except AnnotationError as e:
+            print(str(e))
+            return
+    else:
+        unit_dirs = storage.list_unit_dirs()
     languages = _translation_languages(settings)
 
     try:
@@ -464,7 +482,12 @@ def process_mailbox_timeline(
     # that failed under --force - would delete the shards for months this run
     # never reached, while their analysis.json files sit intact on disk. Reading
     # the rest back makes the set complete, so pruning is right either way.
-    for unit_dir in unit_dirs:
+    #
+    # ``--unit`` shrinks the processing list on purpose; the top-up still
+    # reads every stored analysis so a one-folder run cannot empty the
+    # timeline of everything it left alone.
+    leftover_dirs = storage.list_unit_dirs() if only_units else unit_dirs
+    for unit_dir in leftover_dirs:
         if unit_dir in included:
             continue
         leftover = store.load_quietly(unit_dir)
@@ -481,7 +504,9 @@ def process_mailbox_timeline(
     )
     skipped_note = f", {skipped} skipped (unreadable analysis.json)" if skipped else ""
     restriction = (
-        "--only-repair" if only_repair else ("--only-kind" if only_kinds else "")
+        "--only-repair"
+        if only_repair
+        else ("--only-kind" if only_kinds else ("--unit" if only_units else ""))
     )
     restricted_note = (
         f", {restricted} left alone by {restriction}" if restricted and restriction else ""

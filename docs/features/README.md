@@ -116,6 +116,8 @@ The people list is an editor for notes, identities and status, landed as
 [wave 69](../waves/69-the-list-could-not-undo-a-merge.md).
 Query pages every hit and opens the unit, landed as
 [wave 70](../waves/70-the-query-named-a-folder-not-a-fact.md).
+A scan filed as a person goes on a redo list, landed as
+[wave 71](../waves/71-the-card-named-a-scan-not-a-person.md).
 Open decision is #11 (input/output split inside unit folders).
 
 | idea | shipped in | in one line |

@@ -102,7 +102,7 @@ threads       reconstruct conversations from the threading headers
 index         build the derived SQLite index over the archive
 query         ask that index about people, facts, dates and text (--save / --load)
 people        draft or revise people.json (counts, ignore-below; then index)
-serve         loopback people queue, list and QuerySpec (127.0.0.1 only)
+serve         loopback people queue, list, QuerySpec and redo list (127.0.0.1 only)
 annotate      note an off-channel resolution against a quoted span (no LLM; writes annotations.json)
 relate        ask the model whether a record answers an obligation   [expensive]
 stats         attachment extraction statistics
@@ -126,10 +126,11 @@ whichever one ran.
 
 The five marked `[expensive]` hit IMAP, the filesystem or a model, and
 `all` chains three of them. The rest make **no LLM calls**. `render`,
-`report`, `reverify`, `threads`, `index`, `query`, `people`, `serve` and `annotate` read what is
+`report`, `reverify`, `threads`, `index`, `query`, `people` and `annotate` read what is
 already on disk. Of those, `render` rewrites summaries and the timeline, `index`
 writes a database of its own (never the mailbox), `people --draft` writes `people.json`
-stubs to revise, `serve` writes `people.json` / `queries.json` from the workshop,
+stubs to revise, `serve` writes `people.json` / `queries.json` / `reanalyze.json`
+from the workshop (Convert / Summarize on Redo cost the same as those commands),
 `query --save` writes `queries.json`, and `annotate` writes
 `annotations.json` into the unit. `reorganize` and `nest-mail` also make no LLM
 calls, but they move unit folders and rebuild derived state — `--dry-run` first.
@@ -200,6 +201,12 @@ uv run corpus summarize --redo-changed-sources
 # show a kind turning into something else, never something else turning into it.
 uv run corpus summarize --force --only-kind statement
 
+# One folder only — the same restriction the Redo screen uses. Combine with
+# --force to rewrite a sidecar or analysis that is already there. A missing
+# folder is a refusal; the rest of the archive is not walked.
+uv run corpus convert --force --unit 2024-01-15_0930_a_1001
+uv run corpus summarize --force --unit 2024-01-15_0930_a_1001
+
 # Re-analyse only the quality tail: missing analysis.json, repeated records
 # (bug 51), or a 100% verification drop. Missing analyses run without --force;
 # the other two need it. Quiet units with zero events are left alone.
@@ -252,7 +259,7 @@ uv run corpus query --unresolved-people      # mention strings that couldn't be 
 uv run corpus people --draft                 # write people.json stubs; revise, then index
 uv run corpus people --counts                # mention buckets over those stubs (including after index)
 uv run corpus people --ignore-below 5        # move unedited low-count stubs to ignore
-uv run corpus serve                          # loopback people queue, list, QuerySpec
+uv run corpus serve                          # loopback people queue, list, QuerySpec, redo
 uv run corpus query --kind payment --save payments
 uv run corpus query --load payments
 uv run corpus query --list
@@ -338,13 +345,17 @@ not into people). `people --counts` shows mention buckets, including stubs this
 index already resolved; `--ignore-below N` moves unedited low-count stubs to
 `ignore`. Deleting `people.json` does not reset the index — rebuild, then draft
 again. `corpus serve` is the loopback workshop over the same file, and a QuerySpec
-form over `queries.json`. The queue's first cards are often ambiguous names:
+form over `queries.json`. `/list` is everyone in the file, and an editor: notes,
+identities, status, and merge into an existing person. Merge sits next to the
+name; after a write the card stays on that person until Next, with the filter
+still applied. Query pages every hit, opens the unit, and picks a person from
+the same searchable list rather than a typed spelling. A card that is scrambled
+OCR, not a person, goes on Redo (`reanalyze.json`): Convert and Summarize run
+on that folder only (`convert --unit` / `summarize --unit --force`). The queue's
+first cards are often ambiguous names:
 Keep with an address attaches that spelling to one mailbox; "these are two
 different people" writes `distinct` so a later `--draft --add` does not
-re-offer. `/list` is everyone in the file, and an editor: notes, identities,
-status, and merge into an existing person. Merge sits next to the name; after a
-write the card stays on that person until Next, with the filter still applied.
-`query --save NAME` keeps the
+re-offer. `query --save NAME` keeps the
 current filters in `queries.json`; `--load NAME` asks them again. Rebuild with
 `index` after editing people.json.
 

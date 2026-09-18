@@ -241,6 +241,17 @@ label { display: grid; gap: 0.2rem; font-size: 0.95rem; color: var(--muted); }
   border-radius: 8px;
 }
 #q-person-picker .directory { max-height: 12rem; overflow: auto; }
+.jobs { list-style: none; padding: 0; margin: 1rem 0 0; }
+.jobs li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.8rem;
+  border-top: 1px solid var(--line);
+  padding: 0.7rem 0;
+  align-items: start;
+}
+.jobs .path { word-break: break-all; margin: 0; }
+.jobs .actions { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 @media (max-width: 640px) {
   .top, main { padding-left: 1rem; padding-right: 1rem; }
   .name { font-size: 2rem; }

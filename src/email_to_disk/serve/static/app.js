@@ -22,6 +22,7 @@ function nav() {
   const path = location.pathname;
   if (path === "/query") return "query";
   if (path === "/list") return "list";
+  if (path === "/redo") return "redo";
   return "people";
 }
 
@@ -36,6 +37,7 @@ function setNav() {
   mark("nav-people", view === "people");
   mark("nav-list", view === "list");
   mark("nav-query", view === "query");
+  mark("nav-redo", view === "redo");
 }
 
 async function getJson(url) {
@@ -384,7 +386,7 @@ async function openEditor(name, status) {
 function fillEditor(row) {
   $("editor").hidden = false;
   $("editor-name").textContent = row.name;
-  $("editor-status").textContent = `${row.status} · ${row.mentions} mentions`;
+  $("editor-status-line").textContent = `${row.status} · ${row.mentions} mentions`;
   $("editor-display").value = row.name || "";
   $("editor-bucket").value = ["kept", "stub", "ignore", "review", "distinct"].includes(row.status)
     ? row.status
@@ -671,6 +673,30 @@ function shiftCard(delta) {
     .catch((err) => showError(err.message));
 }
 
+function cardUnitPaths() {
+  const card = state.card || {};
+  const fromClusters = (card.clusters || []).map((row) => row.path).filter(Boolean);
+  const fromQuotes = (card.quotes || []).map((row) => row.path).filter(Boolean);
+  return [...new Set([...fromClusters, ...fromQuotes])];
+}
+
+function actReanalyze() {
+  const paths = cardUnitPaths();
+  if (!paths.length) {
+    showError("This card has no unit path to re-analyze.");
+    return;
+  }
+  const name = (state.card && state.card.name) || "";
+  postJson("/api/reanalyze", {
+    paths,
+    reason: name ? `queue card: ${name}` : "queue card",
+  })
+    .then(() => {
+      location.href = "/redo";
+    })
+    .catch((err) => showError(err.message));
+}
+
 function bindPeople() {
   $("btn-prev").addEventListener("click", () => shiftCard(-1));
   $("btn-next").addEventListener("click", () => shiftCard(1));
@@ -678,6 +704,7 @@ function bindPeople() {
   $("btn-ignore").addEventListener("click", actIgnore);
   $("btn-distinct").addEventListener("click", actDistinct);
   $("btn-merge-toggle").addEventListener("click", () => showMergePanel());
+  $("btn-reanalyze").addEventListener("click", actReanalyze);
   $("merge-filter").addEventListener("input", () => {
     state.mergeFilter = $("merge-filter").value;
     renderMergeList();
@@ -719,13 +746,14 @@ function peopleKeys(event) {
   if (event.metaKey || event.ctrlKey) return;
   const tag = (event.target && event.target.tagName) || "";
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  if (nav() !== "people") return;
   const item = currentItem();
   if (event.key === "ArrowLeft") shiftCard(-1);
   if (event.key === "ArrowRight") shiftCard(1);
   if (event.altKey) return;
   if (event.key === "[" ) shiftCard(-1);
   if (event.key === "]" ) shiftCard(1);
-  if (!item || nav() !== "people") return;
+  if (!item) return;
   if (event.key === "k" || event.key === "K") actKeep();
   if (event.key === "i" || event.key === "I") actIgnore();
   if (event.key === "d" || event.key === "D") actDistinct();
@@ -877,10 +905,23 @@ async function openUnit(path) {
     ${events ? `<ul class="records">${events}</ul>` : ""}
     ${mates ? `<p class="caption">Associated messages</p><div class="row">${mates}</div>` : ""}
     <pre class="excerpt">${escapeHtml(detail.excerpt || "")}</pre>
+    <div class="row">
+      <button type="button" class="secondary" id="unit-reanalyze">Re-analyze</button>
+    </div>
   `;
   $("unit-detail").querySelectorAll("[data-unit]").forEach((button) => {
     button.addEventListener("click", () => openUnit(button.dataset.unit));
   });
+  const redo = $("unit-reanalyze");
+  if (redo) {
+    redo.addEventListener("click", () => {
+      postJson("/api/reanalyze", { path, reason: "open unit" })
+        .then(() => {
+          location.href = "/redo";
+        })
+        .catch((err) => showError(err.message));
+    });
+  }
 }
 
 async function loadSaved() {
@@ -941,31 +982,115 @@ function bindQuery() {
   $("q-person-filter").addEventListener("input", renderPersonPicker);
 }
 
+function renderRedo(body) {
+  const units = (body && body.units) || [];
+  $("redo-counts").textContent = units.length ? `${units.length} units` : "";
+  $("redo-empty").hidden = units.length > 0;
+  $("redo-list").innerHTML = units
+    .map((row) => {
+      const path = row.path || "";
+      const reason = row.reason
+        ? `<p class="caption">${escapeHtml(row.reason)}</p>`
+        : "";
+      return `<li>
+        <div>
+          <p class="path">${escapeHtml(path)}</p>
+          ${reason}
+        </div>
+        <div class="actions">
+          <button type="button" class="keep" data-redo="convert" data-path="${escapeHtml(path)}">Convert</button>
+          <button type="button" class="merge" data-redo="summarize" data-path="${escapeHtml(path)}">Summarize</button>
+          <button type="button" class="secondary" data-redo="remove" data-path="${escapeHtml(path)}">Remove</button>
+        </div>
+      </li>`;
+    })
+    .join("");
+  $("redo-list").querySelectorAll("[data-redo]").forEach((button) => {
+    button.addEventListener("click", () => {
+      redoAction(button.dataset.redo, button.dataset.path).catch((err) =>
+        showError(err.message)
+      );
+    });
+  });
+}
+
+async function loadRedo() {
+  const body = await getJson("/api/reanalyze");
+  renderRedo(body);
+}
+
+async function redoAction(action, path) {
+  showError("");
+  const status = $("status");
+  status.hidden = false;
+  if (action === "remove") {
+    const body = await postJson("/api/reanalyze/remove", { path });
+    status.textContent = "Removed.";
+    renderRedo(body);
+    return;
+  }
+  status.textContent = action === "convert" ? "Converting…" : "Summarizing…";
+  await postJson(`/api/reanalyze/${action}`, { path });
+  status.textContent = action === "convert" ? "Convert finished." : "Summarize finished.";
+}
+
+function bindRedo() {
+  $("redo-add").addEventListener("click", () => {
+    const path = $("redo-path").value.trim();
+    const reason = $("redo-reason").value.trim();
+    if (!path) {
+      showError("Name the unit folder or archive-relative path.");
+      return;
+    }
+    postJson("/api/reanalyze", { path, reason })
+      .then((body) => {
+        showError("");
+        $("redo-path").value = "";
+        renderRedo(body);
+      })
+      .catch((err) => showError(err.message));
+  });
+  $("redo-index").addEventListener("click", () => {
+    postJson("/api/index", {})
+      .then((body) => {
+        showError("");
+        $("status").hidden = false;
+        $("status").textContent = `Index rebuilt · ${body.units || 0} units`;
+      })
+      .catch((err) => showError(err.message));
+  });
+}
+
+function showView(name) {
+  $("view-people").hidden = name !== "people";
+  $("view-list").hidden = name !== "list";
+  $("view-query").hidden = name !== "query";
+  $("view-redo").hidden = name !== "redo";
+}
+
 async function boot() {
   state.view = nav();
   setNav();
   bindPeople();
   bindQuery();
+  bindRedo();
   document.addEventListener("keydown", peopleKeys);
   try {
     if (state.view === "query") {
-      $("view-people").hidden = true;
-      $("view-list").hidden = true;
-      $("view-query").hidden = false;
+      showView("query");
       await loadSaved();
       const people = await getJson("/api/people");
       state.list = people.directory || [];
       $("q-person-chosen").textContent = "No person selected.";
       renderPersonPicker();
     } else if (state.view === "list") {
-      $("view-people").hidden = true;
-      $("view-list").hidden = false;
-      $("view-query").hidden = true;
+      showView("list");
       await loadList();
+    } else if (state.view === "redo") {
+      showView("redo");
+      await loadRedo();
     } else {
-      $("view-people").hidden = false;
-      $("view-list").hidden = true;
-      $("view-query").hidden = true;
+      showView("people");
       await loadPeople();
     }
   } catch (err) {

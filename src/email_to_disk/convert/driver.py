@@ -19,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from email_to_disk.archive import control
+from email_to_disk.archive.annotations import AnnotationError, resolve_unit_dirs
 from email_to_disk.convert.base import ConversionResult, emit
 from email_to_disk.convert.registry import ConverterRegistry, default_registry
 from email_to_disk.archive.provenance import (
@@ -60,8 +61,14 @@ def run_extraction(
         settings: PipelineSettings,
         registry: ConverterRegistry | None = None,
         only: tuple[str, ...] | list[str] | None = None,
+        only_units: tuple[str, ...] = (),
 ) -> ConversionHistory:
-    """Convert every convertible attachment under ``settings.output_dir``."""
+    """Convert every convertible attachment under ``settings.output_dir``.
+
+    ``only_units`` is a restriction like ``--only``, not a fifth staleness
+    axis: it names which folders may be touched. A missing folder is a
+    refusal; the rest of the archive is not walked.
+    """
     registry = registry or default_registry()
     overwrite = settings.force
     verbose = settings.verbose
@@ -82,10 +89,22 @@ def run_extraction(
             f"still reports every format. Nothing on disk is removed."
         )
 
-    all_files = storage.find_convertible_attachments(known_suffixes)
+    selected_dirs: list[Path] | None = None
+    if only_units:
+        try:
+            selected_dirs = resolve_unit_dirs(storage, only_units)
+        except AnnotationError as e:
+            print(str(e))
+            return ConversionHistory(last_run=timestamps.now(), total_found=0)
+
+    all_files = storage.find_convertible_attachments(
+        known_suffixes, unit_dirs=selected_dirs
+    )
 
     if retry_failed_only:
-        targets = storage.get_unconverted_or_failed_attachments(known_suffixes)
+        targets = storage.get_unconverted_or_failed_attachments(
+            known_suffixes, unit_dirs=selected_dirs
+        )
         print(
             f"Retry Mode: Found {len(targets)} failed or unconverted attachment(s)"
             " for reprocessing."
@@ -355,10 +374,21 @@ def main() -> None:
         metavar="SUFFIX",
         help="Only process these file suffixes, e.g. --only png jpg (default: all known)",
     )
+    parser.add_argument(
+        "--unit",
+        dest="only_units",
+        action="append",
+        default=None,
+        metavar="PATH",
+        help=(
+            "Only this unit (folder name or archive-relative path). Repeatable. "
+            "A missing folder is a refusal; the rest of the archive is not walked"
+        ),
+    )
     args = parser.parse_args()
 
     settings = resolve_or_exit(overrides=build_overrides(args))
-    run_extraction(settings, only=args.only)
+    run_extraction(settings, only=args.only, only_units=tuple(args.only_units or ()))
 
 
 if __name__ == "__main__":

@@ -106,8 +106,11 @@ def run_convert(settings: PipelineSettings, args: argparse.Namespace | None = No
     # --only narrows re-extraction to the formats that actually changed. It
     # matters most with --force: redoing every attachment to pick up a
     # PDF-only improvement re-runs OCR over the whole archive for nothing.
+    # --unit is the same class of restriction, for folders rather than
+    # suffixes: both must match when both are set.
     only = list(getattr(args, "only", None) or []) if args is not None else []
-    run_extraction(settings, only=only or None)
+    only_units = tuple(getattr(args, "only_units", None) or ()) if args is not None else ()
+    run_extraction(settings, only=only or None, only_units=only_units)
 
 
 def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -143,6 +146,7 @@ def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = 
     # that kind rather than the whole archive.
     only_kinds = tuple(getattr(args, "only_kinds", None) or ()) if args is not None else ()
     only_repair = bool(getattr(args, "only_repair", False)) if args is not None else False
+    only_units = tuple(getattr(args, "only_units", None) or ()) if args is not None else ()
     if only_kinds and only_repair:
         print("Choose one restriction: --only-kind or --only-repair, not both.")
         return
@@ -154,6 +158,7 @@ def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = 
         redo_changed_model=redo_model,
         only_kinds=only_kinds,
         only_repair=only_repair,
+        only_units=only_units,
     )
 
 
@@ -671,6 +676,23 @@ def _add_translation_selection(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_unit_restriction(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--unit",
+        dest="only_units",
+        action="append",
+        default=None,
+        metavar="PATH",
+        help=(
+            "Only this unit (folder name or archive-relative path). Repeatable. "
+            "A restriction like --only-kind: it narrows which folders may be "
+            "touched, and does not change what counts as stale. Combine with "
+            "--force to re-run convert or summarize on just those folders. "
+            "A missing folder is a refusal; the rest of the archive is not walked"
+        ),
+    )
+
+
 def _add_extraction_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--ocr-lang", type=str, default=None, help="Tesseract OCR language codes (default: deu+eng)"
@@ -737,7 +759,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("index", "Build the derived SQLite query index from the archive (no LLM calls, changes nothing in the archive)", run_index),
     Command("query", "Ask the index about people, facts, dates and text (no LLM calls; --save writes queries.json)", run_query),
     Command("people", "Draft or revise people.json from unresolved mentions (no LLM calls; then index)", run_people),
-    Command("serve", "Loopback UI: people queue, list and clickable queries (no LLM calls; writes people.json / queries.json)", run_serve),
+    Command("serve", "Loopback UI: people queue, list, query and redo list (writes people.json / queries.json / reanalyze.json; convert/summarize on a listed unit costs those commands)", run_serve),
     Command("annotate", "Note an off-channel resolution against a quoted span (no LLM calls; writes annotations.json)", run_annotate),
     Command("relate", "Ask the model whether a candidate record answers an obligation (LLM calls; resumable)", run_relate),
     Command("reverify", "Re-check stored records against their sources (no LLM calls)", run_reverify),
@@ -786,7 +808,9 @@ def build_parser() -> argparse.ArgumentParser:
             "render, report, reverify, threads, index, query, people, serve, dedupe, reorganize,\n"
             "nest-mail, control, stats and config read what is already there and make no model\n"
             "calls. people --draft writes people.json stubs to revise; people --counts and\n"
-            "--ignore-below trim junk stubs. serve is loopback-only (queue, list, query). query --save writes queries.json. reorganize and\n"
+            "--ignore-below trim junk stubs. serve is loopback-only (queue, list, query, redo).\n"
+            "Redo convert/summarize on a listed unit is convert --unit / summarize --unit --force.\n"
+            "query --save writes queries.json. reorganize and\n"
             "also move unit folders and rewrite derived state.\n"
             "budget makes exactly one short call, to measure this machine's speed."
         ),
@@ -817,11 +841,13 @@ def build_parser() -> argparse.ArgumentParser:
     _add_llm_options(sub["all"])
     _add_analysis_options(sub["all"])
     _add_extraction_options(sub["all"])
+    _add_unit_restriction(sub["all"])
     _add_force(sub["all"], "conversions and analyses")
 
     _add_force(sub["import-imap"], "acquisitions (re-download messages already on disk)")
 
     _add_extraction_options(sub["convert"])
+    _add_unit_restriction(sub["convert"])
     _add_force(sub["convert"], "sidecars (re-extract attachments already converted)")
 
     _add_llm_options(sub["summarize"])
@@ -896,6 +922,7 @@ def build_parser() -> argparse.ArgumentParser:
             "--force. Does not re-run units that simply extracted zero events"
         ),
     )
+    _add_unit_restriction(sub["summarize"])
     sub["summarize"].add_argument(
         "--explain",
         type=int,
@@ -1055,6 +1082,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub["query"].add_argument(
         "--limit", type=int, default=25, metavar="N", help="Show at most N units (default 25)"
+    )
+    sub["query"].add_argument(
+        "--offset",
+        type=int,
+        default=0,
+        metavar="N",
+        help="Skip the first N matched units (default 0); with --limit, pages the result",
     )
     sub["query"].add_argument(
         "--save",

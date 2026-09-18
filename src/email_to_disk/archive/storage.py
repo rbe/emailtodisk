@@ -443,7 +443,10 @@ class ArchiveStorage:
     # ── Conversion discovery ──────────────────────────────────────────
 
     def find_convertible_attachments(
-            self, suffixes: Iterable[str] | None = None
+            self,
+            suffixes: Iterable[str] | None = None,
+            *,
+            unit_dirs: Iterable[Path] | None = None,
     ) -> list[Path]:
         """Every attachment under the mailbox that some extractor can convert.
 
@@ -464,6 +467,9 @@ class ArchiveStorage:
         named as degrading before the JSON did. The walk *inside* each unit
         stays, because ``import`` can bring in a directory of nested files.
 
+        ``unit_dirs`` narrows that walk to named folders (``convert --unit``).
+        It is a restriction, not a different discovery rule.
+
         A consequence worth naming: an attachment sitting at the archive root,
         outside any unit, is no longer found. It never belonged to a unit, so no
         stage after conversion could have read its sidecar anyway.
@@ -475,10 +481,11 @@ class ArchiveStorage:
 
             suffixes = default_registry().suffixes()
         wanted = {s.lower() for s in suffixes}
+        scan = list(unit_dirs) if unit_dirs is not None else self.list_unit_dirs()
 
         found = [
             _stable_path(p)
-            for unit_dir in self.list_unit_dirs()
+            for unit_dir in scan
             for p in unit_dir.rglob("*")
             if _is_convertible_entry(p)
             and p.suffix.lower() in wanted
@@ -541,12 +548,15 @@ class ArchiveStorage:
         return matched
 
     def get_unconverted_or_failed_attachments(
-            self, suffixes: Iterable[str] | None = None
+            self,
+            suffixes: Iterable[str] | None = None,
+            *,
+            unit_dirs: Iterable[Path] | None = None,
     ) -> list[Path]:
         """Attachments with no usable sidecar yet (new or legacy name)."""
         return [
             path
-            for path in self.find_convertible_attachments(suffixes)
+            for path in self.find_convertible_attachments(suffixes, unit_dirs=unit_dirs)
             if self.existing_sidecar_for(path) is None
         ]
 

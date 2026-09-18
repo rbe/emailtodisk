@@ -1,17 +1,19 @@
 """HTTP dispatch for ``corpus serve``. No framework; stdlib only.
 
 The handler never logs a path or a body: names in the archive must not
-become a second copy in a server log. Mutations write ``people.json``;
-they do not rebuild the index unless the caller asks.
+become a second copy in a server log. Mutations write ``people.json`` / ``queries.json`` / ``reanalyze.json``;
+they do not rebuild the index unless the caller asks. Convert and
+summarise on a listed unit are the same restrictions as ``--unit``.
 """
 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from email_to_disk.archive.annotations import AnnotationError, resolve_unit_dirs
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index
 from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
@@ -41,6 +43,15 @@ from email_to_disk.index.query import (
     open_index,
     render_json,
     search,
+)
+from email_to_disk.index.reanalyze import (
+    REANALYZE_FILENAME,
+    add_unit,
+    archive_relative_path,
+    list_units,
+    load_document as load_reanalyze_document,
+    remove_unit,
+    write_document as write_reanalyze_document,
 )
 from email_to_disk.index.unit_view import unit_detail
 from email_to_disk.index.saved_queries import (
@@ -439,6 +450,117 @@ def _handle_index_post(root: Path) -> ServeResponse:
     return _json_ok({"units": stats.units, "events": stats.events})
 
 
+def _reanalyze_path(root: Path) -> Path:
+    return root / REANALYZE_FILENAME
+
+
+def _load_reanalyze(root: Path) -> tuple[dict | None, ServeResponse | None]:
+    document = load_reanalyze_document(_reanalyze_path(root))
+    if document is None:
+        return None, _json_error(
+            409,
+            "reanalyze.json exists but is not readable JSON. Fix it by hand.",
+        )
+    return document, None
+
+
+def _reanalyze_payload(document: dict) -> dict:
+    return {"units": list_units(document)}
+
+
+def _collect_paths(payload: dict) -> list[str]:
+    paths: list[str] = []
+    raw = payload.get("paths")
+    if isinstance(raw, list):
+        paths.extend(str(item) for item in raw)
+    if payload.get("path"):
+        paths.append(str(payload.get("path") or ""))
+    return [item for item in paths if str(item).strip()]
+
+
+def _handle_reanalyze_get(root: Path) -> ServeResponse:
+    document, error = _load_reanalyze(root)
+    if error is not None:
+        return error
+    assert document is not None
+    return _json_ok(_reanalyze_payload(document))
+
+
+def _handle_reanalyze_job(
+    root: Path, payload: dict, settings, action: str
+) -> ServeResponse:
+    if settings is None:
+        return _json_error(
+            503,
+            "corpus serve needs pipeline settings to convert or summarize.",
+        )
+    token = str(payload.get("path") or "")
+    try:
+        normalised = archive_relative_path(token)
+    except ValueError as exc:
+        return _json_error(400, str(exc))
+    storage = ArchiveStorage(root)
+    try:
+        resolve_unit_dirs(storage, (normalised,))
+    except AnnotationError as exc:
+        return _json_error(404, str(exc))
+    job = replace(settings, output_dir=Path(root), force=True)
+    if action == "convert":
+        from email_to_disk.convert.driver import run_extraction
+
+        history = run_extraction(job, only_units=(normalised,))
+        return _json_ok(
+            {
+                "path": normalised,
+                "action": "convert",
+                "found": history.total_found,
+            }
+        )
+    from email_to_disk.analysis.pipeline import process_mailbox_timeline
+
+    process_mailbox_timeline(job, only_units=(normalised,))
+    return _json_ok({"path": normalised, "action": "summarize"})
+
+
+def _handle_reanalyze_post(
+    root: Path, parsed, payload: dict, settings
+) -> ServeResponse:
+    path = parsed.path.rstrip("/") or "/"
+    if path == "/api/reanalyze/convert":
+        return _handle_reanalyze_job(root, payload, settings, "convert")
+    if path == "/api/reanalyze/summarize":
+        return _handle_reanalyze_job(root, payload, settings, "summarize")
+    document, error = _load_reanalyze(root)
+    if error is not None:
+        return error
+    assert document is not None
+    if path == "/api/reanalyze/remove":
+        token = str(payload.get("path") or "")
+        try:
+            document = remove_unit(document, token)
+        except ValueError as exc:
+            return _json_error(400, str(exc))
+        write_reanalyze_document(_reanalyze_path(root), document)
+        return _json_ok(_reanalyze_payload(document))
+    if path != "/api/reanalyze":
+        return _json_error(404, "No such reanalyze action.")
+    tokens = _collect_paths(payload)
+    if not tokens:
+        return _json_error(400, "path is required.")
+    reason = str(payload.get("reason") or "")
+    added = 0
+    for token in tokens:
+        before = len(list_units(document))
+        try:
+            document = add_unit(document, token, reason=reason)
+        except ValueError as exc:
+            return _json_error(400, str(exc))
+        if len(list_units(document)) > before:
+            added += 1
+    write_reanalyze_document(_reanalyze_path(root), document)
+    return _json_ok({"added": added, **_reanalyze_payload(document)})
+
+
 def _static(name: str) -> ServeResponse:
     if name not in _STATIC:
         return _json_error(404, "Not found.")
@@ -453,7 +575,13 @@ def _static(name: str) -> ServeResponse:
     )
 
 
-def dispatch(root: Path, request: ServeRequest, *, near_miss_threshold: float = 0.8) -> ServeResponse:
+def dispatch(
+    root: Path,
+    request: ServeRequest,
+    *,
+    near_miss_threshold: float = 0.8,
+    settings=None,
+) -> ServeResponse:
     """One request, no socket. Tests call this; the HTTP wrapper calls this."""
     blocked = _gate(request)
     if blocked is not None:
@@ -462,7 +590,7 @@ def dispatch(root: Path, request: ServeRequest, *, near_miss_threshold: float = 
     parsed = urlparse(request.path)
     path = parsed.path.rstrip("/") or "/"
 
-    if method == "GET" and path in {"/", "/people", "/query", "/list"}:
+    if method == "GET" and path in {"/", "/people", "/query", "/list", "/redo"}:
         return _static("index.html")
     if method == "GET" and path.startswith("/static/"):
         return _static(path.rsplit("/", 1)[-1])
@@ -495,12 +623,20 @@ def dispatch(root: Path, request: ServeRequest, *, near_miss_threshold: float = 
         )
     if method == "POST" and path == "/api/index":
         return _handle_index_post(root)
+    if method == "GET" and path == "/api/reanalyze":
+        return _handle_reanalyze_get(root)
+    if method == "POST" and path.startswith("/api/reanalyze"):
+        payload, err = _read_json(request)
+        if err is not None:
+            return err
+        assert payload is not None
+        return _handle_reanalyze_post(root, parsed, payload, settings)
 
     return _json_error(404, "Not found.")
 
 
 def run_serve(settings, args=None) -> None:
-    """``corpus serve``. Loopback HTTP; writes people.json / queries.json on demand."""
+    """``corpus serve``. Loopback HTTP; writes people.json / queries.json / reanalyze.json."""
     import http.server
     import socket
     import socketserver
@@ -547,13 +683,32 @@ def run_serve(settings, args=None) -> None:
             self.wfile.write(response.body)
 
         def do_GET(self):  # noqa: N802
-            self._write(dispatch(root, self._collect(), near_miss_threshold=threshold))
+            self._write(
+                dispatch(
+                    root,
+                    self._collect(),
+                    near_miss_threshold=threshold,
+                    settings=settings,
+                )
+            )
 
         def do_POST(self):  # noqa: N802
-            self._write(dispatch(root, self._collect(), near_miss_threshold=threshold))
+            self._write(
+                dispatch(
+                    root,
+                    self._collect(),
+                    near_miss_threshold=threshold,
+                    settings=settings,
+                )
+            )
 
         def do_HEAD(self):  # noqa: N802
-            response = dispatch(root, self._collect(), near_miss_threshold=threshold)
+            response = dispatch(
+                root,
+                self._collect(),
+                near_miss_threshold=threshold,
+                settings=settings,
+            )
             self.send_response(response.status)
             self.send_header("Content-Type", response.content_type)
             self.send_header("Content-Length", str(len(response.body)))
@@ -568,7 +723,10 @@ def run_serve(settings, args=None) -> None:
     httpd = Server((host, port), Handler)
     display = f"[{host}]" if ":" in host and not host.startswith("[") else host
     print(f"corpus serve: http://{display}:{port}")
-    print("Loopback only. Queue at / — list at /list — query at /query. Ctrl-C to stop.")
+    print(
+        "Loopback only. Queue at / — list at /list — query at /query — redo at /redo. "
+        "Ctrl-C to stop."
+    )
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

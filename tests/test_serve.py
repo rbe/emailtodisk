@@ -268,6 +268,15 @@ def test_workshop_page_is_packaged(tmp_path):
     assert b'name="kind"' in response.body
     assert b"Previous page" in response.body
     assert "openUnit" in text
+    assert "actReanalyze" in text
+    assert "loadRedo" in text
+    assert b"nav-redo" in response.body
+    assert b"btn-reanalyze" in response.body
+    assert b"editor-status-line" in response.body
+    redo = dispatch(tmp_path, _req("GET", "/redo"))
+    assert redo.status == 200
+    assert b"Convert" in redo.body
+    assert b"Summarize" in redo.body
 
 
 def test_the_flag_is_wired_to_the_command():
@@ -391,3 +400,84 @@ def test_review_merge_into_an_existing_person(tmp_path):
     saved = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
     assert saved["review"] == []
     assert "Anna" in saved["people"][0]["aliases"]
+
+
+def test_reanalyze_add_remove_and_convert(tmp_path, settings_for):
+    root = _archive(tmp_path)
+    selected = root / "2024-01-15_0930_a_1001"
+    (selected / "scan.txt").write_text("ocr junk a", encoding="utf-8")
+    other = unit(root, "2024-02-15_0930_b_1002", events=[event()])
+    (other / "scan.txt").write_text("ocr junk b", encoding="utf-8")
+    other_bytes = (other / "scan.txt").read_bytes()
+
+    added = dispatch(
+        root,
+        _req(
+            "POST",
+            "/api/reanalyze",
+            {"path": "2024-01-15_0930_a_1001", "reason": "ocr junk"},
+        ),
+    )
+    assert added.status == 200, added.body
+    assert json.loads(added.body)["units"] == [
+        {"path": "2024-01-15_0930_a_1001", "reason": "ocr junk"}
+    ]
+    listed = dispatch(root, _req("GET", "/api/reanalyze"))
+    assert json.loads(listed.body)["units"][0]["reason"] == "ocr junk"
+
+    refused = dispatch(
+        root,
+        _req("POST", "/api/reanalyze/convert", {"path": "2024-01-15_0930_a_1001"}),
+    )
+    assert refused.status == 503
+
+    converted = dispatch(
+        root,
+        _req("POST", "/api/reanalyze/convert", {"path": "2024-01-15_0930_a_1001"}),
+        settings=settings_for(root),
+    )
+    assert converted.status == 200, converted.body
+    assert (selected / "scan.txt.md").exists()
+    assert not (other / "scan.txt.md").exists()
+    assert (other / "scan.txt").read_bytes() == other_bytes
+
+    gone = dispatch(
+        root,
+        _req("POST", "/api/reanalyze/remove", {"path": "2024-01-15_0930_a_1001"}),
+    )
+    assert json.loads(gone.body)["units"] == []
+
+
+def test_reanalyze_refuses_dotdot(tmp_path):
+    root = _archive(tmp_path)
+    response = dispatch(root, _req("POST", "/api/reanalyze", {"path": "../outside"}))
+    assert response.status == 400
+
+
+def test_reanalyze_summarize_passes_only_that_unit(tmp_path, settings_for, monkeypatch):
+    root = _archive(tmp_path)
+    seen: dict = {}
+    monkeypatch.setattr(
+        "email_to_disk.analysis.pipeline.process_mailbox_timeline",
+        lambda settings, **kwargs: seen.update(
+            only_units=kwargs.get("only_units"), force=settings.force
+        ),
+    )
+    response = dispatch(
+        root,
+        _req("POST", "/api/reanalyze/summarize", {"path": "2024-01-15_0930_a_1001"}),
+        settings=settings_for(root),
+    )
+    assert response.status == 200, response.body
+    assert seen["only_units"] == ("2024-01-15_0930_a_1001",)
+    assert seen["force"] is True
+
+
+def test_reanalyze_missing_unit_is_404(tmp_path, settings_for):
+    root = _archive(tmp_path)
+    response = dispatch(
+        root,
+        _req("POST", "/api/reanalyze/convert", {"path": "does_not_exist"}),
+        settings=settings_for(root),
+    )
+    assert response.status == 404
