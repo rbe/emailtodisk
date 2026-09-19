@@ -17,6 +17,7 @@ from email_to_disk.index.people_queue import (
     restore_name,
     save_person,
     set_status,
+    detach_alias,
 )
 from email_to_disk.index.query import open_index
 from email_to_disk.analysis.schema import Participant
@@ -376,6 +377,59 @@ def test_merge_names_preserves_notes_on_the_target():
     assert "A. Beispiel" in person["aliases"]
 
 
+def test_detach_alias_restores_a_name_as_a_stub():
+    document = {
+        "people": [
+            {
+                "name": "Anna B",
+                "aliases": ["Anna B", "A. Beispiel", "anna@example.test"],
+                "kept": True,
+            }
+        ],
+        "review": [],
+        "ignore": [],
+    }
+    document, err = detach_alias(document, "Anna B", "A. Beispiel")
+    assert err == ""
+    person = next(row for row in document["people"] if row["name"] == "Anna B")
+    assert "A. Beispiel" not in person["aliases"]
+    assert "anna@example.test" in person["aliases"]
+    stub = next(row for row in document["people"] if row["name"] == "A. Beispiel")
+    assert stub.get("kept") is not True
+    queued = {row["name"] for row in queue_items(document, {"a. beispiel": 3})}
+    assert "A. Beispiel" in queued
+
+
+def test_detach_alias_drops_an_address_without_inventing_a_person():
+    document = {
+        "people": [
+            {
+                "name": "Anna B",
+                "aliases": ["Anna B", "anna@example.test"],
+                "kept": True,
+            }
+        ],
+        "review": [],
+        "ignore": [],
+    }
+    document, err = detach_alias(document, "Anna B", "anna@example.test")
+    assert err == ""
+    names = {row["name"] for row in document["people"]}
+    assert names == {"Anna B"}
+    assert "anna@example.test" not in document["people"][0]["aliases"]
+
+
+def test_detach_alias_refuses_the_display_name():
+    document = {
+        "people": [{"name": "Anna B", "aliases": ["Anna B"], "kept": True}],
+        "review": [],
+        "ignore": [],
+    }
+    document, err = detach_alias(document, "Anna B", "Anna B")
+    assert err
+    assert document["people"][0]["aliases"] == ["Anna B"]
+
+
 def test_set_status_ignore_then_kept():
     document = {
         "people": [{"name": "Menu 1", "aliases": ["Menu 1"], "kept": True}],
@@ -435,6 +489,23 @@ def test_set_status_ignore_then_review():
     assert document["ignore"] == []
     assert document["people"] == []
     assert document["review"][0]["value"] == "maybe-a-person"
+
+
+def test_set_status_review_to_stub_puts_the_spelling_in_people():
+    document = {
+        "people": [{"name": "Anna B", "aliases": ["Anna B"], "kept": True}],
+        "review": [{"value": "Anna", "mentions": 4}],
+        "ignore": [],
+        "distinct": [],
+    }
+    document, err = set_status(document, "Anna", "stub")
+    assert err == ""
+    assert document["review"] == []
+    stub = next(row for row in document["people"] if row["name"] == "Anna")
+    assert stub.get("kept") is not True
+    assert is_unedited_stub(stub)
+    kept = next(row for row in document["people"] if row["name"] == "Anna B")
+    assert kept["kept"] is True
 
 
 def test_set_status_stub_clears_kept_and_keeps_aliases():

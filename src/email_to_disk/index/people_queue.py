@@ -1,9 +1,9 @@
 """Mutations the people workshop applies to ``people.json``.
 
 The file is the same one ``people --draft`` writes and ``index`` reads.
-Keep, ignore, merge, attach and distinct are operator verbs: this module
+Keep, ignore, merge, attach, detach and distinct are operator verbs: this module
 names both strings and never guesses that two spellings are one human.
-Save and status live in ``people_edit`` and are re-exported here. Extra
+Save, status and detach live in ``people_edit`` and are re-exported here. Extra
 keys on a person row survive keep, merge, attach and save; ignore, review
 and distinct drop the row because those buckets are spellings, not records.
 """
@@ -18,7 +18,7 @@ from email_to_disk.index.people_draft import (
     _people_entries,
     is_unedited_stub,
 )
-from email_to_disk.index.people_edit import save_person, set_status
+from email_to_disk.index.people_edit import detach_alias, save_person, set_status
 
 
 FREQUENT_MENTIONS = 5

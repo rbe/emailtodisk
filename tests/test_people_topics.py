@@ -49,6 +49,21 @@ def test_set_status_place_then_kept_restores_a_person():
     assert document["people"][0]["kept"] is True
 
 
+def test_set_status_place_then_stub_returns_a_queue_row():
+    document = {
+        "people": [{"name": "Kindergarten", "aliases": ["Kindergarten"]}],
+        "review": [],
+        "ignore": [],
+    }
+    document, err = set_status(document, "Kindergarten", "place")
+    assert err == ""
+    document, err = set_status(document, "Kindergarten", "stub")
+    assert err == ""
+    assert document["topics"] == []
+    assert document["people"][0]["name"] == "Kindergarten"
+    assert document["people"][0].get("kept") is not True
+
+
 def test_save_person_edits_a_topic_in_place():
     document = {
         "people": [],

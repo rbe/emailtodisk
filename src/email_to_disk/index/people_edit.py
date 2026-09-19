@@ -18,6 +18,23 @@ TOPIC_LABELS = {
     "org": "organisation",
     "building": "building",
 }
+TOPIC_BUTTON_LABELS = {
+    "place": "Place",
+    "role": "Role",
+    "org": "Organisation",
+    "building": "Building",
+}
+PERSON_STATUSES = (
+    ("kept", "kept person"),
+    ("stub", "stub (back in the queue)"),
+    ("ignore", "ignore"),
+    ("review", "review (identity question)"),
+    ("distinct", "two different people"),
+    ("place", "place"),
+    ("role", "role"),
+    ("org", "organisation"),
+    ("building", "building"),
+)
 
 
 def save_person(
@@ -80,6 +97,48 @@ def save_person(
     )
 
 
+def detach_alias(document: dict, name: str, alias: str) -> tuple[dict, str]:
+    """Drop one identity from a person.
+
+    A leftover name becomes a stub so it can be filed again. An address is
+    only removed; it is not a person by itself. The display name stays.
+    """
+    wanted = normalise(name)
+    dropped = str(alias or "").strip()
+    drop_key = normalise(dropped)
+    if not wanted or not drop_key:
+        return document, "Name and identity are required."
+    if drop_key == wanted:
+        return document, "The display name is the person. Rename it instead of removing it."
+    people: list[dict] = []
+    found = False
+    for entry in _people_entries(document):
+        entry_name = str(entry.get("name") or "").strip()
+        if normalise(entry_name) != wanted:
+            people.append(entry)
+            continue
+        found = True
+        aliases = [
+            str(item).strip()
+            for item in _as_list(entry.get("aliases"))
+            if str(item).strip() and normalise(item) != drop_key
+        ]
+        if entry_name and entry_name not in aliases:
+            aliases.insert(0, entry_name)
+        people.append({**entry, "aliases": aliases})
+    if not found:
+        return document, "That name is not in people.json."
+    if not is_address(dropped) and not _display_taken(document, dropped, skip=wanted):
+        occupied = {normalise(item) for item in _string_list(document, "ignore")}
+        occupied.update(normalise(item) for item in _string_list(document, "distinct"))
+        occupied.update(
+            normalise(_review_value(row)) for row in _as_list(document.get("review"))
+        )
+        if drop_key not in occupied:
+            people.append({"name": dropped, "aliases": [dropped]})
+    return {**document, "people": people}, ""
+
+
 def set_status(document: dict, name: str, status: str) -> tuple[dict, str]:
     """Move a spelling between kept, stub, ignore, review, distinct and collectives."""
     from email_to_disk.index.people_queue import (
@@ -122,9 +181,9 @@ def set_status(document: dict, name: str, status: str) -> tuple[dict, str]:
         return keep_name(document, name)
     if wanted_status == "stub":
         document, err = _unkeep_person(document, name)
-        if err:
-            document, err = _topic_to_stub(document, name)
-        return document, err
+        if not err:
+            return document, err
+        return _spelling_to_stub(document, name)
     if wanted_status == "review":
         return _move_to_review(document, name)
     return mark_distinct(document, name)
@@ -173,6 +232,21 @@ def _unkeep_person(document: dict, name: str) -> tuple[dict, str]:
     if not found:
         return document, "That name is not in people.json."
     return {**document, "people": people}, ""
+
+
+def _spelling_to_stub(document: dict, name: str) -> tuple[dict, str]:
+    """Review, distinct, ignore or a collective becomes an unedited stub."""
+    wanted = normalise(name)
+    found, aliases, notes, lifted = _lift_spelling(document, wanted)
+    if not found:
+        return document, "That name is not in people.json."
+    people = _people_entries(lifted)
+    if not any(normalise(str(entry.get("name") or "")) == wanted for entry in people):
+        row = {"name": found, "aliases": aliases or [found]}
+        if notes:
+            row["notes"] = notes
+        people.append(row)
+    return {**lifted, "people": people}, ""
 
 
 def _move_to_review(document: dict, name: str) -> tuple[dict, str]:
