@@ -56,6 +56,7 @@ class QuerySpec:
     since: str = ""
     until: str = ""
     source_kinds: tuple[str, ...] = ()
+    registers: tuple[str, ...] = ()
     verified_only: bool = False
     unanswered: bool = False
     says_attached: bool = False
@@ -85,6 +86,7 @@ class QuerySpec:
             or self.since
             or self.until
             or self.source_kinds
+            or self.registers
             or self.unanswered
             or self.says_attached
             or self.unresolved_people
@@ -409,6 +411,14 @@ def _units_for_source_kinds(conn: sqlite3.Connection, kinds: tuple[str, ...]) ->
     return {int(r[0]) for r in rows}
 
 
+def _units_for_registers(conn: sqlite3.Connection, registers: tuple[str, ...]) -> set[int]:
+    rows = conn.execute(
+        f"SELECT id FROM units WHERE register IN ({','.join('?' * len(registers))})",
+        registers,
+    ).fetchall()
+    return {int(r[0]) for r in rows}
+
+
 def _units_says_attached(conn: sqlite3.Connection) -> set[int]:
     """Units whose text claims a file that acquisition recorded none of.
 
@@ -627,6 +637,8 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
         selections.append(_units_for_text(conn, spec.text, result.notes))
     if spec.source_kinds:
         selections.append(_units_for_source_kinds(conn, spec.source_kinds))
+    if spec.registers:
+        selections.append(_units_for_registers(conn, spec.registers))
     if spec.says_attached:
         result.attachments = _attachment_audit(conn)
         _note_attachment_denominator(result)
@@ -1062,6 +1074,7 @@ def spec_from_args(args, *, near_miss_threshold: float = 0.8) -> QuerySpec:
         since=str(getattr(args, "since", "") or ""),
         until=str(getattr(args, "until", "") or ""),
         source_kinds=many("source_kinds"),
+        registers=many("registers"),
         verified_only=bool(getattr(args, "verified_only", False)),
         unanswered=bool(getattr(args, "unanswered", False)),
         says_attached=bool(getattr(args, "says_attached", False)),

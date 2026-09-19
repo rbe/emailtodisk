@@ -290,6 +290,7 @@ def test_workshop_page_is_packaged(tmp_path):
     assert b"q-person-filter" in response.body
     assert b'id="q-kinds"' in response.body
     assert b'id="q-sources"' in response.body
+    assert b'id="q-registers"' in response.body
     assert b'name="kind"' not in response.body
     assert b"Previous page" in response.body
     assert "openUnit" in text
@@ -330,7 +331,7 @@ def test_workshop_page_is_packaged(tmp_path):
 
 def test_lookups_are_the_python_vocabulary(tmp_path):
     from email_to_disk.analysis.schema import EventKind
-    from email_to_disk.archive.units import UnitKind
+    from email_to_disk.archive.units import REGISTERS, UnitKind
     from email_to_disk.index.people_edit import PERSON_STATUSES, TOPIC_KINDS
 
     response = dispatch(tmp_path, _req("GET", "/api/lookups"))
@@ -338,6 +339,7 @@ def test_lookups_are_the_python_vocabulary(tmp_path):
     body = json.loads(response.body)
     assert [row["value"] for row in body["event_kinds"]] == [member.value for member in EventKind]
     assert {row["value"] for row in body["source_kinds"]} == {member.value for member in UnitKind}
+    assert [row["value"] for row in body["registers"]] == list(REGISTERS)
     assert "email" not in {row["value"] for row in body["source_kinds"]}
     assert [row["value"] for row in body["topic_kinds"]] == list(TOPIC_KINDS)
     assert [row["value"] for row in body["person_statuses"]] == [

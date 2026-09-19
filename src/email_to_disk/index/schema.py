@@ -12,11 +12,16 @@ re-run of local inference over the corpus.
 Three decisions are worth reading before the DDL:
 
 **A unit records where it came from.** `source_kind` plus `source_id` - the
-account for mail, the import root for a directory or a chat. Both were already
+account for mail, the import root for a directory or a chat, the URL for
+`import-url`. Both were already
 being written by the acquisition stages (`mail_exporter.write_export_metadata`
-records `account`, both importers record `source_path`), so an archive already
+records `account`, both importers record `source_path`, `import-url` records
+`source_url`), so an archive already
 on disk indexes with its sources separable and needs no re-export. That is what
 makes "show me only this source" a WHERE clause rather than a directory move.
+
+**A unit records what it is for.** `register` is correspondence or knowledge,
+not a fourth `UnitKind`. Missing on disk is correspondence.
 
 **A missing join is a finding, not an error.** `events.document_id` is nullable
 and null means the model cited a file that is not in the unit - the shape
@@ -40,7 +45,7 @@ from pathlib import Path
 #: Bumped when the DDL below changes. A database built under an older version is
 #: rebuilt rather than migrated: it is derived, so migration would be work done
 #: to preserve something that costs seconds to recreate.
-INDEX_VERSION = 8
+INDEX_VERSION = 9
 
 #: A dotfile, for the same reason `.sidecars.json` is one: `is_pipeline_output`
 #: excludes every name starting with a dot, so the index cannot be mistaken for
@@ -58,6 +63,10 @@ CREATE TABLE units (
     path             TEXT NOT NULL UNIQUE,   -- archive-relative, never absolute
     source_kind      TEXT NOT NULL,          -- mail | document | chat | unknown
     source_id        TEXT NOT NULL DEFAULT '',
+    -- correspondence | knowledge. Silence on disk is correspondence: every unit
+    -- written before this column was a conversation, and treating silence as
+    -- knowledge would skip obligation extraction on mail that still needs it.
+    register         TEXT NOT NULL DEFAULT 'correspondence',
     -- Which conversation a chat unit belongs to. Recorded by the importer since
     -- feature 13 and not indexed until now, which mattered: `source_id` for a
     -- chat is the *export root*, and one export can hold hundreds of separate
@@ -87,6 +96,7 @@ CREATE TABLE units (
 );
 CREATE INDEX units_date ON units (date);
 CREATE INDEX units_source ON units (source_kind, source_id);
+CREATE INDEX units_register ON units (register);
 
 CREATE TABLE documents (
     id          INTEGER PRIMARY KEY,

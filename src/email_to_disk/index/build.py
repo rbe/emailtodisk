@@ -50,7 +50,9 @@ from email_to_disk.archive.storage import (
     _read_unit_kind,
     is_generated_markdown,
     recorded_header_participants,
+    unit_register,
 )
+from email_to_disk.archive.units import REGISTER_KNOWLEDGE
 from email_to_disk.analysis.conversations import gap_reason
 from email_to_disk.analysis.threads import build_thread_graph, load_thread_messages
 from email_to_disk.archive import timestamps
@@ -69,6 +71,12 @@ _BOOKKEEPING = frozenset(
 ROLE_INPUT = "input"
 ROLE_SIDECAR = "sidecar"
 ROLE_GENERATED = "generated"
+
+#: Converted text on a knowledge unit is what query --text can find: there are
+#: no event quotes. Cap so one scan does not become an FTS blob the size of the
+#: file.
+KNOWLEDGE_FTS_CAP = 80_000
+_KNOWLEDGE_FTS_SUFFIXES = frozenset({".md", ".txt", ".html", ".htm", ".csv"})
 
 STATE_ANALYSED = "analysed"
 STATE_NONE = "none"
@@ -165,7 +173,7 @@ def _source_of(metadata: dict | None, kind: UnitKind) -> tuple[str, str]:
     data = metadata or {}
     if kind is UnitKind.MAIL:
         return kind.value, str(data.get("account") or "")
-    return kind.value, str(data.get("source_path") or "")
+    return kind.value, str(data.get("source_url") or data.get("source_path") or "")
 
 
 def _attachment_claim_columns(
@@ -211,16 +219,17 @@ def _insert_unit(
     cursor = conn.execute(
         """
         INSERT INTO units (
-            path, source_kind, source_id, conversation, subject, date,
+            path, source_kind, source_id, register, conversation, subject, date,
             date_synthesised, identity, message_id, language, gist,
             analysis_state, model, prompt_hash, strategy, generated_at,
             inference_local, attachment_count, claims_attachment, attachment_claim
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             relative,
             source_kind,
             source_id,
+            unit_register(data),
             str(data.get("conversation") or ""),
             subject,
             str(data.get("date") or "") or None,
@@ -512,6 +521,47 @@ def _index_text(
     return 1
 
 
+def _index_knowledge_sources(
+    conn: sqlite3.Connection,
+    unit_id: int,
+    unit_dir: Path,
+    metadata: dict | None,
+    translation_languages: tuple[str, ...],
+) -> int:
+    """Sidecar and input text for a knowledge unit, so --text can find it.
+
+    Correspondence is searchable through event quotes. Knowledge writes none,
+    so the converted page itself has to enter FTS or the unit is invisible.
+    """
+    if not unit_dir.is_dir():
+        return 0
+    manifest = written_sidecars(unit_dir)
+    recorded = frozenset(manifest)
+    declared = frozenset(str(n) for n in (metadata or {}).get("documents", []) or [])
+    names = sorted(p.name for p in unit_dir.iterdir() if p.is_file())
+    rows = 0
+    for name in names:
+        path = unit_dir / name
+        suffix = path.suffix.lower()
+        if suffix not in _KNOWLEDGE_FTS_SUFFIXES:
+            continue
+        role = _document_role(
+            name,
+            recorded_sidecars=recorded,
+            declared_inputs=declared,
+            sibling_names=names,
+            translation_languages=translation_languages,
+        )
+        if role == ROLE_GENERATED:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="ignore")[:KNOWLEDGE_FTS_CAP]
+        except OSError:
+            continue
+        rows += _index_text(conn, unit_id, None, "source", text)
+    return rows
+
+
 def _insert_threads(
     conn: sqlite3.Connection, storage: ArchiveStorage, unit_ids: dict[str, int]
 ) -> tuple[int, int, int]:
@@ -633,6 +683,14 @@ def build_index(
                     conn, unit_id, recorded_header_participants(metadata), stats
                 )
             _insert_annotations(conn, unit_dir, unit_id, analysis, stats)
+            if unit_register(metadata) == REGISTER_KNOWLEDGE and stats.fts_available:
+                stats.fts_rows += _index_knowledge_sources(
+                    conn,
+                    unit_id,
+                    unit_dir,
+                    metadata,
+                    translation_languages,
+                )
 
         stats.thread_rows, stats.reply_edges, stats.dangling_edges = _insert_threads(
             conn, storage, unit_ids

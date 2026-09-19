@@ -91,6 +91,7 @@ all           import-imap -> convert -> summarize (translate excluded: it double
 import-imap   download mail via IMAP                              [expensive]
 import-files  take a directory of documents as units
 import-chat   take a WhatsApp or Telegram export as units
+import-url    copy one https:// page and its document links as one unit  [expensive]
 convert       extract attachments to Markdown (PDF/Office/ODF/images) [expensive]
 summarize     analyze units into analysis.json and build the timeline  [expensive]
 translate     translate Markdown exports                          [expensive]
@@ -119,13 +120,26 @@ secrets       manage the Keychain-stored IMAP password
 (`export` / `import` / `--dir` are aliases for `import-imap` / `import-files` / `--archive-dir`,
 kept for one release so an existing shell history keeps working.)
 
-The first three are the acquisition stage, and they are interchangeable: each
+The first four are the acquisition stage, and they are interchangeable: each
 writes the same thing — a tree of *analysis units*, a folder of related documents
 plus a `unit_metadata.json` naming its `kind`. Everything after them is identical
 whichever one ran.
 
-The five marked `[expensive]` hit IMAP, the filesystem or a model, and
-`all` chains three of them. The rest make **no LLM calls**. `render`,
+`import-url` is an explicit GET (HTTPS only), never a crawl.
+`--knowledge` on `import-url` and `import-files` files the unit so `summarize`
+skips obligation extraction and does not call the model. Rebuild the index
+after (`INDEX_VERSION` 9). `query --register knowledge` filters those units.
+
+`--process` on `import-imap`, `import-files`, `import-chat` and `import-url`
+runs convert then summarize on **only the units this import wrote**. Without
+it, `convert` / `summarize` (and `all` after IMAP) still walk the archive —
+they skip completed work, but they still visit every folder. Combine with
+`--knowledge` so summarize does not call the model. `--process` with
+`--dry-run` is refused. Then `index` if you query.
+
+The six marked `[expensive]` hit IMAP, the network, the filesystem or a model, and
+`all` chains three of them. `import-* --process` is expensive in the same way.
+The rest make **no LLM calls**. `render`,
 `report`, `reverify`, `threads`, `index`, `query`, `people` and `annotate` read what is
 already on disk. Of those, `render` rewrites summaries and the timeline, `index`
 writes a database of its own (never the mailbox), `people --draft` writes `people.json`
@@ -139,7 +153,8 @@ it moves only mail plus `.acquisition.sqlite3` under `account/folder` (from the
 archive root, or from an account slug that is still missing its folder), and
 leaves WhatsApp, Telegram and `import-files` units at the archive root.
 
-`--remote PROVIDER` on `summarize`, `relate`, `translate`, `budget`, and `all`
+`--remote PROVIDER` on `summarize`, `relate`, `translate`, `budget`, `all`,
+and on `import-*` when `--process` will call summarize,
 sends correspondence off this machine **for that run only**. It is not stored
 and is not a fallback if the local model fails. Combine with `--model`, and
 scope it (`--archive-dir`, `--only-kind`, `--only-repair`) rather than pointing it at the whole

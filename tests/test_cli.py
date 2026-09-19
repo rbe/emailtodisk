@@ -218,9 +218,9 @@ def test_main_turns_a_bad_config_value_into_an_error_exit(tmp_path, monkeypatch)
 # Naming (feature 29)
 # ---------------------------------------------------------------------------
 #
-# Three commands acquire and they were named as if they were three unrelated
+# Four commands acquire and they were named as if they were unrelated
 # things. `export` was the mail *server's* word for it; from this pipeline's
-# side all three copy from a source it does not own into a tree it does. The
+# side all four copy from a source it does not own into a tree it does. The
 # old spellings keep working for one release, which is what these pin: an
 # alias that parses and dispatches somewhere else would be worse than a rename.
 
@@ -232,6 +232,7 @@ def test_the_acquisition_family_is_named_for_what_it_does():
     assert "import-imap" in names
     assert "import-files" in names
     assert "import-chat" in names
+    assert "import-url" in names
     # Not first-class entries: COMMANDS is what `corpus --help` lists.
     assert "export" not in names
     assert "import" not in names
@@ -254,6 +255,17 @@ def test_the_old_acquisition_spellings_are_aliases_that_still_dispatch():
     assert COMMANDS_BY_NAME["import"].name == "import-files"
     assert COMMANDS_BY_NAME["import"].run is COMMANDS_BY_NAME["import-files"].run
     assert old.source == "/docs"
+
+
+def test_import_url_parses_the_page_and_the_knowledge_flag():
+    from email_to_disk.cli import build_parser
+
+    parsed = build_parser().parse_args(
+        ["import-url", "https://example.com/a", "--knowledge", "--dir", "somewhere"]
+    )
+    assert parsed.url == "https://example.com/a"
+    assert parsed.knowledge is True
+    assert parsed.dir == "somewhere"
 
 
 def test_an_alias_carries_the_same_flags_as_the_command_it_stands_for():

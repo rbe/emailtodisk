@@ -704,8 +704,11 @@ def refuse_relocating_existing_mail(settings: PipelineSettings) -> None:
     raise SystemExit(1)
 
 
-def export_emails(settings: PipelineSettings) -> None:
-    """Export every configured account, and every *named* folder within each."""
+def export_emails(settings: PipelineSettings) -> list[str]:
+    """Export every configured account, and every *named* folder within each.
+
+    Returns archive-relative paths of units this run wrote, for ``--process``.
+    """
     refuse_relocating_existing_mail(settings)
 
     streams: list[tuple[ImapSettings, str]] = []
@@ -728,13 +731,15 @@ def export_emails(settings: PipelineSettings) -> None:
         )
         raise SystemExit(1)
 
+    created: list[str] = []
     for index, (account, folder) in enumerate(streams, 1):
         if len(streams) > 1:
             print(f"\n=== [{index}/{len(streams)}] {account.name} / {folder} ===")
-        export_one_stream(settings, account, folder)
+        created.extend(export_one_stream(settings, account, folder))
+    return created
 
 
-def export_one_stream(settings: PipelineSettings, account, folder: str) -> None:
+def export_one_stream(settings: PipelineSettings, account, folder: str) -> list[str]:
     storage = ArchiveStorage(settings.tree_for(account, folder))
     account_name = account.name
 
@@ -793,6 +798,8 @@ def export_one_stream(settings: PipelineSettings, account, folder: str) -> None:
     interrupted = False
     outcomes: Counter = Counter()
     alarming_uids: dict[str, list[int]] = {}
+    created: list[str] = []
+    archive = ArchiveStorage(settings.output_dir)
 
     try:
         for uid in uids:
@@ -843,6 +850,7 @@ def export_one_stream(settings: PipelineSettings, account, folder: str) -> None:
                     if outcome in ALARMING:
                         alarming_uids.setdefault(outcome.value, []).append(uid)
                 processed += 1
+                created.append(archive.relative_dir(unit_dir))
     except KeyboardInterrupt:
         interrupted = True
         print("\nInterrupted - progress has been saved; re-run to resume.")
@@ -870,6 +878,7 @@ def export_one_stream(settings: PipelineSettings, account, folder: str) -> None:
     )
     for line in summarise_body_outcomes(outcomes, alarming_uids):
         print(line)
+    return created
 
 
 # --------------------------------------------------------------------------

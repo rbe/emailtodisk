@@ -29,7 +29,8 @@ call per run, recorded on every analysis (schema 6), never a sticky default.
   repo. Develop against `make testdata` (gitignored `.bench/mailbox/`) or the
   `synthetic_mailbox` fixture. Do not `rm -rf .bench` — it also holds prompt-
   benchmark records. `Organized_Mailbox/` in the repo root stays empty.
-- Never run `export`, `convert`, `summarize`, or `translate` on the user's
-  behalf without being asked: they hit live IMAP, a local Ollama, or real data.
-- No network in tests. No cloud OCR, no telemetry. A test that needs the gate
-  open mocks HTTP.
+- Never run `export`, `import-url`, `convert`, `summarize`, or `translate` on the user's
+  behalf without being asked: they hit live IMAP, the network, a local Ollama, or real data.
+- Tests remain hermetic and offline unconditionally. `import-url` is an
+  explicit GET the operator asked for; tests inject the fetcher and never
+  open a socket.

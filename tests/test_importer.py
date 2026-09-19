@@ -109,6 +109,7 @@ def test_each_unit_records_where_it_came_from(tmp_path, source, settings_for):
     metadata = json.loads((unit_dir / UNIT_METADATA_FILENAME).read_text())
 
     assert metadata["kind"] == UnitKind.DOCUMENT.value
+    assert metadata["register"] == "correspondence"
     assert metadata["source_path"].endswith("Vorgang")
     assert sorted(metadata["documents"]) == ["notiz.md", "seite1.txt"]
 

@@ -1150,6 +1150,15 @@ joins someone already kept.
 is identities and notes. Correspondence is the queue card (unknown
 spelling) and Query (pick the person, open the unit).
 
+## What shipped: a page is not a conversation ([wave 78](../waves/78-a-handbook-is-not-a-conversation.md))
+
+**Decided:** `query --register knowledge` / `--register correspondence`
+filters on `units.register` (INDEX_VERSION 9). Empty means both.
+Knowledge converted text is in FTS so `--text` can find a handbook
+that has no event quotes. The workshop paints the same checkboxes
+from `/api/lookups`. Acquisition and summarize for knowledge are
+[feature 37](37-a-page-is-not-a-conversation.md).
+
 
 
 

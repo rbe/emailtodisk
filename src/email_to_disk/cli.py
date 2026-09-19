@@ -12,6 +12,7 @@ from email_to_disk.index.query import run_query
 from email_to_disk.index.people_draft import run_people
 from email_to_disk.serve import run_serve
 from email_to_disk.acquire.mail_exporter import export_emails
+from email_to_disk.acquire.process import process_new_units
 from email_to_disk.convert import print_stats_summary, run_extraction
 from email_to_disk.secrets import KeychainSecretProvider, SERVICE_NAME, migrate_plaintext_password
 from email_to_disk.settings import (
@@ -44,7 +45,8 @@ from email_to_disk.analysis.translator import translate_markdown_exports
 
 
 def run_export(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
-    export_emails(settings)
+    created = export_emails(settings)
+    run_process_imported(settings, args, created)
 
 
 def run_import(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -57,16 +59,20 @@ def run_import(settings: PipelineSettings, args: argparse.Namespace | None = Non
     """
     from email_to_disk.acquire.importer import MAX_FILES_PER_UNIT, run_import as _run_import
 
+    if _refuse_process_on_dry_run(args):
+        return
     source = getattr(args, "source", None) if args is not None else None
     if not source:
         print("import-files needs a source: corpus import-files --from /path/to/documents")
         return
-    _run_import(
+    plan = _run_import(
         settings,
         source,
         dry_run=bool(getattr(args, "dry_run", False)),
         max_files=int(getattr(args, "max_files", None) or MAX_FILES_PER_UNIT),
+        register="knowledge" if args is not None and getattr(args, "knowledge", False) else "correspondence",
     )
+    run_process_imported(settings, args, plan.created)
 
 
 def run_import_chat(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -78,10 +84,15 @@ def run_import_chat(settings: PipelineSettings, args: argparse.Namespace | None 
     """
     from email_to_disk.acquire.chat.importer import DEFAULT_OVERLAP, run_chat_import, run_fingerprint_backfill
 
+    if _refuse_process_on_dry_run(args):
+        return
     backfill = bool(getattr(args, "backfill_fingerprints", False)) if args is not None else False
     if backfill:
         if getattr(args, "refresh", False):
             print("--backfill-fingerprints and --refresh cannot be combined.")
+            return
+        if getattr(args, "process", False):
+            print("--process and --backfill-fingerprints cannot be combined.")
             return
         if getattr(args, "source", None):
             print("--backfill-fingerprints reads the archive, not an export; omit --from.")
@@ -93,13 +104,69 @@ def run_import_chat(settings: PipelineSettings, args: argparse.Namespace | None 
     if not source:
         print("import-chat needs a source: corpus import-chat --from /path/to/export")
         return
-    run_chat_import(
+    report = run_chat_import(
         settings,
         source,
         dry_run=bool(getattr(args, "dry_run", False)),
         overlap=int(getattr(args, "overlap", None) or DEFAULT_OVERLAP),
         refresh=bool(getattr(args, "refresh", False)),
     )
+    run_process_imported(settings, args, report.created)
+
+
+def run_import_url(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """Copy one https:// page (and its document links) into the archive as one unit.
+
+    The fourth acquisition command beside `import-imap`, `import-files` and
+    `import-chat`. Explicit GET: never a crawl, never a config default.
+    """
+    from email_to_disk.acquire.import_url import (
+        MAX_ATTACHMENTS,
+        UrlImportError,
+        run_url_import,
+    )
+
+    if _refuse_process_on_dry_run(args):
+        return
+    url = getattr(args, "url", None) if args is not None else None
+    if not url:
+        print("import-url needs a URL: corpus import-url https://example.com/page")
+        return
+    try:
+        unit_dir = run_url_import(
+            settings,
+            url,
+            dry_run=bool(getattr(args, "dry_run", False)) if args is not None else False,
+            knowledge=bool(getattr(args, "knowledge", False)) if args is not None else False,
+            max_attachments=int(
+                (getattr(args, "max_attachments", None) if args is not None else None)
+                or MAX_ATTACHMENTS
+            ),
+        )
+    except UrlImportError as exc:
+        print(f"import-url refused: {exc}")
+        return
+    run_process_imported(settings, args, [unit_dir] if unit_dir is not None else [])
+
+
+def _refuse_process_on_dry_run(args: argparse.Namespace | None) -> bool:
+    if args is None:
+        return False
+    if getattr(args, "process", False) and getattr(args, "dry_run", False):
+        print("--process and --dry-run cannot be combined.")
+        return True
+    return False
+
+
+def run_process_imported(
+    settings: PipelineSettings,
+    args: argparse.Namespace | None,
+    unit_dirs: list | tuple | None,
+) -> None:
+    """``--process``: convert and summarize only the units this import wrote."""
+    if args is None or not getattr(args, "process", False):
+        return
+    process_new_units(settings, unit_dirs or ())
 
 
 def run_convert(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -676,6 +743,20 @@ def _add_translation_selection(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_process_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--process",
+        action="store_true",
+        default=False,
+        help=(
+            "After this import, convert and summarize only the units this run "
+            "wrote. The rest of the archive is not walked. Combine with "
+            "--knowledge so summarize does not call the model. Refused with "
+            "--dry-run (nothing was written)"
+        ),
+    )
+
+
 def _add_unit_restriction(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--unit",
@@ -752,6 +833,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("import-imap", "Step 1: acquire messages from an IMAP folder", run_export, aliases=("export",)),
     Command("import-files", "Step 1 (alternative): copy a directory of documents in as analysis units", run_import, aliases=("import",)),
     Command("import-chat", "Step 1 (alternative): copy a WhatsApp or Telegram export in, one unit per burst", run_import_chat),
+    Command("import-url", "Step 1 (alternative): copy one https:// page and its document links in as one unit", run_import_url),
     Command("convert", "Step 2: extract attachments (PDF/Office/images/text) to Markdown", run_convert),
     Command("summarize", "Step 3: analyze units into analysis.json and build the timeline", run_summarize),
     Command("render", "Rebuild summaries and the sharded timeline from analysis.json (no LLM calls)", run_render),
@@ -801,7 +883,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "Run 'corpus <command> --help' for a command's own options.\n"
             "\n"
-            "import-imap, convert, summarize, translate and relate cost network, disk\n"
+            "import-imap, import-url, convert, summarize, translate and relate cost network, disk\n"
             "or local inference. --remote PROVIDER sends correspondence off this\n"
             "machine for that run only; it is not a default and will not stick.\n"
             "annotate writes annotations.json with no model calls.\n"
@@ -845,6 +927,8 @@ def build_parser() -> argparse.ArgumentParser:
     _add_force(sub["all"], "conversions and analyses")
 
     _add_force(sub["import-imap"], "acquisitions (re-download messages already on disk)")
+    _add_llm_options(sub["import-imap"])
+    _add_process_option(sub["import-imap"])
 
     _add_extraction_options(sub["convert"])
     _add_unit_restriction(sub["convert"])
@@ -969,8 +1053,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="PHRASE",
         help=(
-            "Units whose subject, gist, a record's description or a verified "
-            "quote contains this phrase. Matched literally, not semantically - "
+            "Units whose subject, gist, a record's description, a verified "
+            "quote, or a knowledge unit's converted text contains this phrase. "
+            "Matched literally, not semantically - "
             "a lexical hit can be shown and checked, which is the standard the "
             "rest of this pipeline holds itself to"
         ),
@@ -1003,6 +1088,14 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         choices=["mail", "document", "chat"],
         help="Only units acquired this way",
+    )
+    sub["query"].add_argument(
+        "--register",
+        dest="registers",
+        nargs="+",
+        default=None,
+        choices=["correspondence", "knowledge"],
+        help="Only units filed this way (default: both)",
     )
     sub["query"].add_argument(
         "--verified-only",
@@ -1266,6 +1359,17 @@ def build_parser() -> argparse.ArgumentParser:
             "(default 200; above it the directory is refused, never re-split)"
         ),
     )
+    sub["import-files"].add_argument(
+        "--knowledge",
+        action="store_true",
+        default=False,
+        help=(
+            "File these units as knowledge: convert still runs, summarize skips "
+            "obligation extraction and does not call the model"
+        ),
+    )
+    _add_llm_options(sub["import-files"])
+    _add_process_option(sub["import-files"])
 
     sub["import-chat"].add_argument(
         "--from",
@@ -1311,6 +1415,39 @@ def build_parser() -> argparse.ArgumentParser:
             "body rewrite, no model"
         ),
     )
+    _add_llm_options(sub["import-chat"])
+    _add_process_option(sub["import-chat"])
+
+    sub["import-url"].add_argument(
+        "url",
+        nargs="?",
+        default="",
+        help="https:// page to copy in as one unit (document links on that page come with it)",
+    )
+    sub["import-url"].add_argument(
+        "--knowledge",
+        action="store_true",
+        default=False,
+        help=(
+            "File this unit as knowledge: convert still runs, summarize skips "
+            "obligation extraction and does not call the model"
+        ),
+    )
+    sub["import-url"].add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+        help="Fetch and print what would be copied, write nothing",
+    )
+    sub["import-url"].add_argument(
+        "--max-attachments",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Fetch at most N document links from the page (default 20)",
+    )
+    _add_llm_options(sub["import-url"])
+    _add_process_option(sub["import-url"])
 
     _add_json(sub["report"])
 

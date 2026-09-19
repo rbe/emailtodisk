@@ -118,6 +118,10 @@ A review or stub on List folds into the kept person, landed as
 [wave 76](../../docs/waves/76-a-review-spelling-could-not-join-the-person.md).
 List does not show event quotes, landed as
 [wave 77](../../docs/waves/77-the-list-did-not-need-the-letter.md).
+`import-url` and knowledge (INDEX_VERSION 9) landed as
+[wave 78](../../docs/waves/78-a-handbook-is-not-a-conversation.md).
+`--process` on import-* landed as
+[wave 79](../../docs/waves/79-the-import-converted-the-archive-it-was-adding-to.md).
 Open decision: #11.
 [Feature 34](../../docs/features/34-pdf-comment-anchoring.md) landed as
 [wave 27](../../docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
@@ -134,17 +138,24 @@ not live defects.
 
 ## Acquisition
 
-Three commands write the same thing: a tree of *analysis units* (a folder of
+Four commands write the same thing: a tree of *analysis units* (a folder of
 related documents plus `unit_metadata.json` naming its `kind`). Everything
 after that is identical whichever ran.
 
 ```bash
-uv run corpus import-imap                            # IMAP  (alias: export)
-uv run corpus import-files --from DIR                # subdirectory = one unit  (alias: import)
-uv run corpus import-chat --from PATH                # WhatsApp _chat.txt or Telegram export
-uv run corpus import-chat --from PATH --refresh      # rewrite bursts in place
-uv run corpus import-chat --backfill-fingerprints    # metadata-only; before --refresh on a pre-fingerprint archive
+uv run corpus import-imap [--process]                            # IMAP  (alias: export)
+uv run corpus import-files --from DIR [--knowledge] [--process]  # subdirectory = one unit  (alias: import)
+uv run corpus import-chat --from PATH [--process]                # WhatsApp _chat.txt or Telegram export
+uv run corpus import-chat --from PATH --refresh [--process]      # rewrite bursts in place
+uv run corpus import-chat --backfill-fingerprints                # metadata-only; before --refresh on a pre-fingerprint archive
+uv run corpus import-url URL [--knowledge] [--process]           # one https:// page + its document links; never a crawl
 ```
+
+`--process` runs convert then summarize on **only the units this import
+wrote**. `convert` / `summarize` without `--unit`, and `all` after IMAP,
+still walk the archive (they skip completed work, but they still visit
+every folder). Leftovers from an interrupted convert remain those
+commands without `--process`.
 
 ## Tests
 
@@ -186,8 +197,8 @@ Staleness axes besides `--force`: `--redo-before`, `--redo-changed-sources`,
 `summarize --explain N` reads the model's reasoning about the prompt (grammar
 off — it explains the prompt, not a run).
 `--remote PROVIDER` on `summarize` / `relate` / `translate` / `budget` / `all`
-sends correspondence off-machine for that run only. Config and env cannot open
-the gate. Not a fallback.
+and on `import-* --process` sends correspondence off-machine for that run only.
+Config and env cannot open the gate. Not a fallback.
 
 ## Index, query, relate
 
@@ -195,7 +206,7 @@ the gate. Not a fallback.
 documents, events, actors, participants, reply edges, human off-channel notes,
 FTS5. It reads and never
 writes the mailbox (asserted). Disposable: delete it and rebuild. `INDEX_VERSION`
-is 8.
+is 9. `units.register` is correspondence or knowledge.
 
 `annotations.json` is human-authored per unit. `annotate` writes it (no model
 calls); `index` reads it; `query --unanswered` excludes a matching
@@ -226,6 +237,7 @@ uv run corpus people --counts             # mention buckets over those stubs (in
 uv run corpus people --ignore-below 5     # unedited low-count stubs → ignore
 uv run corpus serve                       # loopback queue + list + QuerySpec + redo
 uv run corpus query --kind payment --save payments
+uv run corpus query --register knowledge --text "…"
 uv run corpus query --load payments
 uv run corpus summarize --only-repair --force   # missing / duplicates / 100% drop only
 ```

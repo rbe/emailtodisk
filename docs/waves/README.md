@@ -527,6 +527,15 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     — Wave 77: the List editor no longer shows event quotes;
     correspondence stays on the queue card and in Query.
 
+79. [`78-a-handbook-is-not-a-conversation.md`](78-a-handbook-is-not-a-conversation.md)
+    — Wave 78: `import-url` copies one https:// page and its document
+    links as one unit; `--knowledge` skips the model;
+    INDEX_VERSION 9.
+
+80. [`79-the-import-converted-the-archive-it-was-adding-to.md`](79-the-import-converted-the-archive-it-was-adding-to.md)
+    — Wave 79: `--process` on `import-*` converts and summarises only
+    the units this run wrote; `all` still walks the archive.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -639,4 +648,8 @@ Wave 76 (a review or stub on List folds into the kept person) landed as
 [wave 76](76-a-review-spelling-could-not-join-the-person.md).
 Wave 77 (List does not show event quotes) landed as
 [wave 77](77-the-list-did-not-need-the-letter.md).
+Wave 78 (`import-url` and knowledge; INDEX_VERSION 9) landed as
+[wave 78](78-a-handbook-is-not-a-conversation.md).
+Wave 79 (`--process` on import converts only this run's units) landed as
+[wave 79](79-the-import-converted-the-archive-it-was-adding-to.md).
 Open decision is #11.

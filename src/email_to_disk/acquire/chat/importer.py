@@ -121,6 +121,8 @@ class ImportReport:
     #: Units a refused `--refresh` would have overwritten. Non-zero means
     #: nothing was written at all - it is the opposite of `refreshed`.
     refresh_refused: int = 0
+    #: Archive-relative paths of units this run wrote or whose body it refreshed.
+    created: list[str] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -644,7 +646,7 @@ def import_segment(
     by_id: dict[str, ChatMessage] | None = None,
     owners: dict[str, str] | None = None,
     existing: dict[tuple[str, int], Path] | None = None,
-) -> str:
+) -> tuple[str, Path | None]:
     body = render_segment(conversation.name, part, index, total, by_id)
     identity = segment_identity(conversation.name, body)
 
@@ -681,10 +683,10 @@ def import_segment(
             reused, unit_id, parents, edges,
             fingerprint=conversation_fingerprint(conversation.messages),
         ):
-            return "already_present"
+            return "already_present", reused
         _write_metadata(reused, conversation, part, index, total, source_root, identity,
                         unit_id, parents, edges, documents=None)
-        return "metadata_refreshed"
+        return "metadata_refreshed", reused
 
     status = "imported"
     if reused is not None:
@@ -702,7 +704,7 @@ def import_segment(
         unit_id, parents, edges, documents=[BODY_FILENAME, *media],
     )
     known[identity] = storage.relative_dir(unit_dir)
-    return status
+    return status, unit_dir
 
 
 # ---------------------------------------------------------------------------
@@ -879,7 +881,7 @@ def run_chat_import(
     owners = owners_by_message_id(conversation.name, parts)
     root_for_media = source_root if source_root.is_dir() else source_root.parent
     for index, part in enumerate(parts, 1):
-        status = import_segment(
+        status, unit_dir = import_segment(
             storage,
             conversation,
             part,
@@ -894,8 +896,12 @@ def run_chat_import(
         )
         if status == "imported":
             report.imported += 1
+            if unit_dir is not None:
+                report.created.append(storage.relative_dir(unit_dir))
         elif status == "refreshed":
             report.refreshed += 1
+            if unit_dir is not None:
+                report.created.append(storage.relative_dir(unit_dir))
         elif status == "metadata_refreshed":
             report.metadata_refreshed += 1
         else:
@@ -950,7 +956,10 @@ def run_chat_import(
             f"  {len(report.media_missing)} referenced file(s) were not in the export "
             f"and could not be copied."
         )
-    print("Next: 'convert' to extract any media, then 'summarize'.")
+    print(
+        "Next: 'convert' then 'summarize' (walks the archive), "
+        "or pass --process on this import for only these new units."
+    )
     return report
 
 

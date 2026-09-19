@@ -34,6 +34,7 @@ def args(**kwargs):
         "since": "",
         "until": "",
         "source_kinds": None,
+        "registers": None,
         "verified_only": False,
         "unanswered": False,
         "says_attached": False,

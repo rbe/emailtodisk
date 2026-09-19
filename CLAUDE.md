@@ -26,7 +26,7 @@ Working agreements (not derivable from code):
 > never as a fallback and never from a config default. Every analysis records where it was
 > computed (schema 6), so the archive can always answer which of its contents left the machine.
 > Tests remain hermetic and offline unconditionally.
-- **Do not run `import-imap` (alias: `export`), `convert`, `summarize`, or `translate` unless asked.**
+- **Do not run `import-imap` (alias: `export`), `import-url`, `convert`, `summarize`, or `translate` unless asked.**
 - Domain-neutral vocabulary: no "legal", "case", or "court" in names, docstrings, or defaults.
 - **Update the docs in the same change as the work.** The record is how the project tracks itself — [which file](.claude/memory/update-docs-after-work.md), and [`wave-doc`](.claude/skills/wave-doc/SKILL.md) for the numbering and the house form. Do not leave a wave, bug, feature, decision, or artifact describing a world the code no longer is.
 
@@ -139,6 +139,10 @@ A review or stub on List folds into the kept person, landed as
 [wave 76](docs/waves/76-a-review-spelling-could-not-join-the-person.md).
 List does not show event quotes, landed as
 [wave 77](docs/waves/77-the-list-did-not-need-the-letter.md).
+`import-url` and knowledge (INDEX_VERSION 9) landed as
+[wave 78](docs/waves/78-a-handbook-is-not-a-conversation.md).
+`--process` on import-* landed as
+[wave 79](docs/waves/79-the-import-converted-the-archive-it-was-adding-to.md).
 Open decision: #11.
 [Feature 34](docs/features/34-pdf-comment-anchoring.md)
 landed as [wave 27](docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
@@ -154,7 +158,7 @@ Criticals closed in waves 20–21; Phase 1 seams in wave 23; Phase 2 in waves 24
 Pipeline: `acquire → convert → summarize → render` (translate opt-in). Frozen `PipelineSettings`; one `cli.COMMANDS`. Acquisition writes *analysis units* (folder + `unit_metadata.json`).
 
 ```bash
-uv run corpus import-imap | import-files --from DIR | import-chat --from PATH [--refresh | --backfill-fingerprints]
+uv run corpus import-imap [--process] | import-files --from DIR [--knowledge] [--process] | import-chat --from PATH [--refresh | --backfill-fingerprints] [--process] | import-url URL [--knowledge] [--process]
 make test | testdata | quote-stall | test-ocr | test-model | test-relations | diag | probe F=…
 uv run corpus budget | control | dedupe | reorganize | nest-mail | diag | index | query | people | annotate | relate
 ```

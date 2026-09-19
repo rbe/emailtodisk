@@ -8,7 +8,7 @@ The query form, topic buttons and status list used to repeat ``EventKind``,
 from __future__ import annotations
 
 from email_to_disk.analysis.schema import EventKind
-from email_to_disk.archive.units import UnitKind
+from email_to_disk.archive.units import REGISTERS, UnitKind
 from email_to_disk.index.people_edit import (
     PERSON_STATUSES,
     TOPIC_BUTTON_LABELS,
@@ -21,6 +21,7 @@ def workshop_lookups() -> dict:
     return {
         "event_kinds": [{"value": member.value, "label": member.value} for member in EventKind],
         "source_kinds": [{"value": member.value, "label": member.value} for member in UnitKind],
+        "registers": [{"value": value, "label": value} for value in REGISTERS],
         "topic_kinds": [
             {"value": kind, "label": TOPIC_BUTTON_LABELS.get(kind, kind)}
             for kind in TOPIC_KINDS

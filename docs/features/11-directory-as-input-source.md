@@ -184,3 +184,15 @@ the distribution [bug 39](../bugs/analysis.md) is about. With the nested schema 
 [feature 23](23-fixtures-covering-every-fact.md) built that fixture to catch, and `statement` went
 back to its pre-language-rule level. The flat quote holds both at 6.2%. Flat ships.
 
+## What shipped: `--knowledge` ([wave 78](../waves/78-a-handbook-is-not-a-conversation.md))
+
+`import-files --knowledge` writes `register: knowledge` on the units it
+copies. The rest of that job — HTTPS pages, skipping the model — is
+[feature 37](37-a-page-is-not-a-conversation.md).
+
+## What shipped: `--process` ([wave 79](../waves/79-the-import-converted-the-archive-it-was-adding-to.md))
+
+`import-files --process` (and the same flag on `import-imap`,
+`import-chat`, `import-url`) converts and summarises only the units this
+run wrote. `convert` without `--unit` still walks the archive.
+

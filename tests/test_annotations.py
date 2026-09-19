@@ -62,7 +62,7 @@ def test_annotations_filename_is_pipeline_output_not_analysis_output():
 
 
 def test_index_version_is_eight():
-    assert INDEX_VERSION == 8
+    assert INDEX_VERSION == 9
     assert ANNOTATIONS_SCHEMA == 1
 
 

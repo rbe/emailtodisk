@@ -58,6 +58,11 @@ from email_to_disk.archive.storage import (
     ArchiveStorage,
     UnitKind,
 )
+from email_to_disk.archive.units import (
+    REGISTER_CORRESPONDENCE,
+    REGISTER_KNOWLEDGE,
+    unit_register,
+)
 
 #: Above this many files, a subdirectory is refused rather than made one unit.
 #: Not a tuned number - it is far above any folder that is genuinely one
@@ -96,6 +101,8 @@ class ImportPlan:
     units: list[UnitPlan] = field(default_factory=list)
     #: (name, file count) for directories the size guard turned away.
     refused: list[tuple[str, int]] = field(default_factory=list)
+    #: Archive-relative paths of units this run actually wrote.
+    created: list[str] = field(default_factory=list)
 
 
 def _is_our_own_folder(directory: Path) -> bool:
@@ -249,7 +256,12 @@ def _safe_name(raw: str) -> str:
 
 
 def import_unit(
-    storage: ArchiveStorage, unit: UnitPlan, sequence: int, known: dict[str, str]
+    storage: ArchiveStorage,
+    unit: UnitPlan,
+    sequence: int,
+    known: dict[str, str],
+    *,
+    register: str = REGISTER_CORRESPONDENCE,
 ) -> tuple[str, Path | None]:
     """Copy one unit into the archive. Returns ``(status, unit_dir)``.
 
@@ -272,7 +284,7 @@ def import_unit(
         shutil.copy2(path, destination)
         copied.append(destination.name)
 
-    write_unit_metadata(unit_dir, unit, identity, copied, digests)
+    write_unit_metadata(unit_dir, unit, identity, copied, digests, register=register)
     if identity:
         known[identity] = storage.relative_dir(unit_dir)
     return "imported", unit_dir
@@ -284,6 +296,8 @@ def write_unit_metadata(
     identity: str,
     copied: list[str],
     digests: dict[str, str],
+    *,
+    register: str = REGISTER_CORRESPONDENCE,
 ) -> None:
     """Record what this unit is, where it came from, and what we put in it.
 
@@ -310,6 +324,7 @@ def write_unit_metadata(
         # on the user's own disk that this pipeline does not own and never writes to.
         "source_path": str(unit.source),
         "imported_at": timestamps.now(),
+        "register": unit_register({"register": register}),
         "documents": copied,
         "document_digests": {name: digests.get(name, "") for name in digests},
         "message_identity": identity,
@@ -321,7 +336,12 @@ def write_unit_metadata(
 
 
 def run_import(
-    settings, source_dir: str | Path, *, dry_run: bool = False, max_files: int = MAX_FILES_PER_UNIT
+    settings,
+    source_dir: str | Path,
+    *,
+    dry_run: bool = False,
+    max_files: int = MAX_FILES_PER_UNIT,
+    register: str = REGISTER_CORRESPONDENCE,
 ) -> ImportPlan:
     """`corpus import-files --from DIR`. Reads DIR, writes only inside the archive."""
     source_root = Path(source_dir).expanduser()
@@ -353,19 +373,26 @@ def run_import(
     known = existing_identities(storage)
     imported = already = 0
     for sequence, unit in enumerate(plan.units, start=1):
-        status, unit_dir = import_unit(storage, unit, sequence, known)
+        status, unit_dir = import_unit(
+            storage, unit, sequence, known, register=register
+        )
         if status == "already_present":
             already += 1
             print(f"  Already imported: {unit.title}")
         else:
             imported += 1
-            print(f"  Imported {unit.title} -> {storage.relative_dir(unit_dir)}")
+            relative = storage.relative_dir(unit_dir)
+            plan.created.append(relative)
+            print(f"  Imported {unit.title} -> {relative}")
 
     print(
         f"\nFinished. Imported {imported}, skipped {already} already present, "
         f"{len(plan.refused)} refused."
     )
-    print("Next: 'convert' to extract text from them, then 'summarize'.")
+    print(
+        "Next: 'convert' then 'summarize' (walks the archive), "
+        "or pass --process on this import for only these new units."
+    )
     return plan
 
 
@@ -382,8 +409,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--max-files", type=int, default=MAX_FILES_PER_UNIT)
+    parser.add_argument("--knowledge", action="store_true")
     args = parser.parse_args(argv)
 
     settings = resolve_or_exit(overrides=build_overrides(args))
-    run_import(settings, args.source, dry_run=args.dry_run, max_files=args.max_files)
+    knowledge = bool(getattr(args, "knowledge", False))
+    run_import(
+        settings,
+        args.source,
+        dry_run=args.dry_run,
+        max_files=args.max_files,
+        register=REGISTER_KNOWLEDGE if knowledge else REGISTER_CORRESPONDENCE,
+    )
     return 0

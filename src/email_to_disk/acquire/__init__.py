@@ -1,5 +1,5 @@
-"""Acquisition: IMAP export, directory import, and chat import.
+"""Acquisition: IMAP export, directory import, chat import, and URL import.
 
-Three commands write the same thing — a tree of analysis units. Everything
+Four commands write the same thing — a tree of analysis units. Everything
 after this stage is identical whichever ran.
 """

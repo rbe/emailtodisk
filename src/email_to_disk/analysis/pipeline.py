@@ -35,6 +35,7 @@ from email_to_disk.analysis.analyzers.structured import (
     event_key,
     system_prompt_for,
 )
+from email_to_disk.analysis.knowledge import is_knowledge_unit, knowledge_analysis
 from email_to_disk.analysis.prompts import prompt_id
 from email_to_disk.analysis.render import render_email_summary
 from email_to_disk.analysis.shards import write_timeline
@@ -307,6 +308,19 @@ def _is_repair_target(analysis: EmailAnalysis | None) -> bool:
     return bool(summary.total) and summary.drop_rate >= 1.0
 
 
+def _open_provider(settings: PipelineSettings):
+    """Construct the LLM for this run. Knowledge-only archives never call this."""
+    llm = create_provider(settings.llm)
+    # Duck-typed providers (the test fakes, a future adapter) need not declare
+    # capabilities; one that declares none has none to report. Tolerated the
+    # same way generate_explained is optional on the interface.
+    report_ignored = getattr(type(llm), "unsupported_settings", None)
+    for note in report_ignored(settings.llm) if report_ignored else []:
+        print(f"⚠️  {note}\n")
+    llm.check_health()
+    return llm
+
+
 def process_mailbox_timeline(
     settings: PipelineSettings,
     redo_before: str | None = None,
@@ -341,28 +355,12 @@ def process_mailbox_timeline(
         print(f"❌ {e}")
         return
 
-    print(
-        f"Found {len(unit_dirs)} email folders. Analyzing with"
-        f" {settings.llm.provider} ({settings.llm.model}),"
-        f" strategy '{analyzer.name}'...\n"
-    )
+    print(f"Found {len(unit_dirs)} unit folders.\n")
 
     _install_interrupt_handler()
     _warn_if_schema_exceeds_token_budget(settings)
 
-    llm = create_provider(settings.llm)
-    # Duck-typed providers (the test fakes, a future adapter) need not declare
-    # capabilities; one that declares none has none to report. Tolerated the
-    # same way generate_explained is optional on the interface.
-    report_ignored = getattr(type(llm), "unsupported_settings", None)
-    for note in report_ignored(settings.llm) if report_ignored else []:
-        print(f"⚠️  {note}\n")
-    try:
-        llm.check_health()
-    except RuntimeError as e:
-        print(f"❌ Preflight check failed, aborting before processing any email: {e}")
-        return
-
+    llm = None
     analyses: list[EmailAnalysis] = []
     # Which units this run has already spoken for. Everything else is topped up
     # from disk after the loop - see the comment on that loop for why.
@@ -451,8 +449,28 @@ def process_mailbox_timeline(
             continue
 
         started = datetime.now()
-        print(f"[{started:%H:%M:%S}] [{idx}/{len(unit_dirs)}] Analyzing: {ctx.unit_name[:60]}...")
-        analysis = _analyze_one(ctx, llm, settings, analyzer)
+        if is_knowledge_unit(unit_dir):
+            print(
+                f"[{started:%H:%M:%S}] [{idx}/{len(unit_dirs)}] "
+                f"Filing knowledge: {ctx.unit_name[:60]}..."
+            )
+            analysis = _analyze_knowledge(ctx, settings)
+        else:
+            if llm is None:
+                try:
+                    llm = _open_provider(settings)
+                except RuntimeError as e:
+                    print(
+                        f"❌ Preflight check failed, aborting before processing "
+                        f"any correspondence: {e}"
+                    )
+                    stopped_early = True
+                    break
+            print(
+                f"[{started:%H:%M:%S}] [{idx}/{len(unit_dirs)}] "
+                f"Analyzing: {ctx.unit_name[:60]}..."
+            )
+            analysis = _analyze_one(ctx, llm, settings, analyzer)
         elapsed = (datetime.now() - started).total_seconds()
         if analysis is None:
             print(f"   {elapsed:.1f}s")
@@ -536,6 +554,19 @@ def process_mailbox_timeline(
         f"{changed_note}{prompt_note}{model_note}."
         f" Timeline written with {len(analyses)} message(s)."
     )
+
+
+def _analyze_knowledge(ctx: AnalysisUnit, settings: PipelineSettings) -> EmailAnalysis:
+    """Persist a knowledge analysis with no model call."""
+    analysis = knowledge_analysis(ctx)
+    store.save(ctx.unit_dir, analysis)
+    _write_rendered(
+        ctx.unit_dir,
+        analysis,
+        include_unverified=_include_unverified(settings),
+        near_miss_threshold=settings.analysis.near_miss_threshold,
+    )
+    return analysis
 
 
 def _analyze_one(

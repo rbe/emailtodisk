@@ -9,6 +9,8 @@ export function renderLookups() {
   if (kinds) kinds.innerHTML = checkboxRow("kind", state.lookups.event_kinds);
   const sources = $("q-sources");
   if (sources) sources.innerHTML = checkboxRow("source_kind", state.lookups.source_kinds);
+  const registers = $("q-registers");
+  if (registers) registers.innerHTML = checkboxRow("register", state.lookups.registers);
   const topics = $("topic-actions");
   if (topics) {
     topics.innerHTML = (state.lookups.topic_kinds || [])

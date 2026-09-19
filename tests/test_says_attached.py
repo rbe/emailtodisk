@@ -357,9 +357,9 @@ def test_an_index_built_by_version_seven_is_refused_with_the_rebuild_message(
     conn.execute("PRAGMA user_version = 7")
     conn.close()
 
-    assert INDEX_VERSION == 8
+    assert INDEX_VERSION == 9
     assert open_index(tmp_path) is None
     out = capsys.readouterr().out
     assert "index version 7" in out
-    assert "version 8" in out
+    assert f"version {INDEX_VERSION}" in out
     assert "corpus index" in out

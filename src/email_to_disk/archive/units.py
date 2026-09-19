@@ -142,6 +142,28 @@ class UnitKind(str, Enum):
     CHAT = "chat"
 
 
+#: What the unit is *for*, not where it came from. ``UnitKind`` is the
+#: acquisition source (mail / document / chat). Register is the job: a letter
+#: is correspondence; a handbook is knowledge. Missing on every unit written
+#: before this field, and that silence reads as correspondence — the archive
+#: was built for conversations.
+REGISTER_CORRESPONDENCE = "correspondence"
+REGISTER_KNOWLEDGE = "knowledge"
+REGISTERS = (REGISTER_CORRESPONDENCE, REGISTER_KNOWLEDGE)
+
+
+def unit_register(metadata: dict | None) -> str:
+    """``correspondence`` or ``knowledge``, from recorded metadata.
+
+    An absent or unrecognised value is correspondence: every unit written
+    before the field existed was filed as a conversation, and inventing
+    knowledge from silence would skip obligation extraction on mail that
+    still needs it.
+    """
+    value = str((metadata or {}).get("register") or REGISTER_CORRESPONDENCE)
+    return value if value in REGISTERS else REGISTER_CORRESPONDENCE
+
+
 @dataclass
 class AnalysisUnit:
     """Everything the analysis stage reads for one unit of work.

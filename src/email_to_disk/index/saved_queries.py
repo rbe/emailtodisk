@@ -29,7 +29,7 @@ GENERATOR = "corpus query --save"
 #: Lowercase letters, digits, hyphens. A name is a handle, not a title.
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 
-_TUPLE_FIELDS = ("person", "sender", "recipient", "kinds", "source_kinds")
+_TUPLE_FIELDS = ("person", "sender", "recipient", "kinds", "source_kinds", "registers")
 _TEXT_FIELDS = ("text", "since", "until", "grade", "as_of")
 _FLAG_FIELDS = (
     "verified_only",
@@ -87,6 +87,7 @@ def spec_from_payload(
         since=str(payload.get("since") or ""),
         until=str(payload.get("until") or ""),
         source_kinds=many("source_kinds"),
+        registers=many("registers"),
         verified_only=flag("verified_only"),
         unanswered=flag("unanswered"),
         says_attached=flag("says_attached"),

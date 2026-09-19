@@ -37,6 +37,8 @@ function queryPayload() {
   if ($("q-verified").checked) payload.verified_only = true;
   const sources = checkedValues("source_kind");
   if (sources.length) payload.source_kinds = sources;
+  const registers = checkedValues("register");
+  if (registers.length) payload.registers = registers;
   payload.limit = 25;
   payload.offset = state.queryOffset || 0;
   return payload;
@@ -62,6 +64,10 @@ function fillQuery(spec) {
   const sources = new Set(spec.source_kinds || []);
   document.querySelectorAll('input[name="source_kind"]').forEach((el) => {
     el.checked = sources.has(el.value) || (el.value === "mail" && sources.has("email"));
+  });
+  const registers = new Set(spec.registers || []);
+  document.querySelectorAll('input[name="register"]').forEach((el) => {
+    el.checked = registers.has(el.value);
   });
 }
 
