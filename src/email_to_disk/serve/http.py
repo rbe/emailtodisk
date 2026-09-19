@@ -37,6 +37,7 @@ from email_to_disk.index.people_queue import (
     restore_name,
     save_person,
     set_status,
+    detach_alias,
 )
 from email_to_disk.index.query import (
     combination_refusal,
@@ -64,14 +65,15 @@ from email_to_disk.index.saved_queries import (
     write_queries_document,
 )
 from email_to_disk.serve.bind import host_header_is_loopback, origin_is_this_server
+from email_to_disk.serve.lookups import workshop_lookups
 
 
 STATIC_DIR = Path(__file__).parent / "static"
 _MAX_BODY = 1_000_000
-_STATIC = {
-    "index.html": "text/html; charset=utf-8",
-    "app.css": "text/css; charset=utf-8",
-    "app.js": "text/javascript; charset=utf-8",
+_STATIC_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
 }
 
 
@@ -296,6 +298,12 @@ def _handle_people_post(root: Path, parsed, payload: dict) -> ServeResponse:
         document, message = mark_distinct(document, str(payload.get("name") or ""))
     elif path == "/api/people/restore":
         document, message = restore_name(document, str(payload.get("name") or ""))
+    elif path == "/api/people/detach":
+        document, message = detach_alias(
+            document,
+            str(payload.get("name") or ""),
+            str(payload.get("alias") or payload.get("address") or ""),
+        )
     elif path == "/api/people/save":
         aliases = payload.get("aliases") or []
         if isinstance(aliases, str):
@@ -563,15 +571,21 @@ def _handle_reanalyze_post(
 
 
 def _static(name: str) -> ServeResponse:
-    if name not in _STATIC:
+    raw = (name or "").strip()
+    if not raw or "/" in raw or "\\" in raw or raw in {".", ".."} or ".." in raw:
         return _json_error(404, "Not found.")
-    path = STATIC_DIR / name
-    if not path.is_file():
+    path = (STATIC_DIR / raw).resolve()
+    try:
+        path.relative_to(STATIC_DIR.resolve())
+    except ValueError:
+        return _json_error(404, "Not found.")
+    content_type = _STATIC_TYPES.get(path.suffix.lower())
+    if content_type is None or not path.is_file():
         return _json_error(404, "Not found.")
     return ServeResponse(
         200,
         path.read_bytes(),
-        content_type=_STATIC[name],
+        content_type=content_type,
         extra_headers={"Cache-Control": "no-store"},
     )
 
@@ -596,6 +610,8 @@ def dispatch(
     if method == "GET" and path.startswith("/static/"):
         return _static(path.rsplit("/", 1)[-1])
 
+    if method == "GET" and path == "/api/lookups":
+        return _json_ok(workshop_lookups())
     if method == "GET" and path in {"/api/people", "/api/people/queue"}:
         return _handle_people_get(root, parsed)
     if method == "GET" and path == "/api/people/card":

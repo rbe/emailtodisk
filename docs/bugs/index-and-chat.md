@@ -6,7 +6,7 @@ areas that did not exist when the original audits ran. Part of the bug tracker s
 feature on the owner's archive and finding that the number that should have moved could not.
 Bug 73 is the 22 August audit's I3, folded here because `--until` lives on the derived index.
 
-**In this file:** Fixed: 4 · **Total: 4**
+**In this file:** Fixed: 5 · **Total: 5**
 
 ---
 
@@ -68,6 +68,16 @@ that was not visible.
 `query --unresolved-people` lists `unknown` and `ambiguous` only. Wave 59's `--counts` and `--ignore-below` took their mention numbers from that listing. Indexing a `{name, aliases: [itself]}` stub sets `mentions.resolution = 'manual'`, so the string leaves the listing. `--ignore-below` then could not see the junk tail; a deleted `people.json` followed by `--draft` wrote 0 people and looked like success. The strings were still people in `.index.sqlite3`.
 
 Pinned by `test_ignore_below_still_moves_stubs_after_they_were_indexed` and `test_redraft_after_deleting_people_json_warns_until_the_index_is_rebuilt`. Closed as [wave 60](../waves/60-the-stubs-were-still-people-after-the-file-was-gone.md).
+
+---
+
+#### 85. A review spelling on List could not merge into the kept person, and Apply status did not make it a stub
+
+**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/index/people_edit.py` (`set_status`) and `src/email_to_disk/serve/static/people.js` (`mergeCandidates`, list Merge) — found on the people list with one kept row and extra review/stub spellings of the same person
+
+The list merge picker kept `row.kind !== "person"`, so a review row never appeared next to Merge. Merge always sent `source: clicked, target: open`. Opening the review and clicking the kept person therefore asked `merge_names` to absorb a person *into* a review spelling, which it refuses (`"Merge into a person who is already in people.json."`). Apply status to stub only ran `_unkeep_person` (people rows) and `_topic_to_stub`; a review is in neither, so the write returned `"That name is not in people.json."` Save does not send status. After a status that did write, the editor looked up `name` *and* the previous status and closed.
+
+The list picker now includes review rows. If one side is kept, that person is the merge target. `set_status(..., "stub")` lifts a review (or distinct, or collective) into an unedited stub. The editor rebinds to the row by name so the new status stays on screen. Pinned by `test_set_status_review_to_stub_puts_the_spelling_in_people` and `test_status_moves_review_to_a_stub_through_the_workshop`. Closed as [wave 76](../waves/76-a-review-spelling-could-not-join-the-person.md).
 
 ---
 

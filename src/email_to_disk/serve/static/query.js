@@ -1,0 +1,375 @@
+import {
+  $,
+  state,
+  getJson,
+  postJson,
+  showError,
+  escapeHtml,
+  clipText,
+  formatWhen,
+  kindLabel,
+  fileHref,
+} from "./util.js";
+
+function checkedValues(name) {
+  return [...document.querySelectorAll(`input[name="${name}"]:checked`)].map((el) => el.value);
+}
+
+function queryPayload() {
+  const payload = {};
+  const text = $("q-text").value.trim();
+  const person = $("q-person").value.trim();
+  const sender = $("q-sender").value.trim();
+  const recipient = $("q-recipient").value.trim();
+  const since = $("q-since").value.trim();
+  const until = $("q-until").value.trim();
+  const kinds = checkedValues("kind");
+  if (text) payload.text = text;
+  if (person) payload.person = person;
+  if (sender) payload.sender = sender;
+  if (recipient) payload.recipient = recipient;
+  if (since) payload.since = since;
+  if (until) payload.until = until;
+  if (kinds.length) payload.kinds = kinds;
+  if ($("q-unresolved").checked) payload.unresolved_people = true;
+  if ($("q-unanswered").checked) payload.unanswered = true;
+  if ($("q-says").checked) payload.says_attached = true;
+  if ($("q-verified").checked) payload.verified_only = true;
+  const sources = checkedValues("source_kind");
+  if (sources.length) payload.source_kinds = sources;
+  payload.limit = 25;
+  payload.offset = state.queryOffset || 0;
+  return payload;
+}
+
+function fillQuery(spec) {
+  $("q-text").value = spec.text || "";
+  const person = Array.isArray(spec.person) ? (spec.person[0] || "") : (spec.person || "");
+  $("q-person").value = person;
+  $("q-person-chosen").textContent = person ? `Selected: ${person}` : "No person selected.";
+  $("q-sender").value = Array.isArray(spec.sender) ? spec.sender.join(", ") : (spec.sender || "");
+  $("q-recipient").value = Array.isArray(spec.recipient) ? spec.recipient.join(", ") : (spec.recipient || "");
+  $("q-since").value = spec.since || "";
+  $("q-until").value = spec.until || "";
+  const kinds = new Set(Array.isArray(spec.kinds) ? spec.kinds : (spec.kinds ? [spec.kinds] : []));
+  document.querySelectorAll('input[name="kind"]').forEach((el) => {
+    el.checked = kinds.has(el.value);
+  });
+  $("q-unresolved").checked = Boolean(spec.unresolved_people);
+  $("q-unanswered").checked = Boolean(spec.unanswered);
+  $("q-says").checked = Boolean(spec.says_attached);
+  $("q-verified").checked = Boolean(spec.verified_only);
+  const sources = new Set(spec.source_kinds || []);
+  document.querySelectorAll('input[name="source_kind"]').forEach((el) => {
+    el.checked = sources.has(el.value) || (el.value === "mail" && sources.has("email"));
+  });
+}
+
+export function renderPersonPicker() {
+  const box = $("q-person-list");
+  if (!box) return;
+  const needle = ($("q-person-filter").value || "").trim().toLowerCase();
+  const chosen = $("q-person").value;
+  const rows = (state.list || []).filter((row) => {
+    if (row.kind && row.kind !== "person" && row.kind !== "topic") return false;
+    if (!needle) return true;
+    const hay = `${row.name} ${row.status} ${(row.aliases || []).join(" ")} ${row.address || ""}`.toLowerCase();
+    return hay.includes(needle);
+  });
+  box.innerHTML = rows
+    .slice(0, 40)
+    .map((row) => {
+      const on = row.name === chosen ? " selected" : "";
+      return `<li class="${on.trim()}" data-person="${escapeHtml(row.name)}">
+        <span class="badge">${escapeHtml(row.status || "")}</span>
+        <span class="who-name">${escapeHtml(row.name)}</span>
+      </li>`;
+    })
+    .join("") || "<li>Nothing matches.</li>";
+  box.querySelectorAll("li[data-person]").forEach((li) => {
+    li.addEventListener("click", () => {
+      $("q-person").value = li.dataset.person;
+      $("q-person-chosen").textContent = `Selected: ${li.dataset.person}`;
+      renderPersonPicker();
+    });
+  });
+}
+
+function hitHeading(hit) {
+  const kind = hit.source_kind || hit.source_type || "";
+  const subject = String(hit.subject || "").trim();
+  if (kind === "mail" || kind === "email") return subject || "Mail";
+  if (kind === "chat") {
+    if (subject) return subject;
+    const convo = String(hit.conversation || "").trim();
+    if (convo) return convo;
+    const people = (hit.participants || [])
+      .map((row) => row.name || row.address)
+      .filter(Boolean);
+    if (people.length) return people.slice(0, 3).join(", ");
+    return "Chat";
+  }
+  if (kind === "document") return subject || "Document";
+  return subject || "Message";
+}
+
+function hitBlurb(hit) {
+  const gist = String(hit.gist || "").trim();
+  if (gist) return clipText(gist, 220);
+  const record = (hit.records || []).find((row) => row.description);
+  if (record) return clipText(record.description, 220);
+  return "";
+}
+
+function viewerFiles(files) {
+  return (files || []).filter((row) => {
+    const kind = row.kind || "";
+    if (kind === "body" || kind === "html" || kind === "eml") return true;
+    return row.role !== "generated";
+  });
+}
+
+function renderResults(body) {
+  const hits = body.units || body.hits || [];
+  const count = body.matched_units != null ? body.matched_units : (body.hit_count || hits.length);
+  const offset = body.offset || 0;
+  $("query-meta").textContent = `${count} units · ${hits.length} on this page (${offset + 1}–${offset + hits.length})`;
+  if (!count) $("query-meta").textContent = "0 units";
+  const notes = (body.notes || []).filter(Boolean).join(" ");
+  if (notes) $("query-meta").textContent += ` — ${notes}`;
+  $("query-results").innerHTML = hits
+    .map((hit) => {
+      const heading = hitHeading(hit);
+      const when = formatWhen(hit.date);
+      const kind = kindLabel(hit.source_kind || hit.source_type || "");
+      const blurb = hitBlurb(hit);
+      return `<article class="hit" data-unit="${escapeHtml(hit.path || "")}" tabindex="0" role="button">
+        <p class="kind">${escapeHtml(kind)}</p>
+        <h3>${escapeHtml(heading)}</h3>
+        ${when ? `<p class="stamp">${escapeHtml(when)}</p>` : ""}
+        ${blurb ? `<p class="caption">${escapeHtml(blurb)}</p>` : ""}
+      </article>`;
+    })
+    .join("") || "<p class=\"muted\">No hits.</p>";
+  $("query-results").querySelectorAll("[data-unit]").forEach((el) => {
+    el.addEventListener("click", () => openUnit(el.dataset.unit));
+    el.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openUnit(el.dataset.unit);
+      }
+    });
+  });
+}
+
+export function bindViewer() {
+  const modal = $("unit-modal");
+  if (!modal) return;
+  modal.addEventListener("click", (event) => {
+    if (event.target === modal) modal.close();
+  });
+}
+
+function showUnitTab(name) {
+  const root = $("unit-detail");
+  root.querySelectorAll("[data-tab]").forEach((pane) => {
+    pane.hidden = pane.dataset.tab !== name;
+  });
+  root.querySelectorAll("[data-tab-btn]").forEach((btn) => {
+    btn.setAttribute("aria-selected", String(btn.dataset.tabBtn === name));
+  });
+}
+
+function showFile(row) {
+  const stage = $("viewer-stage");
+  if (!stage || !row) return;
+  const href = fileHref(row.path);
+  const name = row.filename || row.path || "";
+  const kind = row.kind || "";
+  $("unit-detail").querySelectorAll(".file-pick button").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.path === row.path));
+  });
+  if (kind === "image") {
+    stage.innerHTML = `<img class="preview-image" alt="${escapeHtml(name)}" src="${escapeHtml(href)}">`;
+    return;
+  }
+  if (kind === "pdf") {
+    stage.innerHTML = `<iframe class="preview-frame" title="${escapeHtml(name)}" src="${escapeHtml(href)}"></iframe>`;
+    return;
+  }
+  if (kind === "html") {
+    stage.innerHTML = `<iframe class="preview-frame" title="${escapeHtml(name)}" src="${escapeHtml(href)}" sandbox=""></iframe>`;
+    return;
+  }
+  fetch(href, { credentials: "same-origin" })
+    .then((response) => {
+      if (!response.ok) throw new Error(`Could not read ${name}`);
+      return response.text();
+    })
+    .then((text) => {
+      stage.innerHTML = `<pre class="excerpt">${escapeHtml(text.slice(0, 8000))}</pre>`;
+    })
+    .catch((err) => {
+      stage.innerHTML = `<p class="muted">${escapeHtml(err.message)}</p>`;
+    });
+}
+
+async function openUnit(path) {
+  showError("");
+  const detail = await getJson(`/api/unit?path=${encodeURIComponent(path)}`);
+  const files = viewerFiles(detail.files);
+  const bodyText = String(detail.body || "").trim();
+  const htmlFile = files.find((row) => row.kind === "html");
+  const contents = files.filter((row) => {
+    if (row.kind === "body") return false;
+    if (row.kind === "html" && bodyText) return true;
+    if (row.kind === "html") return false;
+    return true;
+  });
+  const events = (detail.events || [])
+    .map((row) => `<li><strong>${escapeHtml(row.kind || "")}</strong> ${escapeHtml(row.description || row.gist || "")}</li>`)
+    .join("");
+  const people = (detail.participants || [])
+    .map((row) => `${row.name || ""} ${row.address || ""}`.trim())
+    .filter(Boolean)
+    .join(" · ");
+  const mates = (detail.thread_mates || [])
+    .map((item) => `<button type="button" class="secondary unit-link" data-unit="${escapeHtml(item)}">${escapeHtml(item)}</button>`)
+    .join(" ");
+  const heading = String(detail.subject || "").trim() || hitHeading(detail);
+  const when = formatWhen(detail.date);
+  const kind = kindLabel(detail.source_kind || "");
+  const picks = contents
+    .map((row) => {
+      const label = row.filename || row.path || "";
+      return `<button type="button" class="secondary" data-path="${escapeHtml(row.path || "")}" aria-pressed="false">${escapeHtml(label)}</button>`;
+    })
+    .join("");
+  const htmlFrame = htmlFile && !bodyText
+    ? `<iframe class="preview-frame" title="${escapeHtml(htmlFile.filename || "HTML")}" src="${escapeHtml(fileHref(htmlFile.path))}" sandbox=""></iframe>`
+    : "";
+  const original = bodyText
+    ? `<pre class="excerpt">${escapeHtml(bodyText)}</pre>`
+    : (htmlFrame ? "" : "<p class=\"muted\">No original body in this unit.</p>");
+  $("unit-detail").innerHTML = `
+    <p class="kind">${escapeHtml(kind)}</p>
+    <h2 id="unit-heading">${escapeHtml(heading)}</h2>
+    ${when ? `<p class="stamp">${escapeHtml(when)}</p>` : ""}
+    ${people ? `<p class="caption">${escapeHtml(people)}</p>` : ""}
+    <div class="tabs" role="tablist">
+      <button type="button" class="secondary" data-tab-btn="message" role="tab" aria-selected="true">Message</button>
+      <button type="button" class="secondary" data-tab-btn="contents" role="tab" aria-selected="false">Contents</button>
+      <button type="button" class="secondary" data-tab-btn="analysis" role="tab" aria-selected="false">Analysis</button>
+    </div>
+    <div data-tab="message">
+      ${htmlFrame}
+      ${original}
+    </div>
+    <div data-tab="contents" hidden>
+      ${picks ? `<div class="file-pick">${picks}</div><div id="viewer-stage"></div>` : "<p class=\"muted\">No attachments or extracted files.</p>"}
+    </div>
+    <div data-tab="analysis" hidden>
+      ${detail.gist ? `<p>${escapeHtml(detail.gist)}</p>` : ""}
+      ${detail.summary ? `<pre class="excerpt">${escapeHtml(detail.summary)}</pre>` : ""}
+      ${events ? `<ul class="records">${events}</ul>` : "<p class=\"muted\">No typed records.</p>"}
+      ${mates ? `<p class="caption">Associated messages</p><div class="row">${mates}</div>` : ""}
+      <p class="muted path">${escapeHtml(detail.path || "")}</p>
+      <div class="row">
+        <button type="button" class="secondary" id="unit-reanalyze">Re-analyze</button>
+      </div>
+    </div>
+  `;
+  const start = bodyText || htmlFile ? "message" : (contents.length ? "contents" : "analysis");
+  showUnitTab(start);
+  $("unit-detail").querySelectorAll("[data-tab-btn]").forEach((btn) => {
+    btn.addEventListener("click", () => showUnitTab(btn.dataset.tabBtn));
+  });
+  $("unit-detail").querySelectorAll("[data-unit]").forEach((button) => {
+    button.addEventListener("click", () => openUnit(button.dataset.unit));
+  });
+  const byPath = Object.fromEntries(contents.map((row) => [row.path, row]));
+  $("unit-detail").querySelectorAll(".file-pick button").forEach((btn) => {
+    btn.addEventListener("click", () => showFile(byPath[btn.dataset.path]));
+  });
+  const first = contents.find((row) => row.kind === "image")
+    || contents.find((row) => row.kind === "pdf")
+    || contents[0];
+  if (first) showFile(first);
+  const redo = $("unit-reanalyze");
+  if (redo) {
+    redo.addEventListener("click", () => {
+      postJson("/api/reanalyze", { path, reason: "open unit" })
+        .then(() => {
+          location.href = "/redo";
+        })
+        .catch((err) => showError(err.message));
+    });
+  }
+  const modal = $("unit-modal");
+  if (modal && !modal.open) modal.showModal();
+}
+
+export async function loadSaved() {
+  const body = await getJson("/api/queries");
+  const names = body.names || body.saved || [];
+  $("saved-list").innerHTML = names
+    .map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`)
+    .join("");
+  state.savedQueries = body.queries || {};
+}
+
+async function runQuery() {
+  showError("");
+  const body = await postJson("/api/query", queryPayload());
+  state.results = body;
+  renderResults(body);
+}
+
+async function saveQuery() {
+  const name = $("saved-name").value.trim();
+  if (!name) {
+    showError("Name the query before saving.");
+    return;
+  }
+  showError("");
+  await postJson("/api/query/save", { name, ...queryPayload() });
+  await loadSaved();
+}
+
+async function loadNamedQuery() {
+  const name = $("saved-list").value;
+  if (!name) return;
+  showError("");
+  const stored = (state.savedQueries || {})[name];
+  if (stored) {
+    fillQuery(stored);
+    return;
+  }
+  const spec = await getJson(`/api/queries`);
+  fillQuery((spec.queries || {})[name] || {});
+}
+
+export function bindQuery() {
+  $("query-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    state.queryOffset = 0;
+    runQuery().catch((err) => showError(err.message));
+  });
+  $("btn-run").addEventListener("click", () => {
+    state.queryOffset = 0;
+    runQuery().catch((err) => showError(err.message));
+  });
+  $("btn-save").addEventListener("click", () => saveQuery().catch((err) => showError(err.message)));
+  $("btn-load").addEventListener("click", () => loadNamedQuery().catch((err) => showError(err.message)));
+  $("q-prev").addEventListener("click", () => {
+    state.queryOffset = Math.max(0, (state.queryOffset || 0) - 25);
+    runQuery().catch((err) => showError(err.message));
+  });
+  $("q-next").addEventListener("click", () => {
+    state.queryOffset = (state.queryOffset || 0) + 25;
+    runQuery().catch((err) => showError(err.message));
+  });
+  $("q-person-filter").addEventListener("input", renderPersonPicker);
+}
+
+export { hitHeading, openUnit, formatWhen };

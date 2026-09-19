@@ -1058,8 +1058,9 @@ use the same short list; Enter repeats the last chosen person.
 
 ## What shipped: the card stays until Next ([wave 68](../waves/68-the-merge-jumped-to-the-next-name.md))
 
-Merge sits next to the person name. A write holds that person until Next;
-the filter stays for the following queue card.
+Merge sits next to the person name. A write held that person until Next
+until [wave 75](../waves/75-merge-jumped-to-the-other-person.md), which
+leaves you on the person you were filing.
 
 ## What shipped: the list is an editor ([wave 69](../waves/69-the-list-could-not-undo-a-merge.md))
 
@@ -1092,10 +1093,66 @@ not re-offer it.
 workshop. A React/TypeScript frontend belongs with the project this UI
 will merge into, not as a second stack here. FastAPI is not a
 prerequisite for an API that already exists. The workshop is a sidebar
-and two panes: merge and an opened unit sit on the right. Address chips
-toggle on one click. Open unit lists the files in the folder;
-`/api/file` serves one archive-relative path inside a unit and refuses
-`..`.
+and two panes. Address chips
+toggle on one click. `/api/file` serves one archive-relative path
+inside a unit and refuses `..`. An opened unit is the modal in
+[wave 73](../waves/73-the-click-opened-a-tab-not-the-letter.md). Merge
+opens under the queue card; kinds come from Python
+([wave 74](../waves/74-this-is-that-person-sat-beside-the-letters.md)).
+
+## What shipped: a title and a modal, not a new tab ([wave 73](../waves/73-the-click-opened-a-tab-not-the-letter.md))
+
+Query hits are a title depending on kind (mail: subject, date, gist;
+chat: subject, conversation or people; document: subject or "Document")
+and a short blurb. Clicking one opens a native `<dialog>`: original
+body and HTML, images and PDFs in the page via `/api/file`, analysis
+on a third tab. Subject and date are the heading. Nothing uses
+`target="_blank"`. `unit_detail` returns `body` and `summary`
+separately; `excerpt` is the body when there is one. Query JSON
+includes `gist`. This is the workshop viewer, not the unit pages the
+proposal still lists as unbuilt.
+
+## What shipped: merge under the card, kinds from Python ([wave 74](../waves/74-this-is-that-person-sat-beside-the-letters.md))
+
+**Decided:** still no React and no FastAPI. The workshop splits into
+ES modules under `/static/` (`app.js` boots; people, query, redo,
+lookups, util) with no bundler. `GET /api/lookups` is the one copy of
+`EventKind`, `UnitKind`, topic kinds and person statuses; the HTML
+does not paint a second list. Merge opens below the queue card.
+Keep and **This is that person** sit on the card. Typed text is a
+draft until Keep or Enter; Add puts it on the selection first. The
+viewer dialog grows with the letter, capped at 90% of the viewport.
+A text body is the Message tab; HTML is a Contents file when both
+exist.
+
+## What shipped: merge stays put; identities come off ([wave 75](../waves/75-merge-jumped-to-the-other-person.md))
+
+**Decided:** after Merge the workshop stays on the person you were
+filing. The queue card is still the unknown and folds into the person
+you pick; the next queue card opens. On the list, Merge absorbed the
+clicked person into the open record until
+[wave 76](../waves/76-a-review-spelling-could-not-join-the-person.md),
+which folds a stub or review into the kept person. Identities are a
+list with Remove (`POST /api/people/detach`): a leftover name returns
+as a stub; an address is only dropped. The display name stays.
+
+## What shipped: a review joins the kept person ([wave 76](../waves/76-a-review-spelling-could-not-join-the-person.md))
+
+**Decided:** on List, stubs and review spellings appear next to Merge.
+If one side is kept, that person is the survivor. Apply status from
+review to stub writes an unedited people row. Keep still refuses a
+review row until it has an address — Merge is the way that spelling
+joins someone already kept.
+
+## What shipped: List is not a letter ([wave 77](../waves/77-the-list-did-not-need-the-letter.md))
+
+**Decided:** the List editor does not show event quotes. Merge there
+is identities and notes. Correspondence is the queue card (unknown
+spelling) and Query (pick the person, open the unit).
+
+
+
+
 
 
 

@@ -346,16 +346,20 @@ index already resolved; `--ignore-below N` moves unedited low-count stubs to
 `ignore`. Deleting `people.json` does not reset the index — rebuild, then draft
 again. `corpus serve` is the loopback workshop over the same file, and a QuerySpec
 form over `queries.json`. `/list` is everyone in the file, and an editor: notes,
-identities, status, and merge into an existing person. Merge sits next to the
-name; after a write the card stays on that person until Next, with the filter
-still applied. Query pages every hit, opens the unit, and picks a person from
+identities you can take off, status, and merge into this person. Merge sits next to the
+name; a stub or review on List folds into the kept person. The List editor does not
+show correspondence — that is Query. After a write the queue
+continues on the next card. Query pages every hit, opens the unit, and picks a person from
 the same searchable list rather than a typed spelling. A card that is scrambled
 OCR, not a person, goes on Redo (`reanalyze.json`): Convert and Summarize run
 on that folder only (`convert --unit` / `summarize --unit --force`). Place,
 Role, Organisation and Building move a spelling into `topics` so
 `query --person Kindergarten` lists the messages that mention it and the
 people on those messages. The workshop is a sidebar and two columns: merge
-and an opened unit sit on the right, with links to the files in that folder.
+opens below the person card. Query hits are a title and a blurb; the original
+message, attachments and analysis open in a modal that grows with the
+letter, up to 90% of the viewport. Kinds, sources, topic buttons and
+statuses come from `GET /api/lookups`, not a second list in the page.
 The queue's
 first cards are often ambiguous names:
 Keep with an address attaches that spelling to one mailbox; "these are two

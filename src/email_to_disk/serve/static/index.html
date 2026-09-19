@@ -38,17 +38,22 @@
           Mentions is how often this spelling occurs in the index, not how many
           people it names.
         </p>
-        <div class="row">
+        <ul class="identities" id="card-identities" hidden></ul>
+        <p class="caption" id="picked-summary"></p>
+        <div class="row" id="keep-address-row">
           <label>
             Address
             <input id="keep-address" type="text" autocomplete="off"
               placeholder="name@example.test">
           </label>
+          <button type="button" id="keep-add" class="secondary">Add</button>
         </div>
         <p class="caption">
-          An address is an email. Click every chip that belongs to this person.
-          <strong>All on this message</strong> selects every address on that mail.
-          Extra addresses can be typed here, separated by commas, then Keep.
+          Green chips are selected. Typed text is a draft: <strong>Add</strong>
+          puts it on the selection; <strong>Keep</strong> (or Enter in the
+          field) writes <code>people.json</code>. An ambiguous name needs at
+          least one address — Keep, or <strong>This is that person</strong> on
+          a mailbox already in the file.
         </p>
         <div class="row">
           <button type="button" id="btn-prev" class="secondary">Previous</button>
@@ -56,10 +61,7 @@
           <button type="button" id="btn-keep" class="keep">Keep</button>
           <button type="button" id="btn-distinct" class="merge">These are two different people</button>
           <button type="button" id="btn-ignore" class="ignore">Ignore</button>
-          <button type="button" id="btn-topic-place" class="secondary">Place</button>
-          <button type="button" id="btn-topic-role" class="secondary">Role</button>
-          <button type="button" id="btn-topic-org" class="secondary">Organisation</button>
-          <button type="button" id="btn-topic-building" class="secondary">Building</button>
+          <span id="topic-actions" class="row"></span>
           <button type="button" id="btn-merge-toggle" class="merge">Merge into…</button>
           <button type="button" id="btn-reanalyze" class="secondary">Re-analyze</button>
         </div>
@@ -71,22 +73,12 @@
           <span><kbd>M</kbd> merge</span>
         </div>
       </article>
-      <div class="row">
-        <button type="button" id="btn-ignore-below" class="secondary">Ignore below this count</button>
-        <button type="button" id="btn-rebuild" class="secondary">Rebuild index</button>
-      </div>
-      </div>
-      <div class="pane pane-detail">
-        <ul class="identities" id="card-identities" hidden></ul>
-        <div id="card-quotes" class="quotes"></div>
-        <div id="card-chips"></div>
-        <div class="picker" id="merge-panel" hidden>
+      <div class="picker" id="merge-panel" hidden>
           <p class="caption">
             Pick the person this spelling belongs to. Search by name or address.
-            Merge sits next to the name. After a write the card stays on that
-            person until Next; the filter stays so the next card can use it.
-            Enter merges when only one row remains, or repeats the last
-            chosen person.
+            Merge sits next to the name. After a write the next queue card
+            opens; the filter stays so you can merge again. Enter merges when
+            only one row remains, or repeats the last chosen person.
           </p>
           <label>
             Search people
@@ -96,6 +88,14 @@
           <p class="caption" id="merge-counts"></p>
           <ul class="directory" id="merge-list"></ul>
         </div>
+      <div class="row">
+        <button type="button" id="btn-ignore-below" class="secondary">Ignore below this count</button>
+        <button type="button" id="btn-rebuild" class="secondary">Rebuild index</button>
+      </div>
+      </div>
+      <div class="pane pane-detail">
+        <div id="card-quotes" class="quotes"></div>
+        <div id="card-chips"></div>
       </div>
     </section>
 
@@ -118,11 +118,11 @@
         <h2 id="editor-name"></h2>
         <p class="caption" id="editor-status-line"></p>
         <p class="caption">
-          This is the person record. Add aliases (identities), an address, and
-          notes. Status moves the spelling between kept, the queue, ignore,
-          review, two-different-people, and collectives (place, role,
-          organisation, building). A collective is not a person: query it to
-          see who appears on the messages that mention it.
+          This is the person record. Identities are the names and addresses
+          already on this person. Remove drops an association; a name returns
+          to the queue as a stub. Status moves the spelling between kept, the
+          queue, ignore, review, two-different-people, and collectives (place,
+          role, organisation, building).
         </p>
         <label>
           Display name
@@ -130,26 +130,18 @@
         </label>
         <label>
           Status
-          <select id="editor-bucket">
-            <option value="kept">kept person</option>
-            <option value="stub">stub (back in the queue)</option>
-            <option value="ignore">ignore</option>
-            <option value="review">review (identity question)</option>
-            <option value="distinct">two different people</option>
-            <option value="place">place</option>
-            <option value="role">role</option>
-            <option value="org">organisation</option>
-            <option value="building">building</option>
-          </select>
+          <select id="editor-bucket"></select>
         </label>
-        <label>
-          Address
-          <input id="editor-address" type="text" autocomplete="off">
-        </label>
-        <label>
-          Aliases (one per line)
-          <textarea id="editor-aliases"></textarea>
-        </label>
+        <p class="caption">Identities</p>
+        <ul class="identities" id="editor-identities"></ul>
+        <div class="row">
+          <label>
+            Add name or address
+            <input id="editor-add-alias" type="text" autocomplete="off"
+              placeholder="name or name@example.test">
+          </label>
+          <button type="button" id="editor-add" class="secondary">Add</button>
+        </div>
         <label>
           Notes
           <textarea id="editor-notes" placeholder="who this is, how you know, what to watch for"></textarea>
@@ -160,8 +152,9 @@
         </div>
         <div class="picker" id="editor-merge-panel">
           <p class="caption">
-            Merge this record into someone already in people.json. Search, then
-            Merge next to the name.
+            Stubs and review spellings are in this list. Merge folds the
+            extra spelling into the kept person, whichever side you have
+            open. The editor stays on the kept person.
           </p>
           <label>
             Search people
@@ -171,13 +164,12 @@
           <p class="caption" id="editor-merge-counts"></p>
           <ul class="directory" id="editor-merge-list"></ul>
         </div>
-        <div id="editor-quotes" class="quotes"></div>
       </div>
       </div>
     </section>
 
     <section id="view-query" hidden>
-      <div class="pane pane-list">
+      <div class="pane pane-list pane-wide">
       <h1>Query</h1>
       <p class="caption">
         The same filters as <code>corpus query</code>. Empty means do not filter.
@@ -216,21 +208,9 @@
         <ul class="directory" id="q-person-list"></ul>
       </div>
       <p class="caption">Kind</p>
-      <div class="row" id="q-kinds">
-        <label><input type="checkbox" name="kind" value="appointment"> appointment</label>
-        <label><input type="checkbox" name="kind" value="deadline"> deadline</label>
-        <label><input type="checkbox" name="kind" value="payment"> payment</label>
-        <label><input type="checkbox" name="kind" value="decision"> decision</label>
-        <label><input type="checkbox" name="kind" value="request"> request</label>
-        <label><input type="checkbox" name="kind" value="commitment"> commitment</label>
-        <label><input type="checkbox" name="kind" value="statement"> statement</label>
-        <label><input type="checkbox" name="kind" value="other"> other</label>
-      </div>
-      <div class="row">
-        <label><input type="checkbox" name="source_kind" value="email"> email</label>
-        <label><input type="checkbox" name="source_kind" value="chat"> chat</label>
-        <label><input type="checkbox" name="source_kind" value="document"> document</label>
-      </div>
+      <div class="row" id="q-kinds"></div>
+      <p class="caption">Source</p>
+      <div class="row" id="q-sources"></div>
       <div class="row">
         <label><input type="checkbox" id="q-unanswered"> unanswered</label>
         <label><input type="checkbox" id="q-says"> says attached</label>
@@ -258,9 +238,6 @@
         <button type="button" id="q-next" class="secondary">Next page</button>
       </div>
       <div id="query-results" class="results"></div>
-      </div>
-      <div class="pane pane-detail">
-      <article class="card" id="unit-detail" hidden></article>
       </div>
     </section>
 
@@ -297,11 +274,17 @@
       <ul class="jobs" id="redo-list"></ul>
       </div>
       <div class="pane pane-detail">
-        <p class="caption">Open a unit from Query to read it here. Convert and Summarize run on the folder named on the left.</p>
+        <p class="caption">Open a unit from Query in the viewer. Convert and Summarize run on the folder named on the left.</p>
       </div>
     </section>
     </div>
   </div>
-  <script src="/static/app.js"></script>
+  <dialog id="unit-modal" aria-labelledby="unit-heading">
+    <form method="dialog" class="unit-bar">
+      <button type="submit" id="unit-close" class="secondary">Close</button>
+    </form>
+    <article class="unit-sheet" id="unit-detail"></article>
+  </dialog>
+  <script type="module" src="/static/app.js"></script>
 </body>
 </html>

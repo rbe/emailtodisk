@@ -182,6 +182,7 @@ def test_query_is_clickable_queryspec(tmp_path):
     body = json.loads(response.body)
     assert body["matched_units"] >= 1
     assert "records" in body["units"][0]
+    assert body["units"][0]["gist"] == "a gist"
     assert "offset" in body
 
     saved = dispatch(
@@ -209,7 +210,11 @@ def test_query_pages_and_opens_a_unit(tmp_path):
     assert detail.status == 200, detail.body
     body = json.loads(detail.body)
     assert body["path"] == path
+    assert body["body"] == "the quoted span"
+    assert "summary" in body
     assert "excerpt" in body
+    kinds = {row["filename"]: row["kind"] for row in body["files"]}
+    assert kinds["message_body.txt"] == "body"
     refused = dispatch(root, _req("GET", "/api/unit?path=../outside"))
     assert refused.status == 400
 
@@ -228,6 +233,15 @@ def test_two_absence_questions_are_refused(tmp_path):
     assert b"separate questions" in response.body
 
 
+def _workshop_js(root):
+    chunks = []
+    for name in ("util.js", "lookups.js", "people.js", "query.js", "redo.js", "app.js"):
+        response = dispatch(root, _req("GET", f"/static/{name}"))
+        assert response.status == 200, name
+        chunks.append(response.body.decode("utf-8"))
+    return "\n".join(chunks)
+
+
 def test_workshop_page_is_packaged(tmp_path):
     response = dispatch(tmp_path, _req("GET", "/"))
     assert response.status == 200
@@ -235,25 +249,26 @@ def test_workshop_page_is_packaged(tmp_path):
     assert b"Previous" in response.body
     assert b"These are two different people" in response.body
     assert b"Address" in response.body
-    assert b"All on this message" in response.body
+    assert b'type="module"' in response.body
     css = dispatch(tmp_path, _req("GET", "/static/app.css"))
     assert css.status == 200
     assert css.content_type.startswith("text/css")
     listed = dispatch(tmp_path, _req("GET", "/list"))
     assert listed.status == 200
-    script = dispatch(tmp_path, _req("GET", "/static/app.js"))
-    assert b"ArrowLeft" in script.body
-    assert b"ArrowRight" in script.body
-    text = script.body.decode("utf-8")
+    text = _workshop_js(tmp_path)
+    assert "ArrowLeft" in text
+    assert "ArrowRight" in text
     assert "state.cursor" in text
     assert "state.people.index" not in text
     assert "state.picked" in text
     assert "All on this message" in text
     assert b"merge-filter" in response.body
     assert b"merge-target" not in response.body
-    assert b"stays on that" in response.body
+    assert b"stays on that" not in response.body
     assert b"editor-notes" in response.body
     assert b"editor-bucket" in response.body
+    assert b"editor-identities" in response.body
+    assert b"editor-add-alias" in response.body
     assert b"Apply status" in response.body
     assert "renderMergeList" in text
     assert "previousName !== item.name" not in text
@@ -263,11 +278,26 @@ def test_workshop_page_is_packaged(tmp_path):
     assert "function reloadView" in text
     assert 'if (!$("merge-panel").hidden) $("merge-filter").focus()' in text
     assert "who-name" in text
-    assert "state.stayName" in text
+    assert "state.stayName" not in text
+    assert "/api/people/detach" in text
+    assert "listMergeSides" in text
+    assert "editorMergeCandidates" in text
+    assert 'row.kind === "review"' in text
+    assert b"Stubs and review spellings" in response.body
+    assert b'id="card-quotes"' in response.body
+    assert b"editor-quotes" not in response.body
+    assert "editor-quotes" not in text
     assert b"q-person-filter" in response.body
-    assert b'name="kind"' in response.body
+    assert b'id="q-kinds"' in response.body
+    assert b'id="q-sources"' in response.body
+    assert b'name="kind"' not in response.body
     assert b"Previous page" in response.body
     assert "openUnit" in text
+    assert "showModal" in text
+    assert "htmlFile && !bodyText" in text
+    assert "hitHeading" in text
+    assert "formatWhen" in text
+    assert 'target="_blank"' not in text
     assert "bindChipsOnce" in text
     assert "syncChipPressed" in text
     assert "root.dataset.bound" in text
@@ -276,17 +306,43 @@ def test_workshop_page_is_packaged(tmp_path):
     assert "/api/file" in text
     assert b"shell" in response.body
     assert b"pane-detail" in response.body
-    assert b"btn-topic-place" in response.body
+    assert b"pane-wide" in response.body
+    assert b"unit-modal" in response.body
+    assert b"unit-close" in response.body
+    assert b"topic-actions" in response.body
+    assert b"btn-topic-place" not in response.body
+    assert b"keep-add" in response.body
+    assert b"keep-address-row" in response.body
+    assert b"picked-summary" in response.body
+    assert b"This is that person" in response.body
     assert b"Person or place" in response.body
     assert b"nav-redo" in response.body
     assert "loadRedo" in text
     assert b"nav-redo" in response.body
     assert b"btn-reanalyze" in response.body
     assert b"editor-status-line" in response.body
+    assert "90vw" in dispatch(tmp_path, _req("GET", "/static/app.css")).body.decode("utf-8")
     redo = dispatch(tmp_path, _req("GET", "/redo"))
     assert redo.status == 200
     assert b"Convert" in redo.body
     assert b"Summarize" in redo.body
+
+
+def test_lookups_are_the_python_vocabulary(tmp_path):
+    from email_to_disk.analysis.schema import EventKind
+    from email_to_disk.archive.units import UnitKind
+    from email_to_disk.index.people_edit import PERSON_STATUSES, TOPIC_KINDS
+
+    response = dispatch(tmp_path, _req("GET", "/api/lookups"))
+    assert response.status == 200
+    body = json.loads(response.body)
+    assert [row["value"] for row in body["event_kinds"]] == [member.value for member in EventKind]
+    assert {row["value"] for row in body["source_kinds"]} == {member.value for member in UnitKind}
+    assert "email" not in {row["value"] for row in body["source_kinds"]}
+    assert [row["value"] for row in body["topic_kinds"]] == list(TOPIC_KINDS)
+    assert [row["value"] for row in body["person_statuses"]] == [
+        value for value, _label in PERSON_STATUSES
+    ]
 
 
 def test_the_flag_is_wired_to_the_command():
@@ -381,6 +437,35 @@ def test_keep_accepts_several_addresses(tmp_path):
     assert "two@example.test" in person["aliases"]
 
 
+def test_detach_drops_an_alias_through_the_workshop(tmp_path):
+    root = _archive(tmp_path)
+    saved = dispatch(
+        root,
+        _req(
+            "POST",
+            "/api/people/save",
+            {
+                "name": "die Sachbearbeiterin",
+                "aliases": ["die Sachbearbeiterin", "Anna B"],
+            },
+        ),
+    )
+    assert saved.status == 200
+    detached = dispatch(
+        root,
+        _req(
+            "POST",
+            "/api/people/detach",
+            {"name": "die Sachbearbeiterin", "alias": "Anna B"},
+        ),
+    )
+    assert detached.status == 200
+    payload = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
+    person = next(row for row in payload["people"] if row["name"] == "die Sachbearbeiterin")
+    assert "Anna B" not in person["aliases"]
+    assert any(row["name"] == "Anna B" for row in payload["people"])
+
+
 def test_review_distinct_leaves_the_spelling_unresolved(tmp_path):
     root = _review_archive(tmp_path)
     response = dispatch(
@@ -410,6 +495,31 @@ def test_review_merge_into_an_existing_person(tmp_path):
     saved = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
     assert saved["review"] == []
     assert "Anna" in saved["people"][0]["aliases"]
+
+
+def test_status_moves_review_to_a_stub_through_the_workshop(tmp_path):
+    root = _review_archive(tmp_path)
+    payload = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
+    payload["people"] = [{"name": "Anna B", "aliases": ["Anna B"], "kept": True}]
+    (root / MANUAL_PEOPLE_FILENAME).write_text(json.dumps(payload), encoding="utf-8")
+    moved = dispatch(
+        root,
+        _req("POST", "/api/people/status", {"name": "Anna", "status": "stub"}),
+    )
+    assert moved.status == 200, moved.body
+    saved = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
+    assert saved["review"] == []
+    stub = next(row for row in saved["people"] if row["name"] == "Anna")
+    assert stub.get("kept") is not True
+    merged = dispatch(
+        root,
+        _req("POST", "/api/people/merge", {"source": "Anna", "target": "Anna B"}),
+    )
+    assert merged.status == 200, merged.body
+    after = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
+    person = next(row for row in after["people"] if row["name"] == "Anna B")
+    assert "Anna" in person["aliases"]
+    assert not any(row["name"] == "Anna" for row in after["people"])
 
 
 def test_reanalyze_add_remove_and_convert(tmp_path, settings_for):

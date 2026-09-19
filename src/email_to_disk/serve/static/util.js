@@ -1,0 +1,122 @@
+export const $ = (id) => document.getElementById(id);
+
+export const state = {
+  view: "people",
+  people: null,
+  card: null,
+  cursor: 0,
+  picked: new Set(),
+  cardName: "",
+  mergeFilter: "",
+  mergeTarget: "",
+  editorMergeFilter: "",
+  list: [],
+  filter: "",
+  selected: null,
+  results: null,
+  queryOffset: 0,
+  lookups: {
+    event_kinds: [],
+    source_kinds: [],
+    topic_kinds: [],
+    person_statuses: [],
+  },
+  savedQueries: {},
+};
+
+export async function getJson(url) {
+  const response = await fetch(url, { credentials: "same-origin" });
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error || response.statusText);
+  return body;
+}
+
+export async function postJson(url, payload) {
+  const response = await fetch(url, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload || {}),
+  });
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error || response.statusText);
+  return body;
+}
+
+export function showError(message) {
+  const el = $("error");
+  el.hidden = !message;
+  el.textContent = message || "";
+}
+
+export function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+export function clipText(text, limit) {
+  const value = String(text || "").trim();
+  if (value.length <= limit) return value;
+  return `${value.slice(0, limit - 1)}…`;
+}
+
+export function formatWhen(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  const match = text.match(/^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}))?/);
+  if (!match) return text;
+  return match[2] ? `${match[1]} ${match[2]}` : match[1];
+}
+
+export function kindLabel(kind) {
+  if (kind === "mail" || kind === "email") return "mail";
+  if (kind === "chat") return "chat";
+  if (kind === "document") return "document";
+  return kind || "message";
+}
+
+export function fileHref(path) {
+  return `/api/file?path=${encodeURIComponent(path || "")}`;
+}
+
+export function nav() {
+  const path = location.pathname;
+  if (path === "/query") return "query";
+  if (path === "/list") return "list";
+  if (path === "/redo") return "redo";
+  return "people";
+}
+
+export function setNav() {
+  const view = nav();
+  const mark = (id, on) => {
+    const el = $(id);
+    el.classList.toggle("active", on);
+    if (on) el.setAttribute("aria-current", "page");
+    else el.removeAttribute("aria-current");
+  };
+  mark("nav-people", view === "people");
+  mark("nav-list", view === "list");
+  mark("nav-query", view === "query");
+  mark("nav-redo", view === "redo");
+}
+
+export function showView(name) {
+  $("view-people").hidden = name !== "people";
+  $("view-list").hidden = name !== "list";
+  $("view-query").hidden = name !== "query";
+  $("view-redo").hidden = name !== "redo";
+}
+
+export function checkboxRow(name, rows) {
+  return (rows || [])
+    .map((row) => {
+      const value = row.value || "";
+      const label = row.label || value;
+      return `<label><input type="checkbox" name="${escapeHtml(name)}" value="${escapeHtml(value)}"> ${escapeHtml(label)}</label>`;
+    })
+    .join("");
+}

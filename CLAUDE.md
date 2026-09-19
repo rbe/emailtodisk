@@ -129,6 +129,16 @@ A scan filed as a person goes on a redo list, landed as
 [wave 71](docs/waves/71-the-card-named-a-scan-not-a-person.md).
 A place, role or building is a queryable collective; the workshop is two panes, landed as
 [wave 72](docs/waves/72-the-stub-named-a-kindergarten-not-a-person.md).
+Query hits are a title and a blurb; the original opens in a modal, landed as
+[wave 73](docs/waves/73-the-click-opened-a-tab-not-the-letter.md).
+Merge sits under the card; kinds come from Python; the viewer grows, landed as
+[wave 74](docs/waves/74-this-is-that-person-sat-beside-the-letters.md).
+Merge stays on the person you were filing; identities can be taken off, landed as
+[wave 75](docs/waves/75-merge-jumped-to-the-other-person.md).
+A review or stub on List folds into the kept person, landed as
+[wave 76](docs/waves/76-a-review-spelling-could-not-join-the-person.md).
+List does not show event quotes, landed as
+[wave 77](docs/waves/77-the-list-did-not-need-the-letter.md).
 Open decision: #11.
 [Feature 34](docs/features/34-pdf-comment-anchoring.md)
 landed as [wave 27](docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).

@@ -507,6 +507,26 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     the workshop is two panes, chips toggle once, and an open unit lists
     its files.
 
+74. [`73-the-click-opened-a-tab-not-the-letter.md`](73-the-click-opened-a-tab-not-the-letter.md)
+    — Wave 73: query hits are a title and a blurb; the original message
+    opens in a modal, not a new tab.
+
+75. [`74-this-is-that-person-sat-beside-the-letters.md`](74-this-is-that-person-sat-beside-the-letters.md)
+    — Wave 74: merge, Keep and This is that person sit on the queue
+    card; kinds come from Python; the viewer grows with the letter.
+
+76. [`75-merge-jumped-to-the-other-person.md`](75-merge-jumped-to-the-other-person.md)
+    — Wave 75: a merge leaves you on the person you were filing;
+    identities are listed and can be taken off.
+
+77. [`76-a-review-spelling-could-not-join-the-person.md`](76-a-review-spelling-could-not-join-the-person.md)
+    — Wave 76: List merge folds a stub or review into the kept person;
+    Apply status can make a stub of a review.
+
+78. [`77-the-list-did-not-need-the-letter.md`](77-the-list-did-not-need-the-letter.md)
+    — Wave 77: the List editor no longer shows event quotes;
+    correspondence stays on the queue card and in Query.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -609,4 +629,14 @@ Wave 71 (a scan filed as a person goes on a redo list) landed as
 [wave 71](71-the-card-named-a-scan-not-a-person.md).
 Wave 72 (a collective is not a person; the workshop is two panes) landed as
 [wave 72](72-the-stub-named-a-kindergarten-not-a-person.md).
+Wave 73 (query hits are a title and a blurb; the original opens in a modal) landed as
+[wave 73](73-the-click-opened-a-tab-not-the-letter.md).
+Wave 74 (merge under the card; lookups from Python; ES modules; the viewer grows) landed as
+[wave 74](74-this-is-that-person-sat-beside-the-letters.md).
+Wave 75 (merge stays on the person you were filing; identities can be taken off) landed as
+[wave 75](75-merge-jumped-to-the-other-person.md).
+Wave 76 (a review or stub on List folds into the kept person) landed as
+[wave 76](76-a-review-spelling-could-not-join-the-person.md).
+Wave 77 (List does not show event quotes) landed as
+[wave 77](77-the-list-did-not-need-the-letter.md).
 Open decision is #11.
