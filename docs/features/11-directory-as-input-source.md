@@ -196,3 +196,9 @@ copies. The rest of that job — HTTPS pages, skipping the model — is
 `import-chat`, `import-url`) converts and summarises only the units this
 run wrote. `convert` without `--unit` still walks the archive.
 
+## What shipped: Import in the workshop ([wave 80](../waves/80-the-hits-sat-under-the-form.md))
+
+`corpus serve` `/import` runs the same four commands. Paths are typed.
+Convert and summarize, when checked, still only touch the units this
+run wrote.
+

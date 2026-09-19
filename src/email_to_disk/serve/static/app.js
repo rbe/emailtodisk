@@ -2,6 +2,7 @@ import { $, state, getJson, showError, nav, setNav, showView } from "./util.js";
 import { loadLookups, renderLookups } from "./lookups.js";
 import { bindPeople, loadPeople, loadList, peopleKeys } from "./people.js";
 import { bindQuery, bindViewer, loadSaved, renderPersonPicker } from "./query.js";
+import { bindImport } from "./import.js";
 import { bindRedo, loadRedo } from "./redo.js";
 
 async function boot() {
@@ -13,6 +14,7 @@ async function boot() {
     bindPeople();
     bindQuery();
     bindViewer();
+    bindImport();
     bindRedo();
     document.addEventListener("keydown", peopleKeys);
     if (state.view === "query") {
@@ -25,6 +27,8 @@ async function boot() {
     } else if (state.view === "list") {
       showView("list");
       await loadList();
+    } else if (state.view === "import") {
+      showView("import");
     } else if (state.view === "redo") {
       showView("redo");
       await loadRedo();

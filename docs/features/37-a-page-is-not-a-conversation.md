@@ -18,7 +18,7 @@ The archive could take mail, a directory of files, and a chat export. A handbook
 
 `INDEX_VERSION` is **9**. `units.register` is a column. Knowledge converted text is indexed in FTS as field `source` so `query --text` can find a handbook that has no event quotes. `query --register knowledge` / `--register correspondence` filters; empty means both. The workshop paints the same checkboxes from `/api/lookups`.
 
-`--process` on `import-url` (and the other import commands) converts and summarises **only the unit this GET wrote**. See [wave 79](../waves/79-the-import-converted-the-archive-it-was-adding-to.md).
+`--process` on `import-url` (and the other import commands) converts and summarises **only the unit this GET wrote**. See [wave 79](../waves/79-the-import-converted-the-archive-it-was-adding-to.md). The workshop `/import` page is [wave 80](../waves/80-the-hits-sat-under-the-form.md).
 
 **Decided: one URL is one unit**, including the documents linked from that page. Splitting each attachment into its own unit was the alternative; the operator said the page-with-attachments shape matches mail.
 

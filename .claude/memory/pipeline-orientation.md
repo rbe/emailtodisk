@@ -122,6 +122,8 @@ List does not show event quotes, landed as
 [wave 78](../../docs/waves/78-a-handbook-is-not-a-conversation.md).
 `--process` on import-* landed as
 [wave 79](../../docs/waves/79-the-import-converted-the-archive-it-was-adding-to.md).
+Query hits sit beside the form; Import is in the workshop, landed as
+[wave 80](../../docs/waves/80-the-hits-sat-under-the-form.md).
 Open decision: #11.
 [Feature 34](../../docs/features/34-pdf-comment-anchoring.md) landed as
 [wave 27](../../docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).
@@ -235,7 +237,7 @@ uv run corpus query --unresolved-people   # list unknown/ambiguous strings, grou
 uv run corpus people --draft              # write people.json stubs; revise, then index
 uv run corpus people --counts             # mention buckets over those stubs (including after index)
 uv run corpus people --ignore-below 5     # unedited low-count stubs → ignore
-uv run corpus serve                       # loopback queue + list + QuerySpec + redo
+uv run corpus serve                       # loopback queue + list + QuerySpec + import + redo
 uv run corpus query --kind payment --save payments
 uv run corpus query --register knowledge --text "…"
 uv run corpus query --load payments

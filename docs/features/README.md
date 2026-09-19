@@ -134,6 +134,8 @@ List does not show event quotes, landed as
 [wave 78](../waves/78-a-handbook-is-not-a-conversation.md).
 `--process` on import-* landed as
 [wave 79](../waves/79-the-import-converted-the-archive-it-was-adding-to.md).
+Query hits sit beside the form; Import is in the workshop, landed as
+[wave 80](../waves/80-the-hits-sat-under-the-form.md).
 Open decision is #11 (input/output split inside unit folders).
 
 | idea | shipped in | in one line |

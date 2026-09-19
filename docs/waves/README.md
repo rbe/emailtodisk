@@ -536,6 +536,10 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     — Wave 79: `--process` on `import-*` converts and summarises only
     the units this run wrote; `all` still walks the archive.
 
+81. [`80-the-hits-sat-under-the-form.md`](80-the-hits-sat-under-the-form.md)
+    — Wave 80: Query is two panes; a person is mentioned, sender or
+    recipient; Import runs the four acquisition commands.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
@@ -652,4 +656,7 @@ Wave 78 (`import-url` and knowledge; INDEX_VERSION 9) landed as
 [wave 78](78-a-handbook-is-not-a-conversation.md).
 Wave 79 (`--process` on import converts only this run's units) landed as
 [wave 79](79-the-import-converted-the-archive-it-was-adding-to.md).
+Wave 80 (query hits sit beside the form; a person is sender or recipient;
+Import is in the workshop) landed as
+[wave 80](80-the-hits-sat-under-the-form.md).
 Open decision is #11.

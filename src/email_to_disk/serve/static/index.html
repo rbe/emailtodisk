@@ -15,6 +15,7 @@
         <a href="/" id="nav-people">Queue</a>
         <a href="/list" id="nav-list">List</a>
         <a href="/query" id="nav-query">Query</a>
+        <a href="/import" id="nav-import">Import</a>
         <a href="/redo" id="nav-redo">Redo</a>
       </nav>
       <p class="hint" id="status" hidden></p>
@@ -169,77 +170,153 @@
     </section>
 
     <section id="view-query" hidden>
-      <div class="pane pane-list pane-wide">
+      <div class="pane pane-list">
       <h1>Query</h1>
       <p class="caption">
-        The same filters as <code>corpus query</code>. Empty means do not filter.
+        Hits open on the right. Empty fields do not filter.
       </p>
-      <form id="query-form" class="grid">
+      <form id="query-form" class="query-form">
         <label>
           Text
           <input id="q-text" type="search" autocomplete="off">
         </label>
-        <label>
-          Since
-          <input id="q-since" type="text" placeholder="2021-01" autocomplete="off">
-        </label>
-        <label>
-          Until
-          <input id="q-until" type="text" placeholder="2024-12" autocomplete="off">
-        </label>
-        <label>
-          Sender
-          <input id="q-sender" type="text" autocomplete="off">
-        </label>
-        <label>
-          Recipient
-          <input id="q-recipient" type="text" autocomplete="off">
-        </label>
-      </form>
-      <div class="picker" id="q-person-picker">
-        <p class="caption">Person or place — pick from people.json, do not type a spelling.</p>
+        <div class="grid">
+          <label>
+            Since
+            <input id="q-since" type="text" placeholder="2021-01" autocomplete="off">
+          </label>
+          <label>
+            Until
+            <input id="q-until" type="text" placeholder="2024-12" autocomplete="off">
+          </label>
+        </div>
+      <div class="picker compact" id="q-person-picker">
+        <p class="caption">
+          Who — mentioned, sender, or recipient.
+        </p>
         <input id="q-person" type="hidden">
         <label>
           Search people
           <input id="q-person-filter" type="search" autocomplete="off"
             placeholder="name or address">
         </label>
+        <div class="row tight" id="q-roles">
+          <label><input type="checkbox" id="q-role-mentioned" checked> mentioned</label>
+          <label><input type="checkbox" id="q-role-sender"> sender</label>
+          <label><input type="checkbox" id="q-role-recipient"> recipient</label>
+        </div>
         <p class="caption" id="q-person-chosen"></p>
+        <button type="button" id="q-person-clear" class="secondary" hidden>Clear person</button>
         <ul class="directory" id="q-person-list"></ul>
       </div>
-      <p class="caption">Kind</p>
-      <div class="row" id="q-kinds"></div>
-      <p class="caption">Source</p>
-      <div class="row" id="q-sources"></div>
-      <p class="caption">Register</p>
-      <div class="row" id="q-registers"></div>
-      <div class="row">
-        <label><input type="checkbox" id="q-unanswered"> unanswered</label>
-        <label><input type="checkbox" id="q-says"> says attached</label>
-        <label><input type="checkbox" id="q-unresolved"> unresolved people</label>
-        <label><input type="checkbox" id="q-verified"> verified only</label>
+      <details class="more-filters">
+        <summary>Kind, source, register</summary>
+        <p class="caption">Kind</p>
+        <div class="row tight" id="q-kinds"></div>
+        <p class="caption">Source</p>
+        <div class="row tight" id="q-sources"></div>
+        <p class="caption">Register</p>
+        <div class="row tight" id="q-registers"></div>
+        <div class="row tight">
+          <label><input type="checkbox" id="q-unanswered"> unanswered</label>
+          <label><input type="checkbox" id="q-says"> says attached</label>
+          <label><input type="checkbox" id="q-unresolved"> unresolved people</label>
+          <label><input type="checkbox" id="q-verified"> verified only</label>
+        </div>
+      </details>
+      <div class="row tight">
+        <button type="submit" id="btn-run" class="keep">Run</button>
       </div>
-      <div class="row">
-        <button type="button" id="btn-run" class="keep">Run</button>
+      <details class="more-filters">
+        <summary>Saved queries</summary>
+        <div class="row tight">
+          <label>
+            Save as
+            <input id="saved-name" type="text" placeholder="payments" autocomplete="off">
+          </label>
+          <button type="button" id="btn-save" class="secondary">Save</button>
+        </div>
+        <div class="row tight">
+          <label>
+            Saved
+            <select id="saved-list"></select>
+          </label>
+          <button type="button" id="btn-load" class="secondary">Load</button>
+        </div>
+      </details>
+      </form>
       </div>
-      <div class="row">
-        <label>
-          Save as
-          <input id="saved-name" type="text" placeholder="payments" autocomplete="off">
-        </label>
-        <button type="button" id="btn-save" class="secondary">Save</button>
-        <label>
-          Saved
-          <select id="saved-list"></select>
-        </label>
-        <button type="button" id="btn-load" class="secondary">Load</button>
-      </div>
-      <p class="caption" id="query-meta"></p>
-      <div class="row">
+      <div class="pane pane-detail">
+      <p class="caption" id="query-meta">Run a query. Hits open here.</p>
+      <div class="row tight" id="query-pager" hidden>
         <button type="button" id="q-prev" class="secondary">Previous page</button>
         <button type="button" id="q-next" class="secondary">Next page</button>
       </div>
       <div id="query-results" class="results"></div>
+      </div>
+    </section>
+
+    <section id="view-import" hidden>
+      <div class="pane pane-list">
+      <h1>Import</h1>
+      <p class="caption">
+        The same four commands as the CLI. Paths are on this machine.
+        Convert and summarize, when checked, run only on the units this
+        import writes.
+      </p>
+      <label class="row tight">
+        <input type="checkbox" id="imp-process" checked>
+        Convert and summarize only these new units
+      </label>
+      <article class="card import-card">
+        <h2>Mail</h2>
+        <p class="caption">
+          IMAP from config.json (<code>imap.folders</code>). INBOX is not
+          assumed. This is the live mailbox named in that file.
+        </p>
+        <button type="button" id="imp-mail" class="keep">Import mail</button>
+      </article>
+      <article class="card import-card">
+        <h2>Documents</h2>
+        <label>
+          Directory
+          <input id="imp-files-path" type="text" autocomplete="off"
+            placeholder="/path/to/documents">
+        </label>
+        <label class="row tight">
+          <input type="checkbox" id="imp-files-knowledge"> knowledge (no model)
+        </label>
+        <button type="button" id="imp-files" class="keep">Import documents</button>
+      </article>
+      <article class="card import-card">
+        <h2>Chat</h2>
+        <label>
+          Export
+          <input id="imp-chat-path" type="text" autocomplete="off"
+            placeholder="/path/to/_chat.txt">
+        </label>
+        <label class="row tight">
+          <input type="checkbox" id="imp-chat-refresh"> refresh bodies already imported
+        </label>
+        <button type="button" id="imp-chat" class="keep">Import chat</button>
+      </article>
+      <article class="card import-card">
+        <h2>URL</h2>
+        <label>
+          https:// page
+          <input id="imp-url-path" type="text" autocomplete="off"
+            placeholder="https://example.com/page">
+        </label>
+        <label class="row tight">
+          <input type="checkbox" id="imp-url-knowledge" checked> knowledge (no model)
+        </label>
+        <button type="button" id="imp-url" class="keep">Import URL</button>
+      </article>
+      </div>
+      <div class="pane pane-detail">
+        <p class="caption" id="import-meta">Nothing imported this session.</p>
+        <ul id="import-created" class="files"></ul>
+        <pre class="excerpt" id="import-log"></pre>
       </div>
     </section>
 

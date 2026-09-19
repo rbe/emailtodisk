@@ -103,7 +103,7 @@ threads       reconstruct conversations from the threading headers
 index         build the derived SQLite index over the archive
 query         ask that index about people, facts, dates and text (--save / --load)
 people        draft or revise people.json (counts, ignore-below; then index)
-serve         loopback people queue, list, QuerySpec and redo list (127.0.0.1 only)
+serve         loopback people queue, list, query, import and redo (127.0.0.1 only)
 annotate      note an off-channel resolution against a quoted span (no LLM; writes annotations.json)
 relate        ask the model whether a record answers an obligation   [expensive]
 stats         attachment extraction statistics
@@ -144,7 +144,7 @@ The rest make **no LLM calls**. `render`,
 already on disk. Of those, `render` rewrites summaries and the timeline, `index`
 writes a database of its own (never the mailbox), `people --draft` writes `people.json`
 stubs to revise, `serve` writes `people.json` / `queries.json` / `reanalyze.json`
-from the workshop (Convert / Summarize on Redo cost the same as those commands),
+from the workshop (Import, and Convert / Summarize on Redo, cost the same as those commands),
 `query --save` writes `queries.json`, and `annotate` writes
 `annotations.json` into the unit. `reorganize` and `nest-mail` also make no LLM
 calls, but they move unit folders and rebuild derived state — `--dry-run` first.
@@ -274,7 +274,7 @@ uv run corpus query --unresolved-people      # mention strings that couldn't be 
 uv run corpus people --draft                 # write people.json stubs; revise, then index
 uv run corpus people --counts                # mention buckets over those stubs (including after index)
 uv run corpus people --ignore-below 5        # move unedited low-count stubs to ignore
-uv run corpus serve                          # loopback people queue, list, QuerySpec, redo
+uv run corpus serve                          # loopback people queue, list, query, import, redo
 uv run corpus query --kind payment --save payments
 uv run corpus query --load payments
 uv run corpus query --list

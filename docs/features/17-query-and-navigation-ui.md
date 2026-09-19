@@ -1159,6 +1159,17 @@ that has no event quotes. The workshop paints the same checkboxes
 from `/api/lookups`. Acquisition and summarize for knowledge are
 [feature 37](37-a-page-is-not-a-conversation.md).
 
+## What shipped: hits beside the form ([wave 80](../waves/80-the-hits-sat-under-the-form.md))
+
+**Decided:** Query is two panes: a narrow filter rail and hits beside
+it. The people search picks one name from `people.json` and asks
+whether they are mentioned, the sender, or a recipient — the same
+three QuerySpec fields the CLI already had. Mentioned remains the
+default. Kind, source, register and saved queries sit behind
+disclosures. `/import` runs `import-imap`, `import-files`,
+`import-chat` and `import-url` with the `--process` checkbox from
+[wave 79](../waves/79-the-import-converted-the-archive-it-was-adding-to.md).
+
 
 
 

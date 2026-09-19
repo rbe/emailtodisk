@@ -65,6 +65,7 @@ from email_to_disk.index.saved_queries import (
     write_queries_document,
 )
 from email_to_disk.serve.bind import host_header_is_loopback, origin_is_this_server
+from email_to_disk.serve.importing import ImportRefused, run_workshop_import
 from email_to_disk.serve.lookups import workshop_lookups
 
 
@@ -605,7 +606,7 @@ def dispatch(
     parsed = urlparse(request.path)
     path = parsed.path.rstrip("/") or "/"
 
-    if method == "GET" and path in {"/", "/people", "/query", "/list", "/redo"}:
+    if method == "GET" and path in {"/", "/people", "/query", "/list", "/import", "/redo"}:
         return _static("index.html")
     if method == "GET" and path.startswith("/static/"):
         return _static(path.rsplit("/", 1)[-1])
@@ -654,6 +655,15 @@ def dispatch(
         )
     if method == "POST" and path == "/api/index":
         return _handle_index_post(root)
+    if method == "POST" and path == "/api/import":
+        payload, err = _read_json(request)
+        if err is not None:
+            return err
+        assert payload is not None
+        try:
+            return _json_ok(run_workshop_import(root, payload, settings))
+        except ImportRefused as refused:
+            return _json_error(refused.status, refused.message)
     if method == "GET" and path == "/api/reanalyze":
         return _handle_reanalyze_get(root)
     if method == "POST" and path.startswith("/api/reanalyze"):
@@ -667,7 +677,7 @@ def dispatch(
 
 
 def run_serve(settings, args=None) -> None:
-    """``corpus serve``. Loopback HTTP; writes people.json / queries.json / reanalyze.json."""
+    """``corpus serve``. Loopback HTTP; writes people.json / queries.json / reanalyze.json; import writes units."""
     import http.server
     import socket
     import socketserver

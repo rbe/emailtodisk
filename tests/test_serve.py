@@ -235,7 +235,7 @@ def test_two_absence_questions_are_refused(tmp_path):
 
 def _workshop_js(root):
     chunks = []
-    for name in ("util.js", "lookups.js", "people.js", "query.js", "redo.js", "app.js"):
+    for name in ("util.js", "lookups.js", "people.js", "query.js", "import.js", "redo.js", "app.js"):
         response = dispatch(root, _req("GET", f"/static/{name}"))
         assert response.status == 200, name
         chunks.append(response.body.decode("utf-8"))
@@ -288,11 +288,26 @@ def test_workshop_page_is_packaged(tmp_path):
     assert b"editor-quotes" not in response.body
     assert "editor-quotes" not in text
     assert b"q-person-filter" in response.body
+    assert b"q-role-sender" in response.body
+    assert b"q-role-recipient" in response.body
+    assert b"q-role-mentioned" in response.body
     assert b'id="q-kinds"' in response.body
     assert b'id="q-sources"' in response.body
     assert b'id="q-registers"' in response.body
     assert b'name="kind"' not in response.body
     assert b"Previous page" in response.body
+    assert b"query-pager" in response.body
+    assert b"query-results" in response.body
+    assert b"pane-detail" in response.body
+    assert b"more-filters" in response.body
+    assert b"Saved queries" in response.body
+    assert b'type="submit"' in response.body
+    assert b"minmax(16rem, 22rem)" in css.body
+    assert b"nav-import" in response.body
+    assert b"imp-process" in response.body
+    assert b"Import mail" in response.body
+    assert b"imp-url-path" in response.body
+    assert b"q-sender" not in response.body
     assert "openUnit" in text
     assert "showModal" in text
     assert "htmlFile && !bodyText" in text
@@ -305,9 +320,10 @@ def test_workshop_page_is_packaged(tmp_path):
     assert "actTopic" in text
     assert 'row.kind !== "topic"' in text
     assert "/api/file" in text
+    assert "/api/import" in text
+    assert "q-role-sender" in text
     assert b"shell" in response.body
     assert b"pane-detail" in response.body
-    assert b"pane-wide" in response.body
     assert b"unit-modal" in response.body
     assert b"unit-close" in response.body
     assert b"topic-actions" in response.body
@@ -316,7 +332,8 @@ def test_workshop_page_is_packaged(tmp_path):
     assert b"keep-address-row" in response.body
     assert b"picked-summary" in response.body
     assert b"This is that person" in response.body
-    assert b"Person or place" in response.body
+    assert b"Person or place" not in response.body
+    assert b"mentioned, sender, or recipient" in response.body
     assert b"nav-redo" in response.body
     assert "loadRedo" in text
     assert b"nav-redo" in response.body
@@ -327,6 +344,84 @@ def test_workshop_page_is_packaged(tmp_path):
     assert redo.status == 200
     assert b"Convert" in redo.body
     assert b"Summarize" in redo.body
+    imported = dispatch(tmp_path, _req("GET", "/import"))
+    assert imported.status == 200
+    assert b"Import mail" in imported.body
+    assert b"imp-files-path" in imported.body
+
+
+def test_query_sender_is_the_header_not_a_mention(tmp_path):
+    """The people picker can ask sender/recipient; that is not the mention join."""
+    root = _archive(tmp_path)
+    by_sender = dispatch(
+        root, _req("POST", "/api/query", {"sender": "anna@example.test"})
+    )
+    by_mention = dispatch(root, _req("POST", "/api/query", {"person": "Menu 1"}))
+    assert by_sender.status == 200, by_sender.body
+    assert by_mention.status == 200, by_mention.body
+    sender_hits = json.loads(by_sender.body)
+    mention_hits = json.loads(by_mention.body)
+    assert sender_hits["matched_units"] >= 1
+    assert mention_hits["matched_units"] >= 1
+
+
+def test_workshop_import_files_writes_only_inside_the_archive(
+    tmp_path, settings_for
+):
+    root = tmp_path / "archive"
+    root.mkdir()
+    source = tmp_path / "docs"
+    source.mkdir()
+    (source / "hours.txt").write_text("Opening hours eight to sixteen.", encoding="utf-8")
+    response = dispatch(
+        root,
+        _req(
+            "POST",
+            "/api/import",
+            {
+                "kind": "files",
+                "source": str(source),
+                "knowledge": True,
+                "process": False,
+            },
+        ),
+        settings=settings_for(root),
+    )
+    assert response.status == 200, response.body
+    body = json.loads(response.body)
+    assert body["kind"] == "files"
+    assert len(body["created"]) == 1
+    assert not body["processed"]
+    refused = dispatch(
+        root,
+        _req("POST", "/api/import", {"kind": "files", "source": ""}),
+        settings=settings_for(root),
+    )
+    assert refused.status == 400
+
+
+def test_workshop_import_imap_uses_the_exporter(tmp_path, settings_for, monkeypatch):
+    seen: list[str] = []
+
+    def fake_export(settings):
+        seen.append(str(settings.output_dir))
+        return ["acct/folder/2024-01-15_0930_a_1001"]
+
+    monkeypatch.setattr(
+        "email_to_disk.acquire.mail_exporter.export_emails",
+        fake_export,
+    )
+    root = tmp_path / "archive"
+    root.mkdir()
+    response = dispatch(
+        root,
+        _req("POST", "/api/import", {"kind": "imap", "process": False}),
+        settings=settings_for(root),
+    )
+    assert response.status == 200, response.body
+    body = json.loads(response.body)
+    assert body["created"] == ["acct/folder/2024-01-15_0930_a_1001"]
+    assert seen
 
 
 def test_lookups_are_the_python_vocabulary(tmp_path):

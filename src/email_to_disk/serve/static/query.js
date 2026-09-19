@@ -15,19 +15,27 @@ function checkedValues(name) {
   return [...document.querySelectorAll(`input[name="${name}"]:checked`)].map((el) => el.value);
 }
 
+function firstName(value) {
+  if (Array.isArray(value)) return String(value[0] || "").trim();
+  return String(value || "").trim();
+}
+
 function queryPayload() {
   const payload = {};
   const text = $("q-text").value.trim();
-  const person = $("q-person").value.trim();
-  const sender = $("q-sender").value.trim();
-  const recipient = $("q-recipient").value.trim();
+  const who = $("q-person").value.trim();
   const since = $("q-since").value.trim();
   const until = $("q-until").value.trim();
   const kinds = checkedValues("kind");
   if (text) payload.text = text;
-  if (person) payload.person = person;
-  if (sender) payload.sender = sender;
-  if (recipient) payload.recipient = recipient;
+  if (who) {
+    const mentioned = $("q-role-mentioned").checked;
+    const sender = $("q-role-sender").checked;
+    const recipient = $("q-role-recipient").checked;
+    if (mentioned || (!sender && !recipient)) payload.person = who;
+    if (sender) payload.sender = who;
+    if (recipient) payload.recipient = who;
+  }
   if (since) payload.since = since;
   if (until) payload.until = until;
   if (kinds.length) payload.kinds = kinds;
@@ -46,11 +54,18 @@ function queryPayload() {
 
 function fillQuery(spec) {
   $("q-text").value = spec.text || "";
-  const person = Array.isArray(spec.person) ? (spec.person[0] || "") : (spec.person || "");
-  $("q-person").value = person;
-  $("q-person-chosen").textContent = person ? `Selected: ${person}` : "No person selected.";
-  $("q-sender").value = Array.isArray(spec.sender) ? spec.sender.join(", ") : (spec.sender || "");
-  $("q-recipient").value = Array.isArray(spec.recipient) ? spec.recipient.join(", ") : (spec.recipient || "");
+  const person = firstName(spec.person);
+  const sender = firstName(spec.sender);
+  const recipient = firstName(spec.recipient);
+  const who = person || sender || recipient;
+  $("q-person").value = who;
+  $("q-role-mentioned").checked = Boolean(person && person === who);
+  $("q-role-sender").checked = Boolean(sender && sender === who);
+  $("q-role-recipient").checked = Boolean(recipient && recipient === who);
+  if (who && !$("q-role-mentioned").checked && !$("q-role-sender").checked && !$("q-role-recipient").checked) {
+    $("q-role-mentioned").checked = true;
+  }
+  if (!who) $("q-role-mentioned").checked = true;
   $("q-since").value = spec.since || "";
   $("q-until").value = spec.until || "";
   const kinds = new Set(Array.isArray(spec.kinds) ? spec.kinds : (spec.kinds ? [spec.kinds] : []));
@@ -69,6 +84,7 @@ function fillQuery(spec) {
   document.querySelectorAll('input[name="register"]').forEach((el) => {
     el.checked = registers.has(el.value);
   });
+  renderPersonPicker();
 }
 
 export function renderPersonPicker() {
@@ -76,14 +92,21 @@ export function renderPersonPicker() {
   if (!box) return;
   const needle = ($("q-person-filter").value || "").trim().toLowerCase();
   const chosen = $("q-person").value;
+  $("q-person-chosen").textContent = chosen ? `Selected: ${chosen}` : "No person selected.";
+  const clear = $("q-person-clear");
+  if (clear) clear.hidden = !chosen;
   const rows = (state.list || []).filter((row) => {
     if (row.kind && row.kind !== "person" && row.kind !== "topic") return false;
-    if (!needle) return true;
+    if (!needle) return Boolean(chosen) && row.name === chosen;
     const hay = `${row.name} ${row.status} ${(row.aliases || []).join(" ")} ${row.address || ""}`.toLowerCase();
     return hay.includes(needle);
   });
+  if (!needle && !chosen) {
+    box.innerHTML = "";
+    return;
+  }
   box.innerHTML = rows
-    .slice(0, 40)
+    .slice(0, 12)
     .map((row) => {
       const on = row.name === chosen ? " selected" : "";
       return `<li class="${on.trim()}" data-person="${escapeHtml(row.name)}">
@@ -143,6 +166,8 @@ function renderResults(body) {
   if (!count) $("query-meta").textContent = "0 units";
   const notes = (body.notes || []).filter(Boolean).join(" ");
   if (notes) $("query-meta").textContent += ` — ${notes}`;
+  const pager = $("query-pager");
+  if (pager) pager.hidden = count <= 25 && offset === 0;
   $("query-results").innerHTML = hits
     .map((hit) => {
       const heading = hitHeading(hit);
@@ -361,10 +386,6 @@ export function bindQuery() {
     state.queryOffset = 0;
     runQuery().catch((err) => showError(err.message));
   });
-  $("btn-run").addEventListener("click", () => {
-    state.queryOffset = 0;
-    runQuery().catch((err) => showError(err.message));
-  });
   $("btn-save").addEventListener("click", () => saveQuery().catch((err) => showError(err.message)));
   $("btn-load").addEventListener("click", () => loadNamedQuery().catch((err) => showError(err.message)));
   $("q-prev").addEventListener("click", () => {
@@ -376,6 +397,14 @@ export function bindQuery() {
     runQuery().catch((err) => showError(err.message));
   });
   $("q-person-filter").addEventListener("input", renderPersonPicker);
+  $("q-person-clear").addEventListener("click", () => {
+    $("q-person").value = "";
+    $("q-person-filter").value = "";
+    $("q-role-mentioned").checked = true;
+    $("q-role-sender").checked = false;
+    $("q-role-recipient").checked = false;
+    renderPersonPicker();
+  });
 }
 
 export { hitHeading, openUnit, formatWhen };

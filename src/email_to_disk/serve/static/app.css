@@ -245,7 +245,6 @@ label { display: grid; gap: 0.2rem; font-size: 0.95rem; color: var(--muted); }
   padding: 0.8rem;
   border-radius: 8px;
 }
-#q-person-picker .directory { max-height: 12rem; overflow: auto; }
 .jobs { list-style: none; padding: 0; margin: 1rem 0 0; }
 .jobs li {
   display: grid;
@@ -287,15 +286,27 @@ label { display: grid; gap: 0.2rem; font-size: 0.95rem; color: var(--muted); }
 .workspace > .error { grid-column: 1 / -1; }
 #view-people:not([hidden]),
 #view-list:not([hidden]),
-#view-query:not([hidden]),
 #view-redo:not([hidden]) {
   display: contents;
+}
+#view-query:not([hidden]),
+#view-import:not([hidden]) {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
+  gap: 0 1.5rem;
+  align-items: start;
+  min-width: 0;
+}
+#view-import:not([hidden]) {
+  grid-template-columns: minmax(18rem, 28rem) minmax(0, 1fr);
 }
 .pane { min-width: 0; }
 .pane-list,
 .pane-detail {
   max-height: calc(100vh - 2rem);
   overflow: auto;
+  padding-inline-start: 0.2rem;
 }
 .pane-detail {
   position: sticky;
@@ -311,6 +322,34 @@ label { display: grid; gap: 0.2rem; font-size: 0.95rem; color: var(--muted); }
 }
 .files a { color: var(--keep); }
 .pane-wide { grid-column: 1 / -1; }
+.row.tight { margin-top: 0.55rem; }
+.picker.compact { padding: 0.65rem 0.7rem; margin-top: 0.2rem; }
+#q-person-picker .directory { max-height: 8rem; overflow: auto; }
+#q-person-picker .directory:empty { display: none; }
+#q-person-clear { margin-top: 0.4rem; }
+.more-filters {
+  margin-top: 0.7rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.5rem;
+}
+.more-filters summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+.more-filters .caption { margin-top: 0.55rem; }
+.query-form { display: grid; gap: 0.55rem; }
+.query-form .grid { grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+#query-results.results { margin-top: 0.4rem; }
+.import-card {
+  margin-top: 0.9rem;
+  padding: 1rem 1.1rem 0.9rem;
+}
+.import-card h2 { margin: 0 0 0.35rem; font-size: 1.15rem; }
+.import-card .caption { margin-top: 0; }
+.import-card button { margin-top: 0.55rem; }
+#import-log { min-height: 6rem; overflow-wrap: anywhere; }
+.files .path { overflow-wrap: anywhere; }
 .hit {
   cursor: pointer;
   padding: 0.85rem 0.15rem 0.95rem;
@@ -410,6 +449,10 @@ label { display: grid; gap: 0.2rem; font-size: 0.95rem; color: var(--muted); }
   }
   .side nav { flex-direction: row; }
   .workspace { grid-template-columns: 1fr; }
+  #view-query:not([hidden]),
+  #view-import:not([hidden]) {
+    grid-template-columns: 1fr;
+  }
   .pane-list, .pane-detail {
     max-height: none;
     position: static;

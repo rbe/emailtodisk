@@ -143,6 +143,9 @@ List does not show event quotes, landed as
 [wave 78](docs/waves/78-a-handbook-is-not-a-conversation.md).
 `--process` on import-* landed as
 [wave 79](docs/waves/79-the-import-converted-the-archive-it-was-adding-to.md).
+Query hits sit beside the form; a person is mentioned, sender or recipient;
+Import is in the workshop, landed as
+[wave 80](docs/waves/80-the-hits-sat-under-the-form.md).
 Open decision: #11.
 [Feature 34](docs/features/34-pdf-comment-anchoring.md)
 landed as [wave 27](docs/waves/27-a-comment-needs-the-text-it-was-written-about.md).

@@ -841,7 +841,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("index", "Build the derived SQLite query index from the archive (no LLM calls, changes nothing in the archive)", run_index),
     Command("query", "Ask the index about people, facts, dates and text (no LLM calls; --save writes queries.json)", run_query),
     Command("people", "Draft or revise people.json from unresolved mentions (no LLM calls; then index)", run_people),
-    Command("serve", "Loopback UI: people queue, list, query and redo list (writes people.json / queries.json / reanalyze.json; convert/summarize on a listed unit costs those commands)", run_serve),
+    Command("serve", "Loopback UI: people queue, list, query, import and redo (writes people.json / queries.json / reanalyze.json; import and convert/summarize on a listed unit cost those commands)", run_serve),
     Command("annotate", "Note an off-channel resolution against a quoted span (no LLM calls; writes annotations.json)", run_annotate),
     Command("relate", "Ask the model whether a candidate record answers an obligation (LLM calls; resumable)", run_relate),
     Command("reverify", "Re-check stored records against their sources (no LLM calls)", run_reverify),

@@ -86,6 +86,7 @@ export function nav() {
   const path = location.pathname;
   if (path === "/query") return "query";
   if (path === "/list") return "list";
+  if (path === "/import") return "import";
   if (path === "/redo") return "redo";
   return "people";
 }
@@ -101,6 +102,7 @@ export function setNav() {
   mark("nav-people", view === "people");
   mark("nav-list", view === "list");
   mark("nav-query", view === "query");
+  mark("nav-import", view === "import");
   mark("nav-redo", view === "redo");
 }
 
@@ -108,6 +110,7 @@ export function showView(name) {
   $("view-people").hidden = name !== "people";
   $("view-list").hidden = name !== "list";
   $("view-query").hidden = name !== "query";
+  $("view-import").hidden = name !== "import";
   $("view-redo").hidden = name !== "redo";
 }
 
