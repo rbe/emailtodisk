@@ -2,7 +2,7 @@
 
 ``query.search`` returns a page of hits; this is the follow-up for a single
 path. It reads the index when one exists (participants, thread mates, the
-columns already on ``units``) and ``analysis.json`` / the summary or body for
+columns already on ``units``) and ``analysis.json`` / the original body and the summary for
 what the index does not store. It never writes.
 """
 
@@ -60,6 +60,10 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
 
     canonical = str(target.relative_to(root))
     metadata = ArchiveStorage.load_unit_metadata(target)
+    body = _read_capped(target / BODY_FILENAME)
+    summary = _read_capped(target / EMAIL_SUMMARY_FILENAME) or _read_capped(
+        target / LEGACY_EMAIL_SUMMARY_FILENAME
+    )
     payload: dict = {
         "path": canonical,
         "date": str((metadata or {}).get("date") or ""),
@@ -68,7 +72,9 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
         "gist": "",
         "events": [],
         "participants": [],
-        "excerpt": _excerpt(target),
+        "body": body,
+        "summary": summary,
+        "excerpt": body or summary,
         "thread_mates": [],
         "files": _unit_files(target, canonical, metadata),
     }
@@ -88,7 +94,7 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
     try:
         conn.row_factory = sqlite3.Row
         row = conn.execute(
-            "SELECT id, path, date, subject, source_kind FROM units WHERE path = ?",
+            "SELECT id, path, date, subject, source_kind, gist FROM units WHERE path = ?",
             (canonical,),
         ).fetchone()
         if row is None:
@@ -97,6 +103,8 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
         payload["date"] = row["date"] or payload["date"]
         payload["subject"] = row["subject"] or payload["subject"]
         payload["source_kind"] = row["source_kind"] or payload["source_kind"]
+        if not payload["gist"]:
+            payload["gist"] = row["gist"] or ""
         people = conn.execute(
             "SELECT name, address, role FROM participants WHERE unit_id = ? ORDER BY id",
             (int(row["id"]),),
@@ -238,6 +246,7 @@ def _unit_files(unit_dir: Path, canonical: str, metadata: dict | None) -> list[d
             {
                 "filename": name,
                 "role": role,
+                "kind": _file_kind(name, role),
                 "path": f"{canonical}/{name}",
             }
         )
@@ -253,6 +262,7 @@ def _files_from_index(conn: sqlite3.Connection, unit_id: int, canonical: str) ->
         {
             "filename": str(row[0] or ""),
             "role": str(row[1] or ""),
+            "kind": _file_kind(str(row[0] or ""), str(row[1] or "")),
             "path": f"{canonical}/{row[0]}",
         }
         for row in rows
@@ -260,18 +270,37 @@ def _files_from_index(conn: sqlite3.Connection, unit_id: int, canonical: str) ->
     ]
 
 
-def _excerpt(unit_dir: Path) -> str:
-    for name in (EMAIL_SUMMARY_FILENAME, LEGACY_EMAIL_SUMMARY_FILENAME, BODY_FILENAME):
-        file = unit_dir / name
-        if not file.is_file():
-            continue
-        try:
-            text = file.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
-        if text:
-            return text[:EXCERPT_CAP]
-    return ""
+_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".tif", ".tiff", ".bmp"}
+
+
+def _file_kind(name: str, role: str) -> str:
+    """How the workshop should show this file: body, image, pdf, not a download."""
+    if name == BODY_FILENAME:
+        return "body"
+    if name == "message_body.html":
+        return "html"
+    if name == "email.eml":
+        return "eml"
+    suffix = Path(name).suffix.lower()
+    if suffix in _IMAGE_SUFFIXES:
+        return "image"
+    if suffix == ".pdf":
+        return "pdf"
+    if role == "sidecar" or suffix == ".md":
+        return "sidecar"
+    if suffix in {".txt", ".csv", ".log"}:
+        return "text"
+    return "file"
+
+
+def _read_capped(path: Path) -> str:
+    if not path.is_file():
+        return ""
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return ""
+    return text[:EXCERPT_CAP] if text else ""
 
 
 def _load_analysis(unit_dir: Path):

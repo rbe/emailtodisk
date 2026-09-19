@@ -119,6 +119,8 @@ class UnitHit:
     date: str
     subject: str
     source_kind: str
+    gist: str = ""
+    conversation: str = ""
     events: list[EventHit] = field(default_factory=list)
     #: The span that claims a file came with this message. Set by
     #: `--says-attached`, which is a unit-level finding: no event asserts it.
@@ -670,7 +672,7 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
 
     order = conn.execute(
         f"""
-        SELECT id, path, date, subject, source_kind, attachment_claim FROM units
+        SELECT id, path, date, subject, source_kind, gist, conversation, attachment_claim FROM units
         WHERE id IN ({','.join('?' * len(matched))})
         ORDER BY COALESCE(date, '') DESC, path DESC
         """,
@@ -731,6 +733,8 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
                     date=row["date"] or "",
                     subject=row["subject"] or "",
                     source_kind=row["source_kind"],
+                    gist=row["gist"] or "",
+                    conversation=row["conversation"] or "",
                     events=hits,
                     attachment_claim=(
                         row["attachment_claim"] if spec.says_attached else ""
@@ -858,6 +862,8 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
                 "date": unit.date,
                 "subject": unit.subject,
                 "source_kind": unit.source_kind,
+                "gist": unit.gist,
+                "conversation": unit.conversation,
                 "attachment_claim": unit.attachment_claim,
                 "participants": [
                     {

@@ -22,6 +22,8 @@ def test_unit_detail_returns_gist_and_events(tmp_path):
     assert payload["events"][0]["kind"] == "payment"
     assert any(p["address"] == "anna@example.test" for p in payload["participants"])
     assert payload["excerpt"] == "the quoted span"
+    assert payload["body"] == "the quoted span"
+    assert "summary" in payload
     assert payload["thread_mates"] == []
 
 
@@ -31,13 +33,29 @@ def test_unit_detail_accepts_archive_storage(tmp_path):
     assert payload["gist"] == "a gist"
 
 
-def test_unit_detail_prefers_the_summary_and_caps_the_excerpt(tmp_path):
+def test_unit_detail_returns_body_and_capped_summary(tmp_path):
+    from tests.test_index_query import BODY
+
     folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
     (folder / EMAIL_SUMMARY_FILENAME).write_text("S" * (EXCERPT_CAP + 50), encoding="utf-8")
 
     payload = unit_detail(tmp_path, "2024-01-15_0930_a_1001")
 
-    assert payload["excerpt"] == "S" * EXCERPT_CAP
+    assert payload["body"] == "the quoted span"
+    assert payload["summary"] == "S" * EXCERPT_CAP
+    assert payload["excerpt"] == "the quoted span"
+
+
+def test_unit_detail_caps_a_long_body(tmp_path):
+    from tests.test_index_query import BODY
+
+    folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
+    (folder / BODY).write_text("B" * (EXCERPT_CAP + 20), encoding="utf-8")
+
+    payload = unit_detail(tmp_path, "2024-01-15_0930_a_1001")
+
+    assert payload["body"] == "B" * EXCERPT_CAP
+    assert payload["excerpt"] == payload["body"]
 
 
 def test_unit_detail_refuses_a_path_that_escapes_the_archive(tmp_path):
@@ -96,7 +114,9 @@ def test_unit_detail_lists_an_attachment(tmp_path):
     names = {row["filename"]: row for row in payload["files"]}
     assert "invoice.pdf" in names
     assert names["invoice.pdf"]["role"] == "input"
+    assert names["invoice.pdf"]["kind"] == "pdf"
     assert names["invoice.pdf"]["path"] == "2024-01-15_0930_a_1001/invoice.pdf"
+    assert names["message_body.txt"]["kind"] == "body"
 
 
 def test_unit_file_serves_bytes_inside_a_unit(tmp_path):

@@ -364,6 +364,7 @@ def test_query_json_carries_the_coverage_numbers(tmp_path):
     assert payload["limit"] == 25
     assert payload["units"][0]["participants"]
     assert "thread_mates" in payload["units"][0]
+    assert payload["units"][0]["gist"] == "a gist"
 
 
 def test_offset_pages_matched_units_without_changing_the_count(tmp_path):
