@@ -294,6 +294,11 @@ def test_workshop_page_is_packaged(tmp_path):
     assert b'id="q-kinds"' in response.body
     assert b'id="q-sources"' in response.body
     assert b'id="q-registers"' in response.body
+    assert b"q-grain-documents" in response.body
+    assert b"q-grain-records" in response.body
+    assert b"q-grain-knowledge" in response.body
+    assert b"q-register-block" in response.body
+    assert b"The shelf is on the right" in response.body
     assert b'name="kind"' not in response.body
     assert b"Previous page" in response.body
     assert b"query-pager" in response.body
@@ -309,6 +314,10 @@ def test_workshop_page_is_packaged(tmp_path):
     assert b"imp-url-path" in response.body
     assert b"q-sender" not in response.body
     assert "openUnit" in text
+    assert "/api/refile" in text
+    assert "unit-refile-knowledge" in text
+    assert "File as knowledge" in text
+    assert "File as correspondence" in text
     assert "showModal" in text
     assert "htmlFile && !bodyText" in text
     assert "hitHeading" in text
@@ -322,6 +331,10 @@ def test_workshop_page_is_packaged(tmp_path):
     assert "/api/file" in text
     assert "/api/import" in text
     assert "q-role-sender" in text
+    assert "renderRecordHits" in text
+    assert 'payload.registers = ["correspondence"]' in text
+    assert 'payload.registers = ["knowledge"]' in text
+    assert "await runQuery()" in text
     assert b"shell" in response.body
     assert b"pane-detail" in response.body
     assert b"unit-modal" in response.body
@@ -363,6 +376,38 @@ def test_query_sender_is_the_header_not_a_mention(tmp_path):
     mention_hits = json.loads(by_mention.body)
     assert sender_hits["matched_units"] >= 1
     assert mention_hits["matched_units"] >= 1
+
+
+def test_empty_query_lists_the_shelf(tmp_path):
+    root = _archive(tmp_path)
+    response = dispatch(root, _req("POST", "/api/query", {}))
+    assert response.status == 200, response.body
+    body = json.loads(response.body)
+    assert body["matched_units"] >= 1
+    assert body["units"]
+
+
+def test_workshop_knowledge_register_hides_mail(tmp_path):
+    from email_to_disk.archive.units import UNIT_METADATA_FILENAME
+
+    root = _archive(tmp_path)
+    folder = unit(root, "2024-02-01_handbook_k1", events=(), subject="Opening hours")
+    meta_path = folder / UNIT_METADATA_FILENAME
+    payload = json.loads(meta_path.read_text(encoding="utf-8"))
+    payload["kind"] = "document"
+    payload["register"] = "knowledge"
+    meta_path.write_text(json.dumps(payload), encoding="utf-8")
+    build_index(ArchiveStorage(root))
+    letters = json.loads(
+        dispatch(root, _req("POST", "/api/query", {"registers": ["correspondence"]})).body
+    )
+    books = json.loads(
+        dispatch(root, _req("POST", "/api/query", {"registers": ["knowledge"]})).body
+    )
+    assert letters["matched_units"] >= 1
+    assert all(row["subject"] != "Opening hours" for row in letters["units"])
+    assert books["matched_units"] == 1
+    assert books["units"][0]["subject"] == "Opening hours"
 
 
 def test_workshop_import_files_writes_only_inside_the_archive(
@@ -695,6 +740,83 @@ def test_reanalyze_missing_unit_is_404(tmp_path, settings_for):
     response = dispatch(
         root,
         _req("POST", "/api/reanalyze/convert", {"path": "does_not_exist"}),
+        settings=settings_for(root),
+    )
+    assert response.status == 404
+
+
+def test_workshop_refile_knowledge_moves_the_unit_off_documents(
+    tmp_path, settings_for, monkeypatch
+):
+    root = _archive(tmp_path)
+    monkeypatch.setattr(
+        "email_to_disk.analysis.pipeline.create_provider",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("no provider")),
+    )
+    refused = dispatch(
+        root,
+        _req("POST", "/api/refile", {"path": "2024-01-15_0930_a_1001", "register": "knowledge"}),
+    )
+    assert refused.status == 503
+    response = dispatch(
+        root,
+        _req("POST", "/api/refile", {"path": "2024-01-15_0930_a_1001", "register": "knowledge"}),
+        settings=settings_for(root),
+    )
+    assert response.status == 200, response.body
+    body = json.loads(response.body)
+    assert body["register"] == "knowledge"
+    assert body["summarized"] is True
+    letters = json.loads(
+        dispatch(root, _req("POST", "/api/query", {"registers": ["correspondence"]})).body
+    )
+    books = json.loads(
+        dispatch(root, _req("POST", "/api/query", {"registers": ["knowledge"]})).body
+    )
+    detail = json.loads(
+        dispatch(root, _req("GET", "/api/unit?path=2024-01-15_0930_a_1001")).body
+    )
+    assert letters["matched_units"] == 0
+    assert books["matched_units"] == 1
+    assert detail["register"] == "knowledge"
+    assert detail["events"] == []
+
+
+def test_workshop_refile_correspondence_queues_redo(
+    tmp_path, settings_for, monkeypatch
+):
+    root = _archive(tmp_path)
+    monkeypatch.setattr(
+        "email_to_disk.analysis.pipeline.create_provider",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("no provider")),
+    )
+    dispatch(
+        root,
+        _req("POST", "/api/refile", {"path": "2024-01-15_0930_a_1001", "register": "knowledge"}),
+        settings=settings_for(root),
+    )
+    response = dispatch(
+        root,
+        _req(
+            "POST",
+            "/api/refile",
+            {"path": "2024-01-15_0930_a_1001", "register": "correspondence"},
+        ),
+        settings=settings_for(root),
+    )
+    assert response.status == 200, response.body
+    body = json.loads(response.body)
+    assert body["queued_redo"] is True
+    listed = json.loads(dispatch(root, _req("GET", "/api/reanalyze")).body)
+    assert listed["units"][0]["path"] == "2024-01-15_0930_a_1001"
+    assert listed["units"][0]["reason"] == "filed as correspondence"
+
+
+def test_workshop_refile_missing_unit_is_404(tmp_path, settings_for):
+    root = _archive(tmp_path)
+    response = dispatch(
+        root,
+        _req("POST", "/api/refile", {"path": "does_not_exist", "register": "knowledge"}),
         settings=settings_for(root),
     )
     assert response.status == 404

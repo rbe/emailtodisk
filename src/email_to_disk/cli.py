@@ -22,7 +22,9 @@ from email_to_disk.settings import (
     default_config_document,
     resolve_or_exit,
 )
+from email_to_disk.archive.refile import run_refile
 from email_to_disk.archive.storage import ArchiveStorage, BODY_FILENAME, atomic_write_text
+from email_to_disk.archive.units import REGISTERS
 from email_to_disk.analysis.schema import VerificationGrade
 from email_to_disk.analysis.threads import (
     build_thread_graph,
@@ -843,6 +845,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("people", "Draft or revise people.json from unresolved mentions (no LLM calls; then index)", run_people),
     Command("serve", "Loopback UI: people queue, list, query, import and redo (writes people.json / queries.json / reanalyze.json; import and convert/summarize on a listed unit cost those commands)", run_serve),
     Command("annotate", "Note an off-channel resolution against a quoted span (no LLM calls; writes annotations.json)", run_annotate),
+    Command("refile", "File an existing unit as knowledge or correspondence (no LLM calls; writes unit_metadata.json, then index)", run_refile),
     Command("relate", "Ask the model whether a candidate record answers an obligation (LLM calls; resumable)", run_relate),
     Command("reverify", "Re-check stored records against their sources (no LLM calls)", run_reverify),
     Command("threads", "Reconstruct conversations from threading headers (no LLM calls, writes nothing)", run_threads),
@@ -887,11 +890,13 @@ def build_parser() -> argparse.ArgumentParser:
             "or local inference. --remote PROVIDER sends correspondence off this\n"
             "machine for that run only; it is not a default and will not stick.\n"
             "annotate writes annotations.json with no model calls.\n"
-            "render, report, reverify, threads, index, query, people, serve, dedupe, reorganize,\n"
+            "refile UNIT --register knowledge files a unit that was imported as a letter.\n"
+            "render, report, reverify, threads, index, query, people, serve, refile, dedupe, reorganize,\n"
             "nest-mail, control, stats and config read what is already there and make no model\n"
             "calls. people --draft writes people.json stubs to revise; people --counts and\n"
             "--ignore-below trim junk stubs. serve is loopback-only (queue, list, query, redo).\n"
             "Redo convert/summarize on a listed unit is convert --unit / summarize --unit --force.\n"
+            "File as knowledge on an open unit is refile.\n"
             "query --save writes queries.json. reorganize and\n"
             "also move unit folders and rewrite derived state.\n"
             "budget makes exactly one short call, to measure this machine's speed."
@@ -1275,6 +1280,19 @@ def build_parser() -> argparse.ArgumentParser:
         default=8765,
         metavar="N",
         help="Listen port (default 8765)",
+    )
+
+    sub["refile"].add_argument(
+        "unit",
+        nargs="?",
+        default="",
+        help="Unit folder name, or an archive-relative path when the name is not unique",
+    )
+    sub["refile"].add_argument(
+        "--register",
+        choices=REGISTERS,
+        default=None,
+        help="knowledge (handbook; summarize without a model) or correspondence (letter; queued on Redo)",
     )
 
     sub["annotate"].add_argument(

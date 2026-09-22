@@ -1170,11 +1170,15 @@ disclosures. `/import` runs `import-imap`, `import-files`,
 `import-chat` and `import-url` with the `--process` checkbox from
 [wave 79](../waves/79-the-import-converted-the-archive-it-was-adding-to.md).
 
+## What shipped: the shelf is Query ([wave 82](../waves/82-the-shelf-waited-for-run.md))
 
+**Decided:** Query opens with hits listed. Documents, Records and Knowledge
+are one QuerySpec: correspondence units, flattened events, knowledge
+units. Date, person and kind stay the same filters. No new index, no
+month rail in this slice.
 
+## What shipped: filing the open unit ([wave 83](../waves/83-the-page-sat-among-the-letters.md))
 
-
-
-
-
-
+**Decided:** the unit viewer files the job. File as knowledge /
+File as correspondence is `corpus refile`. Knowledge rewrites analysis
+without a model; correspondence is queued on Redo.

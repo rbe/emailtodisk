@@ -24,7 +24,7 @@ from email_to_disk.archive.storage import (
     ArchiveStorage,
     _read_unit_kind,
 )
-from email_to_disk.archive.units import LEGACY_EMAIL_SUMMARY_FILENAME
+from email_to_disk.archive.units import LEGACY_EMAIL_SUMMARY_FILENAME, unit_register
 from email_to_disk.index.build import _document_role
 from email_to_disk.index.query import open_index, thread_mates
 
@@ -69,6 +69,7 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
         "date": str((metadata or {}).get("date") or ""),
         "subject": str((metadata or {}).get("subject") or ""),
         "source_kind": _read_unit_kind(metadata).value,
+        "register": unit_register(metadata),
         "gist": "",
         "events": [],
         "participants": [],

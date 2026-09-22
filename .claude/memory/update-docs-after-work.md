@@ -21,7 +21,7 @@ lives on the page that made it, not copied into `DECISIONS.md`.
 | Settled an open decision | Move it off `docs/DECISIONS.md` onto the feature (or wave) page. Leave no second copy. |
 | Added, renamed, or stopped writing an archive file | `docs/artifacts.md`. |
 | User-facing command or behaviour | `README.md`. |
-| Agent-facing rule or orientation | `CLAUDE.md` kernel, or `.claude/memory/` — not both for the same prose. |
+| Agent-facing rule or orientation | `CLAUDE.md` kernel (hard rules and style), or `.claude/memory/` — not both for the same prose. A wave does not belong in `CLAUDE.md`. Commands, tests and prompts live in `pipeline-orientation.md`. |
 
 **Do not**
 

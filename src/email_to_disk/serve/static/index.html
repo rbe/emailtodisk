@@ -173,8 +173,13 @@
       <div class="pane pane-list">
       <h1>Query</h1>
       <p class="caption">
-        Hits open on the right. Empty fields do not filter.
+        The shelf is on the right. Empty fields do not filter.
       </p>
+      <div class="row tight" id="q-grain" role="radiogroup" aria-label="Browse">
+        <button type="button" id="q-grain-documents" class="secondary" aria-pressed="true">Documents</button>
+        <button type="button" id="q-grain-records" class="secondary" aria-pressed="false">Records</button>
+        <button type="button" id="q-grain-knowledge" class="secondary" aria-pressed="false">Knowledge</button>
+      </div>
       <form id="query-form" class="query-form">
         <label>
           Text
@@ -215,8 +220,10 @@
         <div class="row tight" id="q-kinds"></div>
         <p class="caption">Source</p>
         <div class="row tight" id="q-sources"></div>
+        <div id="q-register-block" hidden>
         <p class="caption">Register</p>
         <div class="row tight" id="q-registers"></div>
+        </div>
         <div class="row tight">
           <label><input type="checkbox" id="q-unanswered"> unanswered</label>
           <label><input type="checkbox" id="q-says"> says attached</label>
@@ -247,7 +254,7 @@
       </form>
       </div>
       <div class="pane pane-detail">
-      <p class="caption" id="query-meta">Run a query. Hits open here.</p>
+      <p class="caption" id="query-meta">Loading the shelf…</p>
       <div class="row tight" id="query-pager" hidden>
         <button type="button" id="q-prev" class="secondary">Previous page</button>
         <button type="button" id="q-next" class="secondary">Next page</button>

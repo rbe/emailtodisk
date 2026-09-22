@@ -107,6 +107,10 @@ A page written after the fact, with no prior proposal, says so in its first line
 - **User-facing command or behaviour** → `README.md`.
 - **A decision that is now settled** → move it off `docs/DECISIONS.md` onto the
   page that settled it. Leave no second copy.
+- **Do not append a wave to `CLAUDE.md`**, nor restate the log in
+  `pipeline-orientation.md`, `docs/README.md`, or `DECISIONS.md`. The
+  Timeline in `docs/waves/README.md` is the one copy. The kernel changes
+  only when a hard rule or the style section does.
 - **Never rewrite `docs/AUDIT-2026-08-22.md`.** It is a dated snapshot; a later
   audit gets its own file. Record closures in waves, bugs or features instead.
 

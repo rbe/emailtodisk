@@ -15,6 +15,7 @@ export const state = {
   selected: null,
   results: null,
   queryOffset: 0,
+  queryGrain: "documents",
   lookups: {
     event_kinds: [],
     source_kinds: [],

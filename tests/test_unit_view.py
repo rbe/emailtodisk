@@ -18,6 +18,7 @@ def test_unit_detail_returns_gist_and_events(tmp_path):
     assert payload["path"] == "2024-01-15_0930_a_1001"
     assert payload["gist"] == "a gist"
     assert payload["source_kind"] == "mail"
+    assert payload["register"] == "correspondence"
     assert payload["events"][0]["description"] == "Rechnung 4711 ist strittig"
     assert payload["events"][0]["kind"] == "payment"
     assert any(p["address"] == "anna@example.test" for p in payload["participants"])

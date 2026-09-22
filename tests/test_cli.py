@@ -268,6 +268,24 @@ def test_import_url_parses_the_page_and_the_knowledge_flag():
     assert parsed.dir == "somewhere"
 
 
+def test_refile_parses_the_unit_and_the_register():
+    from email_to_disk.cli import build_parser
+
+    parsed = build_parser().parse_args(
+        [
+            "refile",
+            "2024-02-01_handbook_k1",
+            "--register",
+            "knowledge",
+            "--dir",
+            "somewhere",
+        ]
+    )
+    assert parsed.unit == "2024-02-01_handbook_k1"
+    assert parsed.register == "knowledge"
+    assert parsed.dir == "somewhere"
+
+
 def test_an_alias_carries_the_same_flags_as_the_command_it_stands_for():
     """The alias shares one parser object, so this cannot drift - which is the
     reason to spend an alias rather than a second registry entry on it."""

@@ -540,123 +540,24 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     — Wave 80: Query is two panes; a person is mentioned, sender or
     recipient; Import runs the four acquisition commands.
 
+82. [`81-the-orientation-named-every-wave.md`](81-the-orientation-named-every-wave.md)
+    — Wave 81: the kernel and the read map no longer restate the wave
+    log; commands, tests and prompts live in pipeline-orientation.
+
+83. [`82-the-shelf-waited-for-run.md`](82-the-shelf-waited-for-run.md)
+    — Wave 82: Query opens onto the shelf; Documents, Records and
+    Knowledge are the same filters.
+
+84. [`83-the-page-sat-among-the-letters.md`](83-the-page-sat-among-the-letters.md)
+    — Wave 83: `refile` files an already-imported unit as knowledge or
+    correspondence; the open unit has the same control.
+
 ## See also
 
-[`docs/bugs/README.md`](../bugs/README.md) for audit findings against the code these waves
-produced, and [`docs/features/README.md`](../features/README.md) for design ideas raised along
-the way, built and unbuilt. The package-layout pass is [wave 22](22-packages-at-the-top.md);
-[`docs/REFACTORING.md`](../REFACTORING.md) remains the steering document for anyone
-still reading a pre-pass tree. Product leftovers from the 22 August audit
-started as [wave 23](23-the-suite-could-not-see-a-seam.md); Phase 2 landed as
-[wave 24](24-the-export-already-knew-who-spoke.md) and
-[wave 26](26-a-task-is-not-an-obligation.md). Feature 34 landed as
-[wave 27](27-a-comment-needs-the-text-it-was-written-about.md). Phase 3 started
-as [wave 28](28-the-budget-did-not-count-the-background.md); A5/A6 landed as
-[wave 29](29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md);
-A1/A2/A8 landed as [wave 30](30-the-caveat-could-not-see-the-cut-or-the-reason.md);
-bug 52 / DECISIONS #4 landed as
-[wave 31](31-the-history-named-a-machine-not-an-archive.md); DECISIONS #8
-landed as
-[wave 32](32-the-older-absence-was-the-weaker-of-two-commands.md); the wave 30
-leftover (graded caveats on action items and participant markers) landed as
-[wave 33](33-the-caveat-stopped-at-the-event.md); feature 24 (`EXPLAIN.json` /
-`EXPLAIN.md` beside the unit) landed as
-[wave 34](34-the-trace-lived-at-the-root-away-from-the-records.md); feature 22
-(off-channel resolution notes) landed as
-[wave 35](35-a-phone-call-is-not-a-quote.md); §7.4's local-only gate
-re-attack landed as
-[wave 36](36-the-gate-checked-the-name-not-the-hop.md); the Ollama/oMLX
-parity inventory landed as
-[wave 37](37-the-backends-differed-in-more-places-than-the-table.md); `chunking.py`
-overlap landed as
-[wave 38](38-the-next-chunk-started-with-more-than-it-could-hold.md); `translator.py`'s
-re-attack (bugs 61–62) landed as
-[wave 39](39-the-prefix-made-a-translation-look-like-a-source.md); the last §7.4 cluster
-(OCR reader gap, NFC/NFD lookup, concurrency characterisation — bugs 63–64) landed as
-[wave 40](40-a-recorded-no-hid-the-page-that-said-otherwise.md); audit Phase 4 started
-as [wave 41](41-the-password-was-filed-under-no-one.md) (C9/C10 partial — the nested
-config shape that filed a password under Keychain account `""`); Phase 4 continued as
-[wave 42](42-the-unload-returned-before-the-stop.md) (C4–C6, C8 — `--unload` ordering,
-traceback on bad config value, integer coercion for timeout/port/retries, seed null);
-C7 and L7 landed as
-[wave 43](43-a-file-of-typos-looked-like-no-file.md) (unknown config and
-`EMAIL_TO_DISK_*` keys warn; `to_analyze/` removed); I3 landed as
-[wave 44](44-the-until-excluded-the-month-it-named.md) (`--until` includes
-the period it names); A4 landed as
-[wave 45](45-the-skip-died-on-a-typed-overlap.md) (ill-typed `analysis.json`
-skips); ACQ-4 landed as
-[wave 46](46-a-quoted-uidvalidity-superseded-the-mailbox.md) (a quoted
-`uidvalidity` is the same namespace); the Phase 4 remainder (ACQ-5–8, L8,
-leftover `resolve()` callers) landed as
-[wave 47](47-the-two-spellings-were-two-messages.md) (A9 remains a
-deliberate leave); feature 14b landed as
-[wave 48](48-every-message-rewrote-the-map.md); feature 29 (the coordinated
-rename pass — `corpus`, `import-imap`, `unit_summary.md`) landed as
-[wave 49](49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md).
-[Feature 35](../features/35-remote-models-on-explicit-request.md) landed as
-[wave 50](50-correspondence-leaves-the-machine-only-when-this-run-asks.md).
-Wave 51 (citation-to-summary, `query --says-attached`, `query --unresolved-people`,
-INDEX_VERSION 8) landed as
-[wave 51](51-the-citation-landed-on-a-directory-listing.md).
-Wave 52 (`corpus nest-mail`, the ACQ-1 operator move that leaves chat at the
-root) landed as
-[wave 52](52-the-chat-sat-in-the-same-dated-folder.md).
-Wave 53 (equal `<account>/<folder>/` trees for every IMAP stream once a
-second account exists; `nest-mail` hops `<account>/<period>/`) landed as
-[wave 53](53-the-primary-skipped-the-folder-the-others-used.md).
-Wave 54 (named IMAP folders only; INBOX is not assumed) landed as
-[wave 54](54-inbox-arrived-without-being-named.md).
-Wave 55 (one settings field, `folders`; INBOX only if named there) landed as
-[wave 55](55-folder-and-folders-were-the-same-list.md).
-Wave 56 (IMAP mailbox names with umlauts sent as modified UTF-7) landed as
-[wave 56](56-select-encoded-the-folder-as-ascii.md).
-Wave 57 (SELECT uses the server's Unicode spelling of the mailbox) landed as
-[wave 57](57-the-server-spelled-o-as-two-characters.md).
-Wave 58 (`people --draft`, `summarize --only-repair`; DECISIONS #9 settled) landed as
-[wave 58](58-the-listing-was-not-a-people-file.md).
-Wave 59 (`query --save` / `--load`, `people --counts` / `--ignore-below`) landed as
-[wave 59](59-the-question-lived-in-the-shell-history.md).
-Wave 60 (indexed stubs still count; a stale-index re-draft writes nothing) landed as
-[wave 60](60-the-stubs-were-still-people-after-the-file-was-gone.md).
-Wave 61 (`corpus serve`, loopback people workshop and clickable QuerySpec) landed as
-[wave 61](61-the-workshop-bound-only-this-machine.md).
-Wave 62 (truncation error reports reasoning length and a bounded copy of the JSON) landed as
-[wave 62](62-the-cap-named-a-count-not-the-text.md).
-Wave 63 (review cards attach or mark distinct; people list) landed as
-[wave 63](63-keep-did-nothing-on-two-people.md).
-Wave 64 (truncation names unread key lengths; `make quote-stall`) landed as
-[wave 64](64-the-unread-keys-had-no-length.md).
-Wave 65 (Keep takes every selected address from the same message) landed as
-[wave 65](65-one-message-had-several-mailboxes.md).
-Wave 66 (Merge into… is a searchable list) landed as
-[wave 66](66-merge-into-was-a-combo-box.md).
-Wave 67 (the merge list stays open after a write) landed as
-[wave 67](67-the-merge-list-closed-after-one-name.md).
-Wave 68 (Merge sits next to the name; the card stays until Next) landed as
-[wave 68](68-the-merge-jumped-to-the-next-name.md).
-Wave 69 (the people list is an editor) landed as
-[wave 69](69-the-list-could-not-undo-a-merge.md).
-Wave 70 (query pages hits and opens the unit) landed as
-[wave 70](70-the-query-named-a-folder-not-a-fact.md).
-Wave 71 (a scan filed as a person goes on a redo list) landed as
-[wave 71](71-the-card-named-a-scan-not-a-person.md).
-Wave 72 (a collective is not a person; the workshop is two panes) landed as
-[wave 72](72-the-stub-named-a-kindergarten-not-a-person.md).
-Wave 73 (query hits are a title and a blurb; the original opens in a modal) landed as
-[wave 73](73-the-click-opened-a-tab-not-the-letter.md).
-Wave 74 (merge under the card; lookups from Python; ES modules; the viewer grows) landed as
-[wave 74](74-this-is-that-person-sat-beside-the-letters.md).
-Wave 75 (merge stays on the person you were filing; identities can be taken off) landed as
-[wave 75](75-merge-jumped-to-the-other-person.md).
-Wave 76 (a review or stub on List folds into the kept person) landed as
-[wave 76](76-a-review-spelling-could-not-join-the-person.md).
-Wave 77 (List does not show event quotes) landed as
-[wave 77](77-the-list-did-not-need-the-letter.md).
-Wave 78 (`import-url` and knowledge; INDEX_VERSION 9) landed as
-[wave 78](78-a-handbook-is-not-a-conversation.md).
-Wave 79 (`--process` on import converts only this run's units) landed as
-[wave 79](79-the-import-converted-the-archive-it-was-adding-to.md).
-Wave 80 (query hits sit beside the form; a person is sender or recipient;
-Import is in the workshop) landed as
-[wave 80](80-the-hits-sat-under-the-form.md).
-Open decision is #11.
+[`docs/bugs/README.md`](../bugs/README.md) for audit findings against the
+code these waves produced, and
+[`docs/features/README.md`](../features/README.md) for design ideas.
+[`docs/REFACTORING.md`](../REFACTORING.md) remains the map of the
+package-layout pass ([wave 22](22-packages-at-the-top.md)). Open
+decision: #11 in [`docs/DECISIONS.md`](../DECISIONS.md).
+

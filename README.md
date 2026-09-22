@@ -31,8 +31,8 @@ former name of `unit_summary.md`. Both are still read and never written, so an o
 working. `export` / `import` / `--dir` are aliases kept for one release.)
 
 More commands make **no model calls at all**: `report`,
-`reverify`, `threads`, `index`, `query`, `annotate` and `reorganize`. The first
-six are free to run repeatedly. `reorganize` moves folders — `--dry-run` first.
+`reverify`, `threads`, `index`, `query`, `annotate`, `refile` and `reorganize`. They
+are free to run repeatedly. `reorganize` moves folders — `--dry-run` first.
 Only `import-imap`, `convert`, `summarize`, `relate` and `translate` cost network,
 disk or local inference. (`export` is an alias of `import-imap` and costs the same.)
 
@@ -105,6 +105,7 @@ query         ask that index about people, facts, dates and text (--save / --loa
 people        draft or revise people.json (counts, ignore-below; then index)
 serve         loopback people queue, list, query, import and redo (127.0.0.1 only)
 annotate      note an off-channel resolution against a quoted span (no LLM; writes annotations.json)
+refile        file an existing unit as knowledge or correspondence (no LLM; then index)
 relate        ask the model whether a record answers an obligation   [expensive]
 stats         attachment extraction statistics
 budget        do the schema, context, token cap, timeout and machine agree?
@@ -129,6 +130,10 @@ whichever one ran.
 `--knowledge` on `import-url` and `import-files` files the unit so `summarize`
 skips obligation extraction and does not call the model. Rebuild the index
 after (`INDEX_VERSION` 9). `query --register knowledge` filters those units.
+`corpus refile UNIT --register knowledge` files a unit that was imported
+without that flag (the workshop unit has **File as knowledge** /
+**File as correspondence**). Knowledge rewrites `analysis.json` without a
+model so invented events go away; correspondence is queued on Redo.
 
 `--process` on `import-imap`, `import-files`, `import-chat` and `import-url`
 runs convert then summarize on **only the units this import wrote**. Without
@@ -140,13 +145,14 @@ they skip completed work, but they still visit every folder. Combine with
 The six marked `[expensive]` hit IMAP, the network, the filesystem or a model, and
 `all` chains three of them. `import-* --process` is expensive in the same way.
 The rest make **no LLM calls**. `render`,
-`report`, `reverify`, `threads`, `index`, `query`, `people` and `annotate` read what is
+`report`, `reverify`, `threads`, `index`, `query`, `people`, `annotate` and `refile` read what is
 already on disk. Of those, `render` rewrites summaries and the timeline, `index`
 writes a database of its own (never the mailbox), `people --draft` writes `people.json`
 stubs to revise, `serve` writes `people.json` / `queries.json` / `reanalyze.json`
-from the workshop (Import, and Convert / Summarize on Redo, cost the same as those commands),
-`query --save` writes `queries.json`, and `annotate` writes
-`annotations.json` into the unit. `reorganize` and `nest-mail` also make no LLM
+from the workshop (Import, and Convert / Summarize on Redo, cost the same as those commands;
+File as knowledge rewrites `unit_metadata.json` and rebuilds the index),
+`query --save` writes `queries.json`, `annotate` writes
+`annotations.json` into the unit, and `refile` writes `register` on that unit. `reorganize` and `nest-mail` also make no LLM
 calls, but they move unit folders and rebuild derived state — `--dry-run` first.
 `nest-mail` is the operator path when adding a second IMAP account or folder:
 it moves only mail plus `.acquisition.sqlite3` under `account/folder` (from the
@@ -266,6 +272,7 @@ name.
 ```bash
 uv run corpus threads              # add --json for the machine-readable form
 uv run corpus annotate UNIT --quote "..." --note "Resolved by phone."
+uv run corpus refile UNIT --register knowledge
 uv run corpus index                # so --unanswered sees the note
 uv run corpus query --unanswered   # obligations nothing later answers
 uv run corpus query --unanswered --grade near_miss --as-of 2024-06-01
@@ -327,7 +334,8 @@ uv run corpus query --to bob@example.test --source-kind chat
 `query` **opens no socket**. Most of what people ask a corpus is a structured join,
 not a search, so a command answers it without a server. `corpus serve` is the
 loopback UI over the same index and the same files; it refuses any non-loopback
-bind. Filters intersect, so each term narrows.
+bind. Query opens onto the shelf — Documents, Records and Knowledge are the
+same filters, not a second catalogue. Filters intersect, so each term narrows.
 
 Person queries go through a resolution layer that is built out of refusals. An
 address is an anchor; in a chat, a display name is an anchor inside its conversation

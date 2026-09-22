@@ -26,10 +26,19 @@ The archive could take mail, a directory of files, and a chat export. A handbook
 
 **Decided: knowledge is not a fourth `UnitKind` and not an EventKind.** A scan of a letter is still a document unit; a handbook imported as knowledge is still a document unit. The difference is the job, recorded on the unit.
 
+## What shipped: filing an existing unit ([wave 83](../waves/83-the-page-sat-among-the-letters.md))
+
+**Decided:** `corpus refile UNIT --register knowledge` (or `--register
+correspondence`) rewrites the flag acquisition wrote. Knowledge
+re-summarises that folder without a model so invented events go away,
+then rebuilds the index. Correspondence is queued on Redo. The
+workshop unit has **File as knowledge** / **File as correspondence**.
+Re-importing the same URL still says already imported.
+
 ## What it deliberately left alone
 
-- **Marking an already-imported unit as knowledge** is a later slice. This wave writes `register` at acquisition.
 - **JavaScript-rendered pages and login.** v1 GETs the URL as returned.
 - **`http://`.** Only `https://`.
 - **Prompt files.** Skipping the model on knowledge units is how obligation extraction is skipped without a `prompt_id` change.
 - **People / places on a knowledge page.** Mentions still resolve if they appear in the gist or source text; there is no separate "associated with" graph.
+- **Calling the model from refile.** Obligations on a unit filed back as correspondence wait for Redo / `summarize --unit --force`.

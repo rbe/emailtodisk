@@ -20,6 +20,21 @@ function firstName(value) {
   return String(value || "").trim();
 }
 
+function grain() {
+  return state.queryGrain || "documents";
+}
+
+function setGrain(name) {
+  const next = name === "records" || name === "knowledge" ? name : "documents";
+  state.queryGrain = next;
+  ["documents", "records", "knowledge"].forEach((item) => {
+    const btn = $(`q-grain-${item}`);
+    if (btn) btn.setAttribute("aria-pressed", String(item === next));
+  });
+  const block = $("q-register-block");
+  if (block) block.hidden = next !== "records";
+}
+
 function queryPayload() {
   const payload = {};
   const text = $("q-text").value.trim();
@@ -45,8 +60,13 @@ function queryPayload() {
   if ($("q-verified").checked) payload.verified_only = true;
   const sources = checkedValues("source_kind");
   if (sources.length) payload.source_kinds = sources;
-  const registers = checkedValues("register");
-  if (registers.length) payload.registers = registers;
+  const current = grain();
+  if (current === "documents") payload.registers = ["correspondence"];
+  else if (current === "knowledge") payload.registers = ["knowledge"];
+  else {
+    const registers = checkedValues("register");
+    if (registers.length) payload.registers = registers;
+  }
   payload.limit = 25;
   payload.offset = state.queryOffset || 0;
   return payload;
@@ -80,9 +100,11 @@ function fillQuery(spec) {
   document.querySelectorAll('input[name="source_kind"]').forEach((el) => {
     el.checked = sources.has(el.value) || (el.value === "mail" && sources.has("email"));
   });
-  const registers = new Set(spec.registers || []);
+  const registers = spec.registers || [];
+  if (registers.length === 1 && registers[0] === "knowledge") setGrain("knowledge");
+  else if (grain() === "knowledge" && !registers.includes("knowledge")) setGrain("documents");
   document.querySelectorAll('input[name="register"]').forEach((el) => {
-    el.checked = registers.has(el.value);
+    el.checked = registers.includes(el.value);
   });
   renderPersonPicker();
 }
@@ -158,17 +180,18 @@ function viewerFiles(files) {
   });
 }
 
-function renderResults(body) {
-  const hits = body.units || body.hits || [];
-  const count = body.matched_units != null ? body.matched_units : (body.hit_count || hits.length);
-  const offset = body.offset || 0;
-  $("query-meta").textContent = `${count} units · ${hits.length} on this page (${offset + 1}–${offset + hits.length})`;
-  if (!count) $("query-meta").textContent = "0 units";
-  const notes = (body.notes || []).filter(Boolean).join(" ");
-  if (notes) $("query-meta").textContent += ` — ${notes}`;
-  const pager = $("query-pager");
-  if (pager) pager.hidden = count <= 25 && offset === 0;
-  $("query-results").innerHTML = hits
+function bindHit(el) {
+  el.addEventListener("click", () => openUnit(el.dataset.unit));
+  el.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      openUnit(el.dataset.unit);
+    }
+  });
+}
+
+function renderUnitHits(hits) {
+  return hits
     .map((hit) => {
       const heading = hitHeading(hit);
       const when = formatWhen(hit.date);
@@ -182,15 +205,52 @@ function renderResults(body) {
       </article>`;
     })
     .join("") || "<p class=\"muted\">No hits.</p>";
-  $("query-results").querySelectorAll("[data-unit]").forEach((el) => {
-    el.addEventListener("click", () => openUnit(el.dataset.unit));
-    el.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        openUnit(el.dataset.unit);
-      }
+}
+
+function renderRecordHits(hits) {
+  const rows = [];
+  hits.forEach((hit) => {
+    (hit.records || hit.events || []).forEach((record) => {
+      rows.push({ path: hit.path, subject: hitHeading(hit), record });
     });
   });
+  return rows
+    .map((row) => {
+      const record = row.record;
+      const label = record.subtype && record.kind === "other" ? record.subtype : (record.kind || "record");
+      const when = formatWhen(record.date);
+      const mark = record.verified === false ? "~ " : "";
+      return `<article class="hit" data-unit="${escapeHtml(row.path || "")}" tabindex="0" role="button">
+        <p class="kind">${escapeHtml(label)}</p>
+        <h3>${escapeHtml(mark + (record.description || "Record"))}</h3>
+        ${when ? `<p class="stamp">${escapeHtml(when)}</p>` : ""}
+        <p class="caption">${escapeHtml(row.subject)}</p>
+      </article>`;
+    })
+    .join("") || "<p class=\"muted\">No records on this page.</p>";
+}
+
+function renderResults(body) {
+  const hits = body.units || body.hits || [];
+  const count = body.matched_units != null ? body.matched_units : (body.hit_count || hits.length);
+  const offset = body.offset || 0;
+  const current = grain();
+  if (current === "records") {
+    const records = body.matched_records != null ? body.matched_records : 0;
+    $("query-meta").textContent = count
+      ? `${records} records · ${hits.length} units on this page (${offset + 1}–${offset + hits.length})`
+      : "0 records";
+  } else {
+    $("query-meta").textContent = count
+      ? `${count} units · ${hits.length} on this page (${offset + 1}–${offset + hits.length})`
+      : "0 units";
+  }
+  const notes = (body.notes || []).filter(Boolean).join(" ");
+  if (notes) $("query-meta").textContent += ` — ${notes}`;
+  const pager = $("query-pager");
+  if (pager) pager.hidden = count <= 25 && offset === 0;
+  $("query-results").innerHTML = current === "records" ? renderRecordHits(hits) : renderUnitHits(hits);
+  $("query-results").querySelectorAll("[data-unit]").forEach(bindHit);
 }
 
 export function bindViewer() {
@@ -270,6 +330,7 @@ async function openUnit(path) {
   const heading = String(detail.subject || "").trim() || hitHeading(detail);
   const when = formatWhen(detail.date);
   const kind = kindLabel(detail.source_kind || "");
+  const filed = detail.register === "knowledge" ? "knowledge" : "correspondence";
   const picks = contents
     .map((row) => {
       const label = row.filename || row.path || "";
@@ -306,6 +367,8 @@ async function openUnit(path) {
       ${mates ? `<p class="caption">Associated messages</p><div class="row">${mates}</div>` : ""}
       <p class="muted path">${escapeHtml(detail.path || "")}</p>
       <div class="row">
+        <button type="button" class="secondary" id="unit-refile-knowledge" aria-pressed="${filed === "knowledge"}">File as knowledge</button>
+        <button type="button" class="secondary" id="unit-refile-correspondence" aria-pressed="${filed === "correspondence"}">File as correspondence</button>
         <button type="button" class="secondary" id="unit-reanalyze">Re-analyze</button>
       </div>
     </div>
@@ -336,6 +399,18 @@ async function openUnit(path) {
         .catch((err) => showError(err.message));
     });
   }
+  const asKnowledge = $("unit-refile-knowledge");
+  if (asKnowledge) {
+    asKnowledge.addEventListener("click", () => {
+      refileUnit(path, "knowledge").catch((err) => showError(err.message));
+    });
+  }
+  const asLetter = $("unit-refile-correspondence");
+  if (asLetter) {
+    asLetter.addEventListener("click", () => {
+      refileUnit(path, "correspondence").catch((err) => showError(err.message));
+    });
+  }
   const modal = $("unit-modal");
   if (modal && !modal.open) modal.showModal();
 }
@@ -349,7 +424,17 @@ export async function loadSaved() {
   state.savedQueries = body.queries || {};
 }
 
-async function runQuery() {
+async function refileUnit(path, register) {
+  showError("");
+  await postJson("/api/refile", { path, register });
+  setGrain(register === "knowledge" ? "knowledge" : "documents");
+  state.queryOffset = 0;
+  await openUnit(path);
+  showUnitTab("analysis");
+  await runQuery();
+}
+
+export async function runQuery() {
   showError("");
   const body = await postJson("/api/query", queryPayload());
   state.results = body;
@@ -374,10 +459,14 @@ async function loadNamedQuery() {
   const stored = (state.savedQueries || {})[name];
   if (stored) {
     fillQuery(stored);
+    state.queryOffset = 0;
+    await runQuery();
     return;
   }
   const spec = await getJson(`/api/queries`);
   fillQuery((spec.queries || {})[name] || {});
+  state.queryOffset = 0;
+  await runQuery();
 }
 
 export function bindQuery() {
@@ -385,6 +474,15 @@ export function bindQuery() {
     event.preventDefault();
     state.queryOffset = 0;
     runQuery().catch((err) => showError(err.message));
+  });
+  ["documents", "records", "knowledge"].forEach((name) => {
+    const btn = $(`q-grain-${name}`);
+    if (!btn) return;
+    btn.addEventListener("click", () => {
+      setGrain(name);
+      state.queryOffset = 0;
+      runQuery().catch((err) => showError(err.message));
+    });
   });
   $("btn-save").addEventListener("click", () => saveQuery().catch((err) => showError(err.message)));
   $("btn-load").addEventListener("click", () => loadNamedQuery().catch((err) => showError(err.message)));

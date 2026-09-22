@@ -1,8 +1,10 @@
 """HTTP dispatch for ``corpus serve``. No framework; stdlib only.
 
 The handler never logs a path or a body: names in the archive must not
-become a second copy in a server log. Mutations write ``people.json`` / ``queries.json`` / ``reanalyze.json``;
-they do not rebuild the index unless the caller asks. Convert and
+become a second copy in a server log. Mutations write ``people.json`` /
+``queries.json`` / ``reanalyze.json`` / ``unit_metadata.json``; they do
+not rebuild the index unless the caller asks, except ``/api/refile``,
+which rebuilds because Query filters on ``register``. Convert and
 summarise on a listed unit are the same restrictions as ``--unit``.
 """
 
@@ -14,6 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from email_to_disk.archive.annotations import AnnotationError, resolve_unit_dirs
+from email_to_disk.archive.refile import RefileError, refile_unit
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index
 from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
@@ -571,6 +574,30 @@ def _handle_reanalyze_post(
     return _json_ok({"added": added, **_reanalyze_payload(document)})
 
 
+def _handle_refile_post(root: Path, payload: dict, settings) -> ServeResponse:
+    if settings is None:
+        return _json_error(
+            503,
+            "corpus serve needs pipeline settings to refile a unit.",
+        )
+    token = str(payload.get("path") or "")
+    register = str(payload.get("register") or "")
+    try:
+        result = refile_unit(replace(settings, output_dir=Path(root)), token, register)
+    except RefileError as exc:
+        return _json_error(exc.status, str(exc))
+    return _json_ok(
+        {
+            "path": result.path,
+            "register": result.register,
+            "previous": result.previous,
+            "summarized": result.summarized,
+            "queued_redo": result.queued_redo,
+            "note": result.note,
+        }
+    )
+
+
 def _static(name: str) -> ServeResponse:
     raw = (name or "").strip()
     if not raw or "/" in raw or "\\" in raw or raw in {".", ".."} or ".." in raw:
@@ -672,12 +699,18 @@ def dispatch(
             return err
         assert payload is not None
         return _handle_reanalyze_post(root, parsed, payload, settings)
+    if method == "POST" and path == "/api/refile":
+        payload, err = _read_json(request)
+        if err is not None:
+            return err
+        assert payload is not None
+        return _handle_refile_post(root, payload, settings)
 
     return _json_error(404, "Not found.")
 
 
 def run_serve(settings, args=None) -> None:
-    """``corpus serve``. Loopback HTTP; writes people.json / queries.json / reanalyze.json; import writes units."""
+    """``corpus serve``. Loopback HTTP; writes people.json / queries.json / reanalyze.json / unit_metadata.json; import writes units."""
     import http.server
     import socket
     import socketserver

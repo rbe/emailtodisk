@@ -1,7 +1,7 @@
 import { $, state, getJson, showError, nav, setNav, showView } from "./util.js";
 import { loadLookups, renderLookups } from "./lookups.js";
 import { bindPeople, loadPeople, loadList, peopleKeys } from "./people.js";
-import { bindQuery, bindViewer, loadSaved, renderPersonPicker } from "./query.js";
+import { bindQuery, bindViewer, loadSaved, renderPersonPicker, runQuery } from "./query.js";
 import { bindImport } from "./import.js";
 import { bindRedo, loadRedo } from "./redo.js";
 
@@ -24,6 +24,7 @@ async function boot() {
       state.list = people.directory || [];
       $("q-person-chosen").textContent = "No person selected.";
       renderPersonPicker();
+      await runQuery();
     } else if (state.view === "list") {
       showView("list");
       await loadList();
