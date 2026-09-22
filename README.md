@@ -335,7 +335,8 @@ uv run corpus query --to bob@example.test --source-kind chat
 not a search, so a command answers it without a server. `corpus serve` is the
 loopback UI over the same index and the same files; it refuses any non-loopback
 bind. Query opens onto the shelf — Documents, Records and Knowledge are the
-same filters, not a second catalogue. Filters intersect, so each term narrows.
+same filters, not a second catalogue. Timeline centers on one record by
+event date; other months are counts. Filters intersect, so each term narrows.
 
 Person queries go through a resolution layer that is built out of refusals. An
 address is an anchor; in a chat, a display name is an anchor inside its conversation

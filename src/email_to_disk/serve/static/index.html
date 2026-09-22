@@ -15,6 +15,7 @@
         <a href="/" id="nav-people">Queue</a>
         <a href="/list" id="nav-list">List</a>
         <a href="/query" id="nav-query">Query</a>
+        <a href="/timeline" id="nav-timeline">Timeline</a>
         <a href="/import" id="nav-import">Import</a>
         <a href="/redo" id="nav-redo">Redo</a>
       </nav>
@@ -324,6 +325,24 @@
         <p class="caption" id="import-meta">Nothing imported this session.</p>
         <ul id="import-created" class="files"></ul>
         <pre class="excerpt" id="import-log"></pre>
+      </div>
+    </section>
+
+    <section id="view-timeline" hidden>
+      <div class="pane pane-list">
+      <h1>Timeline</h1>
+      <p class="caption" id="timeline-caption">
+        The latest month is open. Select a record to put it in the middle.
+      </p>
+      <p class="caption" id="timeline-note" hidden></p>
+      <div id="timeline-spine" class="spine"></div>
+      </div>
+      <div class="pane pane-detail">
+        <p class="caption">
+          Months outside the window are counts. A note is a phone call or
+          other off-channel remark already filed against a quote. A link is
+          one relation already stored: a reply, or a guess.
+        </p>
       </div>
     </section>
 

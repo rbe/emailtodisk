@@ -1182,3 +1182,12 @@ month rail in this slice.
 **Decided:** the unit viewer files the job. File as knowledge /
 File as correspondence is `corpus refile`. Knowledge rewrites analysis
 without a model; correspondence is queued on Redo.
+
+## What shipped: the record in the middle ([wave 84](../waves/84-the-record-sat-in-the-middle.md))
+
+**Decided:** Timeline is a window on `events.date`, not a second
+catalogue and not a graph. The latest month opens. Selecting a record
+centers earlier and later records; other months stay counts. The
+centered card shows annotations and one-hop relations already in the
+index. Writing a note, person filters, and a map of every edge are
+later.

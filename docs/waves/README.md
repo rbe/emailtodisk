@@ -552,6 +552,10 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     — Wave 83: `refile` files an already-imported unit as knowledge or
     correspondence; the open unit has the same control.
 
+85. [`84-the-record-sat-in-the-middle.md`](84-the-record-sat-in-the-middle.md)
+    — Wave 84: Timeline centers on one event; other months are counts;
+    the centered record shows its note and one-hop relations.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the

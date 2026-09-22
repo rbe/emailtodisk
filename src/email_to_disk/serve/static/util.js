@@ -16,6 +16,8 @@ export const state = {
   results: null,
   queryOffset: 0,
   queryGrain: "documents",
+  timelineFocus: null,
+  timelineMonth: "",
   lookups: {
     event_kinds: [],
     source_kinds: [],
@@ -89,6 +91,7 @@ export function nav() {
   if (path === "/list") return "list";
   if (path === "/import") return "import";
   if (path === "/redo") return "redo";
+  if (path === "/timeline") return "timeline";
   return "people";
 }
 
@@ -105,6 +108,7 @@ export function setNav() {
   mark("nav-query", view === "query");
   mark("nav-import", view === "import");
   mark("nav-redo", view === "redo");
+  mark("nav-timeline", view === "timeline");
 }
 
 export function showView(name) {
@@ -113,6 +117,7 @@ export function showView(name) {
   $("view-query").hidden = name !== "query";
   $("view-import").hidden = name !== "import";
   $("view-redo").hidden = name !== "redo";
+  $("view-timeline").hidden = name !== "timeline";
 }
 
 export function checkboxRow(name, rows) {

@@ -235,7 +235,7 @@ def test_two_absence_questions_are_refused(tmp_path):
 
 def _workshop_js(root):
     chunks = []
-    for name in ("util.js", "lookups.js", "people.js", "query.js", "import.js", "redo.js", "app.js"):
+    for name in ("util.js", "lookups.js", "people.js", "query.js", "import.js", "redo.js", "timeline.js", "app.js"):
         response = dispatch(root, _req("GET", f"/static/{name}"))
         assert response.status == 200, name
         chunks.append(response.body.decode("utf-8"))
@@ -335,6 +335,8 @@ def test_workshop_page_is_packaged(tmp_path):
     assert 'payload.registers = ["correspondence"]' in text
     assert 'payload.registers = ["knowledge"]' in text
     assert "await runQuery()" in text
+    assert "/api/timeline" in text
+    assert "loadTimeline" in text
     assert b"shell" in response.body
     assert b"pane-detail" in response.body
     assert b"unit-modal" in response.body
@@ -349,6 +351,8 @@ def test_workshop_page_is_packaged(tmp_path):
     assert b"mentioned, sender, or recipient" in response.body
     assert b"nav-redo" in response.body
     assert "loadRedo" in text
+    assert b"nav-timeline" in response.body
+    assert b"timeline-spine" in response.body
     assert b"nav-redo" in response.body
     assert b"btn-reanalyze" in response.body
     assert b"editor-status-line" in response.body
@@ -357,6 +361,9 @@ def test_workshop_page_is_packaged(tmp_path):
     assert redo.status == 200
     assert b"Convert" in redo.body
     assert b"Summarize" in redo.body
+    timeline = dispatch(tmp_path, _req("GET", "/timeline"))
+    assert timeline.status == 200
+    assert b"timeline-spine" in timeline.body
     imported = dispatch(tmp_path, _req("GET", "/import"))
     assert imported.status == 200
     assert b"Import mail" in imported.body

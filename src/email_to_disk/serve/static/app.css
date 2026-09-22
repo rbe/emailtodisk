@@ -356,6 +356,20 @@ label { display: grid; gap: 0.2rem; font-size: 0.95rem; color: var(--muted); }
 .import-card .caption { margin-top: 0; }
 .import-card button { margin-top: 0.55rem; }
 #import-log { min-height: 6rem; overflow-wrap: anywhere; }
+.spine { display: grid; gap: 0.35rem; margin-top: 0.6rem; }
+.month-toggle { justify-content: flex-start; }
+.month-records { display: grid; gap: 0.45rem; margin: 0.35rem 0 0.6rem 0.6rem; border-inline-start: 1px solid var(--line); padding-inline-start: 0.8rem; }
+.record {
+  padding: 0.55rem 0.7rem;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.record.center {
+  background: #fff;
+  border: 1px solid var(--ink);
+}
+.record .note { margin: 0.45rem 0 0; }
+.edges { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.45rem; }
 .files .path { overflow-wrap: anywhere; }
 .hit {
   cursor: pointer;

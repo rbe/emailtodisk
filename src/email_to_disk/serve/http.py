@@ -57,6 +57,7 @@ from email_to_disk.index.reanalyze import (
     remove_unit,
     write_document as write_reanalyze_document,
 )
+from email_to_disk.index.timeline import timeline_window
 from email_to_disk.index.unit_view import unit_detail, unit_file
 from email_to_disk.index.saved_queries import (
     SAVED_QUERIES_FILENAME,
@@ -574,6 +575,36 @@ def _handle_reanalyze_post(
     return _json_ok({"added": added, **_reanalyze_payload(document)})
 
 
+def _window_count(value) -> int:
+    if value is None or str(value).strip() == "":
+        return 8
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 8
+
+
+def _handle_timeline_post(root: Path, payload: dict) -> ServeResponse:
+    ordinal = payload.get("ordinal")
+    ordinal_value = None
+    if ordinal is not None and str(ordinal).strip() != "":
+        try:
+            ordinal_value = int(ordinal)
+        except (TypeError, ValueError):
+            return _json_error(400, "ordinal must be a number.")
+    body = timeline_window(
+        root,
+        path=str(payload.get("path") or ""),
+        ordinal=ordinal_value,
+        month=str(payload.get("month") or ""),
+        before=_window_count(payload.get("before")),
+        after=_window_count(payload.get("after")),
+    )
+    if body.get("error"):
+        return _json_error(int(body.get("status") or 404), str(body["error"]))
+    return _json_ok(body)
+
+
 def _handle_refile_post(root: Path, payload: dict, settings) -> ServeResponse:
     if settings is None:
         return _json_error(
@@ -633,7 +664,7 @@ def dispatch(
     parsed = urlparse(request.path)
     path = parsed.path.rstrip("/") or "/"
 
-    if method == "GET" and path in {"/", "/people", "/query", "/list", "/import", "/redo"}:
+    if method == "GET" and path in {"/", "/people", "/query", "/list", "/import", "/redo", "/timeline"}:
         return _static("index.html")
     if method == "GET" and path.startswith("/static/"):
         return _static(path.rsplit("/", 1)[-1])
@@ -699,6 +730,12 @@ def dispatch(
             return err
         assert payload is not None
         return _handle_reanalyze_post(root, parsed, payload, settings)
+    if method == "POST" and path == "/api/timeline":
+        payload, err = _read_json(request)
+        if err is not None:
+            return err
+        assert payload is not None
+        return _handle_timeline_post(root, payload)
     if method == "POST" and path == "/api/refile":
         payload, err = _read_json(request)
         if err is not None:

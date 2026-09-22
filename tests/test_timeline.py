@@ -1,0 +1,127 @@
+"""The timeline spine is event-dated, windowed, and reads notes and edges."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+
+from email_to_disk.archive.annotations import add
+from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.index.build import build_index
+from email_to_disk.index.query import open_index
+from email_to_disk.index.timeline import timeline_window
+from email_to_disk.serve.http import ServeRequest, dispatch
+from tests.test_index_query import BODY, event, unit
+
+
+def _spine(root):
+    unit(
+        root,
+        "2024-01-15_0930_a_1001",
+        events=[event(date="2024-01-20", description="January letter", quote="january quote")],
+        subject="January",
+        date="2024-01-15T09:30:00",
+    )
+    later = unit(
+        root,
+        "2024-06-02_0930_b_1002",
+        events=[
+            event(date="2024-06-02", description="June decision", quote="june quote"),
+            event(date="2024-08-01", description="August deadline", quote="august quote"),
+        ],
+        subject="June",
+        date="2024-06-02T09:30:00",
+    )
+    add(
+        later,
+        source_file=BODY,
+        quote="june quote",
+        note="Settled by phone.",
+        on="2024-06-03",
+        medium="phone",
+    )
+    build_index(ArchiveStorage(root))
+    conn = open_index(root)
+    conn.row_factory = sqlite3.Row
+    ids = {
+        row["description"]: int(row["id"])
+        for row in conn.execute("SELECT id, description FROM events")
+    }
+    conn.execute(
+        """
+        INSERT INTO relations (from_event, to_event, type, derivation, detail)
+        VALUES (?, ?, 'response', 'reply-edge', '')
+        """,
+        (ids["June decision"], ids["August deadline"]),
+    )
+    conn.commit()
+    conn.close()
+    return root
+
+
+def test_latest_month_opens_and_the_rest_are_counts(tmp_path):
+    body = timeline_window(_spine(tmp_path))
+    opened = [month for month in body["months"] if month["open"]]
+    closed = [month for month in body["months"] if not month["open"]]
+    assert [month["key"] for month in opened] == ["2024-08"]
+    assert opened[0]["records"][0]["description"] == "August deadline"
+    assert closed
+    assert all(month["records"] == [] for month in closed)
+    assert body["focus"] is None
+
+
+def test_centering_a_record_puts_earlier_and_later_ones_beside_it(tmp_path):
+    body = timeline_window(
+        _spine(tmp_path), path="2024-06-02_0930_b_1002", ordinal=0, before=8, after=8
+    )
+    shown = [
+        record["description"]
+        for month in body["months"]
+        for record in month["records"]
+    ]
+    assert shown == ["January letter", "June decision", "August deadline"]
+    center = next(
+        record
+        for month in body["months"]
+        for record in month["records"]
+        if record["center"]
+    )
+    assert center["description"] == "June decision"
+    assert center["notes"][0]["note"] == "Settled by phone."
+    assert center["notes"][0]["medium"] == "phone"
+    assert center["edges"][0]["direction"] == "out"
+    assert center["edges"][0]["derivation"] == "reply-edge"
+    assert center["edges"][0]["description"] == "August deadline"
+    january = next(month for month in body["months"] if month["key"] == "2024-01")
+    assert january["open"] is True
+
+
+def test_a_collapsed_month_opens_on_its_own(tmp_path):
+    body = timeline_window(_spine(tmp_path), month="2024-01")
+    january = next(month for month in body["months"] if month["key"] == "2024-01")
+    august = next(month for month in body["months"] if month["key"] == "2024-08")
+    assert january["open"] is True
+    assert january["records"][0]["description"] == "January letter"
+    assert august["open"] is False
+    assert august["count"] == 1
+
+
+def test_workshop_timeline_returns_the_same_window(tmp_path):
+    root = _spine(tmp_path)
+    response = dispatch(
+        root,
+        ServeRequest(
+            "POST",
+            "/api/timeline",
+            json.dumps(
+                {"path": "2024-06-02_0930_b_1002", "ordinal": 0}
+            ).encode("utf-8"),
+            {"Host": "127.0.0.1:8765"},
+            "127.0.0.1",
+            8765,
+        ),
+    )
+    assert response.status == 200, response.body
+    body = json.loads(response.body)
+    assert body["focus"]["ordinal"] == 0
+    assert any(month["open"] for month in body["months"])
