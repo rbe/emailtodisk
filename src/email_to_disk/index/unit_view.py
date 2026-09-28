@@ -4,11 +4,37 @@
 path. It reads the index when one exists (participants, thread mates, the
 columns already on ``units``) and ``analysis.json`` / the original body and the summary for
 what the index does not store. It never writes.
+
+The excerpt is cut at ``EXCERPT_CAP`` characters so a page stays small, and
+a cut nobody can see is a lost paragraph. ``unit_detail`` therefore says
+whether it cut (``excerpt_truncated``), how long the whole text is
+(``excerpt_chars``, characters, not bytes) and which archive-relative file
+holds all of it (``excerpt_path``: the body file, or the summary when the
+unit has no body text). That path is one ``unit_file`` serves, so the UI can
+link to the rest instead of hiding it.
+
+``unit_file`` serves a unit's own files, and some of them are the mail
+itself: HTML written by a stranger, SVG or HTML attachments. Rendering them
+must not phone anyone or run anything, so every result carries ``FILE_CSP``
+for the handler to send. ``default-src 'none'`` refuses remote images, fonts,
+frames and fetches (a ``<img src="http://...">`` in a mail is a read
+receipt); ``img-src data:`` keeps inline images; ``style-src 'unsafe-inline'``
+keeps the mail's own styling; ``sandbox`` runs even a file opened in a tab of
+its own without script, in an opaque origin. The iframe's ``sandbox=""``
+attribute stays: it covers the preview, the header covers the tab.
+
+The policy has one measured hole: ``<link rel="preconnect">`` opens a
+connection to the sender's host whatever the policy says (Chromium, with an
+image, a stylesheet and a meta refresh in the same mail all blocked). So an
+HTML file is served with every ``<link>`` and every ``<meta http-equiv>``
+removed. That is a rendering, not the evidence: the bytes on disk are never
+touched, and ``email.eml`` still holds the message as it arrived.
 """
 
 from __future__ import annotations
 
 import mimetypes
+import re
 import sqlite3
 from pathlib import Path
 from urllib.parse import quote
@@ -29,6 +55,21 @@ from email_to_disk.index.build import _document_role
 from email_to_disk.index.query import open_index, thread_mates
 
 EXCERPT_CAP = 8000
+FILE_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox"
+
+#: Tags that make a request before any policy is consulted, or that carry a
+#: header-equivalent (refresh, a second policy, a Link header). Bytes, because
+#: the file's encoding is the sender's; tag names are ASCII in every encoding
+#: a mail can use. A `<meta charset>` has no http-equiv and is kept.
+_PREVIEW_FETCHERS = re.compile(
+    rb"<\s*link\b[^>]*>|<\s*meta\b[^>]*\bhttp-equiv\b[^>]*>", re.IGNORECASE
+)
+
+#: Files this pipeline writes itself, always as UTF-8 (``acquire/mime.py``,
+#: the chat importer). Naming the charset for them keeps German text readable
+#: when the file is opened in a tab; an attachment's bytes are the sender's and
+#: get no claim about their encoding.
+_UTF8_WRITTEN = frozenset({BODY_FILENAME, "message_body.html"})
 
 
 def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict:
@@ -60,10 +101,19 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
 
     canonical = str(target.relative_to(root))
     metadata = ArchiveStorage.load_unit_metadata(target)
-    body = _read_capped(target / BODY_FILENAME)
-    summary = _read_capped(target / EMAIL_SUMMARY_FILENAME) or _read_capped(
-        target / LEGACY_EMAIL_SUMMARY_FILENAME
-    )
+    body, body_chars = _read_excerpt(target / BODY_FILENAME)
+    summary, summary_chars = _read_excerpt(target / EMAIL_SUMMARY_FILENAME)
+    summary_name = EMAIL_SUMMARY_FILENAME
+    if not summary:
+        summary, summary_chars = _read_excerpt(target / LEGACY_EMAIL_SUMMARY_FILENAME)
+        summary_name = LEGACY_EMAIL_SUMMARY_FILENAME
+    # The excerpt is the body, else the summary; say which file it was cut from.
+    if body:
+        excerpt_file, excerpt_chars = BODY_FILENAME, body_chars
+    elif summary:
+        excerpt_file, excerpt_chars = summary_name, summary_chars
+    else:
+        excerpt_file, excerpt_chars = "", 0
     payload: dict = {
         "path": canonical,
         "date": str((metadata or {}).get("date") or ""),
@@ -76,6 +126,10 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
         "body": body,
         "summary": summary,
         "excerpt": body or summary,
+        "excerpt_truncated": excerpt_chars > EXCERPT_CAP,
+        "excerpt_chars": excerpt_chars,
+        "excerpt_cap": EXCERPT_CAP,
+        "excerpt_path": f"{canonical}/{excerpt_file}" if excerpt_file else "",
         "thread_mates": [],
         "files": _unit_files(target, canonical, metadata),
     }
@@ -133,7 +187,9 @@ def unit_file(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict:
 
     The path is archive-relative. ``..``, absolute paths, and files that are
     not inside a unit folder are refused. The handler maps this onto HTTP;
-    this function opens no socket.
+    this function opens no socket. ``csp`` is the Content-Security-Policy the
+    handler must send with the bytes: the handler copies the keys it knows,
+    so a header added here reaches the wire only if it copies this one too.
     """
     root = (
         storage_or_root.base_path
@@ -166,10 +222,15 @@ def unit_file(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict:
         body = target.read_bytes()
     except OSError:
         return {"error": f"No file at {relative!r}.", "status": 404}
+    if content_type == "text/html":
+        body = _PREVIEW_FETCHERS.sub(b"", body)
+    if target.name in _UTF8_WRITTEN:
+        content_type = f"{content_type}; charset=utf-8"
     return {
         "body": body,
         "content_type": content_type,
         "disposition": disposition,
+        "csp": FILE_CSP,
         "filename": target.name,
         "path": str(target.relative_to(root)),
     }
@@ -294,14 +355,15 @@ def _file_kind(name: str, role: str) -> str:
     return "file"
 
 
-def _read_capped(path: Path) -> str:
+def _read_excerpt(path: Path) -> tuple[str, int]:
+    """The first ``EXCERPT_CAP`` characters of a text file, and its full length."""
     if not path.is_file():
-        return ""
+        return "", 0
     try:
         text = path.read_text(encoding="utf-8", errors="ignore")
     except OSError:
-        return ""
-    return text[:EXCERPT_CAP] if text else ""
+        return "", 0
+    return text[:EXCERPT_CAP], len(text)
 
 
 def _load_analysis(unit_dir: Path):

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index
 from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
@@ -876,3 +878,98 @@ def test_open_unit_serves_an_attachment(tmp_path):
     assert served.content_type == "application/pdf"
     refused = dispatch(tmp_path, _req("GET", "/api/file?path=../outside.pdf"))
     assert refused.status == 400
+
+
+# Pinned as text, not imported: a change to this value is a change to what a
+# mail or an attachment may load from the workshop's origin, and should be read.
+_FILE_POLICY = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox"
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("message_body.html", b'<img src="http://127.0.0.1:9913/pixel.gif?open=1">'),
+        ("scan.svg", b'<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>'),
+        ("invoice.pdf", b"%PDF-1.4 test"),
+    ],
+)
+def test_api_file_forbids_remote_loads_and_scripts_on_every_file(tmp_path, name, content):
+    """RW1/RW3: opening a mail must not tell the sender, and a file opened in its own tab
+    must not run script with the workshop's origin."""
+    folder = unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [Participant("Anna Beispiel", "anna@example.test", "sender")],
+        [event()],
+    )
+    (folder / name).write_bytes(content)
+
+    served = dispatch(tmp_path, _req("GET", f"/api/file?path=2024-01-15_0930_a_1001/{name}"))
+
+    assert served.status == 200
+    assert served.body == content
+    assert served.extra_headers["Content-Security-Policy"] == _FILE_POLICY
+    # The dispatch result is not the wire: what the handler sends is what counts.
+    from email_to_disk.serve.http import response_headers
+
+    sent = dict(response_headers(served))
+    assert sent["Content-Security-Policy"] == _FILE_POLICY
+    assert sent["X-Content-Type-Options"] == "nosniff"
+
+
+def test_the_html_preview_frames_stay_sandboxed(tmp_path):
+    """The header stops loads; the attribute stops script. Both stay."""
+    text = _workshop_js(tmp_path)
+    frames = [line for line in text.splitlines() if "<iframe" in line]
+    assert sum('sandbox=""' in line for line in frames) >= 2  # Message tab and Contents tab
+    assert not [line for line in frames if "sandbox=" in line and 'sandbox=""' not in line]
+
+
+def test_unit_api_says_when_the_body_is_cut(tmp_path):
+    """RW2: a long body is cut for the Message tab, and the API says so and where the rest is."""
+    folder = unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [Participant("Anna Beispiel", "anna@example.test", "sender")],
+        [event()],
+    )
+    long_body = "".join(f"line {n:05d}\n" for n in range(4000))
+    (folder / "message_body.txt").write_text(long_body, encoding="utf-8")
+
+    detail = json.loads(
+        dispatch(tmp_path, _req("GET", "/api/unit?path=2024-01-15_0930_a_1001")).body
+    )
+
+    assert detail["excerpt_truncated"] is True
+    assert detail["excerpt_chars"] == len(long_body)
+    assert detail["excerpt_path"] == "2024-01-15_0930_a_1001/message_body.txt"
+    assert len(detail["body"]) == detail["excerpt_cap"] < len(long_body)
+    full = dispatch(tmp_path, _req("GET", f"/api/file?path={detail['excerpt_path']}"))
+    assert full.body.decode("utf-8") == long_body
+
+    (folder / "message_body.txt").write_text("short", encoding="utf-8")
+    short = json.loads(
+        dispatch(tmp_path, _req("GET", "/api/unit?path=2024-01-15_0930_a_1001")).body
+    )
+    assert short["excerpt_truncated"] is False
+    assert short["excerpt_chars"] == 5
+    assert short["body"] == "short"
+
+
+def test_message_tab_marks_the_cut_and_links_to_the_full_text(tmp_path):
+    """The suite does not run JS: pin that the note, its link and the fields it reads exist,
+    and that no slice cuts text without saying so."""
+    text = _workshop_js(tmp_path)
+    assert "text.slice(0, 8000)" not in text
+    assert "slice(0, 8000)" not in text
+    assert "detail.excerpt_truncated" in text
+    assert "detail.excerpt_chars" in text
+    assert "detail.excerpt_path" in text
+    assert "Showing the first" in text
+    assert "characters" in text
+    assert "Open the full text" in text
+    assert "data-full-text" in text
+    # The note's link goes through /api/file, and the Contents tab cut is marked the same way.
+    assert 'href="${escapeHtml(fileHref(path))}" data-full-text' in text
+    assert "fullTextNote(PREVIEW_CHARS, text.length, row.path)" in text
+    assert 'target="_blank"' not in text

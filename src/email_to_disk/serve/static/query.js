@@ -271,6 +271,50 @@ function showUnitTab(name) {
   });
 }
 
+// A text attachment is previewed up to here. The Message tab is cut by the server at
+// detail.excerpt_cap. Either cut is said out loud and has a way to the rest.
+const PREVIEW_CHARS = 8000;
+
+function chars(count) {
+  return Number(count).toLocaleString("en-US");
+}
+
+function fetchText(path, name) {
+  return fetch(fileHref(path), { credentials: "same-origin" }).then((response) => {
+    if (!response.ok) throw new Error(`Could not read ${name}`);
+    return response.text();
+  });
+}
+
+// "Showing the first 8,000 of 36,112 characters", and a link to the whole file through
+// /api/file. bindFullText makes a plain click show the rest in place; a modified click
+// (new tab, save) keeps the browser's meaning.
+function fullTextNote(shown, total, path) {
+  return `<p class="caption truncation-note" data-truncation-note><span>Showing the first ${chars(shown)} of ${chars(total)} characters.</span> <a href="${escapeHtml(fileHref(path))}" data-full-text>Open the full text</a></p>`;
+}
+
+function bindFullText(scope, loadFull) {
+  const note = scope.querySelector("[data-truncation-note]");
+  const link = note && note.querySelector("[data-full-text]");
+  const pre = scope.querySelector("pre.excerpt");
+  if (!link || !pre) return;
+  link.addEventListener("click", (event) => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const label = note.querySelector("span");
+    label.textContent = "Loading the full text…";
+    loadFull()
+      .then((text) => {
+        pre.textContent = text;
+        label.textContent = `Showing all ${chars(text.length)} characters.`;
+        link.remove();
+      })
+      .catch((err) => {
+        label.textContent = `${err.message}.`;
+      });
+  });
+}
+
 function showFile(row) {
   const stage = $("viewer-stage");
   if (!stage || !row) return;
@@ -292,13 +336,12 @@ function showFile(row) {
     stage.innerHTML = `<iframe class="preview-frame" title="${escapeHtml(name)}" src="${escapeHtml(href)}" sandbox=""></iframe>`;
     return;
   }
-  fetch(href, { credentials: "same-origin" })
-    .then((response) => {
-      if (!response.ok) throw new Error(`Could not read ${name}`);
-      return response.text();
-    })
+  fetchText(row.path, name)
     .then((text) => {
-      stage.innerHTML = `<pre class="excerpt">${escapeHtml(text.slice(0, 8000))}</pre>`;
+      const cut = text.length > PREVIEW_CHARS;
+      const shown = cut ? text.slice(0, PREVIEW_CHARS) : text;
+      stage.innerHTML = `${cut ? fullTextNote(PREVIEW_CHARS, text.length, row.path) : ""}<pre class="excerpt">${escapeHtml(shown)}</pre>`;
+      if (cut) bindFullText(stage, () => Promise.resolve(text));
     })
     .catch((err) => {
       stage.innerHTML = `<p class="muted">${escapeHtml(err.message)}</p>`;
@@ -340,8 +383,11 @@ async function openUnit(path) {
   const htmlFrame = htmlFile && !bodyText
     ? `<iframe class="preview-frame" title="${escapeHtml(htmlFile.filename || "HTML")}" src="${escapeHtml(fileHref(htmlFile.path))}" sandbox=""></iframe>`
     : "";
+  // The server cuts a long body; the Contents tab hides the body file, so the note
+  // is the only way to the rest. It sits above the text so it is seen without scrolling.
+  const cut = Boolean(bodyText && detail.excerpt_truncated && detail.excerpt_path);
   const original = bodyText
-    ? `<pre class="excerpt">${escapeHtml(bodyText)}</pre>`
+    ? `${cut ? fullTextNote(detail.excerpt_cap, detail.excerpt_chars, detail.excerpt_path) : ""}<pre class="excerpt">${escapeHtml(bodyText)}</pre>`
     : (htmlFrame ? "" : "<p class=\"muted\">No original body in this unit.</p>");
   $("unit-detail").innerHTML = `
     <p class="kind">${escapeHtml(kind)}</p>
@@ -373,6 +419,12 @@ async function openUnit(path) {
       </div>
     </div>
   `;
+  if (cut) {
+    bindFullText(
+      $("unit-detail").querySelector('[data-tab="message"]'),
+      () => fetchText(detail.excerpt_path, "the full text").then((text) => text.trim()),
+    );
+  }
   const start = bodyText || htmlFile ? "message" : (contents.length ? "contents" : "analysis");
   showUnitTab(start);
   $("unit-detail").querySelectorAll("[data-tab-btn]").forEach((btn) => {

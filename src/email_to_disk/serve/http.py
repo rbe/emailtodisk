@@ -6,6 +6,16 @@ become a second copy in a server log. Mutations write ``people.json`` /
 not rebuild the index unless the caller asks, except ``/api/refile``,
 which rebuilds because Query filters on ``register``. Convert and
 summarise on a listed unit are the same restrictions as ``--unit``.
+
+``/api/file`` serves what a stranger wrote: HTML mail, SVG and HTML
+attachments. Every response from it carries the ``Content-Security-Policy``
+that ``unit_view`` returns (``FILE_CSP``), so a mail previewed in the
+Message tab cannot fetch a remote image and tell the sender it was opened,
+and a file opened in a tab of its own runs without script, in an opaque
+origin. A sandboxed ``<iframe>`` blocks script, not network loads, which is
+why the header is needed as well as the attribute. ``response_headers`` is
+the one list of headers that goes on the wire, so a test can read what a
+browser would receive rather than only what ``dispatch`` built.
 """
 
 from __future__ import annotations
@@ -63,7 +73,7 @@ from email_to_disk.index.reanalyze import (
     write_document as write_reanalyze_document,
 )
 from email_to_disk.index.timeline import timeline_window
-from email_to_disk.index.unit_view import unit_detail, unit_file
+from email_to_disk.index.unit_view import FILE_CSP, unit_detail, unit_file
 from email_to_disk.index.saved_queries import (
     SAVED_QUERIES_FILENAME,
     canonical_name,
@@ -103,6 +113,16 @@ class ServeResponse:
     body: bytes
     content_type: str = "application/json; charset=utf-8"
     extra_headers: dict[str, str] = field(default_factory=dict)
+
+
+def response_headers(response: ServeResponse) -> list[tuple[str, str]]:
+    """Every header ``corpus serve`` sends with a response, in the order sent."""
+    return [
+        ("Content-Type", response.content_type),
+        ("Content-Length", str(len(response.body))),
+        ("X-Content-Type-Options", "nosniff"),
+        *response.extra_headers.items(),
+    ]
 
 
 def _header(request: ServeRequest, name: str) -> str:
@@ -739,6 +759,8 @@ def dispatch(
             extra_headers={
                 "Content-Disposition": str(payload.get("disposition") or "inline"),
                 "Cache-Control": "no-store",
+                # Never fall back to no policy: a result without one is still confined.
+                "Content-Security-Policy": str(payload.get("csp") or FILE_CSP),
             },
         )
     if method == "POST" and path in {"/api/query", "/api/query/save"}:
@@ -829,10 +851,7 @@ def run_serve(settings, args=None) -> None:
 
         def _write(self, response: ServeResponse) -> None:
             self.send_response(response.status)
-            self.send_header("Content-Type", response.content_type)
-            self.send_header("Content-Length", str(len(response.body)))
-            self.send_header("X-Content-Type-Options", "nosniff")
-            for key, value in response.extra_headers.items():
+            for key, value in response_headers(response):
                 self.send_header(key, value)
             self.end_headers()
             self.wfile.write(response.body)

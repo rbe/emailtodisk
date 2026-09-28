@@ -59,6 +59,84 @@ def test_unit_detail_caps_a_long_body(tmp_path):
     assert payload["excerpt"] == payload["body"]
 
 
+def test_unit_detail_says_a_long_body_was_cut_and_where_the_rest_is(tmp_path):
+    """RW2: the cut used to be silent. The API now says it, and names the file."""
+    from tests.test_index_query import BODY
+
+    folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
+    long_body = "".join(f"line {n:05d}\n" for n in range(3000))
+    (folder / BODY).write_text(long_body, encoding="utf-8")
+
+    payload = unit_detail(tmp_path, "2024-01-15_0930_a_1001")
+
+    assert payload["excerpt_truncated"] is True
+    assert payload["excerpt_chars"] == len(long_body)
+    assert payload["excerpt_cap"] == EXCERPT_CAP
+    assert payload["excerpt_path"] == "2024-01-15_0930_a_1001/message_body.txt"
+    assert len(payload["body"]) == EXCERPT_CAP
+    # The path is one the workshop can open, and it holds everything.
+    served = unit_file(tmp_path, payload["excerpt_path"])
+    assert served["body"].decode("utf-8") == long_body
+
+
+def test_unit_detail_does_not_flag_a_short_or_exactly_capped_body(tmp_path):
+    from tests.test_index_query import BODY
+
+    folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
+
+    short = unit_detail(tmp_path, "2024-01-15_0930_a_1001")
+    assert short["excerpt_truncated"] is False
+    assert short["excerpt_chars"] == len("the quoted span")
+    assert short["excerpt_path"] == "2024-01-15_0930_a_1001/message_body.txt"
+
+    (folder / BODY).write_text("B" * EXCERPT_CAP, encoding="utf-8")
+    exact = unit_detail(tmp_path, "2024-01-15_0930_a_1001")
+    assert exact["excerpt_truncated"] is False
+    assert exact["excerpt_chars"] == EXCERPT_CAP
+
+
+def test_unit_detail_counts_characters_not_bytes(tmp_path):
+    from tests.test_index_query import BODY
+
+    folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
+    (folder / BODY).write_text("ä" * (EXCERPT_CAP + 5), encoding="utf-8")
+
+    payload = unit_detail(tmp_path, "2024-01-15_0930_a_1001")
+
+    assert payload["excerpt_truncated"] is True
+    assert payload["excerpt_chars"] == EXCERPT_CAP + 5
+
+
+def test_unit_detail_names_the_summary_when_it_is_the_excerpt(tmp_path):
+    """No body file text: the excerpt is the summary, and so is its path."""
+    from tests.test_index_query import BODY
+
+    folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
+    (folder / BODY).write_text("", encoding="utf-8")
+    (folder / EMAIL_SUMMARY_FILENAME).write_text("S" * (EXCERPT_CAP + 50), encoding="utf-8")
+
+    payload = unit_detail(tmp_path, "2024-01-15_0930_a_1001")
+
+    assert payload["excerpt"] == "S" * EXCERPT_CAP
+    assert payload["excerpt_truncated"] is True
+    assert payload["excerpt_chars"] == EXCERPT_CAP + 50
+    assert payload["excerpt_path"] == f"2024-01-15_0930_a_1001/{EMAIL_SUMMARY_FILENAME}"
+
+
+def test_unit_detail_has_no_excerpt_path_without_text(tmp_path):
+    from tests.test_index_query import BODY
+
+    folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
+    (folder / BODY).unlink()
+
+    payload = unit_detail(tmp_path, "2024-01-15_0930_a_1001")
+
+    assert payload["excerpt"] == ""
+    assert payload["excerpt_truncated"] is False
+    assert payload["excerpt_chars"] == 0
+    assert payload["excerpt_path"] == ""
+
+
 def test_unit_detail_refuses_a_path_that_escapes_the_archive(tmp_path):
     root = corpus(tmp_path)
     for bad in (
@@ -129,6 +207,63 @@ def test_unit_file_serves_bytes_inside_a_unit(tmp_path):
     assert payload["body"] == b"%PDF-1.4 test"
     assert payload["content_type"] == "application/pdf"
     assert "invoice.pdf" in payload["disposition"]
+
+
+def test_unit_file_carries_the_policy_the_handler_must_send(tmp_path):
+    """RW1/RW3: the header rides in the result, because http.py copies only what it is given."""
+    folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
+    (folder / "invoice.pdf").write_bytes(b"%PDF-1.4 test")
+
+    payload = unit_file(tmp_path, "2024-01-15_0930_a_1001/invoice.pdf")
+
+    assert payload["csp"] == (
+        "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox"
+    )
+
+
+def test_unit_file_strips_the_tags_a_policy_cannot_stop(tmp_path):
+    """RW1: `<link rel=preconnect>` opens a connection whatever the CSP says.
+
+    Measured in Chromium: with the policy in place, an image, a stylesheet and a
+    meta refresh were all blocked, and a preconnect still reached the sender's
+    host - which is the "opened, and from where" the policy exists to withhold.
+    The preview drops every `<link>` and every `<meta http-equiv>`; the file on
+    disk is untouched, and a `<meta charset>` stays so the text still decodes.
+    """
+    folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
+    original = (
+        b'<html><head><meta charset="utf-8">'
+        b'<LINK rel="preconnect" href="http://tracker.example">'
+        b"<link\nrel=dns-prefetch href=//tracker.example>"
+        b'<link rel="stylesheet" href="http://tracker.example/s.css">'
+        b'<meta http-equiv="refresh" content="0;url=http://tracker.example/r">'
+        b"</head><body><p>Hallo</p></body></html>"
+    )
+    (folder / "message_body.html").write_bytes(original)
+
+    payload = unit_file(tmp_path, "2024-01-15_0930_a_1001/message_body.html")
+
+    served = payload["body"].lower()
+    assert b"<link" not in served
+    assert b"http-equiv" not in served
+    assert b'<meta charset="utf-8">' in served
+    assert b"<p>hallo</p>" in served
+    assert (folder / "message_body.html").read_bytes() == original
+
+
+def test_unit_file_names_the_charset_only_where_the_pipeline_wrote_it(tmp_path):
+    """The exporter writes both body files as UTF-8; an attachment's bytes are the sender's."""
+    folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
+    (folder / "message_body.html").write_text("<p>Grüße</p>", encoding="utf-8")
+    (folder / "notiz.txt").write_bytes("Grüße".encode("latin-1"))
+
+    body = unit_file(tmp_path, "2024-01-15_0930_a_1001/message_body.txt")
+    html = unit_file(tmp_path, "2024-01-15_0930_a_1001/message_body.html")
+    attachment = unit_file(tmp_path, "2024-01-15_0930_a_1001/notiz.txt")
+
+    assert body["content_type"] == "text/plain; charset=utf-8"
+    assert html["content_type"] == "text/html; charset=utf-8"
+    assert attachment["content_type"] == "text/plain"
 
 
 def test_unit_file_refuses_a_path_that_escapes_the_archive(tmp_path):
