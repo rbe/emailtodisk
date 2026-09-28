@@ -374,12 +374,22 @@ def _minimum_grade_clause(spec: QuerySpec) -> tuple[str, list]:
 
     Empty `--grade` is verified. An unrecognised string coerces to verified
     rather than widening the alarm.
+
+    The near-miss floor is `grade_for` written as SQL, and has to stay exactly
+    that or the rows admitted here and the grade printed on them disagree: a
+    `near-miss` reason grades near-miss at any overlap (audit RV1), and the
+    index stores the reason in `events.verification_reason`.
     """
+    from email_to_disk.analysis.schema import NEAR_MISS_REASON
+
     minimum = VerificationGrade.coerce(spec.grade or "verified")
     if minimum is VerificationGrade.VERIFIED:
         return "verified = 1", []
     if minimum is VerificationGrade.NEAR_MISS:
-        return "(verified = 1 OR overlap >= ?)", [spec.near_miss_threshold]
+        return (
+            "(verified = 1 OR overlap >= ? OR verification_reason = ?)",
+            [spec.near_miss_threshold, NEAR_MISS_REASON],
+        )
     return "", []
 
 
@@ -725,6 +735,7 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
                     bool(e["verified"]),
                     float(e["overlap"]),
                     spec.near_miss_threshold,
+                    verification_reason=e["verification_reason"],
                 ).value,
                 uncertain_because=uncertain_by_unit.get(int(row["id"]), ""),
                 overdue=spec.unanswered and _is_overdue(e["date"] or "", spec.as_of),

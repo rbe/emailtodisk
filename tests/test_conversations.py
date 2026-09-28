@@ -50,6 +50,7 @@ def event(
     date: str = "2024-02-01",
     description: str = "Frist zur Rueckmeldung",
     amount: float | None = None,
+    verification_reason: str | None = None,
 ) -> Event:
     return Event(
         date=date,
@@ -63,7 +64,11 @@ def event(
         amount=amount,
         currency="EUR" if amount is not None else "",
         verified=verified,
-        verification_reason="" if verified else "quote",
+        verification_reason=(
+            verification_reason
+            if verification_reason is not None
+            else ("" if verified else "quote")
+        ),
         overlap=overlap,
     )
 
@@ -184,6 +189,21 @@ def test_a_near_miss_is_admitted_at_near_miss_but_not_at_verified(tmp_path):
     )
     assert findings_for(tmp_path, minimum_grade=VerificationGrade.VERIFIED) == []
     assert findings_for(tmp_path, minimum_grade=VerificationGrade.NEAR_MISS)
+
+
+def test_a_near_miss_reason_is_admitted_at_near_miss_whatever_its_overlap(tmp_path):
+    """RV1: a one-character near-miss keeps its measured overlap, which can
+    be under the cut. It is still the grounded-but-not-exact grade, so the
+    alarm at ``near_miss`` must admit it and the finding must say so."""
+    write_message(
+        tmp_path,
+        "msg_a",
+        "id-a",
+        events=(event(verified=False, overlap=0.3, verification_reason="near-miss"),),
+    )
+    assert findings_for(tmp_path, minimum_grade=VerificationGrade.VERIFIED) == []
+    findings = findings_for(tmp_path, minimum_grade=VerificationGrade.NEAR_MISS)
+    assert [f.grade for f in findings] == ["near_miss"]
 
 
 def test_the_grade_is_carried_on_the_finding(tmp_path):

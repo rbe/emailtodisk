@@ -116,7 +116,12 @@ class AnalysedConversation:
 
 
 def _grade(record: Event | ActionItem, near_miss_threshold: float) -> VerificationGrade:
-    return grade_for(record.verified, record.overlap, near_miss_threshold)
+    return grade_for(
+        record.verified,
+        record.overlap,
+        near_miss_threshold,
+        verification_reason=record.verification_reason,
+    )
 
 
 def _meets(grade: VerificationGrade, minimum: VerificationGrade) -> bool:

@@ -639,7 +639,14 @@ def reverify_mailbox(settings: PipelineSettings) -> int:
             continue
 
         for record in (*analysis.events, *analysis.action_items):
-            before[grade_for(record.verified, record.overlap, threshold).value] += 1
+            before[
+                grade_for(
+                    record.verified,
+                    record.overlap,
+                    threshold,
+                    verification_reason=record.verification_reason,
+                ).value
+            ] += 1
 
         checked = verify_analysis(
             analysis,
@@ -648,7 +655,14 @@ def reverify_mailbox(settings: PipelineSettings) -> int:
             fuzzy_threshold=settings.analysis.fuzzy_threshold,
         )
         for record in (*checked.events, *checked.action_items):
-            after[grade_for(record.verified, record.overlap, threshold).value] += 1
+            after[
+                grade_for(
+                    record.verified,
+                    record.overlap,
+                    threshold,
+                    verification_reason=record.verification_reason,
+                ).value
+            ] += 1
 
         if checked == analysis:
             unchanged += 1

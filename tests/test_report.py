@@ -386,6 +386,22 @@ def test_json_carries_the_same_grade_counts_as_the_text(tmp_path):
         assert f"{grade:<14}{count:>6}" in text
 
 
+def test_a_near_miss_reason_is_counted_near_miss_whatever_its_overlap(tmp_path):
+    """RV1: a one-character near-miss stores its measured overlap, which can
+    be under the cut. The reason grades it, so the report must read it too or
+    its counts disagree with what render shows."""
+    d = tmp_path / "msg"
+    d.mkdir()
+    store.save(d, analysis(events=(
+        event(verified=False, overlap=0.3, verification_reason="near-miss"),
+        event(verified=False, overlap=0.3, verification_reason="quote"),
+    )))
+
+    grades = render_json(build_report([d]))["verification"]["grades"]
+
+    assert grades == {"verified": 0, "near_miss": 1, "unsupported": 1}
+
+
 def test_records_resting_on_ocr_text_are_counted_separately(tmp_path):
     """OCR text is noisier than a text layer, so a fact resting on it is worth less.
 

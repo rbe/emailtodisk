@@ -353,7 +353,12 @@ def _fold_analysis(
         else:
             data.records_from_text_layer += 1
         data.grade_counts[
-            grade_for(record.verified, record.overlap, near_miss_threshold).value
+            grade_for(
+                record.verified,
+                record.overlap,
+                near_miss_threshold,
+                verification_reason=record.verification_reason,
+            ).value
         ] += 1
 
     for event in analysis.events:

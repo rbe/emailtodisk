@@ -46,6 +46,7 @@ from email_to_disk.analysis.store import (
     FutureSchemaVersionError,
 )
 from email_to_disk.analysis.verify import (
+    match_quote,
     normalise_for_matching,
     quote_occurs,
     summary_line,
@@ -395,8 +396,11 @@ def test_quote_occurs_fuzzy_fallback_tolerates_a_near_miss():
     source = "Bitte ueberweisen Sie den Betrag bis zum Monatsende an die Beispiel GmbH."
     near_miss = "Bitte uberweisen Sie den Betrag bis zum Monatsende"
 
-    assert not quote_occurs(near_miss, source, fuzzy_threshold=1.0)
-    assert quote_occurs(near_miss, source, fuzzy_threshold=0.9)
+    # Tolerated as a near miss - graded, shown and marked - and since audit RV1
+    # never verified: one character is also all "keine" -> "eine" takes.
+    assert match_quote(near_miss, source, fuzzy_threshold=1.0) == "quote"
+    assert match_quote(near_miss, source, fuzzy_threshold=0.9) == "near-miss"
+    assert not quote_occurs(near_miss, source, fuzzy_threshold=0.9)
 
 
 # ---------------------------------------------------------------------------
@@ -428,6 +432,17 @@ def _word_spans(text: str) -> list[tuple[int, int]]:
     return [m.span() for m in re.finditer(r"\w+", text)]
 
 
+def _found(quote: str) -> bool:
+    """Verified, or found by the near-miss path.
+
+    Since audit RV1 the near-miss path grades rather than verifies, but its
+    reason grades near-miss at any overlap. So the sweeps below hold it to the
+    standard they held it to when it certified: asking only "did it verify"
+    would now pass them without testing that path at all.
+    """
+    return match_quote(quote, VERIFY_SOURCE) in ("", "near-miss")
+
+
 def test_the_source_quote_itself_always_verifies():
     """Guard on the other side: the strictness must not reject real quotes."""
     assert quote_occurs(VERIFY_QUOTE, VERIFY_SOURCE)
@@ -448,7 +463,7 @@ def test_no_digit_substitution_anywhere_in_a_quote_is_ever_accepted():
             if replacement == VERIFY_QUOTE[position]:
                 continue
             altered = VERIFY_QUOTE[:position] + replacement + VERIFY_QUOTE[position + 1 :]
-            if quote_occurs(altered, VERIFY_SOURCE):
+            if _found(altered):
                 accepted.append(altered)
 
     assert accepted == [], f"altered digits were certified as verbatim: {accepted[:5]}"
@@ -468,7 +483,7 @@ def test_no_word_inserted_anywhere_in_a_quote_is_ever_accepted(intruder):
             f"{VERIFY_QUOTE[:start]}{intruder} {VERIFY_QUOTE[start:]}",
             f"{VERIFY_QUOTE[:end]} {intruder}{VERIFY_QUOTE[end:]}",
         ):
-            if quote_occurs(altered, VERIFY_SOURCE):
+            if _found(altered):
                 accepted.append(altered)
 
     assert accepted == [], f"quotes with an inserted word were accepted: {accepted[:3]}"
@@ -484,7 +499,7 @@ def test_no_interior_word_may_be_dropped_from_a_quote():
     accepted = []
     for start, end in spans[1:-1]:
         altered = (VERIFY_QUOTE[:start] + VERIFY_QUOTE[end:]).replace("  ", " ")
-        if quote_occurs(altered, VERIFY_SOURCE):
+        if _found(altered):
             accepted.append(altered)
 
     assert accepted == [], f"quotes with a word removed were accepted: {accepted[:3]}"
@@ -509,7 +524,7 @@ def test_words_stitched_from_different_parts_of_the_source_are_never_accepted():
             if normalise_for_matching(stitched) in haystack:
                 continue
             checked += 1
-            if quote_occurs(stitched, VERIFY_SOURCE):
+            if _found(stitched):
                 accepted.append(stitched)
 
     assert checked > 500, "the sweep must actually be testing something"
@@ -543,16 +558,18 @@ def test_transcription_noise_is_tolerated_but_only_one_word_of_it():
     one_bad_word = VERIFY_QUOTE.replace("Rechnung", "Rechnug")
     two_bad_words = one_bad_word.replace("faellig", "faellg")
 
-    assert quote_occurs(one_bad_word, VERIFY_SOURCE)
-    assert not quote_occurs(two_bad_words, VERIFY_SOURCE)
+    # Tolerated means graded near-miss, never verified (audit RV1).
+    assert match_quote(one_bad_word, VERIFY_SOURCE) == "near-miss"
+    assert not quote_occurs(one_bad_word, VERIFY_SOURCE)
+    assert match_quote(two_bad_words, VERIFY_SOURCE) == "quote"
     # And it is switchable off entirely, which is what fuzzy_threshold=1.0 means.
-    assert not quote_occurs(one_bad_word, VERIFY_SOURCE, fuzzy_threshold=1.0)
+    assert match_quote(one_bad_word, VERIFY_SOURCE, fuzzy_threshold=1.0) == "quote"
 
 
 def test_a_short_quote_is_never_reached_by_the_near_miss_path():
     """Short spans are where stitched words look most convincing."""
-    assert not quote_occurs("Rechnug Nr", VERIFY_SOURCE)
-    assert not quote_occurs("Verstaendnis Gruessen", VERIFY_SOURCE)
+    assert not _found("Rechnug Nr")
+    assert not _found("Verstaendnis Gruessen")
 
 
 def test_verification_does_not_depend_on_how_long_the_document_is():
@@ -568,8 +585,8 @@ def test_verification_does_not_depend_on_how_long_the_document_is():
     )
     near_miss = "Der Liefertermin wurde auf den 3. September 2024 verschobn."
 
-    assert quote_occurs(near_miss, paragraph)
-    assert quote_occurs(near_miss, f"{noise}\n\n{paragraph}\n\n{noise}")
+    assert match_quote(near_miss, paragraph) == "near-miss"
+    assert match_quote(near_miss, f"{noise}\n\n{paragraph}\n\n{noise}") == "near-miss"
 
 
 def test_verification_flags_a_hallucinated_quote_and_keeps_a_reflowed_one():

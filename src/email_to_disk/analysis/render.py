@@ -26,6 +26,7 @@ from collections.abc import Iterable, Sequence
 
 from email_to_disk.analysis.links import UnitLinks, encode_path as _encode_path
 from email_to_disk.analysis.schema import (
+    NEAR_MISS_REASON,
     ActionItem,
     EmailAnalysis,
     Event,
@@ -36,6 +37,7 @@ from email_to_disk.analysis.schema import (
     grade_for,
     parse_date,
 )
+from email_to_disk.analysis.verify import PARTIAL_WORD_REASON
 from email_to_disk.archive.annotations import Annotation
 from email_to_disk.settings import AnalysisSettings
 
@@ -52,10 +54,10 @@ UNDATED_SECTION_NOTE = (
 UNREADABLE_DATE_MARKER = "⚠️ date not recognised"
 
 # One of the ``verification_reason`` values ``verify.py`` writes ("" | quote |
-# missing-source | confidence, as the field's own comment in ``schema.py`` and
-# the extraction schema's enum both say). Named here because it is the only one
-# presentation treats differently: it is the reason a record can fail with its
-# quote intact.
+# near-miss | partial-word | missing-source | confidence, as the field's own
+# comment in ``schema.py`` and the extraction schema's enum both say). Named
+# here because presentation words it differently: it is the reason a record can
+# fail with its quote intact.
 LOW_CONFIDENCE_REASON = "confidence"
 
 # ---------------------------------------------------------------------------
@@ -194,8 +196,10 @@ def _grade_caveat(
     """The visible mark on a record that did not verify, if any.
 
     ``grade_for`` decides the bucket and is not consulted about the wording:
-    the grade stays a function of ``(verified, overlap, near_miss_threshold)``
-    so counts, conversations and ``reverify`` keep agreeing with what is shown.
+    the grade stays a function of ``(verified, overlap, near_miss_threshold,
+    verification_reason)`` so counts, conversations and ``reverify`` keep
+    agreeing with what is shown. The reason reaches ``grade_for`` because a
+    ``near-miss`` record grades near-miss at any overlap (audit RV1).
 
     Which caveat a *failing* record gets does depend on ``verification_reason``,
     because a near-miss is not one thing. ``verify_analysis`` checks the quote
@@ -205,12 +209,21 @@ def _grade_caveat(
     reads as "paraphrased". It was not paraphrased. The stored reason is the
     only thing that can tell those two apart, so the caption reads it.
     """
-    grade = grade_for(verified, overlap, near_miss_threshold)
+    grade = grade_for(
+        verified, overlap, near_miss_threshold, verification_reason=verification_reason
+    )
     if grade is VerificationGrade.VERIFIED:
         return ""
     if grade is VerificationGrade.NEAR_MISS:
         if verification_reason == LOW_CONFIDENCE_REASON:
             return " — ⚠️ low confidence"
+        # A one-letter difference can be OCR noise or a changed word ("keine"
+        # for "eine"); only the source can say which, so the caption sends the
+        # reader there rather than calling it a paraphrase (audit RV1).
+        if verification_reason == NEAR_MISS_REASON:
+            return " — ⚠️ one character differs from the source; check the original"
+        if verification_reason == PARTIAL_WORD_REASON:
+            return " — ⚠️ found only inside a longer word; check the original"
         return " — ⚠️ paraphrased, not found verbatim"
     return " — ⚠️ unverified"
 
@@ -379,7 +392,13 @@ def render_email_summary(
             return True
         # A near-miss is grounded enough to show, marked. Only unsupported
         # stays hidden. The caveat, not this filter, says why it failed.
-        return grade_for(record.verified, record.overlap, near_miss_threshold) is not VerificationGrade.UNSUPPORTED
+        grade = grade_for(
+            record.verified,
+            record.overlap,
+            near_miss_threshold,
+            verification_reason=record.verification_reason,
+        )
+        return grade is not VerificationGrade.UNSUPPORTED
 
     lines.append("## Participants")
     lines.append("")
@@ -485,7 +504,10 @@ def collect_timeline_entries(
     for analysis in analyses:
         for event in analysis.events:
             if not include_unverified and grade_for(
-                event.verified, event.overlap, near_miss_threshold
+                event.verified,
+                event.overlap,
+                near_miss_threshold,
+                verification_reason=event.verification_reason,
             ) is VerificationGrade.UNSUPPORTED:
                 continue
             if wanted is not None and event.kind not in wanted:

@@ -206,7 +206,7 @@ _OVERLAP_PROPERTY: dict[str, Any] = {
 
 _VERIFICATION_REASON_PROPERTY: dict[str, Any] = {
     "type": "string",
-    "enum": ["", "quote", "missing-source", "confidence"],
+    "enum": ["", "quote", "near-miss", "partial-word", "missing-source", "confidence"],
     "description": "Empty when verified; otherwise why the record failed verification.",
 }
 

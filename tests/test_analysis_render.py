@@ -314,6 +314,45 @@ def test_the_threshold_that_shows_a_record_also_captions_it():
         assert PARAPHRASED not in line
 
 
+def test_a_near_miss_reason_is_shown_and_marked_whatever_its_overlap():
+    """RV1: a one-character near-miss is stored unverified with the overlap
+    that was measured, and that sits well below the cut when the damaged
+    character is mid-quote. The reason, not the overlap, grades it - so every
+    place that decides whether a record is shown has to read the reason."""
+    from email_to_disk.analysis.schema import ParticipantSource
+
+    near = event(
+        "2024-02-01",
+        EventKind.PAYMENT,
+        "Nahezu belegt",
+        verified=False,
+        overlap=0.3,
+        verification_reason="near-miss",
+        source=QUOTE,
+    )
+    item = _item("Fast belegte Aufgabe", verified=False, overlap=0.3, verification_reason="near-miss")
+    person = Participant(
+        name="Beinahe GmbH",
+        address="",
+        role="mentioned",
+        provenance=ParticipantSource.DOCUMENT.value,
+        source=SourceRef(file=BODY, quote="Beinahe GmbH"),
+        verified=False,
+        verification_reason="near-miss",
+        overlap=0.3,
+    )
+    one = replace(_one(near), action_items=(item,), participants=(person,))
+
+    summary = render_email_summary(one)
+    for description in ("Nahezu belegt", "Fast belegte Aufgabe", "Beinahe GmbH"):
+        line = _line_for(summary, description)
+        assert "⚠️" in line
+        assert "unverified" not in line
+    timeline_line = _line_for(render_master_timeline([one]), "Nahezu belegt")
+    assert "⚠️" in timeline_line
+    assert "unverified" not in timeline_line
+
+
 def _item(description: str, **kwargs) -> ActionItem:
     return ActionItem(
         description=description,
@@ -970,6 +1009,56 @@ def test_reverify_repairs_a_contradictory_precision_without_a_model_call(
     assert reloaded.events[0].precision == "month"
     assert reloaded.events[0].date == "2024-07"
     assert reloaded.events[0].description == item.events[0].description
+
+
+def test_reverify_demotes_a_near_miss_that_an_earlier_verifier_certified(
+    tmp_path: Path, settings_for, monkeypatch, capsys, corpus
+):
+    """RV1 reaches an existing archive through reverify, without a model call.
+
+    A record the old verifier passed on the near-miss path sits on disk as
+    ``verified=True, overlap=1.0``. Re-verifying must rewrite it to what it
+    is - unverified, reason near-miss, the measured overlap - and the grade
+    table must count it as a near-miss even though that overlap is under the
+    cut."""
+    monkeypatch.setattr(
+        "email_to_disk.analysis.pipeline.create_provider",
+        lambda *a, **k: ExplodingProvider(),
+    )
+    root = tmp_path / "mailbox"
+    item = corpus[0]
+    unit_dir = root / "2024-01" / item.folder
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "message_body.txt").write_text(
+        "Die Rechnunq wurde am Montag zugestellt.", encoding="utf-8"
+    )
+    certified = replace(
+        item,
+        events=(
+            replace(
+                item.events[0],
+                date="2024-02-05",
+                precision="day",
+                source=SourceRef(file="message_body.txt", quote="Die Rechnung wurde am Montag zugestellt"),
+                verified=True,
+                verification_reason="",
+                overlap=1.0,
+            ),
+        ),
+        action_items=(),
+    )
+    store.save(unit_dir, certified)
+
+    rewritten = reverify_mailbox(settings_for(root))
+
+    assert rewritten == 1
+    record = store.load(unit_dir).events[0]
+    assert record.verified is False
+    assert record.verification_reason == "near-miss"
+    assert 0.0 < record.overlap < 0.8
+    printed = capsys.readouterr().out
+    assert f"{'verified':<14}{1:>8}{0:>8}" in printed
+    assert f"{'near_miss':<14}{0:>8}{1:>8}" in printed
 
 
 # ---------------------------------------------------------------------------

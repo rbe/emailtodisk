@@ -52,6 +52,7 @@ def event(**kwargs) -> Event:
         amount=kwargs.pop("amount", None),
         currency=kwargs.pop("currency", ""),
         verified=kwargs.pop("verified", True),
+        verification_reason=kwargs.pop("verification_reason", ""),
         overlap=kwargs.pop("overlap", -1.0),
     )
 
@@ -500,6 +501,46 @@ def test_a_near_miss_is_admitted_at_near_miss_but_not_at_verified(tmp_path):
     assert ask(tmp_path, unanswered=True).matched_units == 0
     result = ask(tmp_path, unanswered=True, grade="near_miss")
     assert [e.grade for u in result.units for e in u.events] == ["near_miss"]
+
+
+def test_a_near_miss_reason_is_admitted_at_near_miss_whatever_its_overlap(tmp_path):
+    """RV1: the index stores the reason, so the SQL floor and the grade on the
+    hit read it the way ``grade_for`` does - a one-character near-miss with an
+    overlap under the cut is still a near-miss, and a plain failure beside it
+    with the same overlap is not."""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [ANNA],
+        [
+            event(
+                kind=EventKind.DEADLINE,
+                description="Frist fast wortgleich",
+                verified=False,
+                verification_reason="near-miss",
+                overlap=0.3,
+            ),
+            event(
+                kind=EventKind.DEADLINE,
+                description="Frist erfunden",
+                verified=False,
+                verification_reason="quote",
+                overlap=0.3,
+            ),
+        ],
+    )
+    build_index(ArchiveStorage(tmp_path))
+
+    assert ask(tmp_path, unanswered=True).matched_units == 0
+    result = ask(tmp_path, unanswered=True, grade="near_miss")
+    assert [(e.description, e.grade) for u in result.units for e in u.events] == [
+        ("Frist fast wortgleich", "near_miss")
+    ]
+    wide = ask(tmp_path, unanswered=True, grade="unsupported")
+    assert sorted((e.description, e.grade) for u in wide.units for e in u.events) == [
+        ("Frist erfunden", "unsupported"),
+        ("Frist fast wortgleich", "near_miss"),
+    ]
 
 
 def test_as_of_marks_only_the_records_already_past_their_date(tmp_path):

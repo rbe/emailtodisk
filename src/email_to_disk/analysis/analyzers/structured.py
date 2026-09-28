@@ -218,6 +218,17 @@ def parse_extraction(payload: dict, filename: str) -> ChunkRecords:
     than trusting the model's copy of it: we know which file the chunk came
     from, and a wrong filename would make an otherwise good record fail
     verification for the wrong reason.
+
+    Two shapes are read. The schema's is ``source: {file, quote}`` and ``due``.
+    The prompt's own ``<output_format>`` example shows a flat ``quote`` and
+    ``due_date`` instead (audit RV2), and wherever constrained decoding is off
+    - an Ollama fallback tier, oMLX with ``enable_thinking``, ``--explain`` - a
+    model that follows the prompt answers in that shape. Read strictly, every
+    such record parsed to an empty quote and failed verification. So a record
+    with no usable ``source`` takes its flat ``quote``, and an action item with
+    no ``due`` takes its ``due_date``. Fallbacks only: a schema-shaped record
+    parses exactly as before, and the prompt is not the place this is fixed
+    (a prompt edit moves ``prompt_id`` and marks the archive stale).
     """
     if not isinstance(payload, dict):
         # A top-level array, string, number or null parses fine as JSON but
@@ -233,13 +244,32 @@ def parse_extraction(payload: dict, filename: str) -> ChunkRecords:
         value = payload.get(key)
         return value if isinstance(value, list) else []
 
+    def sourced(record: object) -> object:
+        """The record, given a ``source`` from its flat ``quote`` if it has none usable."""
+        if not isinstance(record, dict):
+            return record
+        source = record.get("source")
+        usable = isinstance(source, dict) and str(source.get("quote") or "").strip()
+        flat = record.get("quote")
+        if usable or not isinstance(flat, str) or not flat.strip():
+            return record
+        return {**record, "source": {"file": filename, "quote": flat}}
+
+    def dated(record: object) -> object:
+        """The action item, given ``due`` from ``due_date`` if it has no ``due``."""
+        if not isinstance(record, dict) or record.get("due") not in (None, ""):
+            return record
+        if record.get("due_date") in (None, ""):
+            return record
+        return {**record, "due": record["due_date"]}
+
     events = tuple(
         _enforce_other_contract(replace(event, source=replace(event.source, file=filename)))
-        for event in (event_from_dict(e) for e in listed("events"))
+        for event in (event_from_dict(sourced(e)) for e in listed("events"))
     )
     action_items = tuple(
         replace(item, source=replace(item.source, file=filename))
-        for item in (action_item_from_dict(a) for a in listed("action_items"))
+        for item in (action_item_from_dict(dated(sourced(a))) for a in listed("action_items"))
     )
     return ChunkRecords(
         language=str(payload.get("language", "") or "").strip(),

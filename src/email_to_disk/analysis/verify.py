@@ -9,27 +9,56 @@ The counting is the point as much as the dropping: a high drop rate is the
 user's signal that the model or the prompt is bad, and it is visible per email
 rather than buried.
 
-Matching rules, in order:
+Matching rules, in order. **Only the first one verifies.** The others say how a
+failing quote failed, because that decides how it is graded and shown:
 
-1. Exact substring **after normalisation** - NFC, whitespace collapsed,
-   casefolded. This is the primary rule and carries almost all of the traffic:
-   reflowing and re-casing are the only differences a model reliably
-   introduces, and normalisation already absorbs both.
-2. A deliberately narrow *near-miss* path for transcription noise (one dropped
+1. Exact substring **after normalisation**, **on word boundaries**.
+   Normalisation is NFC, soft and line-break hyphens undone, whitespace
+   collapsed, casefolded. This rule carries almost all of the traffic:
+   reflowing and re-casing are the differences a model reliably introduces,
+   and normalisation absorbs both. Where the quote begins with a letter or
+   digit, the source must not continue that word before it; where it ends
+   with one, the source must not continue it after. Every occurrence is
+   tried, so one that sits inside a longer word does not hide a proper one.
+2. A quote present *only* inside longer words - "able to attend" in "unable
+   to attend", "ja" in "Januar" - fails with reason ``partial-word``. Every
+   character is there, so its measured overlap is 1.0 and it grades
+   ``near_miss`` without any special case.
+3. A deliberately narrow *near-miss* path for transcription noise (one dropped
    umlaut, one swapped character - the kind of damage OCR does to an
    attachment before the model ever sees it). It requires the quote and the
    candidate span to be **the same words in the same order**, differing in at
-   most one word by at most one character, with **identical digits**. Set
-   ``fuzzy_threshold`` to 1.0 to switch it off entirely.
+   most one word by at most one character, with **identical digits**. A quote
+   found this way fails with reason ``near-miss`` and its measured overlap,
+   and ``schema.grade_for`` grades it ``near_miss`` whatever that overlap is.
+   Set ``fuzzy_threshold`` to 1.0 to switch the path off; such a quote then
+   fails as a plain ``quote``.
+4. Anything else fails with reason ``quote``, graded by its measured overlap.
 
-Why the near-miss path is this strict
--------------------------------------
+Why a near miss is never verified
+---------------------------------
+One character is the whole difference between "keine" and "eine", "Juni" and
+"Juli", "not" and "now", "He" and "She". The near-miss path cannot tell a
+letter OCR damaged from one the model changed - nothing that does not know the
+language can - and it used to store what it found as ``verified=True,
+overlap=1.0``: an approximate match recorded as exact, with nothing on disk to
+say otherwise (audit RV1). So it decides the *grade* - grounded, shown with a
+caveat - and never the *verdict*. The same goes for a match inside a longer
+word (RV6): "zumutbar" is in "unzumutbar", and it says the opposite.
+
+Why the near-miss path is still this strict
+-------------------------------------------
 Since schema 2 an unverified record is *stored* with ``verified=False`` and
 merely hidden at render time, so a false negative costs a line in the drop
 count and nothing else - the record is still on disk and ``render
 --include-unverified`` shows it. A false positive, by contrast, presents a
 fabricated amount or date as a verified fact. The two errors are not
 comparable, so this module is biased hard towards rejecting.
+
+The path no longer verifies, but its reason now carries a grade on its own,
+past the overlap cut - so a looser path would show inventions as grounded. The
+rules in ``_near_miss_contains`` are what the ``near-miss`` reason promises,
+and they stay.
 
 The predecessor scored *scattered character coverage* over a window three
 times the quote's width and accepted at 0.92. Meaning-carrying edits are tiny
@@ -52,6 +81,7 @@ import re
 import unicodedata
 
 from email_to_disk.analysis.schema import (
+    NEAR_MISS_REASON,
     ActionItem,
     EmailAnalysis,
     Event,
@@ -64,7 +94,43 @@ from email_to_disk.analysis.schema import (
 
 _WHITESPACE_RE = re.compile(r"\s+")
 _WORD_RE = re.compile(r"\w+", re.UNICODE)
+_WORD_CHAR_RE = re.compile(r"\w", re.UNICODE)
 _DIGIT_RE = re.compile(r"\d")
+
+# U+00AD marks where a word *may* break. It is invisible unless it does, so a
+# PDF's text layer can carry it mid-word where no reader and no model sees it.
+_SOFT_HYPHEN = "­"
+# A soft hyphen the extractor left at a line end, with the break itself. It is
+# inside a word by definition, so it joins unconditionally.
+_SOFT_HYPHEN_BREAK_RE = re.compile("­[^\\S\\n]*\\n[^\\S\\n]*")
+# A hyphen ending a line, directly after a letter or digit, with a word
+# starting the next line: "Zahlungs-\nerinnerung", "E-\nMail". What the
+# character after it is decides what the hyphen was; see `_rejoin`. Requiring a
+# word character *before* it leaves a free-standing dash ("Unterlagen -\nwie")
+# alone: that is punctuation, not hyphenation. One newline only - a blank line
+# is a paragraph break, and nothing hyphenates across one.
+_LINE_BREAK_HYPHEN_RE = re.compile(r"(?<=\w)-[^\S\n]*\n[^\S\n]*(?=\w)")
+
+# Typographic punctuation and its plain spelling. A letter quotes with „…“ or
+# »…«, types ’ for an apostrophe and – for a range or an aside; a model
+# copying the sentence routinely writes " ' and -. The near-miss path used to
+# absorb that as a one-character difference; now that a near miss is never
+# verified, the fold has to happen here, where case and whitespace are
+# folded, for the same reason: none of these changes what a sentence says.
+_TYPOGRAPHIC = str.maketrans(
+    {
+        "„": '"', "“": '"', "”": '"', "‟": '"', "«": '"', "»": '"', "″": '"',
+        "‚": "'", "‘": "'", "’": "'", "‛": "'", "‹": "'", "›": "'", "′": "'",
+        "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-", "―": "-", "−": "-",
+    }
+)
+
+# Why a record failed, as stored in `verification_reason`. NEAR_MISS_REASON
+# lives in schema.py because `grade_for` reads it.
+QUOTE_REASON = "quote"
+PARTIAL_WORD_REASON = "partial-word"
+MISSING_SOURCE_REASON = "missing-source"
+LOW_CONFIDENCE_REASON = "confidence"
 
 DEFAULT_FUZZY_THRESHOLD = 0.92
 
@@ -91,13 +157,48 @@ def normalise_whitespace(text: str) -> str:
 
 
 def normalise_for_matching(text: str) -> str:
-    """Normalisation used for quote comparison: NFC, whitespace-collapsed, casefolded.
+    """Normalisation used for quote comparison: NFC, hyphenation undone, typographic punctuation folded, whitespace-collapsed, casefolded.
 
     Case is folded because a model that re-cases a word has still pointed at
     the right span; whitespace is collapsed because reflowing is the single
     most common harmless difference between a quote and its source.
+
+    Hyphenation is undone for the same reason as reflowing, one layer down
+    (audit RV9): a letter that arrives as PDF breaks "Zahlungserinnerung" as
+    "Zahlungs-\\nerinnerung", or carries invisible soft hyphens, and the
+    model - which reads the word, not the layout - quotes it whole. Before
+    this the correct quote measured 0.79, under the near-miss cut, and was
+    hidden. It runs before whitespace is collapsed, because the newline is
+    what says the hyphen was a line break, and before casefolding, because
+    the case of the next letter is what says which kind.
+
+    Applied to quote and source alike, and shared with `quote_overlap`, so
+    the verdict and the measurement agree. Every caller compares normalised
+    strings with each other; none maps a position back into the raw text,
+    which is what makes it safe for this to change a string's length.
     """
-    return normalise_whitespace(unicodedata.normalize("NFC", text or "")).casefold()
+    text = unicodedata.normalize("NFC", text or "")
+    text = _SOFT_HYPHEN_BREAK_RE.sub("", text).replace(_SOFT_HYPHEN, "")
+    text = _LINE_BREAK_HYPHEN_RE.sub(_rejoin, text)
+    # After the rejoin, so a dash at a line end is never taken for hyphenation.
+    text = text.translate(_TYPOGRAPHIC)
+    return normalise_whitespace(text).casefold()
+
+
+def _rejoin(match: re.Match[str]) -> str:
+    """What a hyphen at a line end was, read off the character after the break.
+
+    A lowercase letter continues the word the break split: the hyphen was the
+    typesetter's and goes. An uppercase letter or a digit starts a part that
+    keeps its hyphen in running text too - "E-Mail", "2023-2024" - so only
+    the break goes. Anything else is left for whitespace collapse to handle.
+    """
+    following = match.string[match.end()]
+    if following.islower():
+        return ""
+    if following.isupper() or following.isdigit():
+        return "-"
+    return match.group(0)
 
 
 def quote_overlap(quote: str, source_text: str) -> float:
@@ -120,22 +221,59 @@ def quote_overlap(quote: str, source_text: str) -> float:
 
 
 def quote_occurs(quote: str, source_text: str, *, fuzzy_threshold: float = DEFAULT_FUZZY_THRESHOLD) -> bool:
-    """True when ``quote`` is present in ``source_text``.
+    """True when ``quote`` verifies against ``source_text``: verbatim, on word boundaries.
 
-    Exact-after-normalisation first; the near-miss path only runs if that fails
-    and ``fuzzy_threshold`` is below 1.0.
+    This is the gate, and nothing approximate passes it. ``fuzzy_threshold``
+    is still accepted so existing callers keep working, but it cannot change
+    the answer any more: it tunes the near-miss path, which since audit RV1
+    grades a failing quote and never passes one. ``match_quote`` says *how* a
+    quote failed.
+    """
+    return match_quote(quote, source_text, fuzzy_threshold=fuzzy_threshold) == ""
+
+
+def match_quote(quote: str, source_text: str, *, fuzzy_threshold: float = DEFAULT_FUZZY_THRESHOLD) -> str:
+    """The ``verification_reason`` for ``quote`` against ``source_text``; "" when it verifies.
+
+    Rules in the order the module docstring gives them: a verbatim match on
+    word boundaries verifies; a verbatim match only inside longer words is
+    ``PARTIAL_WORD_REASON``; a near miss (only tried when ``fuzzy_threshold``
+    is below 1.0) is ``NEAR_MISS_REASON``; anything else is ``QUOTE_REASON``.
     """
     needle = normalise_for_matching(quote)
     if not needle:
-        return False
+        return QUOTE_REASON
     haystack = normalise_for_matching(source_text)
     if not haystack:
-        return False
+        return QUOTE_REASON
     if needle in haystack:
-        return True
+        return "" if _occurs_on_word_boundaries(needle, haystack) else PARTIAL_WORD_REASON
     if fuzzy_threshold >= 1.0:
-        return False
-    return _near_miss_contains(needle, haystack, fuzzy_threshold)
+        return QUOTE_REASON
+    if _near_miss_contains(needle, haystack, fuzzy_threshold):
+        return NEAR_MISS_REASON
+    return QUOTE_REASON
+
+
+def _occurs_on_word_boundaries(needle: str, haystack: str) -> bool:
+    """True when some occurrence of ``needle`` does not continue a word on either side.
+
+    Substring containment alone ignores where words end, so "able to attend"
+    verified inside "unable to attend", "zumutbar" inside "unzumutbar" and
+    "ja" inside "Januar" (audit RV6) - each a quote the source does not
+    contain, and two of them its opposite. The boundary is only checked on a
+    side where the needle itself begins or ends with a word character: a quote
+    that ends on a full stop or starts after a comma has nothing to continue.
+
+    A regex search rather than a single ``find``, because the first
+    occurrence may be the one inside a word and a later one the real quote.
+    """
+    pattern = re.escape(needle)
+    if _WORD_CHAR_RE.match(needle[0]):
+        pattern = r"(?<!\w)" + pattern
+    if _WORD_CHAR_RE.match(needle[-1]):
+        pattern += r"(?!\w)"
+    return re.search(pattern, haystack) is not None
 
 
 def _near_miss_contains(needle: str, haystack: str, threshold: float) -> bool:
@@ -296,6 +434,10 @@ def verify_analysis(
     inference is expensive, so the artifact keeps everything the model produced
     and presentation decides what to show - which makes the decision revisitable
     for free rather than costing a full re-run.
+
+    ``overlap=1.0`` is stamped on a verified record only, and only a verbatim
+    match verifies, so the stamp is true. A near miss or a partial-word match
+    fails like any other record and stores what was measured (audit RV1).
     """
     checked_events: list[Event] = []
     checked_items: list[ActionItem] = []
@@ -307,12 +449,12 @@ def verify_analysis(
         event = _with_corrected_precision(event)
         ok, reason = _check(event.source.file, event.source.quote, sources, fuzzy_threshold, missing)
         if ok and event.confidence < min_confidence:
-            ok, reason = False, "confidence"
+            ok, reason = False, LOW_CONFIDENCE_REASON
         if ok:
             verified += 1
             checked_events.append(replace(event, verified=True, verification_reason="", overlap=1.0))
             continue
-        if reason == "confidence":
+        if reason == LOW_CONFIDENCE_REASON:
             low_confidence += 1
         else:
             unverified += 1
@@ -432,11 +574,12 @@ def _check(
     fuzzy_threshold: float,
     missing: set[str],
 ) -> tuple[bool, str]:
+    """(verified, reason) for one quote. The only place records are matched,
+    so events, action items and participants cannot drift apart on the rule."""
     text = sources.get(file)
     if text is None:
         if file:
             missing.add(file)
-        return False, "missing-source"
-    if quote_occurs(quote, text, fuzzy_threshold=fuzzy_threshold):
-        return True, ""
-    return False, "quote"
+        return False, MISSING_SOURCE_REASON
+    reason = match_quote(quote, text, fuzzy_threshold=fuzzy_threshold)
+    return reason == "", reason

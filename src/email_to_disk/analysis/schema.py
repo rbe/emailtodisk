@@ -336,16 +336,43 @@ class VerificationGrade(str, Enum):
         return cls.VERIFIED
 
 
-def grade_for(verified: bool, overlap: float, near_miss_threshold: float) -> VerificationGrade:
+# The `verification_reason` verify.py stamps on a quote that matched only
+# through its near-miss path: the same words in the same order, one of them a
+# single character out, identical digits. Defined here rather than in verify.py
+# because `grade_for` reads it and verify.py already imports this module; the
+# index's SQL floor (index/query.py) compares against the same constant.
+NEAR_MISS_REASON = "near-miss"
+
+
+def grade_for(
+    verified: bool,
+    overlap: float,
+    near_miss_threshold: float,
+    *,
+    verification_reason: str = "",
+) -> VerificationGrade:
     """Classify a record. VERIFIED is exactly `verified` - the gate is unchanged.
 
     Only the failing set is partitioned, so nothing that failed before can pass
     here. An unmeasured overlap (a file written before the measurement existed)
     grades UNSUPPORTED: provisional, and conservative in the safe direction
     until `reverify` measures it.
+
+    A ``NEAR_MISS_REASON`` record grades NEAR_MISS whatever its overlap
+    (audit RV1). It used to be certified outright; now it is stored unverified
+    with the overlap actually measured, and that measurement is a poor witness
+    for it: the longest verbatim run stops at the damaged character, so one
+    typo mid-quote reads as 0.5, "mostly invented". By construction it is the
+    grounded-but-not-exact case this grade exists to show marked - neither
+    hidden with the inventions nor passed off as verbatim. The reason is a
+    keyword defaulting to "" so a caller that has no reason to hand keeps the
+    overlap-only behaviour, but every caller grading a stored record must pass
+    it, or the grade disagrees with the one shown elsewhere.
     """
     if verified:
         return VerificationGrade.VERIFIED
+    if verification_reason == NEAR_MISS_REASON:
+        return VerificationGrade.NEAR_MISS
     if overlap >= near_miss_threshold >= 0:
         return VerificationGrade.NEAR_MISS
     return VerificationGrade.UNSUPPORTED
@@ -457,8 +484,8 @@ class Event:
     # verified=False rather than discarded, and filtered at render time - so
     # nothing the model produced is lost to an expensive re-run.
     verified: bool = True
-    # Why verification failed: "" when verified, else quote | missing-source |
-    # confidence.
+    # Why verification failed: "" when verified, else quote | near-miss |
+    # partial-word | missing-source | confidence.
     verification_reason: str = ""
     # Fraction of the quote found contiguously in the cited source; see
     # UNMEASURED_OVERLAP above. Only meaningful when `verified` is False.
