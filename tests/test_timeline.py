@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from email_to_disk.archive.annotations import add
+import pytest
+
+from email_to_disk.archive.annotations import add, annotations_path, find_unit_dir
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index
 from email_to_disk.index.query import open_index
@@ -182,3 +184,124 @@ def test_workshop_note_refuses_an_empty_note(tmp_path):
         ),
     )
     assert response.status == 400
+
+
+JANUARY = "2024-01-15_0930_a_1001"
+
+
+def _annotate(root, payload):
+    return dispatch(
+        root,
+        ServeRequest(
+            "POST",
+            "/api/annotate",
+            json.dumps(payload).encode("utf-8"),
+            {"Host": "127.0.0.1:8765"},
+            "127.0.0.1",
+            8765,
+        ),
+    )
+
+
+def _center(root, path):
+    body = timeline_window(root, path=path, ordinal=0)
+    return next(
+        record for month in body["months"] for record in month["records"] if record["center"]
+    )
+
+
+def _annotation_files(root):
+    return sorted(str(p) for p in root.rglob("annotations.json"))
+
+
+def test_workshop_note_round_trips_what_the_timeline_hands_the_form(tmp_path):
+    """The form posts back the path, file and quote the timeline gave it. A
+    note keys on all three, so a payload that dropped ``source_file`` would
+    store the note and never show it on the card it was written from."""
+    root = _spine(tmp_path)
+    center = _center(root, JANUARY)
+    response = _annotate(
+        root,
+        {
+            "path": center["path"],
+            "source_file": center["source_file"],
+            "quote": center["quote"],
+            "note": "Confirmed by phone.",
+        },
+    )
+    assert response.status == 200, response.body
+    assert [n["note"] for n in _center(root, JANUARY)["notes"]] == ["Confirmed by phone."]
+
+
+@pytest.mark.parametrize("quote", ["", "   "])
+def test_workshop_note_refuses_an_empty_quote_and_writes_nothing(tmp_path, quote):
+    """A record that cites nothing cannot take a note. The form hides itself
+    for one; this is the refusal behind it, and it must happen before a file
+    exists to be written."""
+    root = _spine(tmp_path)
+    before = _annotation_files(root)
+    response = _annotate(
+        root,
+        {"path": JANUARY, "source_file": BODY, "quote": quote, "note": "Agreed on the phone."},
+    )
+    assert response.status == 400
+    assert b"quote" in response.body
+    assert _annotation_files(root) == before
+
+
+def test_workshop_note_splits_with_on_commas_and_semicolons(tmp_path):
+    """The form sends "With" as one string. The handler splits it; a blank
+    between separators is not a person."""
+    root = _spine(tmp_path)
+    response = _annotate(
+        root,
+        {
+            "path": JANUARY,
+            "source_file": BODY,
+            "quote": "january quote",
+            "note": "Call with both.",
+            "with": "Anna; Ben, , ",
+        },
+    )
+    assert response.status == 200, response.body
+    assert _center(root, JANUARY)["notes"][0]["participants"] == ["Anna", "Ben"]
+
+
+@pytest.mark.parametrize(
+    ("token", "status"),
+    [
+        ("", 400),
+        ("no-such-unit", 404),
+        ("2024-01/../../outside", 404),
+    ],
+)
+def test_workshop_note_status_for_a_path_that_names_no_unit(tmp_path, token, status):
+    """The handler tells 404 from 400 by the wording of the lookup's message,
+    so rewording ``find_unit_dir`` would quietly turn a missing unit into a
+    bad request. The third case climbs out of the archive: the lookup only
+    matches units it enumerated, so it is a miss, and nothing is written."""
+    root = _spine(tmp_path)
+    before = _annotation_files(root)
+    response = _annotate(
+        root,
+        {"path": token, "source_file": BODY, "quote": "january quote", "note": "n"},
+    )
+    assert response.status == status, response.body
+    assert _annotation_files(root) == before
+    assert not (tmp_path.parent / "outside").exists()
+
+
+def test_workshop_note_leaves_a_corrupt_annotations_file_untouched(tmp_path):
+    """One click must not cost a hand-edited file. A corrupt annotations.json
+    is refused with its reason, byte for byte as it was."""
+    root = _spine(tmp_path)
+    path = annotations_path(find_unit_dir(ArchiveStorage(root), JANUARY))
+    corrupt = '{"annotations": [ {"quote": "january quote", "note": "typed by hand" }'
+    path.write_text(corrupt, encoding="utf-8")
+    response = _annotate(
+        root,
+        {"path": JANUARY, "source_file": BODY, "quote": "january quote", "note": "New."},
+    )
+    assert response.status == 400
+    assert b"not JSON" in response.body
+    assert path.read_text(encoding="utf-8") == corrupt

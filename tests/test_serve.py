@@ -338,6 +338,7 @@ def test_workshop_page_is_packaged(tmp_path):
     assert "/api/timeline" in text
     assert "/api/annotate" in text
     assert "data-save-note" in text
+    assert "no quote to attach a note to" in text
     assert "loadTimeline" in text
     assert b"shell" in response.body
     assert b"pane-detail" in response.body
