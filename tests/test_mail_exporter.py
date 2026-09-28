@@ -2,7 +2,10 @@
 
 imaplib is mocked end to end: nothing here opens a socket. The fake server
 deliberately fails loudly if the code ever falls back to sequence-number
-SEARCH/FETCH instead of the UID variants.
+SEARCH/FETCH instead of the UID variants, and if a mailbox is ever selected
+read-write or CLOSE, EXPUNGE, STORE, COPY or APPEND is called (audit RC10).
+``WireIMAP`` is the one exception to "mocked": the real imaplib over a
+scripted in-memory wire, to see the commands it actually sends.
 """
 
 from __future__ import annotations
@@ -101,11 +104,23 @@ class FakeIMAP:
         self.report_uidvalidity = FakeIMAPConfig.report_uidvalidity
 
         self.selected: str | None = None
+        self.selected_readonly: bool | None = None
         self.search_criteria: list[str] = []
         self.fetched_uids: list[int] = []
         self.fetch_commands: list[str] = []
         self.logged_out = False
+        # Every mailbox-level command in the order it was issued, and every
+        # command that could change what the server holds. The latter is checked
+        # by the autouse fixture after *every* test in this file: export_emails
+        # swallows an exception from CLOSE, so raising alone would not fail a test.
+        self.commands: list[str] = []
+        self.violations: list[str] = []
         FakeIMAP.instances.append(self)
+
+    def _forbid(self, what: str):
+        """Record a command an export tool must never send, then refuse it."""
+        self.violations.append(what)
+        raise AssertionError(f"export must never write to the server: {what}")
 
     def list(self, directory=None, pattern=None):
         listed = FakeIMAPConfig.listed
@@ -124,8 +139,14 @@ class FakeIMAP:
     def login(self, user, password):
         return ("OK", [b"logged in"])
 
-    def select(self, folder):
+    def select(self, folder, readonly=False):
         self.selected = folder
+        self.selected_readonly = readonly
+        self.commands.append("EXAMINE" if readonly else "SELECT")
+        if not readonly:
+            # RFC 3501 6.4.2: CLOSE on a read-write selection expunges every
+            # message flagged \Deleted. Read-write is the precondition for that.
+            self._forbid(f"SELECT {folder} (read-write)")
         return ("OK", [str(len(self.messages)).encode()])
 
     def response(self, name):
@@ -145,6 +166,8 @@ class FakeIMAP:
             return ("OK", [self._search(criterion)])
         if command == "FETCH":
             return self._fetch(int(args[0]), args[1])
+        if command in {"STORE", "COPY", "MOVE", "EXPUNGE"}:
+            self._forbid(f"UID {command}")
         raise AssertionError(f"unexpected UID command {command}")
 
     def _search(self, criterion: str) -> bytes:
@@ -172,11 +195,25 @@ class FakeIMAP:
         raw = self.messages[uid]
         return ("OK", [(f"1 (UID {uid} BODY[] {{{len(raw)}}}".encode(), raw), b")"])
 
+    # -- commands that write to the server: none may ever be sent -------
     def close(self):
-        return ("OK", [b"closed"])
+        self._forbid("CLOSE")
+
+    def expunge(self):
+        self._forbid("EXPUNGE")
+
+    def store(self, *args):
+        self._forbid("STORE")
+
+    def copy(self, *args):
+        self._forbid("COPY")
+
+    def append(self, *args):
+        self._forbid("APPEND")
 
     def logout(self):
         self.logged_out = True
+        self.commands.append("LOGOUT")
         return ("BYE", [b"bye"])
 
 
@@ -195,6 +232,88 @@ class FakeIMAPPlain(FakeIMAP):
     """Distinct class so tests can tell IMAP4 from IMAP4_SSL construction."""
 
 
+class _Wire:
+    """The bytes a scripted server has said and imaplib has not read yet."""
+
+    def __init__(self) -> None:
+        self.pending = b""
+
+    def feed(self, data: bytes) -> None:
+        self.pending += data
+
+    def readline(self, size: int = -1) -> bytes:
+        cut = self.pending.find(b"\n") + 1 or len(self.pending)
+        line, self.pending = self.pending[:cut], self.pending[cut:]
+        return line
+
+    def read(self, size: int) -> bytes:
+        data, self.pending = self.pending[:size], self.pending[size:]
+        return data
+
+    def close(self) -> None:
+        pass
+
+
+class WireIMAP(imaplib.IMAP4):
+    """The real imaplib over a scripted in-memory wire; no socket.
+
+    FakeIMAP replaces imaplib's methods, so it cannot say which command imaplib
+    puts on the wire for ``select(..., readonly=True)`` or whether UIDVALIDITY
+    is still in the reply. This one can: ``sent`` is every command line the
+    client wrote. STATUS answers with a different UIDVALIDITY than EXAMINE and
+    SELECT do, so a value read through the fallback cannot pass for the right one.
+    """
+
+    instances: list["WireIMAP"] = []
+    messages: dict[int, bytes] = {}
+    uidvalidity = 4242
+    status_uidvalidity = 1
+
+    def open(self, host: str = "", port: int = 143, timeout=None) -> None:
+        self.host, self.port = host, port
+        self.file = _Wire()
+        self.file.feed(b"* OK [CAPABILITY IMAP4rev1] scripted\r\n")
+        self.sent: list[str] = []
+        WireIMAP.instances.append(self)
+
+    def shutdown(self) -> None:
+        pass
+
+    def send(self, data: bytes) -> None:
+        line = data.decode("ascii").rstrip("\r\n")
+        self.sent.append(line.split(" ", 1)[1])
+        tag, _, rest = line.partition(" ")
+        verb, _, argument = rest.partition(" ")
+        verb = verb.upper()
+        reply = b""
+        done = f"{tag} OK {verb} completed\r\n".encode()
+
+        if verb == "CAPABILITY":
+            reply = b"* CAPABILITY IMAP4rev1\r\n"
+        elif verb == "LIST":
+            reply = b'* LIST (\\HasNoChildren) "/" INBOX\r\n'
+        elif verb in {"SELECT", "EXAMINE"}:
+            mode = "READ-ONLY" if verb == "EXAMINE" else "READ-WRITE"
+            reply = (
+                f"* {len(self.messages)} EXISTS\r\n"
+                f"* OK [UIDVALIDITY {self.uidvalidity}] UIDs valid\r\n"
+            ).encode()
+            done = f"{tag} OK [{mode}] {verb} completed\r\n".encode()
+        elif verb == "STATUS":
+            reply = f"* STATUS INBOX (UIDVALIDITY {self.status_uidvalidity})\r\n".encode()
+        elif verb == "UID" and argument.upper().startswith("SEARCH"):
+            reply = b"* SEARCH " + " ".join(str(u) for u in sorted(self.messages)).encode() + b"\r\n"
+        elif verb == "UID" and argument.upper().startswith("FETCH"):
+            uid = int(argument.split()[1])
+            raw = self.messages[uid]
+            reply = f"* 1 FETCH (UID {uid} BODY[] {{{len(raw)}}}\r\n".encode() + raw + b")\r\n"
+        elif verb == "LOGOUT":
+            reply = b"* BYE scripted\r\n"
+        # LOGIN, CLOSE, EXPUNGE, STORE and the rest simply succeed: the test
+        # reads `sent` to see whether the client ever asked.
+        self.file.feed(reply + done)
+
+
 @pytest.fixture(autouse=True)
 def fake_imap(monkeypatch):
     FakeIMAP.instances = []
@@ -208,7 +327,12 @@ def fake_imap(monkeypatch):
     monkeypatch.setattr(imaplib, "IMAP4_SSL", FakeIMAP)
     monkeypatch.setattr(imaplib, "IMAP4", FakeIMAPPlain)
     monkeypatch.setattr(imap_module, "get_imap_password", lambda username: "secret")
-    return FakeIMAPConfig
+    yield FakeIMAPConfig
+
+    # An export tool must not be able to delete mail (audit RC10). Checked here,
+    # for every test, because the export's `finally` swallows a failing CLOSE.
+    sent = [(server.host, what) for server in FakeIMAP.instances for what in server.violations]
+    assert not sent, f"the export sent a command that writes to the server: {sent}"
 
 
 def make_settings(tmp_path: Path, **kwargs) -> PipelineSettings:
@@ -425,7 +549,12 @@ def test_peek_rejection_falls_back_with_a_loud_warning(tmp_path, fake_imap, caps
     export_emails(settings)
 
     output = capsys.readouterr().out
-    assert "MARKS THE MESSAGE AS READ" in output
+    assert "BODY[]" in output
+    # Accurate, not alarmist: the mailbox is open read-only, so a compliant
+    # server leaves the message unread. Only one that ignores that would mark it.
+    assert "read-only" in output
+    assert "ignores" in output
+    assert "MARKS THE MESSAGE AS READ" not in output
     assert FakeIMAP.instances[0].fetch_commands == ["(BODY.PEEK[])", "(BODY[])"]
 
 
@@ -554,6 +683,83 @@ def test_select_uses_the_servers_unicode_spelling(tmp_path, fake_imap):
 
     assert FakeIMAP.instances[0].selected == quote_folder(nfd)
     assert FakeIMAP.instances[0].selected != quote_folder(nfc)
+
+
+# --------------------------------------------------------------------------
+# Read-only: an export tool must not be able to delete mail (audit RC10)
+# --------------------------------------------------------------------------
+
+
+def test_the_mailbox_is_selected_read_only(tmp_path, fake_imap):
+    fake_imap.messages = {10: plain_message("First")}
+
+    export_emails(make_settings(tmp_path))
+
+    server = FakeIMAP.instances[0]
+    assert server.selected_readonly is True
+    assert server.commands == ["EXAMINE", "LOGOUT"]
+
+
+def test_the_export_never_sends_close_expunge_or_store(tmp_path, fake_imap):
+    """CLOSE on a read-write selection permanently expunges every message the
+    user had flagged \\Deleted (RFC 3501 6.4.2). LOGOUT closes without expunging,
+    so it is all the export needs."""
+    fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
+
+    export_emails(make_settings(tmp_path))
+
+    server = FakeIMAP.instances[0]
+    assert server.violations == []
+    assert "CLOSE" not in server.commands
+    assert server.logged_out
+
+
+def test_a_failed_export_does_not_close_the_mailbox_either(tmp_path, fake_imap):
+    fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
+    FakeIMAPConfig.interrupt_after = 1
+
+    export_emails(make_settings(tmp_path))
+
+    server = FakeIMAP.instances[0]
+    assert server.violations == []
+    assert server.commands == ["EXAMINE", "LOGOUT"]
+
+
+def test_the_wire_carries_examine_and_never_a_write_command(tmp_path, monkeypatch):
+    """The real imaplib, scripted: `readonly=True` must reach the wire as
+    EXAMINE, and nothing that changes the mailbox may follow it."""
+    WireIMAP.instances = []
+    monkeypatch.setattr(WireIMAP, "messages", {10: plain_message("First")})
+    monkeypatch.setattr(imaplib, "IMAP4_SSL", WireIMAP)
+
+    export_emails(make_settings(tmp_path))
+
+    sent = WireIMAP.instances[0].sent
+    verbs = [line.split(" ", 1)[0] for line in sent]
+    assert 'EXAMINE "INBOX"' in sent
+    assert "SELECT" not in verbs
+    assert not {"CLOSE", "EXPUNGE", "STORE", "COPY", "APPEND"} & set(verbs)
+    assert not any(line.startswith(("UID STORE", "UID COPY", "UID MOVE")) for line in sent)
+    assert verbs[-1] == "LOGOUT"
+
+
+def test_uidvalidity_is_read_from_the_examine_response(tmp_path, monkeypatch):
+    """EXAMINE answers with the same untagged UIDVALIDITY as SELECT. If it did
+    not survive, the fallback STATUS would be sent - and the scripted server
+    answers STATUS with a different number, so the wrong path cannot pass."""
+    WireIMAP.instances = []
+    monkeypatch.setattr(WireIMAP, "messages", {10: plain_message("First")})
+    monkeypatch.setattr(imaplib, "IMAP4_SSL", WireIMAP)
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    verbs = [line.split(" ", 1)[0] for line in WireIMAP.instances[0].sent]
+    assert "STATUS" not in verbs
+    assert ArchiveStorage(settings.output_dir).load_export_state().uidvalidity == 4242
+    directory = exported_dirs(settings.output_dir)[0]
+    metadata = json.loads((directory / UNIT_METADATA_FILENAME).read_text())
+    assert metadata["uidvalidity"] == 4242
 
 
 # --------------------------------------------------------------------------
@@ -726,6 +932,302 @@ def test_long_attachment_name_keeps_its_extension(tmp_path):
     assert len(result.attachments) == 1
     assert result.attachments[0].endswith(".pdf")
     assert len(result.attachments[0]) <= 100
+
+
+# --------------------------------------------------------------------------
+# Filenames: the limit is 255 *bytes*, not characters (audit RC11)
+# --------------------------------------------------------------------------
+
+#: 100 characters, so it passes a 100-character limit; 300 bytes, so no volume
+#: accepts it as a single path component.
+CJK_NAME = "長" * 100 + ".pdf"
+
+
+def written_names(directory: Path) -> list[str]:
+    return sorted(p.name for p in directory.iterdir() if p.suffix == ".pdf")
+
+
+def test_an_attachment_name_over_255_bytes_is_capped_and_keeps_its_extension(tmp_path):
+    raw = message_with_attachments([(CJK_NAME, b"%PDF", "application", "pdf")])
+    target = tmp_path / "msg"
+    target.mkdir()
+
+    result = extract_body_and_attachments(parse(raw), target)
+
+    (name,) = result.attachments
+    assert name.endswith(".pdf")
+    assert len(name.encode("utf-8")) <= 255
+    assert name.removesuffix(".pdf") == "長" * (len(name) - len(".pdf")), "only whole characters"
+    assert (target / name).read_bytes() == b"%PDF"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "a" * 251 + ".pdf",  # exactly at the limit: untouched
+        "a" * 400 + ".pdf",
+        "長" * 200 + ".pdf",  # 3-byte characters: the cut must not land inside one
+        "😀" * 100 + ".png",  # 4-byte characters
+        "é" * 200,  # 2-byte characters, no extension at all
+        "長" * 100,
+        "x" * 300 + ".tar.gz",
+    ],
+)
+def test_cap_filename_bytes(name):
+    from email_to_disk.acquire.attachments import MAX_FILENAME_BYTES, cap_filename_bytes
+
+    capped = cap_filename_bytes(name)
+
+    assert len(capped.encode("utf-8")) <= MAX_FILENAME_BYTES == 255
+    capped.encode("utf-8").decode("utf-8")  # valid UTF-8: cut on a character boundary
+    if len(name.encode("utf-8")) <= 255:
+        assert capped == name
+    suffix = "." + name.rsplit(".", 1)[1] if "." in name else ""
+    assert capped.endswith(suffix)
+    assert name.startswith(capped.removesuffix(suffix))
+
+
+def test_cap_filename_bytes_survives_a_lone_surrogate():
+    """A header that decoded badly can leave one in the name. Measuring it must
+    not raise: that is the crash this cap exists to prevent."""
+    from email_to_disk.acquire.attachments import cap_filename_bytes
+
+    capped = cap_filename_bytes("ab\udc80" * 200 + ".pdf")
+
+    assert capped.endswith(".pdf")
+    assert len(capped.encode("utf-8", errors="surrogatepass")) <= 255
+
+
+def test_collision_suffixes_respect_the_byte_cap(tmp_path):
+    """255 bytes exactly, twice over: `_2` would make it 257 and `_10` 258."""
+    exactly_255 = "長" * 83 + "ab" + ".pdf"
+    assert len(exactly_255.encode("utf-8")) == 255
+    raw = message_with_attachments(
+        [(exactly_255, f"payload {n}".encode(), "application", "pdf") for n in range(12)]
+    )
+    target = tmp_path / "msg"
+    target.mkdir()
+
+    result = extract_body_and_attachments(parse(raw), target)
+
+    assert len(set(result.attachments)) == 12, "every attachment kept, none overwritten"
+    assert all(len(name.encode("utf-8")) <= 255 for name in result.attachments)
+    assert all(name.endswith(".pdf") for name in result.attachments)
+    assert sorted(result.attachments) == written_names(target)
+    assert any(name.endswith("_2.pdf") for name in result.attachments)
+    assert any(name.endswith("_10.pdf") for name in result.attachments)
+
+
+def test_a_capped_name_is_reused_by_an_identical_reexport(tmp_path):
+    """Re-export must not pile up `_2` beside a file it already wrote, and that
+    has to hold for the *capped* name, which is not the one the message carries."""
+    raw = message_with_attachments([(CJK_NAME, b"%PDF", "application", "pdf")])
+    target = tmp_path / "msg"
+    target.mkdir()
+
+    first = extract_body_and_attachments(parse(raw), target)
+    second = extract_body_and_attachments(parse(raw), target)
+
+    assert second.attachments == first.attachments
+    assert len(written_names(target)) == 1
+
+
+# --------------------------------------------------------------------------
+# One bad message must not stall the stream (audit RC11)
+# --------------------------------------------------------------------------
+
+
+def unit_folder(settings: PipelineSettings, uid: int) -> Path | None:
+    found = [d for d in exported_dirs(settings.output_dir) if d.name.endswith(f"_{uid}")]
+    return found[0] if found else None
+
+
+def any_folder_for(settings: PipelineSettings, uid: int) -> bool:
+    """A leftover of any kind: whole, half-written or empty."""
+    return any(
+        p.is_dir() and p.name.endswith(f"_{uid}") for p in settings.output_dir.rglob("*")
+    )
+
+
+class Fault:
+    """Make the writer fail for messages whose subject is ``Poison``, on demand.
+
+    It writes a body first, so the failure leaves the half-written folder that
+    a real ``OSError`` half way through the attachments would.
+    """
+
+    def __init__(self, monkeypatch, error: BaseException) -> None:
+        self.error = error
+        self.armed = True
+        real = imap_module.extract_body_and_attachments
+
+        def flaky(msg, target_dir):
+            if self.armed and msg["Subject"] == "Poison":
+                (target_dir / "message_body.txt").write_text("half", encoding="utf-8")
+                raise self.error
+            return real(msg, target_dir)
+
+        monkeypatch.setattr(imap_module, "extract_body_and_attachments", flaky)
+
+
+def test_an_overlong_attachment_name_does_not_stall_the_export(tmp_path, fake_imap):
+    """The middle message used to raise OSError out of the loop: UID 30 was never
+    exported, and every rerun died on UID 20 again."""
+    fake_imap.messages = {
+        10: plain_message("Before"),
+        20: message_with_attachments([(CJK_NAME, b"%PDF", "application", "pdf")]),
+        30: plain_message("After"),
+    }
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    state = ArchiveStorage(settings.output_dir).load_export_state()
+    assert set(state.messages) == {"10", "20", "30"}
+    assert state.failed_uids == []
+    assert FakeIMAP.instances[0].fetched_uids == [10, 20, 30]
+    names = written_names(unit_folder(settings, 20))
+    assert len(names) == 1
+    assert names[0].endswith(".pdf")
+    assert len(names[0].encode("utf-8")) <= 255
+
+
+@pytest.mark.parametrize(
+    "error",
+    [OSError(36, "File name too long"), ValueError("unreadable header")],
+    ids=["OSError", "ValueError"],
+)
+def test_a_write_failure_records_the_uid_and_the_stream_continues(
+    tmp_path, fake_imap, monkeypatch, capsys, error
+):
+    fake_imap.messages = {
+        10: plain_message("Before"),
+        20: plain_message("Poison"),
+        30: plain_message("After"),
+    }
+    Fault(monkeypatch, error)
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    out = capsys.readouterr().out
+    state = ArchiveStorage(settings.output_dir).load_export_state()
+    assert FakeIMAP.instances[0].fetched_uids == [10, 20, 30]
+    assert set(state.messages) == {"10", "30"}
+    assert state.failed_uids == [20]
+    assert state.highest_uid_seen == 30, "the cursor moved past it; later mail is not held back"
+    assert not any_folder_for(settings, 20), "no half-written folder is left behind"
+    assert len(exported_dirs(settings.output_dir)) == 2
+    reason = [line for line in out.splitlines() if "UID 20" in line and "fail" in line.lower()]
+    assert len(reason) == 1, out
+    assert type(error).__name__ in reason[0]
+    assert str(error) in reason[0]
+    assert "removed" in reason[0]
+    assert "Exported 2, skipped 0 already present, 1 failed." in out
+
+
+def test_a_failed_uid_is_retried_and_cleared_once_it_can_be_written(tmp_path, fake_imap, monkeypatch):
+    fake_imap.messages = {
+        10: plain_message("Before"),
+        20: plain_message("Poison"),
+        30: plain_message("After"),
+    }
+    fault = Fault(monkeypatch, OSError(36, "File name too long"))
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+
+    fault.armed = False
+    export_emails(settings)
+
+    second = FakeIMAP.instances[1]
+    assert second.fetched_uids == [20], "only the failed UID is fetched again"
+    state = ArchiveStorage(settings.output_dir).load_export_state()
+    assert state.failed_uids == []
+    assert set(state.messages) == {"10", "20", "30"}
+    assert (unit_folder(settings, 20) / "message_body.txt").read_text(encoding="utf-8") != "half"
+
+
+def test_a_persistent_failure_is_retried_every_run_without_holding_back_new_mail(
+    tmp_path, fake_imap, monkeypatch
+):
+    fake_imap.messages = {10: plain_message("Poison"), 20: plain_message("After")}
+    Fault(monkeypatch, OSError(36, "File name too long"))
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+
+    FakeIMAPConfig.messages = {**FakeIMAPConfig.messages, 30: plain_message("Later")}
+    export_emails(settings)
+
+    second = FakeIMAP.instances[1]
+    assert second.fetched_uids == [10, 30]
+    state = ArchiveStorage(settings.output_dir).load_export_state()
+    assert state.failed_uids == [10], "recorded once, not once per run"
+    assert set(state.messages) == {"20", "30"}
+    assert not any_folder_for(settings, 10)
+
+
+def test_a_folder_that_existed_before_the_call_is_never_deleted(tmp_path, fake_imap, monkeypatch, capsys):
+    """A --full re-export writes into the folder the message already has. When
+    that write fails, the folder holds the previous run's export: it stays."""
+    fake_imap.messages = {10: plain_message("Poison")}
+    fault = Fault(monkeypatch, OSError(28, "No space left on device"))
+    fault.armed = False
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+    before = unit_folder(settings, 10)
+    exported = sorted(p.name for p in before.iterdir())
+    capsys.readouterr()
+
+    fault.armed = True
+    export_emails(make_settings(tmp_path, force=True))
+
+    out = capsys.readouterr().out
+    assert before.is_dir()
+    assert set(exported) <= {p.name for p in before.iterdir()}
+    reason = [line for line in out.splitlines() if "UID 10" in line and "fail" in line.lower()]
+    assert len(reason) == 1, out
+    assert "left" in reason[0] and "existed before" in reason[0]
+    assert "removed" not in reason[0]
+
+
+def test_a_new_folder_that_already_held_files_is_left_in_place(tmp_path, fake_imap, monkeypatch, capsys):
+    """The folder name is derived from date, subject and UID, so it can already
+    exist without the state knowing it. Files this call did not write are not ours."""
+    raw = plain_message("Poison")
+    fake_imap.messages = {20: raw}
+    Fault(monkeypatch, OSError(36, "File name too long"))
+    settings = make_settings(tmp_path)
+    when = email_tools.EmailTools.parse_header_date(parse(raw))
+    stray = ArchiveStorage(settings.output_dir).create_unit_dir(when, "Poison", "20")
+    (stray / "keep.txt").write_text("not this call's", encoding="utf-8")
+
+    export_emails(settings)
+
+    out = capsys.readouterr().out
+    assert (stray / "keep.txt").read_text(encoding="utf-8") == "not this call's"
+    assert ArchiveStorage(settings.output_dir).load_export_state().failed_uids == [20]
+    reason = [line for line in out.splitlines() if "UID 20" in line and "fail" in line.lower()]
+    assert len(reason) == 1 and "left" in reason[0], out
+
+
+def test_ctrl_c_in_the_writer_still_aborts_and_is_not_recorded_as_a_failure(
+    tmp_path, fake_imap, monkeypatch, capsys
+):
+    fake_imap.messages = {
+        10: plain_message("Before"),
+        20: plain_message("Poison"),
+        30: plain_message("After"),
+    }
+    Fault(monkeypatch, KeyboardInterrupt())
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    assert "Interrupted" in capsys.readouterr().out
+    assert FakeIMAP.instances[0].fetched_uids == [10, 20]
+    state = ArchiveStorage(settings.output_dir).load_export_state()
+    assert set(state.messages) == {"10"}
+    assert state.failed_uids == []
 
 
 # --------------------------------------------------------------------------

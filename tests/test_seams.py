@@ -69,7 +69,10 @@ class FakeIMAP:
     def list(self, directory=None, pattern=None):
         return ("OK", [])
 
-    def select(self, folder):
+    def select(self, folder, readonly=False):
+        # An export must never be able to change the mailbox: EXAMINE, not
+        # SELECT (review RC10).
+        assert readonly, "mailbox selected read-write; the export must use EXAMINE"
         return ("OK", [str(len(self.messages)).encode()])
 
     def response(self, name):

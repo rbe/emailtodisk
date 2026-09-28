@@ -3,6 +3,21 @@
 Everything here either opens an IMAP connection or orchestrates the
 per-message loop. The MIME body and attachment halves live in ``mime.py``
 and ``attachments.py``.
+
+**This module never changes what the server holds.** The mailbox is opened
+with EXAMINE (``select(..., readonly=True)``), messages are fetched with
+``BODY.PEEK[]``, and the session ends with LOGOUT - never CLOSE. CLOSE on a
+read-write selection permanently expunges every message flagged ``\\Deleted``
+(RFC 3501 6.4.2), which is a delete an export tool has no business being able
+to do. EXAMINE forbids any change to the mailbox's permanent state, and SELECT,
+EXAMINE and LOGOUT all leave the selected state *without* an expunge. No
+STORE, EXPUNGE, APPEND, COPY or MOVE is issued anywhere in the acquire package.
+
+**One message cannot stall the stream.** A message that cannot be written (a
+file name the volume refuses, a full disk, a header the parser chokes on) is
+recorded as a failed UID, reported in one line, and the loop moves on. The
+failed UID is retried on every later run until it succeeds; see
+``export_one_stream``. Only Ctrl-C aborts the stream.
 """
 
 from __future__ import annotations
@@ -218,10 +233,15 @@ def quote_folder(folder: str) -> str:
 def connect_and_select_folder(
     settings: PipelineSettings, account=None, folder: str | None = None
 ) -> imaplib.IMAP4:
-    """Connect to one account and select one named mailbox.
+    """Connect to one account and open one named mailbox, read-only.
 
     ``folder`` is required: there is no default mailbox. Callers that walk
     ``account.folders`` pass each name in.
+
+    The mailbox is opened with EXAMINE, not SELECT. The reply carries the same
+    untagged UIDVALIDITY, so ``read_uidvalidity`` is unaffected; what changes is
+    that the server itself refuses any change to the mailbox, so nothing that
+    happens later in the session can delete or flag mail (RFC 3501 6.3.2).
     """
     account = account if account is not None else settings.imap
     password = get_imap_password(account.username)
@@ -246,7 +266,7 @@ def connect_and_select_folder(
     target_folder = folder.strip("\"'")
     wire_name = resolve_mailbox(mail, target_folder)
     mail._etd_mailbox = wire_name  # type: ignore[attr-defined]
-    status, _ = mail.select(quote_folder(wire_name))
+    status, _ = mail.select(quote_folder(wire_name), readonly=True)
 
     if status != "OK":
         print(
@@ -346,14 +366,21 @@ def fetch_raw_email_bytes(mail: imaplib.IMAP4, uid: int) -> bytes | None:
     """Fetch one message by UID without setting the \\Seen flag.
 
     BODY.PEEK[] is the only form used against a healthy server. The
-    non-peeking BODY[] fallback exists purely for servers that reject PEEK,
-    and it *does* mark the user's mail as read - hence the loud warning.
+    non-peeking BODY[] fallback exists purely for servers that reject PEEK.
+
+    BODY[] sets \\Seen as a side effect of the fetch, but the mailbox is open
+    read-only (EXAMINE), and a server that honours that leaves every flag
+    alone. So the fallback marks the user's mail as read only on a server that
+    ignores the read-only selection - which is why it still warns, and why the
+    warning says "would" rather than "does".
     """
-    for command, marks_read in (("(BODY.PEEK[])", False), ("(BODY[])", True)):
-        if marks_read:
+    for command, fallback in (("(BODY.PEEK[])", False), ("(BODY[])", True)):
+        if fallback:
             print(
                 f"WARNING: server rejected BODY.PEEK[] for UID {uid}; retrying with "
-                "BODY[], WHICH MARKS THE MESSAGE AS READ on the server."
+                "BODY[]. The mailbox is open read-only, so a compliant server leaves "
+                "the message unread, but one that ignores the read-only selection "
+                "WOULD MARK THE MESSAGE AS READ."
             )
         try:
             status, data = mail.uid("FETCH", str(uid), command)
@@ -516,70 +543,134 @@ def process_single_email(
     account: str = "",
     server: str = "",
 ) -> Path | None:
-    """Fetch, parse, and write one message. Returns its folder, or None on failure."""
+    """Fetch, parse, and write one message. Returns its folder, or None on failure.
+
+    Failure is a return value, not an exception. Any ``Exception`` while parsing
+    or writing this one message - a file name the volume refuses, a full disk, a
+    header the parser cannot read - is reported in one line and returned as None,
+    so the caller records the UID as failed and carries on with the next. Before
+    this, the exception left the loop: the UID was never recorded, every rerun
+    raised on it again, and no later UID was ever exported (audit RC11).
+    ``KeyboardInterrupt`` is not an ``Exception`` and still aborts the stream.
+    """
     raw_email = fetch_raw_email_bytes(mail, uid)
     if not raw_email:
         print(f"Skipping UID {uid}: server returned an empty payload.")
         return None
 
-    msg = email.message_from_bytes(raw_email, policy=MESSAGE_POLICY)
-    threading_headers = extract_threading_headers(msg)
+    unit_dir: Path | None = None
+    created_here = False
+    try:
+        msg = email.message_from_bytes(raw_email, policy=MESSAGE_POLICY)
+        threading_headers = extract_threading_headers(msg)
 
-    body_text = readable_body_text(msg)
-    message_identity = identity_for(
-        threading_headers.message_id,
-        body_text,
-        subject=str(msg.get("Subject") or ""),
-        date_header=str(msg.get("Date") or ""),
-        sender=str(msg.get("From") or ""),
-    )
-    content_digest = digest_text(body_text)
-
-    reused = storage.existing_unit_dir(reuse_dir) if reuse_dir else None
-    if reused is None:
-        reused = _folder_holding(storage, identity_index, message_identity, content_digest)
-        if reused is not None:
-            print(
-                f"UID {uid} is a message already exported as "
-                f"{storage.relative_dir(reused)}; writing back into it."
-            )
-
-    header_date = EmailTools.parse_header_date(msg)
-    date_synthesised = header_date is None
-    msg_date = (
-        header_date
-        if header_date is not None
-        else EmailTools.parse_email_date(
-            msg, default=date_default or recorded_synthesised_date(reused)
+        body_text = readable_body_text(msg)
+        message_identity = identity_for(
+            threading_headers.message_id,
+            body_text,
+            subject=str(msg.get("Subject") or ""),
+            date_header=str(msg.get("Date") or ""),
+            sender=str(msg.get("From") or ""),
         )
-    )
-    subject = EmailTools.decode_header_str(
-        msg.get("Subject"), default=EmailTools.MISSING_SUBJECT
-    )
+        content_digest = digest_text(body_text)
 
-    unit_dir = reused or storage.create_unit_dir(msg_date, subject, str(uid))
-    (unit_dir / "email.eml").write_bytes(raw_email)
+        reused = storage.existing_unit_dir(reuse_dir) if reuse_dir else None
+        if reused is None:
+            reused = _folder_holding(storage, identity_index, message_identity, content_digest)
+            if reused is not None:
+                print(
+                    f"UID {uid} is a message already exported as "
+                    f"{storage.relative_dir(reused)}; writing back into it."
+                )
 
-    result = extract_body_and_attachments(msg, unit_dir)
-    write_export_metadata(
-        unit_dir,
-        uid=uid,
-        uidvalidity=uidvalidity,
-        folder=folder,
-        subject=subject,
-        msg_date=msg_date,
-        date_synthesised=date_synthesised,
-        result=result,
-        threading=threading_headers,
-        message_identity=message_identity,
-        content_digest=content_digest,
-        account=account,
-        server=server,
-    )
+        header_date = EmailTools.parse_header_date(msg)
+        date_synthesised = header_date is None
+        msg_date = (
+            header_date
+            if header_date is not None
+            else EmailTools.parse_email_date(
+                msg, default=date_default or recorded_synthesised_date(reused)
+            )
+        )
+        subject = EmailTools.decode_header_str(
+            msg.get("Subject"), default=EmailTools.MISSING_SUBJECT
+        )
+
+        unit_dir = reused or storage.create_unit_dir(msg_date, subject, str(uid))
+        # `create_unit_dir` does not say whether it made the folder or found it,
+        # and the name is derived (date, subject, UID), so it can already exist.
+        # An empty folder is the only one this call can claim: whatever is in it
+        # later, this call wrote.
+        created_here = reused is None and not any(unit_dir.iterdir())
+        (unit_dir / "email.eml").write_bytes(raw_email)
+
+        result = extract_body_and_attachments(msg, unit_dir)
+        write_export_metadata(
+            unit_dir,
+            uid=uid,
+            uidvalidity=uidvalidity,
+            folder=folder,
+            subject=subject,
+            msg_date=msg_date,
+            date_synthesised=date_synthesised,
+            result=result,
+            threading=threading_headers,
+            message_identity=message_identity,
+            content_digest=content_digest,
+            account=account,
+            server=server,
+        )
+    except Exception as error:
+        outcome = _discard_half_written(unit_dir, created_here)
+        print(f"Failed UID {uid}: {_one_line(error)} - {outcome}; retried on the next run.")
+        return None
 
     suffix = "  (date synthesised - no usable Date header)" if date_synthesised else ""
     print(f"Processed UID {uid}: {unit_dir.parent.name}/{unit_dir.name}{suffix}")
     return unit_dir
+
+
+def _one_line(error: Exception, limit: int = 200) -> str:
+    """``ExceptionName: message`` on one line.
+
+    An ``OSError`` prints the whole absolute path, which pushes the file name -
+    the part that says what went wrong - off the end; keep the name only.
+    """
+    if isinstance(error, OSError) and error.strerror:
+        text = f"{type(error).__name__}: [Errno {error.errno}] {error.strerror}"
+        if error.filename:
+            text += f": {Path(str(error.filename)).name}"
+    else:
+        text = f"{type(error).__name__}: {error}"
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+def _discard_half_written(unit_dir: Path | None, created_here: bool) -> str:
+    """Remove what a failed write left behind, when all of it is this call's; say what was done.
+
+    ``created_here`` means this call started with an empty folder, so every file
+    now in it is one this call wrote and nothing else is lost by removing it. A
+    folder that existed before the call - the message's own from an earlier
+    export (``--full``, a UID re-fetched into it) or one that already held
+    files - may be a complete earlier export and is never touched. Returns the
+    phrase for the one-line failure report.
+    """
+    if unit_dir is None:
+        return "nothing had been written"
+    label = f"{unit_dir.parent.name}/{unit_dir.name}"
+    if not created_here:
+        return f"left {label} in place, it existed before this call"
+    try:
+        entries = list(unit_dir.iterdir())
+        if not all(entry.is_file() for entry in entries):
+            return f"left {label} in place, it holds more than the files this call wrote"
+        for entry in entries:
+            entry.unlink()
+        unit_dir.rmdir()
+    except OSError as error:
+        return f"could not remove the half-written folder {label} ({error.strerror or error})"
+    return f"removed the half-written folder {label}"
 
 
 # --------------------------------------------------------------------------
@@ -831,6 +922,11 @@ def export_one_stream(settings: PipelineSettings, account, folder: str) -> list[
             # path_for and the identity index are read from for the rest of the
             # run, and the store is what survives a kill. Neither is a rewrite
             # of the other's contents - that was the quadratic part.
+            #
+            # A failed UID (an empty fetch, or any error writing it) moves the
+            # cursor past itself, so it never holds back the mail after it, and
+            # is kept in failed_uids: the retry_uids above put it back in the
+            # list on every later run until one succeeds, which clears it.
             if unit_dir is None:
                 state.record_failure(uid)
                 acquisition.record_failure(uid, state.highest_uid_seen)
@@ -863,10 +959,11 @@ def export_one_stream(settings: PipelineSettings, account, folder: str) -> list[
         # Closing checkpoints the write-ahead log, so a finished run leaves one
         # file behind rather than three.
         storage.close_acquisition_store()
-        try:
-            mail.close()
-        except Exception:
-            pass
+        # LOGOUT alone, never CLOSE: CLOSE on a read-write selection expunges
+        # every message flagged \Deleted (RFC 3501 6.4.2). The mailbox is open
+        # read-only, so it would remove nothing here - but this is the line
+        # that would delete a user's mail if the selection ever stopped being
+        # read-only, and LOGOUT already leaves the selected state without one.
         try:
             mail.logout()
         except Exception:
