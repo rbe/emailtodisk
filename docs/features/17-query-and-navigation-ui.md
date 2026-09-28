@@ -1189,5 +1189,5 @@ without a model; correspondence is queued on Redo.
 catalogue and not a graph. The latest month opens. Selecting a record
 centers earlier and later records; other months stay counts. The
 centered card shows annotations and one-hop relations already in the
-index. Writing a note, person filters, and a map of every edge are
-later.
+index. Writing a note on the centered card is the same `annotate` file.
+Person filters and a map of every edge are later.

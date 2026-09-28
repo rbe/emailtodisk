@@ -556,6 +556,10 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     — Wave 84: Timeline centers on one event; other months are counts;
     the centered record shows its note and one-hop relations.
 
+86. [`85-the-call-sat-on-the-quote.md`](85-the-call-sat-on-the-quote.md)
+    — Wave 85: the centered record writes an off-channel note against
+    its quote, then the index is rebuilt.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the

@@ -336,6 +336,8 @@ def test_workshop_page_is_packaged(tmp_path):
     assert 'payload.registers = ["knowledge"]' in text
     assert "await runQuery()" in text
     assert "/api/timeline" in text
+    assert "/api/annotate" in text
+    assert "data-save-note" in text
     assert "loadTimeline" in text
     assert b"shell" in response.body
     assert b"pane-detail" in response.body

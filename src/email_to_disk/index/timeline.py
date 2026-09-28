@@ -198,6 +198,8 @@ def _materialize(
                 "verified": bool(row["verified"]),
                 "subject": row["subject"] or "",
                 "source_kind": row["source_kind"] or "",
+                "source_file": row["source_file"] or "",
+                "quote": row["quote"] or "",
                 "center": center,
                 "notes": notes.get((int(row["unit_id"]), row["source_file"] or "", row["quote"] or ""), []),
                 "edges": edges.get(int(row["id"]), []),

@@ -137,7 +137,8 @@ Records and Knowledge are the same filters (correspondence units, typed
 events, knowledge units). `corpus refile UNIT --register knowledge` files a
 unit that was imported as a letter; the workshop unit has the same control.
 Timeline (`/timeline`) centers on one event by event date; other months
-are counts, and the centered record shows its note and one-hop relations.
+are counts. The centered record shows its note and one-hop relations,
+and Save note writes `annotations.json` against that quote.
 Filters intersect. Unverified records are shown and marked, not
 hidden — a search reports what is present. `query --unanswered` is an absence
 claim, so it defaults to verified records (`--grade` lowers that; `--as-of`

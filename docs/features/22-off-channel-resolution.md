@@ -111,9 +111,7 @@ update SQLite; rebuild with `index`.
 
 **Decided: how does an annotation get written?**
 CLI `annotate` first. `email-pipeline annotate UNIT --quote '...' --note '...'`
-(`--file`, `--on`, `--medium` default `phone`, `--with` repeatable). A later UI
-is a view over the same file; [feature 17](17-query-and-navigation-ui.md) remains
-the UI page.
+(`--file`, `--on`, `--medium` default `phone`, `--with` repeatable). The Timeline card writes that same file ([wave 85](../waves/85-the-call-sat-on-the-quote.md)).
 
 **Decided: what flows besides a phone call?**
 One record shape. A date (`on`), a medium (stored as given: phone, meeting,
@@ -137,3 +135,10 @@ Sibling `annotations.json`, not `analysis.json`. It survives re-analyse:
 **Decided: when does the index see it?**
 After `index`. `annotate` writes the mailbox file only. `INDEX_VERSION` 7; no
 live SQLite update.
+
+## What shipped: the note on the centered record ([wave 85](../waves/85-the-call-sat-on-the-quote.md))
+
+**Decided:** the Timeline card writes the same `annotations.json`. The quote
+is the record's own quote; the operator types what happened, when, how, and
+who was there. The workshop rebuilds the index so the note appears on that
+card. It still does not become an event.

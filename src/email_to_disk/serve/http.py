@@ -15,7 +15,12 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from email_to_disk.archive.annotations import AnnotationError, resolve_unit_dirs
+from email_to_disk.archive.annotations import (
+    AnnotationError,
+    add as add_annotation,
+    find_unit_dir,
+    resolve_unit_dirs,
+)
 from email_to_disk.archive.refile import RefileError, refile_unit
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index
@@ -605,6 +610,39 @@ def _handle_timeline_post(root: Path, payload: dict) -> ServeResponse:
     return _json_ok(body)
 
 
+def _handle_annotate_post(root: Path, payload: dict) -> ServeResponse:
+    token = str(payload.get("path") or "")
+    people = payload.get("with") or []
+    if isinstance(people, str):
+        people = [part.strip() for part in people.replace(";", ",").split(",")]
+    try:
+        unit_dir = find_unit_dir(ArchiveStorage(root), token)
+        note = add_annotation(
+            unit_dir,
+            source_file=str(payload.get("source_file") or ""),
+            quote=str(payload.get("quote") or ""),
+            note=str(payload.get("note") or ""),
+            on=str(payload.get("on") or ""),
+            medium=str(payload.get("medium") or "phone"),
+            participants=[str(person) for person in people],
+        )
+    except AnnotationError as exc:
+        message = str(exc)
+        status = 404 if message.startswith("No unit") else 400
+        return _json_error(status, message)
+    build_index(ArchiveStorage(root))
+    return _json_ok(
+        {
+            "path": token,
+            "source_file": note.source_file,
+            "quote": note.quote,
+            "note": note.note,
+            "on": note.on,
+            "medium": note.medium,
+        }
+    )
+
+
 def _handle_refile_post(root: Path, payload: dict, settings) -> ServeResponse:
     if settings is None:
         return _json_error(
@@ -736,6 +774,12 @@ def dispatch(
             return err
         assert payload is not None
         return _handle_timeline_post(root, payload)
+    if method == "POST" and path == "/api/annotate":
+        payload, err = _read_json(request)
+        if err is not None:
+            return err
+        assert payload is not None
+        return _handle_annotate_post(root, payload)
     if method == "POST" and path == "/api/refile":
         payload, err = _read_json(request)
         if err is not None:

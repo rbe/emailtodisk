@@ -125,3 +125,60 @@ def test_workshop_timeline_returns_the_same_window(tmp_path):
     body = json.loads(response.body)
     assert body["focus"]["ordinal"] == 0
     assert any(month["open"] for month in body["months"])
+
+
+def test_workshop_note_attaches_to_the_records_quote(tmp_path):
+    root = _spine(tmp_path)
+    response = dispatch(
+        root,
+        ServeRequest(
+            "POST",
+            "/api/annotate",
+            json.dumps(
+                {
+                    "path": "2024-01-15_0930_a_1001",
+                    "source_file": BODY,
+                    "quote": "january quote",
+                    "note": "Agreed on the phone.",
+                    "on": "2024-01-21",
+                    "medium": "phone",
+                }
+            ).encode("utf-8"),
+            {"Host": "127.0.0.1:8765"},
+            "127.0.0.1",
+            8765,
+        ),
+    )
+    assert response.status == 200, response.body
+    body = timeline_window(root, path="2024-01-15_0930_a_1001", ordinal=0)
+    center = next(
+        record
+        for month in body["months"]
+        for record in month["records"]
+        if record["center"]
+    )
+    assert center["notes"][0]["note"] == "Agreed on the phone."
+    assert center["quote"] == "january quote"
+
+
+def test_workshop_note_refuses_an_empty_note(tmp_path):
+    root = _spine(tmp_path)
+    response = dispatch(
+        root,
+        ServeRequest(
+            "POST",
+            "/api/annotate",
+            json.dumps(
+                {
+                    "path": "2024-01-15_0930_a_1001",
+                    "source_file": BODY,
+                    "quote": "january quote",
+                    "note": "  ",
+                }
+            ).encode("utf-8"),
+            {"Host": "127.0.0.1:8765"},
+            "127.0.0.1",
+            8765,
+        ),
+    )
+    assert response.status == 400
