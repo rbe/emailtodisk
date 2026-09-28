@@ -486,6 +486,14 @@ page because it made decisions of its own.
     *name*, and a hosted model's name outlives its weights.
     **Shipped as stated** ([wave 50](../waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md)):
     `--remote` is the only opener; config.json and env cannot.
+38. **[PROPOSED]** [The same person, saying the opposite later](38-the-same-person-saying-the-opposite-later.md) —
+    the first half of [17](17-query-and-navigation-ui.md)'s *contradiction and consistency*, which
+    that page left unanswerable. A `reversal` relation between two records by the **same resolved
+    speaker**, keyed deterministically (same occasion, shared topic, shared rare terms), ranked by
+    a polarity difference, shown as two verified quotes with `said_at` and sources, and never
+    called a lie. Optional local adjudication follows `relate`'s rules. Waits on record-level
+    attribution ([review](../AUDIT-2026-09-28.md) Phase 1) and the time frame (audit L4). The
+    sibling view — two people's accounts of one occasion — reuses it and comes second.
 
 ## Suggested sequencing
 
