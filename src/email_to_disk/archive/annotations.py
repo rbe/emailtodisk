@@ -19,11 +19,17 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from email_to_disk.analysis.schema import SourceRef
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.archive.units import ANNOTATIONS_FILENAME, atomic_write_text
+
+if TYPE_CHECKING:
+    # Type-only: importing `analysis` at load time runs its package __init__,
+    # which renders, which imports this module back half-initialised - the
+    # cycle that stopped the `convert-pdfs` console script from starting.
+    from email_to_disk.analysis.schema import SourceRef
 
 SCHEMA_VERSION = 1
 

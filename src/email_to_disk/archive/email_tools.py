@@ -1,5 +1,11 @@
 from datetime import datetime
 import email
+# Imported explicitly because the signatures below name `email.message.Message`:
+# `import email` alone does not load the submodule, and before Python 3.14 an
+# annotation is evaluated when the class is defined, so every console script
+# crashed on import. pytest loads it first, which is why only a fresh process
+# (tests/test_entry_points.py) could see it.
+import email.message
 from email.header import decode_header
 from email.utils import parsedate_to_datetime
 from pathlib import Path

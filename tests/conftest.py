@@ -6,8 +6,20 @@ IMAP, or Ollama - see tests/fixtures/documents.py and tests/fixtures/mailbox.py.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+import time
 from typing import Any, Callable
+
+# The archive still files every timestamp in the importing machine's local time
+# (audit L4, docs/AUDIT-2026-09-28.md RP2), and the fixtures were written on a
+# Europe/Berlin machine: two export tests expected a 10:00 folder for a
+# `+0100` 10:00 Date header and got 09:00 on a UTC runner. Pinned here, before
+# any test module is imported, so the suite gives one answer on every machine
+# until timestamps stop depending on the clock of whoever ran the import.
+os.environ["TZ"] = "Europe/Berlin"
+if hasattr(time, "tzset"):  # POSIX only; Windows has no tzset
+    time.tzset()
 
 import pytest
 
