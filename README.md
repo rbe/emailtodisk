@@ -269,6 +269,26 @@ conversation it is; `--refresh` will also reconstruct that from the body when th
 field is still empty, and still refuses a different conversation under the same
 name.
 
+**Who said it, in a chat.** A forwarded Telegram message is the forwarder's, with the
+original author kept beside it (`[time] Bob (forwarded from Carol): …`). A voice
+note, photo or file never borrows the text of the message before it. When a record's
+quote belongs to exactly one speaker's message, continuation lines included, that
+speaker is its actor. When two speakers wrote the same words, the model's actor is
+kept rather than guessed over.
+
+**WhatsApp dates are read once per file.** A dotted or dashed date is day first. For
+slash dates the file itself decides: any day above 12 settles the order, and a
+file that shows both orders is refused. A file that never shows its order
+(`1/3/24` could be either) is refused until you pass it:
+
+```bash
+uv run corpus import-chat --from ./export --date-order dmy   # or mdy
+```
+
+A line inside a message that merely starts with a date (a pasted list of
+appointments) is no longer taken for a new message: a header needs `[date, time]`
+or `date, time - `.
+
 ```bash
 uv run corpus threads              # add --json for the machine-readable form
 uv run corpus annotate UNIT --quote "..." --note "Resolved by phone."

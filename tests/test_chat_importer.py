@@ -233,3 +233,76 @@ def test_a_dry_run_writes_nothing(tmp_path, settings):
     run_chat_import(settings, whatsapp_export(tmp_path / "chat"), dry_run=True)
 
     assert not (tmp_path / "box").exists() or not any((tmp_path / "box").rglob("*"))
+
+
+# ---------------------------------------------------------------------------
+# A WhatsApp file whose dates do not say which order they are in (RC4)
+# ---------------------------------------------------------------------------
+
+
+def undecided_export(directory):
+    """Every day 12 or less: 1/3/24 is 3 January or 1 March, and nothing in the
+    file says which."""
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "_chat.txt").write_text(
+        "1/3/24, 9:05 AM - Anna: erste\n1/3/24, 9:40 AM - Ralf: zweite\n", encoding="utf-8"
+    )
+    return directory
+
+
+def box_is_empty(tmp_path) -> bool:
+    return not (tmp_path / "box").exists() or not any((tmp_path / "box").rglob("*"))
+
+
+class TestTheDateOrder:
+    def test_an_undecided_export_is_refused_and_nothing_is_written(self, tmp_path, settings, capsys):
+        report = run_chat_import(settings, undecided_export(tmp_path / "chat"))
+
+        out = capsys.readouterr().out
+        assert "--date-order" in out
+        assert "1/3/24, 9:05 AM - Anna: erste" in out
+        assert report.date_order_refused and report.imported == 0
+        assert box_is_empty(tmp_path)
+
+    def test_a_stated_order_reaches_the_import(self, tmp_path, settings):
+        run_chat_import(settings, undecided_export(tmp_path / "chat"), date_order="mdy")
+
+        [unit_dir] = archive(tmp_path).list_unit_dirs()
+        body = (unit_dir / BODY_FILENAME).read_text(encoding="utf-8")
+        assert "[2024-01-03 09:05] Anna: erste" in body
+        assert "[2024-01-03 09:40] Ralf: zweite" in body
+
+    def test_and_the_refresh(self, tmp_path, settings, capsys):
+        source = undecided_export(tmp_path / "chat")
+        run_chat_import(settings, source, date_order="mdy")
+        capsys.readouterr()
+
+        refused = run_chat_import(settings, source, refresh=True)
+        assert refused.date_order_refused and "--date-order" in capsys.readouterr().out
+
+        report = run_chat_import(settings, source, refresh=True, date_order="mdy")
+        assert report.refresh_refused == 0 and report.already_present == 1
+
+    def test_and_the_dry_run(self, tmp_path, settings, capsys):
+        run_chat_import(settings, undecided_export(tmp_path / "chat"), dry_run=True, date_order="dmy")
+
+        out = capsys.readouterr().out
+        assert "would import segment    1  2024-03-01 09:05" in out
+        assert "2024-01-03" not in out
+        assert box_is_empty(tmp_path)
+
+    def test_the_cli_flag_reaches_the_importer(self, tmp_path, settings):
+        from email_to_disk.cli import build_parser, run_import_chat
+
+        source = undecided_export(tmp_path / "chat")
+        args = build_parser().parse_args(["import-chat", "--from", str(source), "--date-order", "mdy"])
+        run_import_chat(settings, args)
+
+        [unit_dir] = archive(tmp_path).list_unit_dirs()
+        assert "[2024-01-03 09:05] Anna: erste" in (unit_dir / BODY_FILENAME).read_text(encoding="utf-8")
+
+    def test_the_cli_offers_only_the_two_orders(self):
+        from email_to_disk.cli import build_parser
+
+        with pytest.raises(SystemExit):
+            build_parser().parse_args(["import-chat", "--from", "x", "--date-order", "ymd"])

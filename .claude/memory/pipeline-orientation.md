@@ -27,6 +27,7 @@ after that is identical whichever ran.
 uv run corpus import-imap [--process]                            # IMAP  (alias: export)
 uv run corpus import-files --from DIR [--knowledge] [--process]  # subdirectory = one unit  (alias: import)
 uv run corpus import-chat --from PATH [--process]                # WhatsApp _chat.txt or Telegram export
+uv run corpus import-chat --from PATH --date-order dmy|mdy       # a WhatsApp file whose slash dates never show their order
 uv run corpus import-chat --from PATH --refresh [--process]      # rewrite bursts in place
 uv run corpus import-chat --backfill-fingerprints                # metadata-only; before --refresh on a pre-fingerprint archive
 uv run corpus import-url URL [--knowledge] [--process]           # one https:// page + its document links; never a crawl

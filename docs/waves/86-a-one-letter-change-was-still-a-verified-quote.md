@@ -79,6 +79,30 @@ runner.
 - A page OCR cannot read gets `<!-- Page N not read: … -->` instead of vanishing.
 - A PDF whose every page has a text layer comes out byte for byte as before.
 
+**Chat: who said it, and when** ([RC1](../AUDIT-2026-09-28.md#rc1)–[RC5](../AUDIT-2026-09-28.md#rc5),
+[RQ5](../AUDIT-2026-09-28.md#rq5)).
+
+- **Telegram.** Every per-message field starts empty, so a voice note no longer repeats
+  the previous message's words. A media message whose file was not exported is kept, with
+  a placeholder naming its kind, instead of being dropped.
+- **Forwards.** The outer `from_name` is the sender. The nested one is recorded as
+  `forwarded_from`, rendered `[time] Bob (forwarded from Carol): …`, and never made a
+  participant.
+- **Line breaks.** Bare `<br>` breaks a line.
+- **WhatsApp date order** is decided once per file, from message-start lines only:
+  - dotted and dashed dates are day first;
+  - for slash dates, a day above 12 settles the order;
+  - a file that shows both orders is refused;
+  - a file that never shows its order is refused until `import-chat --date-order dmy|mdy`
+    says it.
+
+  German exports produce byte-identical timestamps.
+- **Message starts.** A header needs `[date, time]` or `date, time - `, so a pasted list of
+  dated lines stays inside its message.
+- **Speaker attribution.** `speaker_of_quote` matches each whole message, continuation lines
+  included. It names a speaker only when exactly one distinct speaker's messages contain the
+  quote; otherwise the model's actor is kept.
+
 **The workshop** ([RW1](../AUDIT-2026-09-28.md#rw1), [RW2](../AUDIT-2026-09-28.md#rw2),
 [RW3](../AUDIT-2026-09-28.md#rw3)).
 
@@ -107,6 +131,22 @@ runner.
 - **Workshop hardening beyond the file view.** Serialising concurrent writers
   ([RW4](../AUDIT-2026-09-28.md#rw4)), the people-queue race ([RW8](../AUDIT-2026-09-28.md#rw8))
   and the rest of RW11 are later work. The Analysis tab's summary is still capped without a note.
+- **Chat re-import identity** ([RC6](../AUDIT-2026-09-28.md#rc6)).
+  - A plain re-import of a conversation whose bursts now render differently adds the new
+    bursts beside the old, wrong ones.
+  - `--refresh` rewrites them in place, but only while none of the conversation's first eight
+    messages changed. Otherwise it is refused as "a different conversation", and the old
+    fingerprint in `chat_state.json` keeps refusing.
+  - Segments that a fake WhatsApp message created stay behind after a refresh.
+  - All three are the segment-identity problem RC6 names, and they need a decision about the
+    guard, not a patch.
+- **Smaller chat gaps.**
+  - A continuation line shaped like `[..] Name:` still starts a message
+    ([RC22](../AUDIT-2026-09-28.md#rc22)).
+  - The spaced `p. m.` of some locales is still not a meridiem. The old parser read it as a
+    morning time with an invented sender; the new one treats the line as a continuation.
+  - The workshop's import cannot pass `--date-order` yet, and shows the refusal in its log.
+  - `forwarded_from` lives in the rendered body, not in `unit_metadata.json`.
 - **Everything the review ranks after Phase 0**: attribution, follow-through, divergence.
   [Feature 38](../features/38-the-same-person-saying-the-opposite-later.md) is the design for
   the divergence view the owner ranked first.
@@ -117,3 +157,6 @@ runner.
   Expect the drop rate to rise by the records that were one character off.
 - `convert --force --only pdf`, then `summarize --redo-changed-sources`, reads the scanned pages;
   only PDFs whose sidecar changed are re-analysed.
+- `import-chat --from … --refresh` rewrites chat bursts whose body changed (a forward, a
+  text-less message, a bare `<br>`, a pasted date line). A US-format WhatsApp export now needs
+  `--date-order`. Then `index`, which re-attributes chat actors under the new rule.

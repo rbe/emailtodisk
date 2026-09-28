@@ -41,6 +41,14 @@ class ChatMessage:
     #: [feature 33](../../../../docs/features/33-chat-replies-and-repeated-messages.md)
     #: for why the identical-looking WhatsApp case is deliberately left empty.
     reply_to: str = ""
+    #: Who wrote a forwarded message originally, as the export names them.
+    #: ``sender`` stays the person who posted the forward *in this chat*: that
+    #: is who chose to say it here, and who a reader of this conversation
+    #: heard it from. The author is recorded beside them rather than instead
+    #: of them, and is not a participant - they took no part in this chat.
+    #: Telegram states it; WhatsApp's `_chat.txt` does not mark a forward at
+    #: all, so there it is always empty.
+    forwarded_from: str = ""
 
     @property
     def is_system_note(self) -> bool:
@@ -60,7 +68,9 @@ class ChatConversation:
 
         Ground truth in the same sense mail headers are: the export states who
         sent each line, so this is never left to the model (see schema 7's
-        ``ParticipantSource``).
+        ``ParticipantSource``). A forwarded message's author is not included:
+        naming them here would put someone in the conversation who never
+        wrote in it.
         """
         seen: list[str] = []
         for message in self.messages:

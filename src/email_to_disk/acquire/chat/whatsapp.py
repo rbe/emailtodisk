@@ -9,21 +9,44 @@ The two shapes in the wild:
     [12.03.24, 14:32:11] Anna: Nachricht        (iOS: brackets, seconds)
     12.03.24, 14:32 - Anna: Nachricht           (Android: no brackets, dash)
 
-with the date itself being ``d.m.y``, ``d/m/y`` or ``m/d/y`` depending on
-locale, and the time optionally carrying ``AM``/``PM``. Exports also contain
-invisible marks - U+200E and narrow no-break spaces around the time - which are
-stripped before anything is matched, because they are the difference between a
-line parsing and a line silently becoming part of the previous message.
+with the date itself being ``d.m.y``, ``d-m-y``, ``y-m-d``, ``d/m/y`` or
+``m/d/y`` depending on locale, and the time optionally carrying ``AM``/``PM``.
+Exports also contain invisible marks - U+200E and narrow no-break spaces around
+the time - which are stripped before anything is matched, because they are the
+difference between a line parsing and a line silently becoming part of the
+previous message.
 
 **A line that does not start with a timestamp is a continuation** of the message
 above it. That is how multi-line messages survive, and getting it wrong is the
 failure that quietly truncates every long message in an export to its first
 line.
+
+**A header needs the whole shape, not just a date and a time.** Either the
+bracket closes after the time (iOS) or `` - `` follows it (Android; the comma
+before the time is optional, since some locales omit it). With every delimiter
+optional, as it once was, a pasted appointment list inside a message -
+``15.03.24 10:00 Zahnarzt`` - started a sender-less message at that date, and
+every line after it attached to the fake instead of to the person who wrote it.
+A continuation line that does carry the full shape is still read as a header;
+that ambiguity is the format's, and no rule on this side can remove it.
+
+**Day and month order is a property of the file, not of a line.** The phone's
+locale writes one order throughout, so it is decided once, from the header
+dates that can only be read one way: whichever field is above 12 is the day.
+Deciding per line - day-first, then month-first when
+that failed, as this parser once did - read ``1/3/24`` as 1 March and
+``1/13/24`` as 13 January in one and the same US export. When no date in the
+file is above 12 it cannot say, and the file is refused unless the operator
+states the order; when it says both, it is refused outright. Only slash dates
+have the question: a dotted or dashed date is day-first and an ISO date is
+year-first in every locale that writes them, so a German export needs no flag
+and reads exactly as it always did.
 """
 
 from __future__ import annotations
 
 from datetime import datetime
+from typing import NamedTuple
 import re
 
 from email_to_disk.acquire.chat.messages import ChatMessage, ChatConversation
@@ -31,14 +54,25 @@ from email_to_disk.acquire.chat.messages import ChatMessage, ChatConversation
 #: Marks an export inserts that carry no information and confuse matching.
 _INVISIBLE = dict.fromkeys(map(ord, "‎‏‪‬﻿"), None)
 
-_HEADER = re.compile(
-    r"""^\[?                      # iOS wraps the stamp in brackets
-        (?P<date>\d{1,4}[./-]\d{1,2}[./-]\d{2,4})
-        ,?\s+
-        (?P<time>\d{1,2}:\d{2}(?::\d{2})?)
-        \s*(?P<meridiem>[APap]\.?[Mm]\.?)?
-        \]?
-        \s*(?:-\s*)?              # Android separates with " - "
+_DATE = r"\d{1,4}[./-]\d{1,2}[./-]\d{2,4}"
+_TIME = r"\d{1,2}:\d{2}(?::\d{2})?"
+_MERIDIEM = r"[APap]\.?[Mm]\.?"
+
+#: ``[date, time] body``. The bracket that opens must close. A dash after it
+#: was accepted before the shape was tightened, and still is, so no export
+#: that parsed then reads differently now.
+_IOS_HEADER = re.compile(
+    rf"""^\[(?P<date>{_DATE}),?\s+(?P<time>{_TIME})(?:\s*(?P<meridiem>{_MERIDIEM}))?\]
+        \s*(?:-\s*)?
+        (?P<body>.*)$""",
+    re.VERBOSE,
+)
+
+#: ``date, time - body``. The `` - `` is required: it is what separates a
+#: header from a line that merely begins with a date.
+_ANDROID_HEADER = re.compile(
+    rf"""^(?P<date>{_DATE}),?\s+(?P<time>{_TIME})(?:\s*(?P<meridiem>{_MERIDIEM}))?
+        \s+-(?:\s+|$)
         (?P<body>.*)$""",
     re.VERBOSE,
 )
@@ -54,20 +88,67 @@ _ATTACHMENT = re.compile(
     re.IGNORECASE,
 )
 
-_DATE_FORMATS = (
-    "%d.%m.%Y", "%d.%m.%y", "%d/%m/%Y", "%d/%m/%y",
-    "%m/%d/%Y", "%m/%d/%y", "%Y-%m-%d",
-)
+#: A slash date whose first two fields could each be a day or a month.
+#: ``2024/03/12`` is not one of them, and was never a layout this parser read.
+_SLASH_DATE = re.compile(r"^(\d{1,2})/(\d{1,2})/\d{2,4}$")
+
+#: The orders an operator can state for a file that does not state its own.
+DATE_ORDERS = ("dmy", "mdy")
 
 
-def _parse_stamp(date_text: str, time_text: str, meridiem: str | None) -> datetime | None:
-    """A timestamp, or None when no known layout fits.
+class DateOrderError(ValueError):
+    """A file whose slash dates cannot all be read in one day/month order.
 
-    Day-first is tried before month-first: this project's corpus is German, and
-    for an ambiguous pair like ``03/04`` one of the two readings has to win.
-    Which one it is matters and is therefore written down rather than left to
-    the order of a dict - see [feature 6](../../../../docs/features/06-disambiguate-german-dates.md)
-    for the same question one layer up.
+    Raised rather than resolved: a guessed order misdates every message whose
+    day is 12 or less, and nothing downstream could tell.
+    """
+
+
+class _Header(NamedTuple):
+    line: str
+    date: str
+    time: str
+    meridiem: str | None
+    body: str
+
+
+def _header(line: str) -> _Header | None:
+    """The parts of a header line, or None when the line continues a message."""
+    found = _IOS_HEADER.match(line) or _ANDROID_HEADER.match(line)
+    if found is None:
+        return None
+    return _Header(line, *found.group("date", "time", "meridiem", "body"))
+
+
+def _date_formats(date_text: str, order: str | None) -> tuple[str, ...]:
+    """The layouts one date may be read in, given the file's day/month order."""
+    separators = set(re.sub(r"\d", "", date_text))
+    if len(separators) != 1:
+        return ()
+    separator = separators.pop()
+    leading = date_text.split(separator, 1)[0]
+    if separator == ".":
+        return ("%d.%m.%Y", "%d.%m.%y")
+    if separator == "-":
+        return ("%Y-%m-%d",) if len(leading) == 4 else ("%d-%m-%Y", "%d-%m-%y")
+    if len(leading) > 2:
+        return ()
+    if order == "dmy":
+        return ("%d/%m/%Y", "%d/%m/%y")
+    if order == "mdy":
+        return ("%m/%d/%Y", "%m/%d/%y")
+    return ()
+
+
+def _parse_stamp(
+    date_text: str, time_text: str, meridiem: str | None, order: str | None
+) -> datetime | None:
+    """A timestamp, or None when no layout fits.
+
+    ``order`` is the file's, decided once by ``decide_date_order``; one line
+    never gets to choose its own. See
+    [feature 6](../../../../docs/features/06-disambiguate-german-dates.md) for
+    the same question one layer up.
     """
     clock = time_text if ":" in time_text else f"{time_text}:00"
     parts = clock.count(":")
@@ -75,7 +156,7 @@ def _parse_stamp(date_text: str, time_text: str, meridiem: str | None) -> dateti
     if meridiem:
         time_format = time_format.replace("%H", "%I") + " %p"
         clock = f"{clock} {meridiem.replace('.', '').upper()}"
-    for date_format in _DATE_FORMATS:
+    for date_format in _date_formats(date_text, order):
         try:
             return datetime.strptime(f"{date_text} {clock}", f"{date_format} {time_format}")
         except ValueError:
@@ -83,19 +164,79 @@ def _parse_stamp(date_text: str, time_text: str, meridiem: str | None) -> dateti
     return None
 
 
+def decide_date_order(headers: list[_Header], stated: str | None = None) -> str | None:
+    """The day/month order of this file's slash dates, or a refusal.
+
+    Only header lines are evidence: a date inside a message is somebody's text,
+    not the phone's locale. Returns ``stated`` unchanged when the file has no
+    slash dates, since then there is nothing for an order to decide.
+    """
+    if stated is not None and stated not in DATE_ORDERS:
+        raise ValueError(f"date order must be one of {', '.join(DATE_ORDERS)}, not {stated!r}")
+    # The first line of each kind, kept to be named in a refusal.
+    day_first = month_first = undecided = ""
+    undecided_fields = ("", "")
+    for header in headers:
+        fields = _SLASH_DATE.match(header.date)
+        if fields is None:
+            continue
+        first, second = int(fields.group(1)), int(fields.group(2))
+        if first > 12 >= second:
+            day_first = day_first or header.line
+        elif second > 12 >= first:
+            month_first = month_first or header.line
+        elif first <= 12 and second <= 12 and not undecided:
+            undecided, undecided_fields = header.line, fields.groups()[:2]
+        # Both above 12 is no date in either order; that line stays a
+        # continuation and is evidence of nothing.
+
+    if day_first and month_first:
+        raise DateOrderError(
+            f"its dates are written both ways round. '{day_first}' can only be "
+            f"day/month (no month is above 12) and '{month_first}' can only be "
+            f"month/day. One phone writes one order, so this file mixes exports or "
+            f"was edited, and either reading would misdate part of it."
+        )
+    found = "dmy" if day_first else "mdy" if month_first else None
+    if found and stated and stated != found:
+        example = day_first or month_first
+        raise DateOrderError(
+            f"--date-order {stated} was given, but '{example}' can only be read "
+            f"{'day/month' if found == 'dmy' else 'month/day'}. Drop the flag, "
+            f"or check that this is the export you meant."
+        )
+    if found or not undecided or stated:
+        return found or stated
+    first, second = undecided_fields
+    raise DateOrderError(
+        f"no date in it has a day above 12, so it cannot say whether "
+        f"'{undecided}' is day/month or month/day. Pass --date-order dmy "
+        f"(day {first} of month {second}) or --date-order mdy (month {first}, "
+        f"day {second}), whichever the exporting phone used."
+    )
+
+
 def _split_attachments(text: str) -> tuple[str, tuple[str, ...]]:
     names = [m.group("name") or m.group("name2") for m in _ATTACHMENT.finditer(text)]
     return text, tuple(n.strip() for n in names if n)
 
 
-def parse_chat(raw: str, name: str = "chat") -> ChatConversation:
+def parse_chat(raw: str, name: str = "chat", *, date_order: str | None = None) -> ChatConversation:
     """Every message in one ``_chat.txt``.
 
     Lines that carry no timestamp attach to the message above; a run of them
     before the first timestamp is discarded, because there is nothing to attach
     it to and inventing a time for it would put a fabricated date into the
     timeline.
+
+    ``date_order`` ("dmy" or "mdy") is the operator's statement for a file
+    whose slash dates never say; ``DateOrderError`` is raised when the file
+    cannot be read in one order, before anything is returned.
     """
+    lines = raw.translate(_INVISIBLE).splitlines()
+    headers = [_header(line.strip()) for line in lines]
+    order = decide_date_order([h for h in headers if h is not None], date_order)
+
     conversation = ChatConversation(name=name)
     pending: list[str] = []
     stamp: datetime | None = None
@@ -110,9 +251,8 @@ def parse_chat(raw: str, name: str = "chat") -> ChatConversation:
             ChatMessage(sent_at=stamp, sender=sender, text=text, attachments=attachments)
         )
 
-    for line in raw.translate(_INVISIBLE).splitlines():
-        header = _HEADER.match(line.strip())
-        parsed = _parse_stamp(*header.group("date", "time", "meridiem")) if header else None
+    for line, header in zip(lines, headers):
+        parsed = _parse_stamp(header.date, header.time, header.meridiem, order) if header else None
         if parsed is None:
             if stamp is not None:
                 pending.append(line.rstrip())
@@ -120,12 +260,11 @@ def parse_chat(raw: str, name: str = "chat") -> ChatConversation:
 
         flush()
         stamp, pending = parsed, []
-        body = header.group("body")
-        who = _SENDER.match(body)
+        who = _SENDER.match(header.body)
         if who:
             sender, first = who.group("sender").strip(), who.group("text")
         else:
-            sender, first = "", body
+            sender, first = "", header.body
         pending.append(first)
 
     flush()

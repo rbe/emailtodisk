@@ -5,8 +5,9 @@ shapes the real parsers accept, then (optionally) runs the real importer so a
 later stage sees the same ``unit_metadata.json`` production writes.
 
 The coverage matrix is the point: iOS and Android clocks, 12-hour time, group
-and 1:1, system notes, media placeholders, Telegram reply edges. A generator
-that only emitted the happy path would leave [L3] unfixed.
+and 1:1, system notes, media placeholders, Telegram reply edges, forwards,
+text-less voice notes and ``<br>`` line breaks. A generator that only emitted
+the happy path would leave [L3] unfixed.
 """
 
 from __future__ import annotations
@@ -33,6 +34,12 @@ class ChatLine:
     attachments: tuple[str, ...] = ()
     message_id: str = ""
     reply_to: str = ""
+    #: Telegram only: the author of a forwarded message. ``sender`` stays the
+    #: person who posted the forward in this chat.
+    forwarded_from: str = ""
+    #: Telegram only: a media kind as its class names it ("voice_message",
+    #: "photo") written as a block whose file the export left out.
+    missing_media: str = ""
 
     @property
     def is_system_note(self) -> bool:
@@ -94,6 +101,25 @@ def write_whatsapp(directory: Path, spec: ChatExportSpec) -> Path:
     return directory
 
 
+def _telegram_media(name: str) -> str:
+    """One media reference, in the markup Telegram uses for its kind.
+
+    A voice note's anchor holds divs of its own (``body``, ``title``); they
+    are not message text, and the parser has to walk past them without
+    reading them as such.
+    """
+    if name.startswith("voice_messages/"):
+        return (
+            f'<div class="media_wrap clearfix">'
+            f'<a class="media clearfix pull_left block_link media_voice_message" href="{name}">'
+            f'<div class="fill pull_left"></div><div class="body">'
+            f'<div class="title bold">Voice message</div>'
+            f'<div class="status details">00:05, 7.6 KB</div>'
+            f"</div></a></div>"
+        )
+    return f'<a class="photo_wrap" href="{name}">Photo</a>'
+
+
 def _telegram_message(line: ChatLine, *, joined: bool) -> str:
     classes = "message default clearfix" + (" joined" if joined else "")
     if line.is_system_note:
@@ -105,15 +131,36 @@ def _telegram_message(line: ChatLine, *, joined: bool) -> str:
         if line.reply_to
         else ""
     )
-    media = "".join(
-        f'<a class="photo_wrap" href="{name}">Photo</a>' for name in line.attachments
-    )
+    media = "".join(_telegram_media(ref) for ref in line.attachments)
+    if line.missing_media:
+        # Not a link: Telegram writes a div, and a note where the file would be.
+        title = line.missing_media.replace("_", " ").capitalize()
+        media += (
+            f'<div class="media_wrap clearfix">'
+            f'<div class="media clearfix pull_left media_{line.missing_media}">'
+            f'<div class="fill pull_left"></div><div class="body">'
+            f'<div class="title bold">{title}</div>'
+            f'<div class="description">Not included, change data exporting settings to download.</div>'
+            f"</div></div></div>"
+        )
     ident = f' id="{line.message_id}"' if line.message_id else ""
     stamp = f"{line.sent_at:%d.%m.%Y %H:%M:%S} UTC+01:00"
+    # Telegram writes a bare <br> for a line break, and no text div at all for
+    # a message that is only media - the two shapes RC1 and RC3 were about.
+    text = f'<div class="text">{line.text.replace(chr(10), "<br>")}</div>' if line.text else ""
+    if line.forwarded_from:
+        # The author sits in a second from_name inside the forwarded body, with
+        # the original date as a span glued to the name.
+        original = line.sent_at - timedelta(days=2)
+        text = (
+            f'<div class="forwarded body"><div class="from_name">{line.forwarded_from} '
+            f'<span class="date details" title="{original:%d.%m.%Y %H:%M:%S} UTC+01:00">'
+            f"{original:%d.%m.%Y %H:%M:%S}</span></div>{text}</div>"
+        )
     return (
         f'<div class="{classes}"{ident}><div class="body">'
         f'<div class="pull_right date details" title="{stamp}">x</div>'
-        f"{name}{reply}<div class=\"text\">{line.text}</div>{media}"
+        f"{name}{reply}{text}{media}"
         f"</div></div>"
     )
 
@@ -191,7 +238,11 @@ def android_group() -> ChatExportSpec:
 
 
 def twelve_hour_one_to_one() -> ChatExportSpec:
-    start = datetime(2024, 3, 12, 14, 32)
+    # The 13th, not the 12th: "3/13/2024" can only be month-first, so the file
+    # states its own date order. A US export whose every day is 12 or less
+    # cannot, and is refused without --date-order (RC4) - that case is pinned
+    # in test_chat_whatsapp.py rather than hidden in the coverage matrix.
+    start = datetime(2024, 3, 13, 14, 32)
     return ChatExportSpec(
         name="Afternoon chat",
         kind="whatsapp",
@@ -266,6 +317,51 @@ def telegram_group_with_service_and_media() -> ChatExportSpec:
     )
 
 
+def telegram_forward_voice_and_line_break() -> ChatExportSpec:
+    """The three Telegram shapes the audit found misread (RC1-RC3), and one more.
+
+    A voice note straight after a text (no ``div.text``: it inherited the
+    text), a forward (the author's nested ``from_name`` replaced the
+    forwarder), a message with a bare ``<br>`` (the break was lost), and a
+    voice note whose file the export left out (once dropped as empty).
+    """
+    start = _at(12, 14, 40)
+    return ChatExportSpec(
+        name="Telegram Weiterleitung",
+        kind="telegram",
+        lines=(
+            ChatLine(start, "Anna", "Ich zahle nichts mehr", message_id="message101"),
+            ChatLine(
+                start + timedelta(minutes=1),
+                "Anna",
+                "",
+                message_id="message102",
+                attachments=("voice_messages/audio_1.ogg",),
+            ),
+            ChatLine(
+                start + timedelta(minutes=2),
+                "Bob",
+                "Das hat Carol geschrieben",
+                message_id="message103",
+                forwarded_from="Carol Example",
+            ),
+            ChatLine(
+                start + timedelta(minutes=3),
+                "Bob",
+                "Erste Zeile\nZweite Zeile",
+                message_id="message104",
+            ),
+            ChatLine(
+                start + timedelta(minutes=4),
+                "Bob",
+                "",
+                message_id="message105",
+                missing_media="voice_message",
+            ),
+        ),
+    )
+
+
 COVERAGE_SPECS: tuple[ChatExportSpec, ...] = (
     ios_one_to_one(),
     android_group(),
@@ -273,6 +369,7 @@ COVERAGE_SPECS: tuple[ChatExportSpec, ...] = (
     whatsapp_system_and_media(),
     telegram_one_to_one_with_replies(),
     telegram_group_with_service_and_media(),
+    telegram_forward_voice_and_line_break(),
 )
 
 
@@ -285,6 +382,7 @@ def as_messages(spec: ChatExportSpec) -> tuple[ChatMessage, ...]:
             attachments=line.attachments,
             message_id=line.message_id,
             reply_to=line.reply_to,
+            forwarded_from=line.forwarded_from,
         )
         for line in spec.lines
     )

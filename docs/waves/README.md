@@ -564,8 +564,9 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     — Wave 86: Phase 0 of the 28 September review. A quote verifies only
     verbatim and on word boundaries; IMAP opens read-only; one message
     cannot stall an export; scanned pages in text PDFs are OCR'd; the
-    workshop's file view loads nothing remote; every console script starts
-    on Python 3.10–3.13 again.
+    workshop's file view loads nothing remote; chat forwards, voice notes and
+    WhatsApp date order no longer misattribute or misdate a message; every
+    console script starts on Python 3.10–3.13 again.
 
 ## See also
 

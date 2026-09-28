@@ -37,6 +37,39 @@ message it answers:
 Both spellings are normalised to the same token - the ``id`` attribute
 verbatim, the link with its ``#go_to_`` prefix removed - because comparing
 equal is the only job this data has.
+
+**A forwarded message carries two ``from_name`` divs**, and only the outer one
+is the sender:
+
+    <div class="from_name">Bob</div>
+    <div class="forwarded body">
+      <div class="from_name">Carol <span class="date details" title="...">10.03.2024 08:00:00</span></div>
+      <div class="text">...</div>
+
+Bob posted it in this chat, so Bob is who said it here; Carol wrote it
+somewhere else, and is recorded as ``forwarded_from`` without the date glued
+to her name. Taking the inner name as the sender - what this parser used to
+do - put Carol's words in Carol's mouth at Bob's time, and made her a
+participant of a chat she never wrote in.
+
+**Every per-message field starts empty at every message**, the text included.
+Telegram writes no ``div.text`` at all for a voice note, photo or sticker, so a
+buffer reset only when a text div opens hands such a message the words of the
+one before it.
+
+**A message is never dropped for having no text.** That someone sent a voice
+note, a photo or a file at a given minute is itself a fact: it anchors the gap
+around it, and "I sent you the recording" can be checked against it. So a
+message without text is kept whenever its markup shows media, and its text is
+a placeholder naming the kind - ``<voice message>`` when the file came with the
+export (the file is then its attachment), ``<voice message, not included in
+the export>`` when a kind that is a file came without one, as Telegram writes
+when the export was made without media. The kind is read from the media
+block's class (``media_voice_message``, ``photo_wrap``); what the media said is
+never guessed. It is the same treatment WhatsApp's own ``<Medien
+ausgeschlossen>`` gets, which stays in the text as the export wrote it, and
+putting it in the text rather than in the rendering keeps a body read back by
+the importer equal to what this parser produced.
 """
 
 from __future__ import annotations
@@ -61,12 +94,63 @@ _MEDIA_HREF = re.compile(r"^(?:photos|files|video_files|voice_messages|stickers|
 #: same way as the ``id`` of the message it points at.
 _REPLY_HREF = re.compile(r"^#go_to_(message[-\w]+)$")
 
+#: The kind an exported file's wrapper names, where its words are not simply
+#: a ``media_*`` class with the prefix removed.
+_WRAPPER_KINDS = {
+    "photo_wrap": "photo",
+    "video_file_wrap": "video",
+    "animated_wrap": "animation",
+    "sticker_wrap": "sticker",
+}
+
+#: The kind an exported file's directory implies, for a link whose markup
+#: names none.
+_DIRECTORY_KINDS = {
+    "photos": "photo",
+    "files": "file",
+    "video_files": "video",
+    "voice_messages": "voice message",
+    "round_video_messages": "video message",
+    "stickers": "sticker",
+}
+
+#: Kinds whose content is a file. Without an exported file, one of these was
+#: left out of the export. A location, contact or poll is written into the
+#: page itself and never had a file, so for those the absence says nothing.
+_FILE_KINDS = frozenset({*_WRAPPER_KINDS.values(), *_DIRECTORY_KINDS.values(), "audio file"})
+
 
 def _classes(attrs: list[tuple[str, str | None]]) -> set[str]:
     for name, value in attrs:
         if name == "class":
             return set((value or "").split())
     return set()
+
+
+def _media_kind(classes: set[str]) -> str:
+    """The media kind a class names, in words, or "" for a class naming none.
+
+    ``media_voice_message`` -> "voice message"; any other ``media_*`` class is
+    named by its own words the same way. ``media_wrap`` is the container
+    every kind sits in, not a kind.
+    """
+    for name in sorted(classes):
+        if name in _WRAPPER_KINDS:
+            return _WRAPPER_KINDS[name]
+        if name.startswith("media_") and name != "media_wrap":
+            return name.removeprefix("media_").replace("_", " ")
+    return ""
+
+
+def _placeholder(kind: str, attachments: list[str]) -> str:
+    """The text of a message that has none, or "" when it shows no media at all."""
+    if not kind and attachments:
+        kind = _DIRECTORY_KINDS.get(attachments[0].split("/", 1)[0], "attachment")
+    if not kind:
+        return ""
+    if not attachments and kind in _FILE_KINDS:
+        return f"<{kind}, not included in the export>"
+    return f"<{kind}>"
 
 
 class _MessageParser(HTMLParser):
@@ -77,23 +161,53 @@ class _MessageParser(HTMLParser):
         self.messages: list[ChatMessage] = []
         self._last_sender = ""
         self._reset_message()
-        # Depth counters rather than a tag stack: the only question at any point
-        # is "am I inside the text div", and divs nest inside it (links, spans).
-        self._depth = {"message": 0, "text": 0, "from_name": 0, "reply_to": 0}
-        self._buffer: list[str] = []
-        self._name: list[str] = []
 
     def _reset_message(self) -> None:
+        """Every per-message field, emptied at the start of every message.
+
+        All of them, the text buffer included. A field left out of this list
+        survives into the next message, and a message that never sets it -
+        a voice note has no text div - then reports the previous one's value
+        as its own.
+        """
         self._stamp: datetime | None = None
         self._sender = ""
+        self._forwarded_from = ""
         self._joined = False
         self._service = False
         self._attachments: list[str] = []
+        self._media = ""
         self._id = ""
         self._reply_to = ""
+        self._buffer: list[str] = []
+        self._name: list[str] = []
+        # The role of each div open inside this message, innermost last; ""
+        # for a div that plays none. A stack rather than a counter per role,
+        # because a forward nests a second from_name, and whose name it holds
+        # - the sender's or the forwarded author's - depends on what encloses it.
+        self._open: list[str] = []
+        # An element inside a from_name whose text is not part of the name
+        # (the forwarded original's date), skipped to its matching end tag.
+        self._skip_tag = ""
+        self._skip_depth = 0
+
+    def _inside(self, role: str) -> bool:
+        return role in self._open
 
     def handle_starttag(self, tag: str, attrs) -> None:
         classes = _classes(attrs)
+        if self._skip_depth:
+            if tag == self._skip_tag:
+                self._skip_depth += 1
+                return
+            if tag != "div":
+                return
+            # A div cannot sit inside the skipped span, so the export left the
+            # span open. Stop skipping rather than swallow the rest of the page.
+            self._skip_depth = 0
+        if self._open and not self._media:
+            # On a link when the file was exported, on a div when it was not.
+            self._media = _media_kind(classes)
         if tag == "a":
             for name, value in attrs:
                 if name != "href" or not value:
@@ -101,12 +215,22 @@ class _MessageParser(HTMLParser):
                 # Inside the reply block the link is the edge, not an
                 # attachment; outside it, the media prefixes are the only
                 # hrefs worth keeping.
-                if self._depth["reply_to"]:
+                if self._inside("reply_to"):
                     found = _REPLY_HREF.match(value)
                     if found:
                         self._reply_to = found.group(1)
                 elif _MEDIA_HREF.match(value):
                     self._attachments.append(value)
+        if tag == "br":
+            # Both spellings arrive here: the base class routes a self-closing
+            # <br/> through handle_starttag as well, and Telegram itself writes
+            # the bare <br>, which used to be dropped.
+            if self._inside("text"):
+                self._buffer.append("\n")
+            return
+        if "date" in classes and self._inside("from_name"):
+            self._skip_tag, self._skip_depth = tag, 1
+            return
         if tag != "div":
             return
 
@@ -115,50 +239,63 @@ class _MessageParser(HTMLParser):
             self._reset_message()
             self._joined = "joined" in classes
             self._service = "service" in classes
-            self._depth["message"] = 1
+            self._open = ["message"]
             for name, value in attrs:
                 if name == "id" and value:
                     self._id = value
             return
 
-        if self._depth["message"]:
-            if "reply_to" in classes:
-                self._depth["reply_to"] = 1
-            elif "date" in classes:
+        if not self._open:
+            # Between messages: page chrome, not part of any message.
+            return
+        role = ""
+        if "reply_to" in classes:
+            role = "reply_to"
+        elif "date" in classes:
+            # Only the message's own date: a forward's original date is the
+            # author's, and would move this message to when it was first sent.
+            if not self._inside("forwarded"):
                 for name, value in attrs:
                     if name == "title" and value:
                         self._stamp = self._parse_title(value)
-            elif "from_name" in classes:
-                self._depth["from_name"] = 1
-                self._name = []
-            elif "text" in classes:
-                self._depth["text"] = 1
-                self._buffer = []
-            elif self._depth["text"]:
-                self._depth["text"] += 1
+        elif "from_name" in classes:
+            role = "from_name"
+            self._name = []
+        elif "text" in classes:
+            role = "text"
+            # A second text div in one message is kept on its own line rather
+            # than replacing the first, which is what resetting here once did.
+            if self._buffer and not self._inside("text"):
+                self._buffer.append("\n")
+        elif "forwarded" in classes:
+            role = "forwarded"
+        self._open.append(role)
 
     def handle_endtag(self, tag: str) -> None:
-        if tag != "div":
+        if self._skip_depth:
+            if tag == self._skip_tag:
+                self._skip_depth -= 1
+                return
+            if tag != "div":
+                return
+            self._skip_depth = 0
+        if tag != "div" or not self._open:
             return
-        if self._depth["reply_to"]:
-            self._depth["reply_to"] = 0
-        elif self._depth["from_name"]:
-            self._sender = "".join(self._name).strip()
-            self._depth["from_name"] = 0
-        elif self._depth["text"] > 1:
-            self._depth["text"] -= 1
-        elif self._depth["text"] == 1:
-            self._depth["text"] = 0
+        role = self._open.pop()
+        if role == "from_name":
+            name = "".join(self._name).strip()
+            if self._inside("forwarded"):
+                self._forwarded_from = name
+            else:
+                self._sender = name
 
     def handle_data(self, data: str) -> None:
-        if self._depth["from_name"]:
+        if self._skip_depth:
+            return
+        if self._inside("from_name"):
             self._name.append(data)
-        elif self._depth["text"]:
+        elif self._inside("text"):
             self._buffer.append(data)
-
-    def handle_startendtag(self, tag, attrs) -> None:
-        if tag == "br" and self._depth["text"]:
-            self._buffer.append("\n")
 
     @staticmethod
     def _parse_title(value: str) -> datetime | None:
@@ -176,8 +313,9 @@ class _MessageParser(HTMLParser):
         sender = self._sender or (self._last_sender if self._joined else "")
         if sender:
             self._last_sender = sender
-        text = "".join(self._buffer).strip()
-        if not text and not self._attachments:
+        text = "".join(self._buffer).strip() or _placeholder(self._media, self._attachments)
+        if not text:
+            # Neither text nor media: nothing was said that could be recorded.
             return
         self.messages.append(
             ChatMessage(
@@ -190,6 +328,7 @@ class _MessageParser(HTMLParser):
                 # edge; dropping it here keeps every later stage from having
                 # to defend against a one-node cycle.
                 reply_to="" if self._reply_to == self._id else self._reply_to,
+                forwarded_from=self._forwarded_from,
             )
         )
 

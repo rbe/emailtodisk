@@ -121,6 +121,10 @@ class ImportReport:
     #: Units a refused `--refresh` would have overwritten. Non-zero means
     #: nothing was written at all - it is the opposite of `refreshed`.
     refresh_refused: int = 0
+    #: True when the export was refused because its day/month order could not
+    #: be settled (RC4). Nothing was read into the archive, and the printed
+    #: message names the lines and the flag that would settle it.
+    date_order_refused: bool = False
     #: Archive-relative paths of units this run wrote or whose body it refreshed.
     created: list[str] = field(default_factory=list)
 
@@ -130,17 +134,24 @@ class ImportReport:
 # ---------------------------------------------------------------------------
 
 
-def read_conversation(source: Path) -> ChatConversation | None:
+def read_conversation(source: Path, *, date_order: str | None = None) -> ChatConversation | None:
     """Parse whatever kind of export ``source`` is, or None if it is neither.
 
     Recognised by structure rather than by being told: a Telegram export is a
     directory of ``messages*.html``, a WhatsApp export is a ``_chat.txt`` (or a
     directory holding one, which is what unzipping the export gives you).
+
+    ``date_order`` is the operator's statement of a WhatsApp file's day/month
+    order, for a file that never states it; Telegram writes full dates and
+    ignores it. Raises ``whatsapp.DateOrderError`` when a WhatsApp file cannot
+    be read in one order.
     """
     source = Path(source)
     if source.is_file() and source.suffix.lower() == ".txt":
         return whatsapp.parse_chat(
-            source.read_text(encoding="utf-8", errors="ignore"), name=source.parent.name
+            source.read_text(encoding="utf-8", errors="ignore"),
+            name=source.parent.name,
+            date_order=date_order,
         )
     if not source.is_dir():
         return None
@@ -149,7 +160,9 @@ def read_conversation(source: Path) -> ChatConversation | None:
     chats = sorted(source.glob("*_chat.txt")) or sorted(source.glob("*.txt"))
     if chats:
         return whatsapp.parse_chat(
-            chats[0].read_text(encoding="utf-8", errors="ignore"), name=source.name
+            chats[0].read_text(encoding="utf-8", errors="ignore"),
+            name=source.name,
+            date_order=date_order,
         )
     return None
 
@@ -162,8 +175,8 @@ def read_conversation(source: Path) -> ChatConversation | None:
 def conversation_fingerprint(messages: list[ChatMessage]) -> str:
     """A digest of how this conversation opens: which chat, not which rendering.
 
-    Deliberately over `(sent_at, sender, text)` and nothing else. Reply markers,
-    context blocks and segment headers are rendering, and rewriting the
+    Deliberately over `(sent_at, sender, text)` and nothing else. Reply and
+    forward markers, context blocks and segment headers are rendering, and rewriting the
     rendering is precisely `--refresh`'s legitimate job - folding any of them in
     would make the guard refuse the case it exists to allow. Reading only the
     *opening* messages keeps it stable when a conversation is exported again
@@ -194,6 +207,7 @@ def conversation_fingerprint(messages: list[ChatMessage]) -> str:
 _MESSAGE_LINE_RE = re.compile(
     r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2})\] "
     r"(.+?)"
+    r"(?: \(forwarded from .+?\))?"
     r"(?: \(reply to [^)]*\))?"
     r": ?(.*)"
 )
@@ -205,8 +219,10 @@ def messages_from_body(text: str) -> list[ChatMessage]:
     Recovers ``(sent_at, sender, text)`` only — enough to recompute
     ``conversation_fingerprint``. Skips segment headers (lines starting with
     ``#``) and the context block between ``CONTEXT_BEGIN`` and ``CONTEXT_END``.
-    Reply markers are stripped; ``"(system)"`` maps back to ``""``. Multi-line
-    text (including blank continuation lines) is joined with newlines.
+    Reply and forward markers are stripped, so a forward reconstructs as its
+    forwarder, which is the sender the parser records; ``"(system)"`` maps back
+    to ``""``. Multi-line text (including blank continuation lines) is joined
+    with newlines.
     """
     messages: list[ChatMessage] = []
     in_context = False
@@ -352,15 +368,21 @@ def _write_state(storage: ArchiveStorage, state: dict) -> None:
 
 
 def _line(message: ChatMessage, by_id: dict[str, ChatMessage] | None = None) -> str:
-    """One rendered message. A stated reply says so, in the line itself.
+    """One rendered message. A stated reply or forward says so, in the line itself.
 
-    The marker goes in the *prefix* rather than around the text, so a quote
+    The markers go in the *prefix* rather than around the text, so a quote
     taken from the message is still a literal substring of this line and
     `verify_analysis` keeps working unchanged. "Ich auch nicht" is unreadable
     without knowing which line it answers, and that is the whole point of
     capturing the edge.
+
+    A forward reads ``Bob (forwarded from Carol): ...``: Bob is the speaker
+    (``speaker_of_quote`` returns him), because he is who said it in this
+    chat, and the reader still sees whose words they were.
     """
     who = message.sender or "(system)"
+    if message.forwarded_from:
+        who = f"{who} (forwarded from {message.forwarded_from})"
     marker = ""
     if message.reply_to:
         target = (by_id or {}).get(message.reply_to)
@@ -375,42 +397,76 @@ def _line(message: ChatMessage, by_id: dict[str, ChatMessage] | None = None) -> 
     return f"[{message.sent_at:%Y-%m-%d %H:%M}] {who}{marker}: {message.text}".rstrip()
 
 
-#: Inverse of ``_line``. A verified quote that sits in exactly one rendered
-#: line belongs to that speaker; two lines, or none, is a refusal.
+#: Inverse of ``_line``: the prefix that starts a rendered message. Both
+#: markers are lazy, so the text is everything after the first ``): `` that
+#: closes them - text of its own holding "(siehe oben): " stays text. A
+#: message with no text (a voice note) renders as ``[time] Name:``.
 _CHAT_LINE = re.compile(
     r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2})\] "
     r"(?P<who>.+?)"
-    r"(?: \(reply to .+\))?"
-    r": (?P<text>.*)$"
+    r"(?: \(forwarded from .+?\))?"
+    r"(?: \(reply to .+?\))?"
+    r":(?: (?P<text>.*))?$"
 )
+
+
+def _rendered_messages(body: str) -> list[tuple[str, str]]:
+    """``(speaker, text)`` for every message rendered in ``body``.
+
+    A line without a ``[time] Name:`` prefix belongs to the message above it:
+    that is how ``_line`` wrote a multi-line message. Segment headers come
+    before any message and belong to none, and the context markers end the
+    message before them rather than continuing it.
+    """
+    messages: list[tuple[str, list[str]]] = []
+    current: list[str] | None = None
+    for raw in (body or "").splitlines():
+        line = raw.rstrip()
+        if line in (CONTEXT_BEGIN, CONTEXT_END):
+            current = None
+            continue
+        match = _CHAT_LINE.match(line)
+        if match is not None:
+            current = [match.group("text") or ""]
+            messages.append((match.group("who"), current))
+        elif current is not None:
+            current.append(line)
+    return [(who, "\n".join(lines)) for who, lines in messages]
+
+
+def _normalise_space(text: str) -> str:
+    return " ".join(text.split())
 
 
 def speaker_of_quote(body: str, quote: str) -> str | None:
     """The export-stated speaker of a verified quote, or None when it is not unique.
 
-    The body is this importer's own rendering (``_line``): ``[time] Name: text``.
-    A quote that sits in exactly one such line belongs to that Name. Two lines,
-    or none, is a refusal — the unit is not the attribution granularity, and
-    guessing which speaker said it is the thing this project will not do.
-    ``(system)`` is not a person and is never returned.
+    The body is this importer's own rendering (``_line``). The quote is matched
+    against each *message* - every line of it, whitespace normalised so a quote
+    spanning a line break still matches - and the answer is the speaker when
+    exactly one distinct speaker's messages contain it. Two speakers, or none,
+    is a refusal: the unit is not the attribution granularity, and guessing
+    which speaker said it is the thing this project will not do.
+
+    Per message rather than per line, because the common case is people
+    quoting each other. Reading only prefixed lines skipped Bob's second line
+    repeating Anna's words, found Anna's one line, called that unique, and the
+    index then replaced the model's "Bob" with "Anna".
+
+    ``(system)`` is not a person and is never returned - but a system note that
+    holds the words too still counts as a second source, and makes the answer
+    None rather than the one person who also wrote them.
     """
-    needle = (quote or "").strip()
+    needle = _normalise_space(quote or "")
     if not needle:
         return None
-    hits: list[str] = []
-    for raw in (body or "").splitlines():
-        line = raw.rstrip()
-        if needle not in line:
-            continue
-        match = _CHAT_LINE.match(line)
-        if match is None:
-            continue
-        who = match.group("who")
-        if who and who != "(system)":
-            hits.append(who)
-    if len(hits) != 1:
+    speakers = {
+        who for who, text in _rendered_messages(body) if needle in _normalise_space(text)
+    }
+    if len(speakers) != 1:
         return None
-    return hits[0]
+    [who] = speakers
+    return None if who == "(system)" else who
 
 
 def conversation_key(conversation: str) -> str:
@@ -793,11 +849,22 @@ def run_chat_import(
     dry_run: bool = False,
     overlap: int = DEFAULT_OVERLAP,
     refresh: bool = False,
+    date_order: str | None = None,
 ) -> ImportReport:
     """`corpus import-chat --from DIR`. Writes only inside the archive."""
     source_root = Path(source).expanduser()
-    conversation = read_conversation(source_root)
     report = ImportReport()
+    try:
+        conversation = read_conversation(source_root, date_order=date_order)
+    except whatsapp.DateOrderError as refused:
+        # Refused whole, before anything is written, and the same way on a
+        # plain import, a --refresh and a dry run - all three read the file
+        # through here. Importing the lines that do parse would misdate or
+        # drop the rest without a word.
+        report.date_order_refused = True
+        print(f"Refusing {source_root}: {refused}")
+        print("  Nothing was written.")
+        return report
     if conversation is None:
         print(
             f"Nothing to import: {source_root} is neither a WhatsApp _chat.txt nor a "
@@ -1104,6 +1171,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--overlap", type=int, default=DEFAULT_OVERLAP)
     parser.add_argument("--refresh", action="store_true")
+    parser.add_argument("--date-order", choices=whatsapp.DATE_ORDERS, default=None)
     parser.add_argument(
         "--backfill-fingerprints",
         action="store_true",
@@ -1136,5 +1204,6 @@ def main(argv: list[str] | None = None) -> int:
         dry_run=args.dry_run,
         overlap=args.overlap,
         refresh=args.refresh,
+        date_order=args.date_order,
     )
     return 0

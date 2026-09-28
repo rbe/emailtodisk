@@ -325,6 +325,198 @@ class TestRendering:
 
         assert speaker_of_quote(body, "Anna hat die Gruppe erstellt") is None
 
+    def test_a_forward_is_marked_in_the_prefix(self):
+        """RC2. Who posted it stays the speaker; who wrote it goes beside the
+        name, in the prefix, so the text is still a literal substring."""
+        forwarded = ChatMessage(
+            sent_at=START, sender="Bob", text="Ich zahle nichts mehr", forwarded_from="Carol Example"
+        )
+
+        body = render_segment("Bob", Segment(messages=(forwarded,)), 1, 1, {})
+
+        assert body.splitlines()[3] == "[2024-03-12 09:00] Bob (forwarded from Carol Example): Ich zahle nichts mehr"
+
+    def test_a_forwarded_line_is_attributed_to_the_forwarder(self):
+        from email_to_disk.acquire.chat.importer import speaker_of_quote
+
+        body = (
+            "[2024-03-12 14:40] Bob (forwarded from Carol Example): Ich zahle nichts mehr\n"
+            "[2024-03-12 14:41] Anna (reply to 2024-03-12 14:40 Bob): Seit wann?\n"
+        )
+
+        assert speaker_of_quote(body, "Ich zahle nichts mehr") == "Bob"
+        assert speaker_of_quote(body, "Seit wann?") == "Anna"
+
+    def test_a_forward_that_is_also_a_reply_keeps_both_markers(self):
+        from email_to_disk.acquire.chat.importer import speaker_of_quote
+
+        target = chat(0, "Anna", "Was hat sie gesagt?", ident="m1")
+        forwarded = ChatMessage(
+            sent_at=START + timedelta(minutes=1), sender="Bob", text="Ich zahle nichts mehr",
+            message_id="m2", reply_to="m1", forwarded_from="Carol Example",
+        )
+        body = render_segment("Bob", Segment(messages=(target, forwarded)), 1, 1, {"m1": target})
+
+        assert (
+            "[2024-03-12 09:01] Bob (forwarded from Carol Example) (reply to 2024-03-12 09:00 Anna): "
+            "Ich zahle nichts mehr"
+        ) in body
+        assert speaker_of_quote(body, "Ich zahle nichts mehr") == "Bob"
+        assert [m.sender for m in messages_from_body(body)] == ["Anna", "Bob"]
+
+
+# ---------------------------------------------------------------------------
+# Who said a quote: per message, not per line (RQ5)
+# ---------------------------------------------------------------------------
+
+
+QUOTED_BACK = (
+    "[2024-03-01 10:00] Anna: Das Paket bleibt bei mir\n"
+    "[2024-03-01 10:05] Bob: Du hast gestern geschrieben:\n"
+    "Ich hole es Freitag ab\n"
+    "[2024-03-01 10:07] Anna: Ich hole es Freitag ab? Das habe ich nie gesagt\n"
+)
+
+
+class TestSpeakerOfQuote:
+    def test_words_both_speakers_wrote_name_nobody(self):
+        """RQ5. The continuation line was skipped, so Bob's copy of the words
+        did not count and Anna's line made the quote "unique" - and the index
+        then replaced the model's "Bob" with "Anna". Parties quoting each
+        other is the common case, not the edge."""
+        from email_to_disk.acquire.chat.importer import speaker_of_quote
+
+        assert speaker_of_quote(QUOTED_BACK, "Ich hole es Freitag ab") is None
+
+    @pytest.mark.parametrize(
+        "quote",
+        [
+            "Du hast gestern geschrieben:\nIch hole es Freitag ab",
+            "Du hast gestern geschrieben: Ich hole es Freitag ab",
+            "geschrieben:  Ich hole",
+        ],
+    )
+    def test_a_quote_across_one_messages_lines_is_that_speakers(self, quote):
+        from email_to_disk.acquire.chat.importer import speaker_of_quote
+
+        assert speaker_of_quote(QUOTED_BACK, quote) == "Bob"
+
+    def test_a_quote_only_one_speaker_wrote_is_theirs(self):
+        from email_to_disk.acquire.chat.importer import speaker_of_quote
+
+        assert speaker_of_quote(QUOTED_BACK, "Das habe ich nie gesagt") == "Anna"
+        assert speaker_of_quote(QUOTED_BACK, "Das Paket bleibt bei mir") == "Anna"
+
+    def test_one_speaker_saying_it_twice_is_still_one_speaker(self):
+        from email_to_disk.acquire.chat.importer import speaker_of_quote
+
+        body = "[2024-03-01 10:00] Anna: ok\n[2024-03-01 10:01] Bob: gut\n[2024-03-01 10:02] Anna: ok\n"
+
+        assert speaker_of_quote(body, "ok") == "Anna"
+
+    def test_a_quote_across_two_speakers_names_nobody(self):
+        from email_to_disk.acquire.chat.importer import speaker_of_quote
+
+        body = "[2024-03-01 10:00] Anna: Das Paket\n[2024-03-01 10:01] Bob: bleibt bei mir\n"
+
+        assert speaker_of_quote(body, "Das Paket bleibt bei mir") is None
+
+    def test_a_system_note_holding_the_words_too_is_ambiguous(self):
+        """A system note is not a person and is never returned - but the words
+        being there as well means the record may have come from it, which is
+        not a reason to hand them to the one person who also wrote them."""
+        from email_to_disk.acquire.chat.importer import speaker_of_quote
+
+        body = (
+            "[2024-03-01 10:00] (system): Anna hat den Gruppennamen geaendert\n"
+            "[2024-03-01 10:01] Anna: den Gruppennamen geaendert, ja\n"
+        )
+
+        assert speaker_of_quote(body, "den Gruppennamen geaendert") is None
+
+    def test_headers_and_context_markers_belong_to_no_message(self):
+        from email_to_disk.acquire.chat.importer import speaker_of_quote
+
+        earlier = chat(0, "Anna", "Kannst du die Rechnung schicken?", ident="m1")
+        answer = chat(600, "Bob", "Ist raus", ident="m2", reply_to="m1")
+        body = render_segment("Rechnung", Segment(messages=(answer,), context=(earlier,)), 2, 2, {"m1": earlier})
+
+        assert speaker_of_quote(body, "Rechnung") == "Anna"
+        assert speaker_of_quote(body, "this segment begins here") is None
+
+
+class TestAttributionReachesTheIndex:
+    """The consequence RQ5 was about: the index replaces the model's actor
+    with the export-stated speaker, so a wrong "unique" speaker overwrote a
+    right answer."""
+
+    def index_with(self, tmp_path, settings, quote: str, actors: tuple[str, ...]):
+        import sqlite3
+
+        from email_to_disk.analysis import store
+        from email_to_disk.analysis.schema import (
+            SCHEMA_VERSION,
+            EmailAnalysis,
+            Event,
+            EventKind,
+            SourceRef,
+        )
+        from email_to_disk.index.build import build_index
+        from email_to_disk.index.schema import index_path
+
+        export = tmp_path / "wa"
+        export.mkdir()
+        (export / "_chat.txt").write_text(
+            "[01.03.24, 10:00:00] Anna: Das Paket bleibt bei mir\n"
+            "[01.03.24, 10:05:00] Bob: Du hast gestern geschrieben:\n"
+            "Ich hole es Freitag ab\n"
+            "[01.03.24, 10:07:00] Anna: Ich hole es Freitag ab? Das habe ich nie gesagt\n",
+            encoding="utf-8",
+        )
+        run_chat_import(settings, export)
+        [unit] = ArchiveStorage(tmp_path / "box").list_unit_dirs()
+        assert quote in (unit / BODY_FILENAME).read_text(encoding="utf-8")
+        store.save(
+            unit,
+            EmailAnalysis(
+                schema_version=SCHEMA_VERSION,
+                message_uid="c1",
+                sent_at="2024-03-01T10:00:00",
+                subject="wa",
+                language="German",
+                participants=(),
+                gist="a gist",
+                events=(
+                    Event(
+                        date="2024-03-08",
+                        precision="day",
+                        kind=EventKind.STATEMENT,
+                        subtype="",
+                        description="someone said they would collect the parcel",
+                        actors=actors,
+                        source=SourceRef(file=BODY_FILENAME, quote=quote),
+                        confidence=0.9,
+                    ),
+                ),
+                action_items=(),
+                model="m",
+                generated_at="2024-06-01T00:00:00+00:00",
+            ),
+        )
+        build_index(ArchiveStorage(tmp_path / "box"))
+        conn = sqlite3.connect(index_path(tmp_path / "box"))
+        return [row[0] for row in conn.execute("SELECT actor FROM event_actors")]
+
+    def test_the_models_actor_is_kept_when_both_speakers_wrote_the_quote(self, tmp_path, settings):
+        assert self.index_with(tmp_path, settings, "Ich hole es Freitag ab", ("Bob",)) == ["Bob"]
+
+    def test_the_speaker_replaces_the_model_when_only_one_wrote_it(self, tmp_path, settings):
+        actors = self.index_with(
+            tmp_path, settings, "Du hast gestern geschrieben:\nIch hole es Freitag ab", ("Anna",)
+        )
+
+        assert actors == ["Bob"]
+
     def test_pulled_context_is_inside_the_marked_block(self):
         target = chat(0, "Anna", "Kannst du die Rechnung schicken?", ident="m1")
         answer = chat(600, "Ralf", "Ist raus", ident="m2", reply_to="m1")

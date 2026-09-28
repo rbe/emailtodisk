@@ -112,6 +112,7 @@ def run_import_chat(settings: PipelineSettings, args: argparse.Namespace | None 
         dry_run=bool(getattr(args, "dry_run", False)),
         overlap=int(getattr(args, "overlap", None) or DEFAULT_OVERLAP),
         refresh=bool(getattr(args, "refresh", False)),
+        date_order=getattr(args, "date_order", None),
     )
     run_process_imported(settings, args, report.created)
 
@@ -1421,6 +1422,18 @@ def build_parser() -> argparse.ArgumentParser:
             "up reply edges in an archive imported before they were captured; "
             "analyses are kept, and 'summarize --redo-changed-sources' re-runs "
             "the ones whose body actually moved"
+        ),
+    )
+    sub["import-chat"].add_argument(
+        "--date-order",
+        choices=["dmy", "mdy"],
+        default=None,
+        help=(
+            "Day/month order of a WhatsApp export whose slash dates never show "
+            "it (no day above 12): dmy reads 1/3/24 as 1 March, mdy as "
+            "January 3. Without it such a file is refused. A file that shows "
+            "its own order is read that way, and refused if this contradicts "
+            "it; dotted, dashed and ISO dates are not affected"
         ),
     )
     sub["import-chat"].add_argument(
