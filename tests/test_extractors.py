@@ -293,10 +293,14 @@ def test_registering_a_new_format_is_one_line():
 
 
 def test_pdf_uses_text_layer_without_ocr(tmp_path, monkeypatch):
+    """The rule is per page, not per document: a text layer on *some* page no
+    longer excuses the others (see the mixed-PDF tests below). Every page here
+    has one, so nothing may be rasterised."""
     def fail(*_args, **_kwargs):
-        raise AssertionError("OCR must not run when a text layer exists")
+        raise AssertionError("OCR must not run when every page has a text layer")
 
     monkeypatch.setattr(pdf_mod, "convert_from_path", fail)
+    monkeypatch.setattr(pdf_mod, "pdfinfo_from_path", fail)
 
     path = tmp_path / "text.pdf"
     path.write_bytes(make_text_pdf())
@@ -304,6 +308,7 @@ def test_pdf_uses_text_layer_without_ocr(tmp_path, monkeypatch):
 
     assert result.ok
     assert result.used_ocr is False
+    assert result.page_count is None
     assert result.extractor == "pdf"
     assert "MARKER-0001" in result.text
 
@@ -361,6 +366,197 @@ def test_ocr_pdf_to_text_helper_keeps_its_signature(tmp_path, mock_pdf_ocr):
     mock_pdf_ocr(["one", "two"])
     text = pdf_mod.ocr_pdf_to_text(tmp_path / "any.pdf", lang="deu")
     assert text == "<!-- Page 1 (OCR) -->\none\n\n<!-- Page 2 (OCR) -->\ntwo"
+
+
+# ---------------------------------------------------------------------------
+# PDF extractor - a text layer on some pages, scans on others
+# ---------------------------------------------------------------------------
+#
+# A born-digital letter with a scanned enclosure or a faxed page bound in.
+# MarkItDown returns the text pages and is silent about the rest, so the
+# first-attempt answer used to be the whole answer and those pages never
+# reached the model - with `used_ocr` False and nothing saying so.
+
+
+def _spy_on_rasterising(monkeypatch) -> list[tuple[int | None, int | None]]:
+    """Record the page range of every rasterise call the extractor makes.
+
+    Installed *after* ``mock_pdf_ocr``, so it wraps the fake rather than the
+    real pdf2image.
+    """
+    calls: list[tuple[int | None, int | None]] = []
+    inner = pdf_mod.convert_from_path
+
+    def spy(path, first_page=None, last_page=None):
+        calls.append((first_page, last_page))
+        return inner(path, first_page=first_page, last_page=last_page)
+
+    monkeypatch.setattr(pdf_mod, "convert_from_path", spy)
+    return calls
+
+
+def test_pdf_ocrs_the_pages_that_have_no_text_layer(tmp_path, mock_pdf_ocr, monkeypatch):
+    from tests.fixtures.documents import make_mixed_pdf
+
+    # Page 1's fake OCR text must never appear: that page has a text layer.
+    fake = mock_pdf_ocr(["NEVER-OCR-PAGE-ONE", "Scanned enclosure MARKER-0002"])
+    rasterised = _spy_on_rasterising(monkeypatch)
+
+    path = tmp_path / "letter.pdf"
+    path.write_bytes(make_mixed_pdf(["Letter body MARKER-0001", None]))
+    result = PdfConverter().to_markdown(path, make_settings(tmp_path, **{"extraction.ocr_lang": "fra"}))
+
+    assert result.ok
+    assert rasterised == [(2, 2)]
+    assert fake.languages == ["fra"]
+    assert result.used_ocr is True
+    assert result.page_count == 2
+    assert "<!-- Page 2 (OCR) -->\nScanned enclosure MARKER-0002" in result.text
+    assert "NEVER-OCR-PAGE-ONE" not in result.text
+    # The text layer is kept as MarkItDown gave it, and comes first.
+    assert result.text.startswith("Letter body MARKER-0001")
+    # The report's OCR provenance reads this marker from the sidecar's bytes.
+    assert provenance.OCR_MARKER.search(result.text)
+
+
+def test_ocrd_pages_follow_the_text_layer_in_page_order(tmp_path, mock_pdf_ocr, monkeypatch):
+    """Appended after the text layer, not interleaved: MarkItDown's page
+    separators are not reliable enough to find page 3's position, and the OCR
+    marker opens a section without closing it (see pdf.py)."""
+    from tests.fixtures.documents import make_mixed_pdf
+
+    mock_pdf_ocr(["", "Scanned MARKER-0002", "", "Scanned MARKER-0004"])
+    rasterised = _spy_on_rasterising(monkeypatch)
+    monkeypatch.setattr(pdf_mod, "_annotation_texts", lambda _path: ["[page 3] a comment"])
+
+    path = tmp_path / "bundle.pdf"
+    path.write_bytes(make_mixed_pdf(["Text MARKER-0001", None, "Text MARKER-0003", None]))
+    result = PdfConverter().to_markdown(path, make_settings(tmp_path))
+
+    assert rasterised == [(2, 2), (4, 4)]
+    assert result.page_count == 4
+    text = result.text
+    order = [
+        text.index("MARKER-0001"),
+        text.index("MARKER-0003"),
+        text.index("<!-- Page 2 (OCR) -->\nScanned MARKER-0002"),
+        text.index("<!-- Page 4 (OCR) -->\nScanned MARKER-0004"),
+        # Comments stay last, as they are for a fully scanned document.
+        text.index(pdf_mod.COMMENTS_HEADING),
+    ]
+    assert order == sorted(order)
+
+
+def test_pages_ocr_could_not_read_are_marked_not_dropped(tmp_path, mock_pdf_ocr, capsys):
+    """No Tesseract or Poppler. A fully scanned PDF fails with "OCR Error"; this
+    one still has a text layer worth keeping, so it converts - but the pages it
+    could not read are named in the sidecar and on the console, not lost."""
+    from pdf2image.exceptions import PDFInfoNotInstalledError
+    from tests.fixtures.documents import make_mixed_pdf
+
+    mock_pdf_ocr([], raises=PDFInfoNotInstalledError("poppler is not installed"))
+
+    path = tmp_path / "letter.pdf"
+    path.write_bytes(make_mixed_pdf(["Letter body MARKER-0001", None]))
+    result = PdfConverter().to_markdown(path, make_settings(tmp_path))
+
+    assert result.ok
+    assert result.text.startswith("Letter body MARKER-0001")
+    assert "<!-- Page 2 not read: no text layer, and OCR failed -->" in result.text
+    # Nothing was OCR'd, so neither the flag nor the sidecar may say so.
+    assert result.used_ocr is False
+    assert not provenance.OCR_MARKER.search(result.text)
+    assert result.page_count == 2
+    out = capsys.readouterr().out
+    assert "page 2" in out and "poppler is not installed" in out
+
+
+def test_one_unreadable_page_costs_only_itself(tmp_path, mock_pdf_ocr):
+    from tests.fixtures.documents import make_mixed_pdf
+
+    fake = mock_pdf_ocr(["", "", "Scanned MARKER-0003"])
+    read = fake.image_to_string
+
+    def damaged_page_two(image, lang=None):
+        if image.index == 1:
+            raise RuntimeError("image data is damaged")
+        return read(image, lang=lang)
+
+    fake.image_to_string = damaged_page_two
+
+    path = tmp_path / "bundle.pdf"
+    path.write_bytes(make_mixed_pdf(["Text MARKER-0001", None, None]))
+    result = PdfConverter().to_markdown(path, make_settings(tmp_path))
+
+    assert result.used_ocr is True
+    assert "<!-- Page 2 not read: no text layer, and OCR failed -->" in result.text
+    assert "<!-- Page 3 (OCR) -->\nScanned MARKER-0003" in result.text
+    assert result.text.index("Page 2 not read") < result.text.index("<!-- Page 3 (OCR) -->")
+
+
+def test_a_missing_tesseract_stops_the_attempt_and_marks_every_page(tmp_path, mock_pdf_ocr, monkeypatch):
+    """No later page can succeed, and each try would still rasterise its page
+    first - so the first "not installed" ends the attempt, and the pages not
+    tried are marked just like the one that failed."""
+    from pytesseract import TesseractNotFoundError
+    from tests.fixtures.documents import make_mixed_pdf
+
+    fake = mock_pdf_ocr(["", "", "", ""])
+
+    def not_installed(image, lang=None):
+        raise TesseractNotFoundError()
+
+    fake.image_to_string = not_installed
+    rasterised = _spy_on_rasterising(monkeypatch)
+
+    path = tmp_path / "bundle.pdf"
+    path.write_bytes(make_mixed_pdf(["Text MARKER-0001", None, None, None]))
+    result = PdfConverter().to_markdown(path, make_settings(tmp_path))
+
+    assert rasterised == [(2, 2)]
+    assert result.used_ocr is False
+    assert result.page_count == 4
+    for page in (2, 3, 4):
+        assert f"<!-- Page {page} not read: no text layer, and OCR failed -->" in result.text
+
+
+def test_a_text_only_pdf_is_unchanged_and_its_blank_page_not_ocrd(tmp_path, monkeypatch):
+    """The per-page check must not change a document whose every page it
+    passes: same bytes as the text layer plus comments gave before, and no
+    rasterising. A trailing blank page (common after a word processor) has
+    nothing drawn on it, so there is nothing for OCR to find there either."""
+    from email_to_disk.convert.engine import markitdown_engine
+    from tests.fixtures.documents import make_pdf
+
+    path = tmp_path / "report.pdf"
+    path.write_bytes(make_pdf(["First MARKER-0001", "Second MARKER-0002", ""]))
+    before = pdf_mod._with_comments(markitdown_engine().convert(str(path)).text_content, path)
+
+    def fail(*_args, **_kwargs):
+        raise AssertionError("OCR must not run on a page with nothing drawn on it")
+
+    monkeypatch.setattr(pdf_mod, "convert_from_path", fail)
+    monkeypatch.setattr(pdf_mod, "pdfinfo_from_path", fail)
+    result = PdfConverter().to_markdown(path, make_settings(tmp_path))
+
+    assert result.text == before
+    assert result.used_ocr is False
+    assert result.page_count is None
+
+
+def test_a_page_check_that_fails_keeps_the_text_layer_and_says_so(tmp_path, monkeypatch, capsys):
+    def unreadable(_path):
+        raise ValueError("damaged page tree")
+
+    monkeypatch.setattr(pdf_mod, "_pages_without_text_layer", unreadable)
+
+    path = tmp_path / "text.pdf"
+    path.write_bytes(make_text_pdf())
+    result = PdfConverter().to_markdown(path, make_settings(tmp_path))
+
+    assert result.ok and "MARKER-0001" in result.text
+    assert result.used_ocr is False
+    assert "damaged page tree" in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------------------

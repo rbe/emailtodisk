@@ -197,6 +197,74 @@ def make_scanned_pdf(text: str, size: tuple[int, int] = (1240, 1754)) -> bytes:
     return buf.getvalue()
 
 
+def make_mixed_pdf(pages: Iterable[str | None]) -> bytes:
+    """A PDF where some pages carry a text layer and others only an image.
+
+    Each element is one page: a string becomes a genuine text layer, exactly as
+    in ``make_pdf``; ``None`` becomes a page that paints an image and carries no
+    characters - the shape of a scanned enclosure or a faxed page bound into an
+    otherwise born-digital letter. MarkItDown returns the text pages and says
+    nothing about the others, which is the case the convert stage has to notice.
+
+    The image is a tiny blank raster shared by every such page. Nothing reads
+    it - the tests patch OCR - so all it has to do is make the page one with
+    something drawn on it and no text layer.
+    """
+    pages = list(pages)
+    font_num, image_num = 3, 4
+    # Each page takes two objects: the page itself, then its content stream.
+    page_obj_nums = [5 + 2 * i for i in range(len(pages))]
+    kids = " ".join(f"{n} 0 R" for n in page_obj_nums)
+
+    objects: dict[int, bytes] = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>".encode(),
+        font_num: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        image_num: (
+            b"<< /Type /XObject /Subtype /Image /Width 8 /Height 8"
+            b" /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 64 >>\nstream\n"
+            + bytes([255] * 64)
+            + b"\nendstream"
+        ),
+    }
+    for page_num, text in zip(page_obj_nums, pages):
+        content_num = page_num + 1
+        if text is None:
+            resources = f"/XObject << /Im1 {image_num} 0 R >>"
+            stream = b"q 500 0 0 700 50 50 cm /Im1 Do Q"
+        else:
+            resources = f"/Font << /F1 {font_num} 0 R >>"
+            parts = [b"BT /F1 10 Tf 50 750 Td 12 TL"]
+            for i, line in enumerate(text.split("\n")):
+                if i > 0:
+                    parts.append(b"T*")
+                parts.append(b"(" + _pdf_escape(line) + b") Tj")
+            parts.append(b"ET")
+            stream = b"\n".join(parts)
+        objects[page_num] = (
+            f"<< /Type /Page /Parent 2 0 R /Resources << {resources} >> "
+            f"/MediaBox [0 0 612 792] /Contents {content_num} 0 R >>"
+        ).encode()
+        objects[content_num] = (
+            b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream"
+        )
+
+    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets: dict[int, int] = {}
+    for num in sorted(objects):
+        offsets[num] = len(out)
+        out += f"{num} 0 obj\n".encode() + objects[num] + b"\nendobj\n"
+    xref_offset = len(out)
+    total = len(objects) + 1
+    out += f"xref\n0 {total}\n".encode()
+    out += b"0000000000 65535 f \n"
+    for num in sorted(objects):
+        out += f"{offsets[num]:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {total} /Root 1 0 R >>\nstartxref\n{xref_offset}\n".encode()
+    out += b"%%EOF"
+    return bytes(out)
+
+
 # --------------------------------------------------------------------------
 # Office documents
 # --------------------------------------------------------------------------

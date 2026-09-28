@@ -1,10 +1,11 @@
 """PDF extraction: MarkItDown text layer first, Tesseract OCR as fallback.
 
-This two-attempt behaviour is the load-bearing part of the whole stage and is
-preserved exactly as it was in the original ``pdf_converter``:
+This two-attempt behaviour is the load-bearing part of the whole stage:
 
 1. Ask MarkItDown for the embedded text layer. If it yields anything
-   non-blank, that is the answer - it is fast and far more accurate than OCR.
+   non-blank, that is the answer *for every page that has one* - it is fast
+   and far more accurate than OCR. The pages that have none are then OCR'd one
+   by one and appended after the text layer; see "Mixed documents" below.
 2. Otherwise (empty text layer, or MarkItDown raised), rasterise the pages and
    run Tesseract over each one. Pages that produce no text are dropped; the
    surviving ones are joined with ``<!-- Page N (OCR) -->`` markers, where
@@ -14,6 +15,27 @@ Note the asymmetry, which is intentional and unchanged: a MarkItDown
 *exception* prints a warning before falling through to OCR, whereas a
 successful-but-empty extraction falls through silently, because an empty text
 layer is the normal, expected shape of a scanned document.
+
+Mixed documents
+---------------
+A born-digital letter with a scanned enclosure or a faxed page bound in has a
+text layer on some pages and only an image on others. MarkItDown returns the
+text pages and says nothing about the rest, so step 1 used to end there: those
+pages never reached the model, ``used_ocr`` was False, and nothing recorded
+that anything was missing (audit RC7). So after a non-empty text layer, each
+page is checked for characters - cheaply, without extracting its text - and
+a page with none but *something drawn on it* is OCR'd on its own, under the
+same ``<!-- Page N (OCR) -->`` marker step 2 writes. A page with nothing drawn
+is blank, has nothing for OCR to find, and is left alone.
+
+When OCR cannot read such a page (no Tesseract, no Poppler, a damaged image),
+the text layer is still the answer, as it always was, but the page is not
+allowed to vanish: ``<!-- Page N not read: ... -->`` stands where its text
+would have been, and the console says why. That marker is deliberately *not*
+of the OCR form, because ``provenance.OCR_MARKER`` counts those as evidence
+that the sidecar's text came from OCR, and none of it did. A document whose
+every page has a text layer comes out byte for byte as it did before, with
+``page_count`` still unset.
 """
 
 from __future__ import annotations
@@ -25,6 +47,8 @@ from email_to_disk.convert.orientation import page_marker, read_page
 from email_to_disk.convert.base import Converter, ConversionResult, display_path, emit
 from email_to_disk.convert.engine import markitdown_engine
 from pdf2image import convert_from_path, pdfinfo_from_path
+from pdf2image.exceptions import PopplerNotInstalledError
+from pytesseract import TesseractNotFoundError
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from email_to_disk.settings import PipelineSettings
@@ -252,21 +276,161 @@ def _ocr_pdf_pages(
 
     extracted_pages: list[str] = []
     for idx in range(1, total + 1):
-        images = convert_from_path(str(pdf_path), first_page=idx, last_page=idx)
-        if not images:
-            continue
-        text, rotation = read_page(images[0], lang, auto_rotate=auto_rotate)
-        images[0].close()
-        if text.strip():
-            extracted_pages.append(f"{page_marker(idx, rotation)}\n{text.strip()}")
+        section = _ocr_page(pdf_path, idx, lang, auto_rotate)
+        if section:
+            extracted_pages.append(section)
 
     return extracted_pages, total
+
+
+def _ocr_page(pdf_path: Path, index: int, lang: str, auto_rotate: bool) -> str:
+    """Rasterise and read one 1-based page: its marked section, or "" for none.
+
+    Shared by the whole-document fallback and the mixed-document path, so a
+    page reads the same, under the same marker, whichever route reached it.
+    """
+    images = convert_from_path(str(pdf_path), first_page=index, last_page=index)
+    if not images:
+        return ""
+    try:
+        text, rotation = read_page(images[0], lang, auto_rotate=auto_rotate)
+    finally:
+        # The mixed path carries on past a page that fails, so a failure must
+        # not keep its bitmap alive until the collector gets round to it.
+        images[0].close()
+    if not text.strip():
+        return ""
+    return f"{page_marker(index, rotation)}\n{text.strip()}"
 
 
 def ocr_pdf_to_text(pdf_path: Path, lang: str = "deu+eng", auto_rotate: bool = True) -> str:
     """Fallback OCR engine: converts PDF pages to images and extracts text via Tesseract."""
     pages, _ = _ocr_pdf_pages(pdf_path, lang=lang, auto_rotate=auto_rotate)
     return "\n\n".join(pages)
+
+
+class _PageHasText(Exception):
+    """Raised at a page's first visible glyph: nothing after it can change the answer."""
+
+
+def _pages_without_text_layer(pdf_path: Path) -> tuple[list[int], int]:
+    """1-based numbers of the pages OCR should read, and the document's page count.
+
+    A page qualifies when it has no visible character but something drawn -
+    an image, a path, a rule. That is a scan, a fax, or text converted to
+    outlines, all of which OCR can read. A page with nothing drawn at all is
+    blank (the empty last page a word processor leaves is common), and OCR
+    would rasterise it to find nothing, so it does not qualify. A glyph with
+    no Unicode mapping still counts as text: MarkItDown already wrote it out
+    as ``(cid:N)``, and OCR over the same page would not improve on that.
+
+    This runs on *every* PDF with a text layer, so it must cost next to
+    nothing there. pdfplumber's ``page.chars`` answers the same question, but
+    it parses every page to the end and builds a dict per glyph: measured on a
+    69-page text-only document, 2.0 s on top of the 5.3 s MarkItDown and the
+    comment pass already take. This reads each page with pdfminer - the
+    parser both of those use - through a device that keeps nothing and stops
+    at the first visible glyph, which on a text page comes almost at once:
+    18 ms for the same document, with identical answers on every fixture.
+    """
+    # Imported here, as in ``_annotation_texts``: pdfminer arrives with
+    # markitdown[pdf] but is not a declared dependency of this package. A
+    # failure to import is reported by the caller like any other failure here.
+    from pdfminer.pdfdevice import PDFDevice
+    from pdfminer.pdffont import PDFUnicodeNotDefined
+    from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
+    from pdfminer.pdfpage import PDFPage
+
+    class Probe(PDFDevice):
+        drawn = False
+
+        def render_string(self, textstate, seq, ncs, graphicstate) -> None:
+            font = textstate.font
+            for item in seq:
+                if not isinstance(item, bytes):
+                    continue  # a kerning offset, not a glyph
+                for cid in font.decode(item):
+                    try:
+                        glyph = font.to_unichr(cid)
+                    except PDFUnicodeNotDefined:
+                        raise _PageHasText from None
+                    if glyph.strip():
+                        raise _PageHasText
+
+        def render_image(self, name, stream) -> None:
+            self.drawn = True
+
+        def paint_path(self, graphicstate, stroke, fill, evenodd, path) -> None:
+            self.drawn = True
+
+    found: list[int] = []
+    total = 0
+    resources = PDFResourceManager()
+    with open(pdf_path, "rb") as fp:
+        for index, page in enumerate(PDFPage.get_pages(fp), 1):
+            total = index
+            probe = Probe(resources)
+            try:
+                PDFPageInterpreter(resources, probe).process_page(page)
+            except _PageHasText:
+                continue
+            if probe.drawn:
+                found.append(index)
+    return found, total
+
+
+def _unread_page_marker(index: int) -> str:
+    """Stands where an image-only page's text would be, when OCR could not read it.
+
+    Not of the ``<!-- Page N (OCR) -->`` form on purpose: ``provenance.OCR_MARKER``
+    counts that form as evidence the sidecar's text came from OCR, and a page
+    that was never read contributed none. Carries no error text either - the
+    sidecar's bytes decide whether its source is re-analysed, and a message
+    that varies between machines would make identical output look changed.
+    """
+    return f"<!-- Page {index} not read: no text layer, and OCR failed -->"
+
+
+def _ocr_listed_pages(
+    pdf_path: Path, pages: list[int], lang: str, auto_rotate: bool
+) -> tuple[list[str], bool]:
+    """OCR only ``pages``, in order: ``(sections, whether any holds OCR text)``.
+
+    A page OCR finds nothing on is dropped, as in the whole-document fallback.
+    A page OCR *fails* on gets ``_unread_page_marker`` instead, and the next
+    page is still tried - a bad page costs its own text, no more. The
+    exception is a missing Tesseract or Poppler: no later page can succeed
+    either, and each attempt would still rasterise its page first, so the
+    remaining pages are marked without trying them.
+    """
+    sections: list[str] = []
+    unread: list[int] = []
+    first_error: Exception | None = None
+    read_any = False
+    for position, index in enumerate(pages):
+        try:
+            section = _ocr_page(pdf_path, index, lang, auto_rotate)
+        except (TesseractNotFoundError, PopplerNotInstalledError) as e:
+            first_error = first_error or e
+            unread.extend(pages[position:])
+            sections.extend(_unread_page_marker(i) for i in pages[position:])
+            break
+        except Exception as e:
+            first_error = first_error or e
+            unread.append(index)
+            sections.append(_unread_page_marker(index))
+            continue
+        if section:
+            sections.append(section)
+            read_any = True
+
+    if unread:
+        which = f"page {unread[0]}" if len(unread) == 1 else f"pages {', '.join(map(str, unread))}"
+        emit(
+            f"⚠️ Could not OCR {which} of {pdf_path.name} ({first_error}). No text"
+            " layer there either: marked as not read in the sidecar."
+        )
+    return sections, read_any
 
 
 class PdfConverter(Converter):
@@ -277,17 +441,20 @@ class PdfConverter(Converter):
         ocr_lang = settings.extraction.ocr_lang
 
         # Attempt 1: Fast direct text extraction via MarkItDown
+        text_layer = ""
         try:
             result = markitdown_engine().convert(str(path))
-            if result and result.text_content.strip():
-                return ConversionResult.success(
-                    _with_comments(result.text_content, path), self.name
-                )
+            text_layer = (result.text_content or "") if result else ""
         except Exception as e:
             emit(
                 f"⚠️ Direct extraction failed for {path.name} ({e}). Triggering"
                 " OCR fallback..."
             )
+        # Outside the try: a failure while completing a text layer must not be
+        # reported as MarkItDown failing, nor throw the text layer away for a
+        # whole-document OCR.
+        if text_layer.strip():
+            return self._text_layer_result(text_layer, path, settings)
 
         # Attempt 2: OCR Fallback for scanned/image PDFs
         try:
@@ -309,3 +476,56 @@ class PdfConverter(Converter):
             )
         except Exception as ocr_err:
             return ConversionResult.failure(self.name, f"OCR Error: {ocr_err}", used_ocr=True)
+
+    def _text_layer_result(
+        self, text_layer: str, path: Path, settings: "PipelineSettings"
+    ) -> ConversionResult:
+        """The text layer, plus OCR of the pages that have none.
+
+        A document whose every page has a text layer returns exactly what it
+        always did - same bytes, ``page_count`` unset - so re-converting a
+        text-only archive changes no sidecar and re-analyses nothing.
+        """
+        try:
+            missing, total = _pages_without_text_layer(path)
+        except Exception as e:
+            # MarkItDown read the file, so the text layer is still worth
+            # returning. What cannot be known is whether pages are missing
+            # from it, and that is said rather than assumed.
+            emit(
+                f"⚠️ Could not check {path.name} for pages without a text layer"
+                f" ({e}); keeping the text layer as it is."
+            )
+            return ConversionResult.success(_with_comments(text_layer, path), self.name)
+        if not missing:
+            return ConversionResult.success(_with_comments(text_layer, path), self.name)
+
+        emit(
+            f" 🔍 Running OCR on {len(missing)} page(s) with no text layer:"
+            f" {display_path(path)}..."
+        )
+        sections, read_any = _ocr_listed_pages(
+            path, missing, settings.extraction.ocr_lang, settings.extraction.ocr_auto_rotate
+        )
+        # Appended after the text layer, in page order, rather than
+        # interleaved where each page sits. Two reasons:
+        #
+        # - The per-page split is not there to find (measured). pdfminer ends
+        #   each page with "\x0c", but MarkItDown then right-strips every
+        #   line, which eats the separators of trailing text-less pages: a
+        #   two-page file with text on page 1 and a scan on page 2 comes back
+        #   as "text\n\n" with no separator at all. When any page looks like
+        #   a form, MarkItDown takes a pdfplumber path instead that joins
+        #   pages with "\n\n" and drops empty ones, so there is none either.
+        # - The marker opens a section and nothing closes it. Interleaved,
+        #   page 3's text layer would sit under page 2's OCR marker, and a
+        #   reader of the markers could not tell where the OCR text ends.
+        #   Appended, everything before the first marker is text layer and
+        #   everything after it is OCR or a page marked as not read, up to
+        #   the comments heading - the shape a fully scanned document has.
+        combined = text_layer
+        if sections:
+            combined = f"{text_layer.rstrip()}\n\n" + "\n\n".join(sections)
+        return ConversionResult.success(
+            _with_comments(combined, path), self.name, used_ocr=read_any, page_count=total
+        )
