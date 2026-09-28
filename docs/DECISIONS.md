@@ -73,6 +73,12 @@ Open: #11.
 The next prompt batch has not started. Join any prompt or schema edit that changes `prompt_id`
 to a single table here — one archive re-run, not several.
 
+| item | what it changes |
+|---|---|
+| [Review RV2](AUDIT-2026-09-28.md#rv2) — the prompt's example contradicts the schema | `structured_system.md`'s `<output_format>` shows a flat `quote`, no `actors`, no `confidence` and `due_date`, and says "Output ONLY the keys shown", while the grammar requires `actors`, `confidence` and `source{file,quote}`. Make the example the schema's shape. The parser already accepts the flat shape ([wave 86](waves/86-a-one-letter-change-was-still-a-verified-quote.md)), so this is about what an unconstrained model is told, not about parsing |
+| Define `actors` | Nothing the model reads says what belongs in `actors`: the speaker, the person acted on, or anyone named. Say it, and keep it apart from the record-level speaker that attribution derives without the model ([review](AUDIT-2026-09-28.md) Phase 1) |
+| [Feature 38](features/38-the-same-person-saying-the-opposite-later.md) tier b — `reported_speaker` | The person whose words a record reports ("Frau A. gab an, dass …"), so reported speech is never paired as that person's own statement. Only if the reversal fixtures confirm its value |
+
 ## Batched: a prompt change (complete)
 
 This batch landed. It is kept here so the next schema or prompt edit is not started as four

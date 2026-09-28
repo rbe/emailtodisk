@@ -334,7 +334,11 @@ uv run corpus query --to bob@example.test --source-kind chat
 `query` **opens no socket**. Most of what people ask a corpus is a structured join,
 not a search, so a command answers it without a server. `corpus serve` is the
 loopback UI over the same index and the same files; it refuses any non-loopback
-bind. Query opens onto the shelf — Documents, Records and Knowledge are the
+bind. Files it shows carry a Content-Security-Policy, and HTML is served without
+its `<link>` and `<meta http-equiv>` tags, so previewing a mail loads nothing
+remote and tells no sender it was opened; an HTML or SVG attachment opened in its own
+tab runs no script. A message cut at 8,000 characters says so and links to the
+full text. Query opens onto the shelf — Documents, Records and Knowledge are the
 same filters, not a second catalogue. Timeline centers on one record by
 event date; other months are counts. The centered record can take an
 off-channel note against its quote. Filters intersect, so each term narrows.
@@ -439,8 +443,20 @@ single transaction, so a crash between the UID and its identity cannot produce h
 record. A leftover `export_state.json` from an older archive is still read as a
 fallback, never written.
 
+**An export cannot change the mailbox.** Each folder is opened read-only
+(`EXAMINE`), messages are fetched with `BODY.PEEK[]`, and the session ends with
+`LOGOUT`, never `CLOSE`, which on a read-write mailbox permanently deletes every
+message flagged `\Deleted`. A message that cannot be written (a file name the disk
+refuses, a header the parser cannot read) prints one `Failed UID …` line, is
+recorded as failed and retried on the next run, and the export carries on.
+Attachment names are capped at 255 bytes, keeping their extension.
+
 **Extraction is a registry.** PDF (MarkItDown with a Tesseract OCR fallback for
-scanned documents), Word, Excel, PowerPoint, HTML, CSV, plain text, and images.
+scanned documents, and for scanned pages bound into a PDF that otherwise has a
+text layer — those are appended under `<!-- Page N (OCR) -->`, and a page OCR could
+not read is marked in the sidecar rather than dropped), Word, Excel, PowerPoint,
+HTML, CSV, plain text, and images. An archive converted earlier picks up those
+pages with `convert --force --only pdf`, then `summarize --redo-changed-sources`.
 Adding a format is one `register(...)` call. Sidecars *append* `.md`
 (`report.pdf` → `report.pdf.md`) so two attachments sharing a stem cannot collide,
 and pipeline outputs are excluded from discovery by construction.
@@ -470,7 +486,12 @@ spent in a side channel is visible without a second generation.
 `ActionItem`, and `Participant` records under a JSON Schema that constrains Ollama's
 sampling, so "the model wrote prose instead of JSON" stops being a failure mode.
 Every record carries a verbatim quote from a named source file; after generation,
-code checks the quote actually occurs there and flags the ones that don't. That is a
+code checks the quote actually occurs there and flags the ones that don't. A quote
+verifies only verbatim and on word boundaries, after folding case, whitespace, PDF
+hyphenation and typographic quotes and dashes. One that differs from the source by a
+single character — OCR noise, or "eine" for "keine" — is kept, graded near-miss and
+captioned "check the original", never verified. `corpus reverify`, then `render` and
+`index`, applies a verifier change to an archive with no model calls. That is a
 cheap mechanical hallucination filter, and it is the reason to prefer this over
 free-text summarization when a small local model is doing the reading. The drop rate
 is reported per email *and stored in the file* — a high rate means the model or the

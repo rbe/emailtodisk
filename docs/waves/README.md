@@ -560,6 +560,13 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     — Wave 85: the centered record writes an off-channel note against
     its quote, then the index is rebuilt.
 
+87. [`86-a-one-letter-change-was-still-a-verified-quote.md`](86-a-one-letter-change-was-still-a-verified-quote.md)
+    — Wave 86: Phase 0 of the 28 September review. A quote verifies only
+    verbatim and on word boundaries; IMAP opens read-only; one message
+    cannot stall an export; scanned pages in text PDFs are OCR'd; the
+    workshop's file view loads nothing remote; every console script starts
+    on Python 3.10–3.13 again.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the
