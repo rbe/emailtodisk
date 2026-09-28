@@ -129,63 +129,6 @@ def test_workshop_timeline_returns_the_same_window(tmp_path):
     assert any(month["open"] for month in body["months"])
 
 
-def test_workshop_note_attaches_to_the_records_quote(tmp_path):
-    root = _spine(tmp_path)
-    response = dispatch(
-        root,
-        ServeRequest(
-            "POST",
-            "/api/annotate",
-            json.dumps(
-                {
-                    "path": "2024-01-15_0930_a_1001",
-                    "source_file": BODY,
-                    "quote": "january quote",
-                    "note": "Agreed on the phone.",
-                    "on": "2024-01-21",
-                    "medium": "phone",
-                }
-            ).encode("utf-8"),
-            {"Host": "127.0.0.1:8765"},
-            "127.0.0.1",
-            8765,
-        ),
-    )
-    assert response.status == 200, response.body
-    body = timeline_window(root, path="2024-01-15_0930_a_1001", ordinal=0)
-    center = next(
-        record
-        for month in body["months"]
-        for record in month["records"]
-        if record["center"]
-    )
-    assert center["notes"][0]["note"] == "Agreed on the phone."
-    assert center["quote"] == "january quote"
-
-
-def test_workshop_note_refuses_an_empty_note(tmp_path):
-    root = _spine(tmp_path)
-    response = dispatch(
-        root,
-        ServeRequest(
-            "POST",
-            "/api/annotate",
-            json.dumps(
-                {
-                    "path": "2024-01-15_0930_a_1001",
-                    "source_file": BODY,
-                    "quote": "january quote",
-                    "note": "  ",
-                }
-            ).encode("utf-8"),
-            {"Host": "127.0.0.1:8765"},
-            "127.0.0.1",
-            8765,
-        ),
-    )
-    assert response.status == 400
-
-
 JANUARY = "2024-01-15_0930_a_1001"
 
 
@@ -212,6 +155,39 @@ def _center(root, path):
 
 def _annotation_files(root):
     return sorted(str(p) for p in root.rglob("annotations.json"))
+
+
+def test_workshop_note_attaches_to_the_records_quote(tmp_path):
+    """What the form sends reaches the card: the note, its date and its
+    medium. The medium is not the default ``phone``, so a handler that
+    ignored it could not pass."""
+    root = _spine(tmp_path)
+    response = _annotate(
+        root,
+        {
+            "path": JANUARY,
+            "source_file": BODY,
+            "quote": "january quote",
+            "note": "Agreed in the meeting.",
+            "on": "2024-01-21",
+            "medium": "meeting",
+        },
+    )
+    assert response.status == 200, response.body
+    center = _center(root, JANUARY)
+    assert center["quote"] == "january quote"
+    assert center["notes"][0]["note"] == "Agreed in the meeting."
+    assert center["notes"][0]["on"] == "2024-01-21"
+    assert center["notes"][0]["medium"] == "meeting"
+
+
+def test_workshop_note_refuses_an_empty_note(tmp_path):
+    root = _spine(tmp_path)
+    response = _annotate(
+        root,
+        {"path": JANUARY, "source_file": BODY, "quote": "january quote", "note": "  "},
+    )
+    assert response.status == 400
 
 
 def test_workshop_note_round_trips_what_the_timeline_hands_the_form(tmp_path):
