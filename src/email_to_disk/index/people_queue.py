@@ -518,7 +518,7 @@ def card_evidence(
         JOIN units u ON u.id = m.unit_id
         JOIN participants p ON p.unit_id = m.unit_id
         WHERE m.normalised = ? AND p.address <> ''
-        ORDER BY u.date DESC, m.unit_id
+        ORDER BY COALESCE(u.instant, '') DESC, m.unit_id
         """,
         (key,),
     ):

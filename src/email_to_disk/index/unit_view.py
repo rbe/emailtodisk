@@ -41,6 +41,7 @@ from urllib.parse import quote
 
 from email_to_disk.analysis import store
 from email_to_disk.analysis.serde import event_to_dict
+from email_to_disk.archive import time_frame
 from email_to_disk.archive.provenance import written_sidecars
 from email_to_disk.archive.storage import (
     BODY_FILENAME,
@@ -53,6 +54,7 @@ from email_to_disk.archive.storage import (
 from email_to_disk.archive.units import LEGACY_EMAIL_SUMMARY_FILENAME, unit_register
 from email_to_disk.index.build import _document_role
 from email_to_disk.index.query import open_index, thread_mates
+from email_to_disk.index.schema import index_zone
 
 EXCERPT_CAP = 8000
 FILE_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox"
@@ -101,6 +103,12 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
 
     canonical = str(target.relative_to(root))
     metadata = ArchiveStorage.load_unit_metadata(target)
+    recorded = str((metadata or {}).get("date") or "")
+    zone = (
+        storage_or_root.zone
+        if isinstance(storage_or_root, ArchiveStorage)
+        else time_frame.DEFAULT_TIME_ZONE
+    )
     body, body_chars = _read_excerpt(target / BODY_FILENAME)
     summary, summary_chars = _read_excerpt(target / EMAIL_SUMMARY_FILENAME)
     summary_name = EMAIL_SUMMARY_FILENAME
@@ -116,7 +124,9 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
         excerpt_file, excerpt_chars = "", 0
     payload: dict = {
         "path": canonical,
-        "date": str((metadata or {}).get("date") or ""),
+        "date": recorded,
+        # The declared zone's clock, with the sender's own where it differs.
+        "date_shown": time_frame.shown(recorded, zone) if recorded else "",
         "subject": str((metadata or {}).get("subject") or ""),
         "source_kind": _read_unit_kind(metadata).value,
         "register": unit_register(metadata),
@@ -156,6 +166,9 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
             return payload
         payload["path"] = row["path"]
         payload["date"] = row["date"] or payload["date"]
+        if recorded:
+            # The frame the index filed this day in, so the two agree.
+            payload["date_shown"] = time_frame.shown(recorded, index_zone(conn))
         payload["subject"] = row["subject"] or payload["subject"]
         payload["source_kind"] = row["source_kind"] or payload["source_kind"]
         if not payload["gist"]:

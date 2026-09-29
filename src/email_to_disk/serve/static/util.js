@@ -74,6 +74,27 @@ export function formatWhen(value) {
   return match[2] ? `${match[1]} ${match[2]}` : match[1];
 }
 
+// When a unit was sent: the archive's declared zone, plus the sender's own
+// clock where it differs, as the server wrote it into date_shown
+// ("... (sent 2024-03-13 23:30:00 +00:00)").
+export function formatSent(item) {
+  const when = formatWhen(item && item.date);
+  const note = String((item && item.date_shown) || "").match(/\(sent [^)]*\)$/);
+  return note && when ? `${when} ${note[0]}` : when;
+}
+
+// One write per button at a time (review RW4): a second click while the first
+// request is in flight is ignored rather than posted again.
+export function whileBusy(button, work) {
+  if (!button || button.disabled) return Promise.resolve();
+  button.disabled = true;
+  return Promise.resolve()
+    .then(work)
+    .finally(() => {
+      button.disabled = false;
+    });
+}
+
 export function kindLabel(kind) {
   if (kind === "mail" || kind === "email") return "mail";
   if (kind === "chat") return "chat";

@@ -6,6 +6,7 @@ import {
   showError,
   escapeHtml,
   clipText,
+  formatSent,
   formatWhen,
   kindLabel,
   fileHref,
@@ -194,7 +195,7 @@ function renderUnitHits(hits) {
   return hits
     .map((hit) => {
       const heading = hitHeading(hit);
-      const when = formatWhen(hit.date);
+      const when = formatSent(hit);
       const kind = kindLabel(hit.source_kind || hit.source_type || "");
       const blurb = hitBlurb(hit);
       return `<article class="hit" data-unit="${escapeHtml(hit.path || "")}" tabindex="0" role="button">
@@ -371,7 +372,7 @@ async function openUnit(path) {
     .map((item) => `<button type="button" class="secondary unit-link" data-unit="${escapeHtml(item)}">${escapeHtml(item)}</button>`)
     .join(" ");
   const heading = String(detail.subject || "").trim() || hitHeading(detail);
-  const when = formatWhen(detail.date);
+  const when = formatSent(detail);
   const kind = kindLabel(detail.source_kind || "");
   const filed = detail.register === "knowledge" ? "knowledge" : "correspondence";
   const picks = contents

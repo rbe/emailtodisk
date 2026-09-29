@@ -42,10 +42,12 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+from email_to_disk.archive.time_frame import DEFAULT_TIME_ZONE
+
 #: Bumped when the DDL below changes. A database built under an older version is
 #: rebuilt rather than migrated: it is derived, so migration would be work done
 #: to preserve something that costs seconds to recreate.
-INDEX_VERSION = 9
+INDEX_VERSION = 10
 
 #: A dotfile, for the same reason `.sidecars.json` is one: `is_pipeline_output`
 #: excludes every name starting with a dot, so the index cannot be mistaken for
@@ -73,7 +75,16 @@ CREATE TABLE units (
     -- conversations. Scoping an identity to the export merges everyone in it.
     conversation     TEXT NOT NULL DEFAULT '',
     subject          TEXT NOT NULL DEFAULT '',
+    -- When the unit was sent, on the archive's declared zone's wall clock, to
+    -- the second and without an offset: `[:10]` is the day it is filed under
+    -- (DECISIONS #32). NULL when the unit records no readable time.
     date             TEXT,
+    -- The stamp exactly as `unit_metadata.json` records it: a mail keeps its
+    -- sender's offset there, and a unit written before #32 is naive.
+    date_original    TEXT NOT NULL DEFAULT '',
+    -- The same moment in UTC (`time_frame.instant_key`). What every ordering by
+    -- send time uses: `date` repeats a wall time in the autumn fall-back hour.
+    instant          TEXT,
     date_synthesised INTEGER NOT NULL DEFAULT 0,
     identity         TEXT NOT NULL DEFAULT '',
     message_id       TEXT NOT NULL DEFAULT '',
@@ -95,6 +106,7 @@ CREATE TABLE units (
     attachment_claim  TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX units_date ON units (date);
+CREATE INDEX units_instant ON units (instant);
 CREATE INDEX units_source ON units (source_kind, source_id);
 CREATE INDEX units_register ON units (register);
 
@@ -298,6 +310,20 @@ def has_fts5(conn: sqlite3.Connection) -> bool:
 
 def index_path(archive_root: Path) -> Path:
     return Path(archive_root) / INDEX_FILENAME
+
+
+def index_zone(conn: sqlite3.Connection) -> str:
+    """The declared zone this index filed ``units.date`` in (``meta.time_zone``).
+
+    Read back rather than taken from the reader's own settings, so a time is
+    shown in the frame its day was filed in. An index the build has not
+    finished stamping reads as the default zone.
+    """
+    try:
+        row = conn.execute("SELECT value FROM meta WHERE key = 'time_zone'").fetchone()
+    except sqlite3.OperationalError:
+        row = None
+    return str(row[0]) if row and row[0] else DEFAULT_TIME_ZONE
 
 
 def create_schema(conn: sqlite3.Connection) -> bool:

@@ -5,7 +5,9 @@ become a second copy in a server log. Mutations write ``people.json`` /
 ``queries.json`` / ``reanalyze.json`` / ``unit_metadata.json``; they do
 not rebuild the index unless the caller asks, except ``/api/refile``,
 which rebuilds because Query filters on ``register``. Convert and
-summarise on a listed unit are the same restrictions as ``--unit``.
+summarise on a listed unit are the same restrictions as ``--unit``. Every
+writing request holds one lock for its whole duration (``_WRITE_LOCK``);
+reads do not wait for it.
 
 ``/api/file`` serves what a stranger wrote: HTML mail, SVG and HTML
 attachments. Every response from it carries the ``Content-Security-Policy``
@@ -23,6 +25,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+import threading
 from urllib.parse import parse_qs, urlparse
 
 from email_to_disk.archive.annotations import (
@@ -727,6 +730,18 @@ def _static(name: str) -> ServeResponse:
     )
 
 
+#: POSTs that only read: a query and a timeline window. Every other POST writes
+#: a file at the archive root, the index, or a unit.
+_READ_ONLY_POSTS = frozenset({"/api/query", "/api/timeline"})
+
+#: One writer at a time (review RW4). The server is threaded and nothing below
+#: it serialised a write: concurrent people saves each read people.json, changed
+#: it and wrote it back, so all but one were lost, and two index builds collided
+#: on one temporary file. Reads stay concurrent. A long write - a summarize
+#: started from Redo - makes the next write wait rather than race it.
+_WRITE_LOCK = threading.Lock()
+
+
 def dispatch(
     root: Path,
     request: ServeRequest,
@@ -741,7 +756,23 @@ def dispatch(
     method = request.method.upper()
     parsed = urlparse(request.path)
     path = parsed.path.rstrip("/") or "/"
+    route = dict(near_miss_threshold=near_miss_threshold, settings=settings)
+    if method == "POST" and path not in _READ_ONLY_POSTS:
+        with _WRITE_LOCK:
+            return _route(root, request, method, parsed, path, **route)
+    return _route(root, request, method, parsed, path, **route)
 
+
+def _route(
+    root: Path,
+    request: ServeRequest,
+    method: str,
+    parsed,
+    path: str,
+    *,
+    near_miss_threshold: float,
+    settings,
+) -> ServeResponse:
     if method == "GET" and path in {"/", "/people", "/query", "/list", "/import", "/redo", "/timeline"}:
         return _static("index.html")
     if method == "GET" and path.startswith("/static/"):
@@ -763,7 +794,7 @@ def dispatch(
         return _handle_query_get(root)
     if method == "GET" and path == "/api/unit":
         token = (parse_qs(parsed.query).get("path") or [""])[0]
-        detail = unit_detail(root, token)
+        detail = unit_detail(_archive(root, settings), token)
         if detail.get("error"):
             return _json_error(int(detail.get("status") or 404), str(detail["error"]))
         return _json_ok(detail)

@@ -40,8 +40,10 @@ from email_to_disk.analysis.schema import (
     grade_for,
     parse_date,
 )
+from email_to_disk.archive import time_frame
 from email_to_disk.index.people import normalise
 from email_to_disk.index.relations import OBLIGATION_KINDS
+from email_to_disk.index.schema import index_zone
 
 
 @dataclass(frozen=True)
@@ -118,11 +120,18 @@ class ParticipantHit:
 @dataclass
 class UnitHit:
     path: str
+    #: The declared zone's wall clock (``units.date``): its day is the filing day.
     date: str
     subject: str
     source_kind: str
     gist: str = ""
     conversation: str = ""
+    #: The stamp as the unit recorded it, and how a reader is shown it: the
+    #: declared zone's clock with the sender's own where it differs.
+    date_original: str = ""
+    date_shown: str = ""
+    #: The sender's own clock, only where it differs (``2024-03-13 23:30 +00:00``).
+    sent_as: str = ""
     events: list[EventHit] = field(default_factory=list)
     #: The span that claims a file came with this message. Set by
     #: `--says-attached`, which is a unit-level finding: no event asserts it.
@@ -692,14 +701,18 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     if not matched:
         return result
 
+    # Newest first by the instant, not by the digits of each sender's clock
+    # (DECISIONS #32); a unit with no readable time still comes last.
     order = conn.execute(
         f"""
-        SELECT id, path, date, subject, source_kind, gist, conversation, attachment_claim FROM units
+        SELECT id, path, date, date_original, subject, source_kind, gist, conversation,
+               attachment_claim FROM units
         WHERE id IN ({','.join('?' * len(matched))})
-        ORDER BY COALESCE(date, '') DESC, path DESC
+        ORDER BY COALESCE(instant, '') DESC, path DESC
         """,
         sorted(matched),
     ).fetchall()
+    zone = index_zone(conn)
 
     where, params = _event_clauses(spec)
     uncertain_by_unit: dict[int, str] = {}
@@ -750,6 +763,7 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
             continue
         if len(result.units) < spec.limit:
             unit_id = int(row["id"])
+            original = row["date_original"] or ""
             result.units.append(
                 UnitHit(
                     path=row["path"],
@@ -758,6 +772,9 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
                     source_kind=row["source_kind"],
                     gist=row["gist"] or "",
                     conversation=row["conversation"] or "",
+                    date_original=original,
+                    date_shown=time_frame.shown(original, zone) if original else "",
+                    sent_as=_sent_as(original, zone),
                     events=hits,
                     attachment_claim=(
                         row["attachment_claim"] if spec.says_attached else ""
@@ -768,6 +785,16 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
             )
     result.shown_units = len(result.units)
     return result
+
+
+def _sent_as(original: str, zone: str) -> str:
+    """The sender's own clock, to the minute, only where it differs from the zone's."""
+    if not original or not time_frame.stated_offset_differs(original, zone):
+        return ""
+    moment = time_frame.parse(original, zone)
+    if moment is None:
+        return ""
+    return f"{moment:%Y-%m-%d %H:%M} {time_frame.offset_text(moment)}"
 
 
 def _amount(hit: EventHit) -> str:
@@ -799,6 +826,9 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
     for unit in result.units:
         head = f"{unit.date[:10] or '(undated)':<12} {unit.source_kind:<9} {unit.path}"
         lines.append(head)
+        if unit.sent_as:
+            # The day above is the archive's; this is what the message itself said.
+            lines.append(f"             sent {unit.sent_as} by the sender's clock")
         if unit.subject:
             lines.append(f"             {unit.subject[:width - 13]}")
         if unit.attachment_claim:
@@ -883,6 +913,8 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
             {
                 "path": unit.path,
                 "date": unit.date,
+                "date_original": unit.date_original,
+                "date_shown": unit.date_shown,
                 "subject": unit.subject,
                 "source_kind": unit.source_kind,
                 "gist": unit.gist,

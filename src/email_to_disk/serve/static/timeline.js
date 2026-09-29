@@ -1,4 +1,4 @@
-import { $, state, postJson, showError, escapeHtml, formatWhen } from "./util.js";
+import { $, state, postJson, showError, escapeHtml, formatWhen, whileBusy } from "./util.js";
 import { openUnit } from "./query.js";
 
 export function bindTimeline() {
@@ -6,10 +6,12 @@ export function bindTimeline() {
   if (!root || root.dataset.bound) return;
   root.dataset.bound = "1";
   root.addEventListener("click", (event) => {
-    if (event.target.closest("[data-save-note]")) {
+    const save = event.target.closest("[data-save-note]");
+    if (save) {
       event.preventDefault();
-      const form = event.target.closest("form");
-      saveNote(form).catch((err) => showError(err.message));
+      const form = save.closest("form");
+      // A double click posted the note twice and reported two errors.
+      whileBusy(save, () => saveNote(form)).catch((err) => showError(err.message));
       return;
     }
     if (event.target.closest("form")) return;

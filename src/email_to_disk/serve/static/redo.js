@@ -1,4 +1,4 @@
-import { $, getJson, postJson, showError, escapeHtml } from "./util.js";
+import { $, getJson, postJson, showError, escapeHtml, whileBusy } from "./util.js";
 
 function renderRedo(body) {
   const units = (body && body.units) || [];
@@ -25,8 +25,9 @@ function renderRedo(body) {
     .join("");
   $("redo-list").querySelectorAll("[data-redo]").forEach((button) => {
     button.addEventListener("click", () => {
-      redoAction(button.dataset.redo, button.dataset.path).catch((err) =>
-        showError(err.message)
+      // A second click on Summarize would run the model over the unit again.
+      whileBusy(button, () => redoAction(button.dataset.redo, button.dataset.path)).catch(
+        (err) => showError(err.message)
       );
     });
   });
@@ -69,13 +70,13 @@ export function bindRedo() {
       })
       .catch((err) => showError(err.message));
   });
-  $("redo-index").addEventListener("click", () => {
-    postJson("/api/index", {})
-      .then((body) => {
+  $("redo-index").addEventListener("click", (event) => {
+    whileBusy(event.currentTarget, () =>
+      postJson("/api/index", {}).then((body) => {
         showError("");
         $("status").hidden = false;
         $("status").textContent = `Index rebuilt · ${body.units || 0} units`;
       })
-      .catch((err) => showError(err.message));
+    ).catch((err) => showError(err.message));
   });
 }

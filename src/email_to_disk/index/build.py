@@ -55,7 +55,7 @@ from email_to_disk.archive.storage import (
 from email_to_disk.archive.units import REGISTER_KNOWLEDGE
 from email_to_disk.analysis.conversations import gap_reason
 from email_to_disk.analysis.threads import build_thread_graph, load_thread_messages
-from email_to_disk.archive import timestamps
+from email_to_disk.archive import time_frame, timestamps
 
 #: Files this pipeline writes for its own bookkeeping. They are not evidence and
 #: not model input, so they are `generated` even though they carry no `.md`.
@@ -200,6 +200,25 @@ def _attachment_claim_columns(
     return count, 1 if claim else 0, claim
 
 
+def _date_columns(recorded: str, zone) -> tuple[str | None, str, str | None]:
+    """``(date, date_original, instant)`` for one unit's recorded send time.
+
+    ``date`` keeps the shape it always had - a naive ISO wall time - so every
+    reader that compares its first ten characters as a day keeps working; the
+    wall clock is now the archive's declared zone rather than whatever the
+    stamp was written in (DECISIONS #32). A value that is not a readable stamp
+    is kept as written, as before, and orders as unknown.
+    """
+    filed = time_frame.filed(recorded, zone)
+    if filed is None:
+        return (recorded or None), recorded, None
+    return (
+        filed.replace(tzinfo=None).isoformat(timespec="seconds"),
+        recorded,
+        time_frame.instant_key(recorded, zone),
+    )
+
+
 def _insert_unit(
     conn: sqlite3.Connection,
     *,
@@ -208,6 +227,7 @@ def _insert_unit(
     metadata: dict | None,
     analysis: EmailAnalysis | None,
     state: str,
+    zone,
 ) -> int:
     data = metadata or {}
     kind = _read_unit_kind(metadata)
@@ -216,14 +236,16 @@ def _insert_unit(
     attachment_count, claims_attachment, claim = _attachment_claim_columns(
         unit_dir, metadata, subject
     )
+    date, date_original, instant = _date_columns(str(data.get("date") or ""), zone)
     cursor = conn.execute(
         """
         INSERT INTO units (
             path, source_kind, source_id, register, conversation, subject, date,
+            date_original, instant,
             date_synthesised, identity, message_id, language, gist,
             analysis_state, model, prompt_hash, strategy, generated_at,
             inference_local, attachment_count, claims_attachment, attachment_claim
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             relative,
@@ -232,7 +254,9 @@ def _insert_unit(
             unit_register(data),
             str(data.get("conversation") or ""),
             subject,
-            str(data.get("date") or "") or None,
+            date,
+            date_original,
+            instant,
             1 if data.get("date_synthesised") else 0,
             str(data.get("message_identity") or ""),
             str(data.get("message_id") or ""),
@@ -656,6 +680,7 @@ def build_index(
                 metadata=metadata,
                 analysis=analysis,
                 state=state,
+                zone=storage.zone,
             )
             unit_ids[relative] = unit_id
             stats.units += 1
@@ -704,6 +729,9 @@ def build_index(
                 ("index_version", str(INDEX_VERSION)),
                 ("built_at", timestamps.now()),
                 ("archive", str(storage.base_path)),
+                # The zone `units.date` was filed in: a reader of the index
+                # shows times in the frame the build used, not in its own.
+                ("time_zone", time_frame.zone_name(storage.zone)),
                 ("units", str(stats.units)),
                 ("events", str(stats.events)),
                 ("people", str(stats.people.people)),

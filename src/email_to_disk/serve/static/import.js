@@ -1,4 +1,4 @@
-import { $, postJson, showError, escapeHtml } from "./util.js";
+import { $, postJson, showError, escapeHtml, whileBusy } from "./util.js";
 
 function payload(kind, extra) {
   return {
@@ -36,25 +36,33 @@ async function runImport(kind, extra) {
 }
 
 export function bindImport() {
-  $("imp-mail").addEventListener("click", () => {
-    runImport("imap", {}).catch((err) => showError(err.message));
+  $("imp-mail").addEventListener("click", (event) => {
+    whileBusy(event.currentTarget, () => runImport("imap", {})).catch((err) =>
+      showError(err.message)
+    );
   });
-  $("imp-files").addEventListener("click", () => {
-    runImport("files", {
-      source: $("imp-files-path").value.trim(),
-      knowledge: $("imp-files-knowledge").checked,
-    }).catch((err) => showError(err.message));
+  $("imp-files").addEventListener("click", (event) => {
+    whileBusy(event.currentTarget, () =>
+      runImport("files", {
+        source: $("imp-files-path").value.trim(),
+        knowledge: $("imp-files-knowledge").checked,
+      })
+    ).catch((err) => showError(err.message));
   });
-  $("imp-chat").addEventListener("click", () => {
-    runImport("chat", {
-      source: $("imp-chat-path").value.trim(),
-      refresh: $("imp-chat-refresh").checked,
-    }).catch((err) => showError(err.message));
+  $("imp-chat").addEventListener("click", (event) => {
+    whileBusy(event.currentTarget, () =>
+      runImport("chat", {
+        source: $("imp-chat-path").value.trim(),
+        refresh: $("imp-chat-refresh").checked,
+      })
+    ).catch((err) => showError(err.message));
   });
-  $("imp-url").addEventListener("click", () => {
-    runImport("url", {
-      source: $("imp-url-path").value.trim(),
-      knowledge: $("imp-url-knowledge").checked,
-    }).catch((err) => showError(err.message));
+  $("imp-url").addEventListener("click", (event) => {
+    whileBusy(event.currentTarget, () =>
+      runImport("url", {
+        source: $("imp-url-path").value.trim(),
+        knowledge: $("imp-url-knowledge").checked,
+      })
+    ).catch((err) => showError(err.message));
   });
 }
