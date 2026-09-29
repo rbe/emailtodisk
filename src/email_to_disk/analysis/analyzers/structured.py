@@ -38,7 +38,7 @@ from dataclasses import dataclass, replace
 import json
 from typing import TYPE_CHECKING
 
-from email_to_disk.archive import timestamps
+from email_to_disk.archive import time_frame, timestamps
 from email_to_disk.analysis.prompts import (
     load_prompt,
     prompt_id,
@@ -137,7 +137,10 @@ def build_extraction_prompt(
         "structured_extraction",
         prompt_dir,
         subject=ctx.subject,
-        timestamp=ctx.sent_at or ctx.date_str,
+        # The writer's own clock, without its offset: the shape this line has
+        # always had. It only resolves "morgen" and "diesen Freitag", which mean
+        # the sender's day (DECISIONS #32; `time_frame.as_written`).
+        timestamp=time_frame.as_written(ctx.sent_at) or ctx.date_str,
         filename=filename,
         part=part,
         chunk=body,

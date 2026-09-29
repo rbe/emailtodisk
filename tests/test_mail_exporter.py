@@ -15,12 +15,14 @@ from datetime import datetime
 from email.message import EmailMessage
 import imaplib
 import json
+import os
 from pathlib import Path
+import time
 import unicodedata
 
 import pytest
 
-from email_to_disk.archive import email_tools
+from email_to_disk.archive import email_tools, time_frame
 from email_to_disk.acquire import imap as imap_module
 from email_to_disk.acquire.mail_exporter import (
     backfill_identities,
@@ -1197,7 +1199,7 @@ def test_a_new_folder_that_already_held_files_is_left_in_place(tmp_path, fake_im
     fake_imap.messages = {20: raw}
     Fault(monkeypatch, OSError(36, "File name too long"))
     settings = make_settings(tmp_path)
-    when = email_tools.EmailTools.parse_header_date(parse(raw))
+    when = email_tools.EmailTools.parse_header_date(parse(raw), settings.zone)
     stray = ArchiveStorage(settings.output_dir).create_unit_dir(when, "Poison", "20")
     (stray / "keep.txt").write_text("not this call's", encoding="utf-8")
 
@@ -1663,7 +1665,33 @@ def test_an_unclosed_head_in_an_html_only_message_still_produces_a_body(tmp_path
     assert result.body_chars > 0
 
 
-def test_a_message_without_a_subject_still_gets_a_folder_name(tmp_path, fake_imap):
+@contextmanager
+def machine_zone(name: str):
+    """Run as if the exporting machine's clock were set to another zone.
+
+    tests/conftest.py pins Europe/Berlin for the whole suite; this changes it
+    for one block and puts it back.
+    """
+    previous = os.environ.get("TZ")
+    os.environ["TZ"] = name
+    time.tzset()
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = previous
+        time.tzset()
+
+
+MACHINE_ZONES = ("Europe/Berlin", "UTC", "America/New_York")
+
+
+# These two expected a 10:00 folder for a `+0100` 10:00 header and got 09:00 on
+# a UTC runner (review RP2), until the archive filed in its own declared zone.
+@pytest.mark.parametrize("machine", MACHINE_ZONES)
+def test_a_message_without_a_subject_still_gets_a_folder_name(tmp_path, fake_imap, machine):
     raw = (
         b"From: sender@example.invalid\r\nTo: me@example.invalid\r\n"
         b"Date: " + DATE.encode() + b"\r\n\r\nOhne Betreff\r\n"
@@ -1671,20 +1699,24 @@ def test_a_message_without_a_subject_still_gets_a_folder_name(tmp_path, fake_ima
     fake_imap.messages = {5: raw}
     settings = make_settings(tmp_path)
 
-    export_emails(settings)
+    with machine_zone(machine):
+        export_emails(settings)
 
     names = [p.name for p in exported_dirs(settings.output_dir)]
     assert names == ["2025-03-03_1000_No_Subject_5"]
 
 
-def test_a_uidvalidity_change_leaves_only_one_copy_of_each_message(tmp_path, fake_imap):
+@pytest.mark.parametrize("machine", MACHINE_ZONES)
+def test_a_uidvalidity_change_leaves_only_one_copy_of_each_message(tmp_path, fake_imap, machine):
     fake_imap.messages = {10: plain_message("Vertrag"), 20: plain_message("Rechnung")}
     settings = make_settings(tmp_path)
-    export_emails(settings)
+    with machine_zone(machine):
+        export_emails(settings)
 
     FakeIMAPConfig.uidvalidity = 9001
     fake_imap.messages = {110: plain_message("Vertrag"), 120: plain_message("Rechnung")}
-    export_emails(settings)
+    with machine_zone(machine):
+        export_emails(settings)
 
     storage = ArchiveStorage(settings.output_dir)
     visible = [p.name for p in storage.list_unit_dirs() if (p / "email.eml").exists()]
@@ -1780,19 +1812,23 @@ def clock_at(moment: datetime):
     The folder name has minute resolution, so two exports in the same minute
     collide harmlessly - which is exactly why this went unnoticed. Every test
     below has to place its runs in different minutes to say anything.
+
+    ``moment`` is a wall time in the zone the clock is asked for, which for
+    these tests is the archive's declared zone: an invented timestamp comes
+    from ``time_frame.now``, never from the machine's own clock.
     """
-    real = email_tools.datetime
+    real = time_frame.datetime
 
     class Frozen(real):
         @classmethod
         def now(cls, tz=None):
-            return moment
+            return moment if tz is None else moment.replace(tzinfo=tz)
 
-    email_tools.datetime = Frozen
+    time_frame.datetime = Frozen
     try:
         yield
     finally:
-        email_tools.datetime = real
+        time_frame.datetime = real
 
 
 def dateless_message(subject: str = "Kein Datum", body: str = "No Date header here.") -> bytes:
@@ -2436,3 +2472,99 @@ def test_a_honoured_stop_clears_the_control_file(tmp_path, fake_imap):
     export_emails(settings)
 
     assert len(exported_dirs(settings.output_dir)) == 2
+
+
+# --------------------------------------------------------------------------
+# One declared zone (DECISIONS #32 (a))
+# --------------------------------------------------------------------------
+
+
+def late_message(date_line: str) -> bytes:
+    """Raw bytes, so the Date header arrives exactly as written.
+
+    ``EmailMessage`` re-renders a Date with no zone as ``-0000`` the moment it
+    is set, which is the one case these tests have to tell apart.
+    """
+    return (
+        "Subject: Spaet\r\nFrom: sender@example.invalid\r\nTo: receiver@example.invalid\r\n"
+        f"Date: {date_line}\r\nMessage-ID: <late@example.invalid>\r\n\r\nSpaete Nachricht.\r\n"
+    ).encode("utf-8")
+
+
+def only_export(settings: PipelineSettings) -> tuple[Path, dict]:
+    [folder] = exported_dirs(settings.output_dir)
+    return folder, json.loads((folder / UNIT_METADATA_FILENAME).read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("machine", MACHINE_ZONES)
+def test_a_late_utc_mail_is_filed_on_the_next_berlin_day_and_keeps_its_offset(
+    tmp_path, fake_imap, machine
+):
+    fake_imap.messages = {7: late_message("Wed, 13 Mar 2024 23:30:00 +0000")}
+    settings = make_settings(tmp_path)
+
+    with machine_zone(machine):
+        export_emails(settings)
+
+    folder, metadata = only_export(settings)
+    assert folder.parent.name == "2024-03-14"
+    assert folder.name.startswith("2024-03-14_0030_")
+    assert metadata["date"] == "2024-03-13T23:30:00+00:00"
+
+
+def test_the_declared_zone_names_the_folder_and_the_stamp_stays_the_senders(
+    tmp_path, fake_imap
+):
+    fake_imap.messages = {7: late_message("Wed, 13 Mar 2024 23:30:00 +0000")}
+    settings = make_settings(tmp_path, time_zone="America/New_York")
+
+    export_emails(settings)
+
+    folder, metadata = only_export(settings)
+    assert folder.parent.name == "2024-03-13"
+    assert folder.name.startswith("2024-03-13_1930_")
+    assert metadata["date"] == "2024-03-13T23:30:00+00:00"
+
+
+@pytest.mark.parametrize(
+    "date_line, expected",
+    [
+        # RFC 5322 3.3: Universal Time from a system that would not say where.
+        ("Wed, 13 Mar 2024 23:30:00 -0000", "2024-03-13T23:30:00+00:00"),
+        # No zone at all, or one the parser does not know: the declared zone.
+        ("Wed, 13 Mar 2024 23:30:00", "2024-03-13T23:30:00+01:00"),
+        ("Wed, 13 Mar 2024 23:30:00 CEST", "2024-03-13T23:30:00+01:00"),
+    ],
+)
+def test_a_header_that_states_no_usable_offset(tmp_path, fake_imap, date_line, expected):
+    fake_imap.messages = {7: late_message(date_line)}
+    settings = make_settings(tmp_path)
+
+    with machine_zone("America/New_York"):
+        export_emails(settings)
+
+    _, metadata = only_export(settings)
+    assert metadata["date"] == expected
+
+
+def test_an_invented_date_is_in_the_declared_zone_and_a_legacy_record_is_reused(
+    tmp_path, fake_imap
+):
+    """A stamp written before #32 is naive. Re-exporting reads it in the
+    declared zone rather than inventing a new one (bug 7)."""
+    fake_imap.messages = {7: dateless_message()}
+    settings = make_settings(tmp_path)
+    with clock_at(datetime(2026, 8, 9, 18, 27)):
+        export_emails(settings)
+    folder, metadata = only_export(settings)
+    assert metadata["date"] == "2026-08-09T18:27:00+02:00"
+    assert metadata["date_synthesised"] is True
+
+    metadata["date"] = "2026-08-09T18:27:00"  # as an archive written before #32 holds it
+    (folder / UNIT_METADATA_FILENAME).write_text(json.dumps(metadata), encoding="utf-8")
+    with machine_zone("UTC"), clock_at(datetime(2026, 8, 9, 18, 45)):
+        export_emails(make_settings(tmp_path, force=True))
+
+    again, metadata = only_export(settings)
+    assert again == folder
+    assert metadata["date"] == "2026-08-09T18:27:00+02:00"

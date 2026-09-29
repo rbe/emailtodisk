@@ -33,6 +33,7 @@ from datetime import datetime
 from email.parser import BytesParser
 from pathlib import Path
 
+from email_to_disk.archive import time_frame
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.acquire.mail_exporter import MESSAGE_POLICY, extract_threading_headers
 from email_to_disk.archive.storage import ArchiveStorage
@@ -58,15 +59,18 @@ class ThreadMessage:
     references: tuple[str, ...]
     subject: str = ""
     sender: str = ""
-    sent_at: str = ""  # ISO 8601, or "" when unknown/unparseable
+    sent_at: str = ""  # ISO 8601 as recorded, or "" when unknown/unparseable
+    #: The archive's declared zone: what an offset-less ``sent_at`` (a stamp
+    #: written before DECISIONS #32) is read in.
+    zone: str = time_frame.DEFAULT_TIME_ZONE
 
     def timestamp(self) -> datetime | None:
-        if not self.sent_at:
-            return None
-        try:
-            return datetime.fromisoformat(self.sent_at)
-        except ValueError:
-            return None
+        """The moment this message was sent, aware, or None when unknown.
+
+        Aware whatever ``sent_at`` looks like, so a legacy naive stamp and a
+        header's ``+0000`` compare as the instants they are rather than raising.
+        """
+        return time_frame.parse(self.sent_at, self.zone)
 
 
 @dataclass(frozen=True)
@@ -205,8 +209,8 @@ def load_thread_messages(storage: ArchiveStorage) -> list[ThreadMessage]:
             if not subject:
                 subject = EmailTools.decode_header_str(msg.get("Subject"))
             if not sent_at:
-                parsed = EmailTools.parse_header_date(msg)
-                sent_at = parsed.isoformat() if parsed is not None else ""
+                parsed = EmailTools.parse_header_date(msg, storage.zone)
+                sent_at = parsed.isoformat(timespec="seconds") if parsed is not None else ""
             sender = EmailTools.decode_header_str(msg.get("From"))
 
         messages.append(
@@ -218,6 +222,7 @@ def load_thread_messages(storage: ArchiveStorage) -> list[ThreadMessage]:
                 subject=subject,
                 sender=sender,
                 sent_at=sent_at,
+                zone=time_frame.zone_name(storage.zone),
             )
         )
     return messages

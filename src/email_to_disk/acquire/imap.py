@@ -25,9 +25,9 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, tzinfo
 
-from email_to_disk.archive import control
+from email_to_disk.archive import control, time_frame, timestamps
 import base64
 import email
 import imaplib
@@ -429,7 +429,10 @@ def write_export_metadata(
         "server": server,
         "folder": folder,
         "subject": subject,
-        "date": msg_date.isoformat(),
+        # With the sender's own offset (`+00:00` for a `+0000` header), never
+        # converted to this machine's clock: DECISIONS #32. The folder name is
+        # the declared zone's day; this is what the message itself said.
+        "date": timestamps.stamp(msg_date),
         "date_synthesised": date_synthesised,
         "has_html_body": result.has_html_body,
         "body_from_html": result.body_from_html,
@@ -518,17 +521,17 @@ def backfill_identities(storage: ArchiveStorage, state: ExportState) -> int:
     return added
 
 
-def recorded_synthesised_date(unit_dir: Path | None) -> datetime | None:
-    """The invented timestamp a previous export of this message settled on."""
+def recorded_synthesised_date(unit_dir: Path | None, zone: tzinfo | str) -> datetime | None:
+    """The invented timestamp a previous export of this message settled on, aware.
+
+    A stamp written before DECISIONS #32 is naive, and is read in ``zone``.
+    """
     if unit_dir is None:
         return None
     metadata = ArchiveStorage.load_unit_metadata(unit_dir)
     if not metadata or not metadata.get("date_synthesised"):
         return None
-    try:
-        return EmailTools.normalize_datetime(datetime.fromisoformat(str(metadata["date"])))
-    except (KeyError, TypeError, ValueError):
-        return None
+    return time_frame.parse(metadata.get("date"), zone)
 
 
 def process_single_email(
@@ -583,13 +586,15 @@ def process_single_email(
                     f"{storage.relative_dir(reused)}; writing back into it."
                 )
 
-        header_date = EmailTools.parse_header_date(msg)
+        header_date = EmailTools.parse_header_date(msg, storage.zone)
         date_synthesised = header_date is None
         msg_date = (
             header_date
             if header_date is not None
             else EmailTools.parse_email_date(
-                msg, default=date_default or recorded_synthesised_date(reused)
+                msg,
+                storage.zone,
+                default=date_default or recorded_synthesised_date(reused, storage.zone),
             )
         )
         subject = EmailTools.decode_header_str(

@@ -189,6 +189,24 @@ def shown(value: object, zone: tzinfo | str) -> str:
     return f"{text} (sent {original.strftime('%Y-%m-%d %H:%M:%S')} {offset_text(original)})"
 
 
+def as_written(value: object) -> str:
+    """The stamp's own wall clock without its offset: ``2024-03-13T23:30:00``.
+
+    What the extraction prompt's ``Message timestamp`` line shows. The model
+    uses it only to resolve words like "morgen" and "diesen Freitag", which
+    mean the *writer's* day, so a mail is shown the sender's own clock; and the
+    line keeps the shape it had before stamps carried offsets. An unreadable
+    value is returned as written.
+    """
+    raw = str(value or "").strip()
+    probe = raw[:-1] + "+00:00" if raw.endswith(("Z", "z")) else raw
+    try:
+        moment = datetime.fromisoformat(probe)
+    except ValueError:
+        return raw
+    return moment.replace(tzinfo=None).isoformat()
+
+
 def from_timestamp(epoch: float, zone: tzinfo | str) -> datetime:
     """A POSIX timestamp (a file's mtime) as an aware moment in the declared zone."""
     return datetime.fromtimestamp(epoch, tz=zone_of(zone))

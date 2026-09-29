@@ -32,10 +32,10 @@ pipeline cannot tell the difference and should not pretend to.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 
 from email_to_disk.analysis import store
+from email_to_disk.archive import time_frame
 from email_to_disk.analysis.schema import (
     ActionItem,
     EmailAnalysis,
@@ -96,6 +96,8 @@ class Finding:
     currency: str
     grade: str
     uncertain_because: str = ""  # "" when the graph is intact here
+    #: The archive's declared zone: the day ``sent_at`` is reported under.
+    zone: str = time_frame.DEFAULT_TIME_ZONE
 
     @property
     def certain(self) -> bool:
@@ -129,10 +131,10 @@ def _meets(grade: VerificationGrade, minimum: VerificationGrade) -> bool:
 
 
 def _sort_key(graph: ThreadGraph, key: str) -> tuple:
-    """Chronological where dates allow, stable by folder where they do not."""
+    """Chronological by the instant where dates allow, stable by folder where they do not."""
     message = graph.messages.get(key)
     stamp = message.timestamp() if message is not None else None
-    return (stamp is None, stamp or datetime.min, key)
+    return (stamp is None, stamp.timestamp() if stamp is not None else 0.0, key)
 
 
 def build_conversations(
@@ -223,9 +225,13 @@ def unanswered_obligations(
                         currency=event.currency,
                         grade=grade.value,
                         uncertain_because=_uncertainty(graph, conversation, message_key),
+                        zone=message.zone if message else time_frame.DEFAULT_TIME_ZONE,
                     )
                 )
-    return sorted(findings, key=lambda f: (f.sent_at, f.thread_id, f.description))
+    return sorted(
+        findings,
+        key=lambda f: (time_frame.instant_key(f.sent_at, f.zone), f.thread_id, f.description),
+    )
 
 
 def overdue_obligations(
@@ -313,7 +319,8 @@ def format_absence(findings: list[Finding], *, limit: int = 15, as_of: str = "")
         mark = "" if finding.certain else "  ⚠️ uncertain"
         if id(finding) in overdue:
             mark += "  ⏰ overdue"
-        lines.append(f"   {finding.sent_at[:10]}  {finding.kind:<11}{money}{mark}")
+        day = time_frame.day_of(finding.sent_at, finding.zone) or finding.sent_at[:10]
+        lines.append(f"   {day}  {finding.kind:<11}{money}{mark}")
         lines.append(f"     {finding.description[:70]}")
         if finding.date:
             lines.append(f"     due/dated: {finding.date}")

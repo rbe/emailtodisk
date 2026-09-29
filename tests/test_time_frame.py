@@ -73,6 +73,13 @@ def test_a_trailing_z_is_utc_on_every_supported_python():
     assert time_frame.stamp_in("2024-03-13T23:30:00Z", BERLIN) == "2024-03-14T00:30:00+01:00"
 
 
+def test_the_prompt_is_shown_the_writers_own_clock_in_the_shape_it_had():
+    assert time_frame.as_written("2024-03-13T23:30:00+00:00") == "2024-03-13T23:30:00"
+    assert time_frame.as_written("2024-03-14T00:30:00") == "2024-03-14T00:30:00"
+    assert time_frame.as_written("Unknown Date") == "Unknown Date"
+    assert time_frame.as_written("") == ""
+
+
 def test_a_file_mtime_is_an_instant_filed_in_the_zone():
     epoch = datetime(2024, 3, 13, 23, 30, tzinfo=timezone.utc).timestamp()
     moment = time_frame.from_timestamp(epoch, BERLIN)

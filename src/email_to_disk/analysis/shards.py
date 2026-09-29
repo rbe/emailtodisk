@@ -30,16 +30,19 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import tzinfo
 from typing import Iterable, Sequence
 
 from email_to_disk.analysis.links import UnitLinks, build_unit_paths
 from email_to_disk.analysis.render import (
     DEFAULT_NEAR_MISS_THRESHOLD,
+    DEFAULT_ZONE,
     TimelineEntry,
     collect_timeline_entries,
     render_timeline_document,
 )
 from email_to_disk.analysis.schema import EmailAnalysis, EventKind
+from email_to_disk.archive import time_frame
 
 #: Directory under the archive root holding the shards. No underscore in the
 #: name, deliberately: `list_unit_dirs` matches any directory with one, so a
@@ -112,8 +115,14 @@ def shard_key(date: str | None) -> str:
     return text[:7] if re.match(r"^\d{4}-\d{2}", text) else UNDATED_SHARD
 
 
-def _message_key(analysis: EmailAnalysis) -> str:
-    return shard_key(analysis.sent_at)
+def _message_key(analysis: EmailAnalysis, zone: tzinfo | str) -> str:
+    """The month a message was sent in the declared zone, or ``undated``.
+
+    Not the prefix of the recorded stamp: a mail stamped ``2024-03-31T22:30
+    +00:00`` was sent in April in Berlin, and its entry belongs with April's.
+    A value that is not a whole timestamp falls back to its prefix, as before.
+    """
+    return time_frame.month_of(analysis.sent_at, zone) or shard_key(analysis.sent_at)
 
 
 def build_shards(
@@ -122,6 +131,7 @@ def build_shards(
     *,
     include_unverified: bool = False,
     near_miss_threshold: float | None = None,
+    zone: tzinfo | str = DEFAULT_ZONE,
 ) -> list[Shard]:
     """Partition the corpus into shards, newest first.
 
@@ -129,6 +139,9 @@ def build_shards(
     grade filter, the kind filter and the readable-date test are not repeated
     here, because a shard that disagreed with the document it was split out of
     would be worse than no shard at all.
+
+    Events go by their own date as written; a message's own entry goes by the
+    month it was sent in the archive's declared ``zone``.
     """
     kwargs = {"include_unverified": include_unverified}
     if near_miss_threshold is not None:
@@ -149,7 +162,7 @@ def build_shards(
     # its events landed in several shards. A message that produced no events at
     # all still gets an entry: "the model found nothing here" is a finding.
     for analysis in analyses:
-        shard_for(_message_key(analysis)).messages.append(analysis)
+        shard_for(_message_key(analysis, zone)).messages.append(analysis)
 
     ordered = sorted(
         shards.values(),
@@ -170,13 +183,15 @@ def render_shard(
     links: UnitLinks | None = None,
     *,
     near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
+    zone: tzinfo | str = DEFAULT_ZONE,
 ) -> str:
     """One shard as Markdown, at the same cut its entries were selected at.
 
     ``near_miss_threshold`` is not only ``build_shards``' business: the caveat
     printed on a shown record is computed from it too, so dropping it here
     captioned a near-miss "unverified" on the one path the pipeline writes
-    (audit A1/A2).
+    (audit A1/A2). ``zone`` is the same kind of parameter: it chose the shard a
+    message went to, and it has to be the clock its heading is shown in.
     """
     return render_timeline_document(
         shard.messages,
@@ -187,6 +202,7 @@ def render_shard(
         near_miss_threshold=near_miss_threshold,
         summary_lines=shard.summary_lines,
         links=links,
+        zone=zone,
     )
 
 
@@ -263,7 +279,7 @@ def write_timeline(
     ``near_miss_threshold`` reaches both halves of the write - which entries a
     shard holds and how a shown record is captioned. ``None`` means the project
     default, resolved here rather than left to two leaves to default
-    independently.
+    independently. The zone is the archive's own, ``storage.zone``.
     """
     cut = DEFAULT_NEAR_MISS_THRESHOLD if near_miss_threshold is None else near_miss_threshold
     built = build_shards(
@@ -271,6 +287,7 @@ def write_timeline(
         kinds,
         include_unverified=include_unverified,
         near_miss_threshold=cut,
+        zone=storage.zone,
     )
     # One directory below the archive root, so every link out of a shard needs
     # a `../` the root index does not.
@@ -280,7 +297,7 @@ def write_timeline(
         written.append(
             storage.write_timeline_shard(
                 shard.filename,
-                render_shard(shard, kinds, links, near_miss_threshold=cut),
+                render_shard(shard, kinds, links, near_miss_threshold=cut, zone=storage.zone),
             )
         )
     removed = storage.prune_timeline_shards({s.filename for s in built}, owns)

@@ -132,3 +132,31 @@ def test_a_dry_run_writes_nothing(tmp_path, settings_for):
         settings_for(tmp_path), PAGE, dry_run=True, fetcher=fetcher_for(pages())
     )
     assert not any(tmp_path.rglob(UNIT_METADATA_FILENAME))
+
+
+def test_last_modified_is_an_instant_filed_in_the_declared_zone(tmp_path, settings_for, monkeypatch):
+    """HTTP dates are GMT; the unit is filed in the archive's zone, not the
+    clock of the machine that fetched it (DECISIONS #32)."""
+    import time
+
+    pdf = "https://example.com/files/late.pdf"
+    mapping = {
+        pdf: Fetched(
+            url=pdf,
+            body=b"%PDF-1.4 late",
+            content_type="application/pdf",
+            last_modified="Wed, 13 Mar 2024 23:30:00 GMT",
+        ),
+    }
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    try:
+        run_url_import(settings_for(tmp_path), pdf, fetcher=fetcher_for(mapping))
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+    [unit] = ArchiveStorage(tmp_path).list_unit_dirs()
+    metadata = json.loads((unit / UNIT_METADATA_FILENAME).read_text(encoding="utf-8"))
+    assert metadata["date"] == "2024-03-14T00:30:00+01:00"
+    assert unit.name.startswith("2024-03-14_0030_")

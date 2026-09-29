@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 
 from email_to_disk.analysis import store
@@ -84,6 +84,7 @@ def _write_rendered(
     *,
     include_unverified: bool,
     near_miss_threshold: float,
+    zone: tzinfo | str,
 ) -> None:
     """Write one ``unit_summary.md`` at the cut the settings ask for.
 
@@ -91,7 +92,9 @@ def _write_rendered(
     as a presentation cut that a re-render retunes, and every renderer accepted
     it while no caller here supplied it, so the constant always won and
     rendering the same archive at 0.9 and at 0.1 gave identical bytes (audit
-    A1). A default here would let that come back silently.
+    A1). A default here would let that come back silently. ``zone``, the
+    archive's declared zone that ``Sent`` is shown in, is required for the
+    same reason.
     """
     ArchiveStorage.write_email_summary(
         unit_dir,
@@ -100,6 +103,7 @@ def _write_rendered(
             include_unverified=include_unverified,
             near_miss_threshold=near_miss_threshold,
             annotations=load_annotations(unit_dir),
+            zone=zone,
         ),
     )
 
@@ -565,6 +569,7 @@ def _analyze_knowledge(ctx: AnalysisUnit, settings: PipelineSettings) -> EmailAn
         analysis,
         include_unverified=_include_unverified(settings),
         near_miss_threshold=settings.analysis.near_miss_threshold,
+        zone=settings.time_zone,
     )
     return analysis
 
@@ -596,6 +601,7 @@ def _analyze_one(
         analysis,
         include_unverified=_include_unverified(settings),
         near_miss_threshold=settings.analysis.near_miss_threshold,
+        zone=settings.time_zone,
     )
     return analysis
 
@@ -703,6 +709,7 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
             analysis,
             include_unverified=include_unverified,
             near_miss_threshold=near_miss_threshold,
+            zone=storage.zone,
         )
 
     if not analyses:

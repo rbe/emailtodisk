@@ -17,16 +17,14 @@ Design notes
   changes, instead of silently drifting from it.
 - Folder *placement* dates are the fixed ``Message.placement_date`` values
   assigned below - not the result of parsing each message's ``Date``
-  header through the real code. ``EmailTools.parse_header_date`` /
-  ``parse_email_date`` are timezone- and wall-clock-dependent by design
-  (``normalize_datetime`` calls ``astimezone()``, which uses the *host's*
-  local timezone; a missing/unparseable header falls back to
-  ``datetime.now()``), so calling them here would make this fixture's
-  output depend on where and when the tests run. Using them for the raw
-  ``.eml`` bytes' ``Date`` header (or deliberately omitting/corrupting it)
-  is exactly what lets other tests exercise that fallback in isolation -
-  see ``missing_date`` / ``unparseable_date`` below and
-  ``tests/test_fixtures.py``.
+  header through the real code. ``EmailTools.parse_email_date`` falls back
+  to the current time for a missing or unparseable header (DECISIONS #32
+  made the parse itself independent of the host's zone, but not of the
+  clock), so calling it here would make this fixture's output depend on
+  when the tests run. Using the raw ``.eml`` bytes' ``Date`` header (or
+  deliberately omitting/corrupting it) is exactly what lets other tests
+  exercise that fallback in isolation - see ``missing_date`` /
+  ``unparseable_date`` below and ``tests/test_fixtures.py``.
 - Every ``MIMEMultipart`` is given an explicit boundary and every message
   an explicit ``Message-ID``/``Date`` - the stdlib email package injects
   randomness and wall-clock time (``email.generator``'s boundary maker,
@@ -354,7 +352,7 @@ def _b_missing_date(seed: int) -> _BuilderResult:
         (
             _dt(2024, 1, 21, 0, 0),
             raw,
-            "missing Date header (EmailTools.parse_email_date falls back to datetime.now())",
+            "missing Date header (EmailTools.parse_email_date falls back to time_frame.now())",
         )
     ]
 

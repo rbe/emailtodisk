@@ -456,6 +456,7 @@ def test_write_rendered_and_store_save_leave_annotations(tmp_path):
         analysis,
         include_unverified=False,
         near_miss_threshold=DEFAULT_NEAR_MISS_THRESHOLD,
+        zone="Europe/Berlin",
     )
     assert (d / ANNOTATIONS_FILENAME).read_bytes() == before
     summary = (d / "unit_summary.md").read_text(encoding="utf-8")

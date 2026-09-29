@@ -244,3 +244,60 @@ def test_a_document_named_like_one_of_ours_cannot_overwrite_ours(
     assert reserved not in names
     assert f"imported_{reserved}" in names
     assert (unit_dir / f"imported_{reserved}").read_text() == "their notes"
+
+
+# ---------------------------------------------------------------------------
+# One declared zone (DECISIONS #32 (a))
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("machine", ["Europe/Berlin", "UTC", "America/New_York"])
+def test_a_file_time_is_filed_in_the_declared_zone_whatever_the_machine(
+    tmp_path, settings_for, monkeypatch, machine
+):
+    """A file's mtime is an instant; which day it is filed under is the
+    archive's declared zone, never the clock of the machine that ran the import."""
+    import os
+    import time
+    from datetime import datetime, timezone
+
+    documents = tmp_path / "documents"
+    documents.mkdir()
+    letter = documents / "brief.txt"
+    letter.write_text("Spaet am Abend", encoding="utf-8")
+    late = datetime(2024, 3, 13, 23, 30, tzinfo=timezone.utc).timestamp()
+    os.utime(letter, (late, late))
+
+    monkeypatch.setenv("TZ", machine)
+    time.tzset()
+    try:
+        run_import(settings(tmp_path, settings_for), documents)
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+    [unit] = ArchiveStorage(archive(tmp_path)).list_unit_dirs()
+    metadata = json.loads((unit / UNIT_METADATA_FILENAME).read_text(encoding="utf-8"))
+    assert metadata["date"] == "2024-03-14T00:30:00+01:00"
+    assert metadata["date_synthesised"] is True
+    assert unit.parent.name == "2024-03-14"
+    assert unit.name.startswith("2024-03-14_0030_")
+
+
+def test_another_declared_zone_files_the_same_file_elsewhere(tmp_path, settings_for):
+    import os
+    from datetime import datetime, timezone
+
+    documents = tmp_path / "documents"
+    documents.mkdir()
+    letter = documents / "brief.txt"
+    letter.write_text("Spaet am Abend", encoding="utf-8")
+    late = datetime(2024, 3, 13, 23, 30, tzinfo=timezone.utc).timestamp()
+    os.utime(letter, (late, late))
+
+    run_import(settings_for(archive(tmp_path), time_zone="America/New_York"), documents)
+
+    [unit] = ArchiveStorage(archive(tmp_path)).list_unit_dirs()
+    metadata = json.loads((unit / UNIT_METADATA_FILENAME).read_text(encoding="utf-8"))
+    assert metadata["date"] == "2024-03-13T19:30:00-04:00"
+    assert unit.name.startswith("2024-03-13_1930_")

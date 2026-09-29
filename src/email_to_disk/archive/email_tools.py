@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone, tzinfo
 import email
 # Imported explicitly because the signatures below name `email.message.Message`:
 # `import email` alone does not load the submodule, and before Python 3.14 an
@@ -11,6 +11,32 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 import re
 import unicodedata
+
+from email_to_disk.archive import time_frame
+
+# RFC 5322 §3.3: "-0000" is Universal Time stamped by a system that would not
+# say where it was. `parsedate_to_datetime` returns it naive, exactly like a
+# header with no zone at all, so it has to be told apart from the raw text.
+_MINUS_ZERO = re.compile(r"-0000\s*(?:\([^)]*\)\s*)?$")
+
+
+def _raw_header(msg: email.message.Message, name: str) -> str:
+    """A header's text as it arrived, before the email package re-renders it.
+
+    Reading a Date through ``policy.default`` turns a header with no zone, or
+    with a zone name it does not know, into ``-0000`` - which means something
+    else (Universal Time). Only the arriving text can tell the two apart. A
+    message built in memory rather than parsed has no such text; "" then.
+    """
+    raw_items = getattr(msg, "raw_items", None)
+    if raw_items is None:
+        return ""
+    for key, value in raw_items():
+        # A parsed message keeps the source text as a plain str; a header set
+        # in memory is a header object (a str subclass) already re-rendered.
+        if key.lower() == name.lower() and type(value) is str:
+            return value.strip()
+    return ""
 
 # A trailing ".ext" is only treated as a file extension when it looks like one.
 # This keeps subjects such as "budget v1.2 final" from having "_final" mistaken
@@ -129,53 +155,55 @@ class EmailTools:
         return clean[:max_length]
 
     @staticmethod
-    def normalize_datetime(value: datetime) -> datetime:
-        """Normalise to the project-wide convention: naive datetimes in local time.
+    def parse_header_date(
+        msg: email.message.Message, zone: tzinfo | str
+    ) -> datetime | None:
+        """The Date header as an aware moment keeping the sender's own offset, or None.
 
-        ``parsedate_to_datetime`` returns an aware datetime for headers that
-        carry a numeric timezone and a naive one for those that do not (e.g.
-        the ``-0000`` "no timezone information" form). Mixing the two raises
-        ``TypeError`` on comparison and makes sorting exports impossible, so
-        every datetime leaving this module is naive local time: aware values
-        are converted with ``astimezone()`` and then stripped of their tzinfo;
-        already-naive values are assumed to be local and returned unchanged.
+        ``+0100`` stays ``+01:00``: which clock the sender stamped the message
+        with is part of what it says, and the owner settled that it is kept
+        (DECISIONS #32). It used to be converted to the exporting machine's
+        local time and stripped, so one archive filed differently on two
+        machines. ``-0000`` is Universal Time (RFC 5322 §3.3). A header with no
+        zone, or a zone name the parser does not know, is read in ``zone``, the
+        archive's declared zone - the same rule every offset-less source follows.
         """
-        if value.tzinfo is None:
-            return value
-        return value.astimezone().replace(tzinfo=None)
-
-    @staticmethod
-    def parse_header_date(msg: email.message.Message) -> datetime | None:
-        """Parse the Date header, normalised to naive local time, or None."""
         date_header = msg.get("Date")
         if not date_header:
             return None
+        raw = _raw_header(msg, "Date") or str(date_header)
         try:
-            parsed = parsedate_to_datetime(date_header)
+            parsed = parsedate_to_datetime(raw)
         except Exception:
             return None
         if parsed is None:
             return None
-        return EmailTools.normalize_datetime(parsed)
+        if parsed.tzinfo is not None:
+            return parsed
+        if _MINUS_ZERO.search(raw.strip()):
+            return parsed.replace(tzinfo=timezone.utc)
+        return time_frame.read_in(parsed, zone)
 
     @staticmethod
     def parse_email_date(
-        msg: email.message.Message, default: datetime | None = None
+        msg: email.message.Message,
+        zone: tzinfo | str,
+        default: datetime | None = None,
     ) -> datetime:
-        """Extract the message date, falling back to ``default`` when unparseable.
+        """The message date, falling back to ``default`` when there is none; aware.
 
         The fallback is explicit and injectable so exports are reproducible;
-        when ``default`` is None the current local time is used, which makes
-        the export non-deterministic - callers that care should pass a value
-        and record that the date was synthesised (see
-        ``mail_exporter.process_single_email``).
-
-        Returns a naive local datetime (see ``normalize_datetime``).
+        when ``default`` is None this instant is used, which makes the export
+        non-deterministic - callers that care should pass a value and record
+        that the date was synthesised (see ``imap.process_single_email``). A
+        naive ``default`` is read in ``zone``.
         """
-        parsed = EmailTools.parse_header_date(msg)
+        parsed = EmailTools.parse_header_date(msg, zone)
         if parsed is not None:
             return parsed
-        return EmailTools.normalize_datetime(default if default is not None else datetime.now())
+        if default is not None:
+            return time_frame.read_in(default, zone)
+        return time_frame.now(zone)
 
     @staticmethod
     def unique_path(target_dir: Path, filename: str) -> Path:

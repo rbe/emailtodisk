@@ -42,7 +42,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone, tzinfo
 import json
 import shutil
 from pathlib import Path
@@ -50,7 +50,7 @@ from pathlib import Path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive.identity import digest_file, identity_for_documents
 from email_to_disk.archive.provenance import SIDECAR_MANIFEST_NAME, written_sidecars
-from email_to_disk.archive import timestamps
+from email_to_disk.archive import time_frame, timestamps
 from email_to_disk.archive.storage import (
     LEGACY_UNIT_METADATA_FILENAME,
     PIPELINE_OUTPUT_NAMES,
@@ -80,12 +80,16 @@ class UnitPlan:
 
     @property
     def newest_mtime(self) -> datetime:
-        """The most recent mtime among this unit's files.
+        """The most recent mtime among this unit's files, as an aware instant (UTC).
 
         A file's mtime is not when anything *happened* - it is when the bytes
         were last written - so the unit records it with ``date_synthesised``
         set, exactly as a message with no Date header does. Downstream stages
         already know not to treat that as evidence.
+
+        An instant rather than a wall time: the folder and the recorded stamp
+        are filed in the archive's declared zone (DECISIONS #32), never in the
+        clock of the machine that ran the import.
         """
         stamps = []
         for path in self.files:
@@ -93,7 +97,9 @@ class UnitPlan:
                 stamps.append(path.stat().st_mtime)
             except OSError:
                 continue
-        return datetime.fromtimestamp(max(stamps)) if stamps else datetime.now()
+        if stamps:
+            return datetime.fromtimestamp(max(stamps), tz=timezone.utc)
+        return datetime.now(tz=timezone.utc).replace(microsecond=0)
 
 
 @dataclass
@@ -284,7 +290,9 @@ def import_unit(
         shutil.copy2(path, destination)
         copied.append(destination.name)
 
-    write_unit_metadata(unit_dir, unit, identity, copied, digests, register=register)
+    write_unit_metadata(
+        unit_dir, unit, identity, copied, digests, register=register, zone=storage.zone
+    )
     if identity:
         known[identity] = storage.relative_dir(unit_dir)
     return "imported", unit_dir
@@ -298,6 +306,7 @@ def write_unit_metadata(
     digests: dict[str, str],
     *,
     register: str = REGISTER_CORRESPONDENCE,
+    zone: tzinfo | str,
 ) -> None:
     """Record what this unit is, where it came from, and what we put in it.
 
@@ -312,12 +321,13 @@ def write_unit_metadata(
     ``date_synthesised`` is True without exception. A file's mtime says when its
     bytes were last written, which is not when anything described inside it
     happened, and the archive already has a field that means precisely "this
-    timestamp is ours, not the world's".
+    timestamp is ours, not the world's". It is written in ``zone``, the
+    archive's declared zone, with its offset.
     """
     metadata = {
         "kind": UnitKind.DOCUMENT.value,
         "title": unit.title,
-        "date": timestamps.stamp(unit.newest_mtime),
+        "date": time_frame.stamp_in(unit.newest_mtime, zone),
         "date_synthesised": True,
         "subject": unit.title,
         # Where it came from, so derived output can be traced back to a document

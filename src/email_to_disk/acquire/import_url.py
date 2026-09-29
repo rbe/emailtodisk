@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
 from html.parser import HTMLParser
@@ -44,7 +44,7 @@ from email_to_disk.archive.units import (
     REGISTER_KNOWLEDGE,
     unit_register,
 )
-from email_to_disk.archive import timestamps
+from email_to_disk.archive import time_frame, timestamps
 
 #: Per file. A page of knowledge is not an unbounded download.
 MAX_BYTES = 32 * 1024 * 1024
@@ -243,15 +243,21 @@ def filename_for(fetched: Fetched, *, html: bool) -> str:
 
 
 def _when(fetched: Fetched) -> datetime:
+    """The page's ``Last-Modified`` as an aware instant, else this instant (UTC).
+
+    HTTP dates are always GMT (RFC 9110 §5.6.7); one that arrives without a zone
+    is read as GMT too. The unit is filed in the archive's declared zone by its
+    caller, never in the clock of the machine that fetched it.
+    """
     if fetched.last_modified:
         try:
             moment = parsedate_to_datetime(fetched.last_modified)
-            if moment.tzinfo is not None:
-                moment = moment.astimezone().replace(tzinfo=None)
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=timezone.utc)
             return moment
         except (TypeError, ValueError, OverflowError, OSError):
             pass
-    return datetime.now()
+    return datetime.now(tz=timezone.utc).replace(microsecond=0)
 
 
 def _digest(body: bytes) -> str:
@@ -348,7 +354,7 @@ def run_url_import(
     metadata = {
         "kind": UnitKind.DOCUMENT.value,
         "title": title,
-        "date": timestamps.stamp(when),
+        "date": time_frame.stamp_in(when, storage.zone),
         "date_synthesised": True,
         "subject": title,
         "source_url": requested,

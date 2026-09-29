@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Sequence
+from datetime import tzinfo
 
 from email_to_disk.analysis.links import UnitLinks, encode_path as _encode_path
 from email_to_disk.analysis.schema import (
@@ -38,12 +39,16 @@ from email_to_disk.analysis.schema import (
     parse_date,
 )
 from email_to_disk.analysis.verify import PARTIAL_WORD_REASON
+from email_to_disk.archive import time_frame
 from email_to_disk.archive.annotations import Annotation
 from email_to_disk.settings import AnalysisSettings
 
 # Rendering is a pure function and callable without settings, so it carries the
-# project default rather than requiring one to be threaded to every call site.
+# project defaults rather than requiring them to be threaded to every call site.
+# The pipeline passes its own values; tests/test_time_frame_render.py checks the
+# zone reaches the files the pipeline writes.
 DEFAULT_NEAR_MISS_THRESHOLD = AnalysisSettings().near_miss_threshold
+DEFAULT_ZONE = time_frame.DEFAULT_TIME_ZONE
 
 MASTER_TIMELINE_TITLE = "Master Communication Timeline"
 
@@ -355,6 +360,7 @@ def render_email_summary(
     include_unverified: bool = False,
     near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
     annotations: Sequence[Annotation] = (),
+    zone: tzinfo | str = DEFAULT_ZONE,
 ) -> str:
     """The human-readable ``unit_summary.md`` for one unit.
 
@@ -367,13 +373,16 @@ def render_email_summary(
     Records whose quote could not be found in the source are hidden unless
     ``include_unverified``. They are still on disk: this is a presentation
     choice, reversible by re-rendering, not a discard.
+
+    ``Sent`` is the archive's declared ``zone``'s clock, with the sender's own
+    where it differs (``time_frame.shown``).
     """
     if analysis.strategy == "prose":
         return analysis.gist
 
     lines: list[str] = [f"# {_escaped(analysis.subject) or '(no subject)'}", ""]
     meta = [
-        f"- **Sent:** {_escaped(analysis.sent_at) or 'unknown'}",
+        f"- **Sent:** {_escaped(time_frame.shown(analysis.sent_at, zone)) or 'unknown'}",
         f"- **Message UID:** {_escaped(analysis.message_uid) or 'unknown'}",
         f"- **Language:** {_escaped(analysis.language) or 'unknown'}",
         f"- **Model:** {_escaped(analysis.model) or 'unknown'} "
@@ -530,6 +539,7 @@ def render_timeline_document(
     near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
     summary_lines: Sequence[str] | None = None,
     links: UnitLinks | None = None,
+    zone: tzinfo | str = DEFAULT_ZONE,
 ) -> str:
     """One timeline document over the entries it is handed.
 
@@ -546,6 +556,11 @@ def render_timeline_document(
     because its two counts are keyed differently - events by their own date,
     messages by when they were sent - and a bare "Messages analyzed" beside
     "Events" invites the reader to think one produced the other.
+
+    The Messages section is in the order the messages were sent - by the
+    instant, not by the digits of each sender's clock - and each heading shows
+    the declared ``zone``'s time, with the sender's own where it differs.
+    Events keep their own dates, as the text states them.
     """
     wanted = _normalise_kinds(kinds)
     lines: list[str] = [f"# {title}", ""]
@@ -597,8 +612,12 @@ def render_timeline_document(
 
     lines.append("## Messages")
     lines.append("")
-    for analysis in sorted(analyses, key=lambda a: (a.sent_at, a.folder, a.subject)):
-        sent = _escaped(analysis.sent_at) or "unknown date"
+    ordered = sorted(
+        analyses,
+        key=lambda a: (time_frame.instant_key(a.sent_at, zone), a.folder, a.subject),
+    )
+    for analysis in ordered:
+        sent = _escaped(time_frame.shown(analysis.sent_at, zone)) or "unknown date"
         lines.append(f"### [{sent}] {_escaped(analysis.subject) or '(no subject)'}")
         lines.append("")
         if analysis.folder:
@@ -620,6 +639,7 @@ def render_master_timeline(
     *,
     include_unverified: bool = False,
     near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
+    zone: tzinfo | str = DEFAULT_ZONE,
 ) -> str:
     """``MASTER_TIMELINE.md`` as one document: every event, date-ordered.
 
@@ -641,7 +661,12 @@ def render_master_timeline(
         near_miss_threshold=near_miss_threshold,
     )
     return render_timeline_document(
-        analyses, dated, undated, kinds=kinds, near_miss_threshold=near_miss_threshold
+        analyses,
+        dated,
+        undated,
+        kinds=kinds,
+        near_miss_threshold=near_miss_threshold,
+        zone=zone,
     )
 
 

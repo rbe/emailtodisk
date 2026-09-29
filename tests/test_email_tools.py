@@ -1,7 +1,11 @@
 from datetime import datetime, timedelta, timezone
+import email
+import email.policy
 from email.message import EmailMessage
 from pathlib import Path
+import time
 import unicodedata
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -22,6 +26,16 @@ def message(date: str | None) -> EmailMessage:
         msg["Date"] = date
     msg.set_content("body")
     return msg
+
+
+def arrived(date: str) -> EmailMessage:
+    """A message parsed from bytes, as the exporter reads one.
+
+    Not interchangeable with ``message``: a Date set in memory is re-rendered at
+    once, and a header with no zone comes back as ``-0000``.
+    """
+    raw = f"Subject: Subject\r\nDate: {date}\r\n\r\nbody\r\n".encode("utf-8")
+    return email.message_from_bytes(raw, policy=email.policy.default)
 
 
 # --------------------------------------------------------------------------
@@ -135,48 +149,85 @@ def test_unique_path_composes_a_name_nothing_collides_with(tmp_path):
 # --------------------------------------------------------------------------
 
 
-def test_parse_email_date_reads_the_header():
-    parsed = EmailTools.parse_email_date(message("Mon, 03 Mar 2025 10:00:00 +0000"))
-    assert parsed.tzinfo is None
-    assert parsed.year == 2025 and parsed.month == 3
+BERLIN = ZoneInfo("Europe/Berlin")
+
+
+def test_parse_email_date_keeps_the_senders_own_offset():
+    """DECISIONS #32: the offset is part of what the message says, and is kept."""
+    parsed = EmailTools.parse_email_date(message("Mon, 03 Mar 2025 23:30:00 +0000"), BERLIN)
+    assert parsed.isoformat() == "2025-03-03T23:30:00+00:00"
+    parsed = EmailTools.parse_email_date(message("Mon, 03 Mar 2025 10:00:00 +0530"), BERLIN)
+    assert parsed.isoformat() == "2025-03-03T10:00:00+05:30"
+
+
+def test_minus_zero_is_universal_time_not_the_archive_zone():
+    """RFC 5322 3.3: -0000 is UTC from a system that would not say where it was.
+    Python returns it naive, exactly like a header with no zone at all."""
+    parsed = EmailTools.parse_header_date(arrived("Mon, 03 Mar 2025 10:00:00 -0000"), BERLIN)
+    assert parsed.isoformat() == "2025-03-03T10:00:00+00:00"
+    parsed = EmailTools.parse_header_date(
+        arrived("Mon, 03 Mar 2025 10:00:00 -0000 (unknown zone)"), BERLIN
+    )
+    assert parsed.isoformat() == "2025-03-03T10:00:00+00:00"
+
+
+def test_a_header_without_a_zone_is_read_in_the_archive_zone():
+    """DECISIONS #32 (a): a time that states no offset is read in the declared
+    zone. Asked of the arriving text, because the email package re-renders a
+    zone-less Date as -0000 the moment it is read."""
+    no_zone = EmailTools.parse_header_date(arrived("Mon, 03 Mar 2025 10:00:00"), BERLIN)
+    assert no_zone.isoformat() == "2025-03-03T10:00:00+01:00"
+    summer = EmailTools.parse_header_date(arrived("Mon, 14 Jul 2025 10:00:00"), BERLIN)
+    assert summer.isoformat() == "2025-07-14T10:00:00+02:00"
+    unknown_name = EmailTools.parse_header_date(arrived("Mon, 03 Mar 2025 10:00:00 CEST"), BERLIN)
+    assert unknown_name.isoformat() == "2025-03-03T10:00:00+01:00"
+    other_zone = EmailTools.parse_header_date(
+        arrived("Mon, 03 Mar 2025 10:00:00"), "America/New_York"
+    )
+    assert other_zone.isoformat() == "2025-03-03T10:00:00-05:00"
+    # A named zone the parser does know keeps its offset.
+    named = EmailTools.parse_header_date(arrived("Mon, 03 Mar 2025 10:00:00 EST"), BERLIN)
+    assert named.isoformat() == "2025-03-03T10:00:00-05:00"
 
 
 def test_parse_email_date_with_injected_default_is_deterministic():
     default = datetime(1999, 1, 2, 3, 4, 5)
-    assert EmailTools.parse_email_date(message(None), default=default) == default
-    assert EmailTools.parse_email_date(message("not a date"), default=default) == default
+    expected = default.replace(tzinfo=BERLIN)
+    assert EmailTools.parse_email_date(message(None), BERLIN, default=default) == expected
+    assert EmailTools.parse_email_date(message("not a date"), BERLIN, default=default) == expected
 
 
-def test_parse_email_date_normalises_aware_defaults():
+def test_an_aware_default_keeps_its_instant():
     default = datetime(2020, 6, 1, 12, 0, tzinfo=timezone.utc)
-    result = EmailTools.parse_email_date(message(None), default=default)
-    assert result.tzinfo is None
-    assert result == default.astimezone().replace(tzinfo=None)
+    result = EmailTools.parse_email_date(message(None), BERLIN, default=default)
+    assert result == default
+    assert result.utcoffset() == timedelta(0)
 
 
 def test_parse_header_date_returns_none_when_unparseable():
-    assert EmailTools.parse_header_date(message(None)) is None
-    assert EmailTools.parse_header_date(message("gibberish")) is None
+    assert EmailTools.parse_header_date(message(None), BERLIN) is None
+    assert EmailTools.parse_header_date(message("gibberish"), BERLIN) is None
 
 
-def test_dates_with_and_without_timezone_are_comparable():
-    """The whole point of the naive-local convention: no TypeError on compare."""
-    with_tz = EmailTools.parse_email_date(message("Mon, 03 Mar 2025 10:00:00 +0100"))
-    without_tz = EmailTools.parse_email_date(message("Mon, 03 Mar 2025 10:00:00 -0000"))
-    assert isinstance(with_tz < without_tz or with_tz >= without_tz, bool)
-    assert sorted([with_tz, without_tz])
+def test_dates_with_and_without_timezone_compare_as_instants():
+    """No TypeError on compare, and the order is the instants' order."""
+    with_tz = EmailTools.parse_email_date(message("Mon, 03 Mar 2025 10:00:00 +0100"), BERLIN)
+    without_tz = EmailTools.parse_email_date(message("Mon, 03 Mar 2025 10:00:00 -0000"), BERLIN)
+    assert sorted([without_tz, with_tz]) == [with_tz, without_tz]  # 09:00Z before 10:00Z
 
 
-def test_normalize_datetime_converts_aware_to_local_naive():
-    aware = datetime(2025, 3, 3, 9, 0, tzinfo=timezone(timedelta(hours=2)))
-    result = EmailTools.normalize_datetime(aware)
-    assert result.tzinfo is None
-    assert result == aware.astimezone().replace(tzinfo=None)
-
-
-def test_normalize_datetime_leaves_naive_alone():
-    naive = datetime(2025, 3, 3, 9, 0)
-    assert EmailTools.normalize_datetime(naive) is naive
+def test_the_machines_own_zone_changes_nothing(monkeypatch):
+    """The same header gives the same moment whoever runs the export."""
+    results = []
+    for machine_zone in ("Europe/Berlin", "UTC", "America/New_York", "Asia/Kathmandu"):
+        monkeypatch.setenv("TZ", machine_zone)
+        time.tzset()
+        results.append(
+            EmailTools.parse_header_date(arrived("Mon, 03 Mar 2025 10:00:00"), BERLIN).isoformat()
+        )
+    monkeypatch.undo()
+    time.tzset()
+    assert set(results) == {"2025-03-03T10:00:00+01:00"}
 
 
 # --------------------------------------------------------------------------
