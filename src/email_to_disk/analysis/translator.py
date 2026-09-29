@@ -44,19 +44,19 @@ from email_to_disk.archive.storage import (
     is_generated_markdown,
 )
 
-# Written into every translation's front matter and matched on read. Any other
-# value (or none) means the file was not produced by this stage.
-GENERATOR = "email-to-disk.translate"
-
-FRONT_MATTER_FENCE = "---"
-# A byte-order mark before the opening fence is invisible in an editor but makes
-# a startswith test fail, and a translation whose provenance block cannot be
-# read is a translation the next run reads back in as a source.
-UTF8_BOM = "\ufeff"
-# A front-matter block is a handful of short lines; reading more than this to
-# decide whether a file is our own output would mean reading every candidate
-# document in the mailbox in full.
-FRONT_MATTER_SCAN_BYTES = 4096
+# The provenance front matter every translation carries. Defined in `archive/`
+# so the readers below this stage - the loader, the index, the report - can
+# recognise a translation by record too (review RV3); imported here unchanged.
+from email_to_disk.archive.translation_record import (  # noqa: F401
+    FRONT_MATTER_FENCE,
+    FRONT_MATTER_SCAN_BYTES,
+    GENERATOR,
+    UTF8_BOM,
+    Provenance,
+    format_front_matter,
+    parse_front_matter,
+    read_provenance,
+)
 
 # Fixed instructional wrapper around each chunk (see build_chunk_prompt),
 # matching the analysis stage's default allowance.
@@ -72,96 +72,6 @@ RESPONSE_EXPANSION = 1.35
 
 class TranslationError(RuntimeError):
     """A file could not be translated completely; nothing is written for it."""
-
-
-# ---------------------------------------------------------------------------
-# Provenance front matter
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Provenance:
-    """What a translation records about itself at write time."""
-
-    source_file: str
-    source_language: str
-    target_language: str
-    generated_at: str = ""
-    generated_by: str = GENERATOR
-
-
-def format_front_matter(provenance: Provenance) -> str:
-    """Render ``provenance`` as a fenced ``key: value`` block, trailing newline included.
-
-    Deliberately not YAML-the-library: this is five flat string fields, and the
-    project takes no parser dependency for them. Values are single-line by
-    construction (a filename and two language names), and ``parse_front_matter``
-    splits on the first colon only, so a colon inside a filename round-trips.
-    """
-    lines = [
-        FRONT_MATTER_FENCE,
-        f"generated_by: {provenance.generated_by}",
-        f"source_file: {provenance.source_file}",
-        f"source_language: {provenance.source_language}",
-        f"target_language: {provenance.target_language}",
-        f"generated_at: {provenance.generated_at}",
-        FRONT_MATTER_FENCE,
-        "",
-    ]
-    return "\n".join(lines) + "\n"
-
-
-def parse_front_matter(text: str) -> Provenance | None:
-    """Read *our* provenance block from the head of ``text``, or None.
-
-    None means "not a file this stage wrote", which covers a document with no
-    front matter, a malformed block, and a block written by something else -
-    all three are treated identically on purpose: only a positive, recognised
-    record counts as proof of authorship.
-
-    A leading UTF-8 BOM is stripped first. This stage does not write one, but an
-    editor or another tool that rewrites a translation may add one, and the
-    consequence of not reading past it is not a cosmetic misparse: the file
-    stops being recognised as our output and the next run translates it again.
-    """
-    text = text.removeprefix(UTF8_BOM)
-    if not text.startswith(FRONT_MATTER_FENCE):
-        return None
-
-    lines = text.splitlines()
-    if not lines or lines[0].strip() != FRONT_MATTER_FENCE:
-        return None
-
-    fields: dict[str, str] = {}
-    for line in lines[1:]:
-        if line.strip() == FRONT_MATTER_FENCE:
-            break
-        key, separator, value = line.partition(":")
-        if not separator:
-            return None
-        fields[key.strip()] = value.strip()
-    else:
-        return None  # unterminated block
-
-    if fields.get("generated_by") != GENERATOR:
-        return None
-    return Provenance(
-        source_file=fields.get("source_file", ""),
-        source_language=fields.get("source_language", ""),
-        target_language=fields.get("target_language", ""),
-        generated_at=fields.get("generated_at", ""),
-        generated_by=GENERATOR,
-    )
-
-
-def read_provenance(path: Path) -> Provenance | None:
-    """``parse_front_matter`` applied to the head of a file on disk."""
-    try:
-        with Path(path).open("r", encoding="utf-8", errors="ignore") as handle:
-            head = handle.read(FRONT_MATTER_SCAN_BYTES)
-    except OSError:
-        return None
-    return parse_front_matter(head)
 
 
 # ---------------------------------------------------------------------------

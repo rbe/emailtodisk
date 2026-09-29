@@ -49,6 +49,8 @@ from email_to_disk.archive.storage import (
     ArchiveStorage,
     UnitKind,
     _read_unit_kind,
+    _recorded_input_names,
+    carries_translation_record,
     is_generated_markdown,
 )
 
@@ -223,10 +225,12 @@ def body_outcome_for(unit_dir: Path, metadata: dict | None) -> tuple[BodyOutcome
 def has_analysable_text(unit_dir: Path, translation_languages: Iterable[str] = ()) -> bool:
     """Whether any stage would find text here - the same test `load_unit` makes.
 
-    Names only, no file contents: this runs over every folder in the mailbox and
-    the answer is "is there an input file", which the directory listing already
-    knows. `load_unit` reads those files because it needs their text;
-    this only needs to know they exist.
+    Names, and no more of a file than its head: this runs over every folder in
+    the mailbox and the answer is "is there an input file", which the directory
+    listing nearly knows. `load_unit` reads those files because it needs their
+    text; this reads only the first few kilobytes of a Markdown file the names
+    call an input, to see whether the translator's own record says otherwise
+    (review RV3), and only for a folder with no body.
     """
     body = unit_dir / BODY_FILENAME
     try:
@@ -236,9 +240,11 @@ def has_analysable_text(unit_dir: Path, translation_languages: Iterable[str] = (
     except OSError:
         return False
     recorded = written_sidecars(unit_dir)
+    brought_in = _recorded_input_names(ArchiveStorage.load_unit_metadata(unit_dir))
     return any(
         name.lower().endswith(".md")
-        and not is_generated_markdown(name, names, translation_languages, recorded)
+        and not is_generated_markdown(name, names, translation_languages, recorded, brought_in)
+        and not carries_translation_record(unit_dir / name, recorded, brought_in)
         for name in names
     )
 

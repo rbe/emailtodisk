@@ -48,6 +48,7 @@ from email_to_disk.archive.storage import (
     ArchiveStorage,
     UnitKind,
     _read_unit_kind,
+    carries_translation_record,
     is_generated_markdown,
     recorded_header_participants,
     unit_register,
@@ -132,6 +133,7 @@ def _document_role(
     declared_inputs: frozenset[str],
     sibling_names: list[str],
     translation_languages: tuple[str, ...],
+    unit_dir: Path | None = None,
 ) -> str:
     """Which of the three roles a file in a unit folder plays.
 
@@ -158,6 +160,11 @@ def _document_role(
             translation_languages=translation_languages,
             recorded_names=recorded_sidecars,
             input_names=declared_inputs,
+        ) or (
+            # A translation's own front matter, for one the names cannot place
+            # (review RV3). Only the head of a file the names call an input.
+            unit_dir is not None
+            and carries_translation_record(unit_dir / name, recorded_sidecars, declared_inputs)
         )
         return ROLE_GENERATED if generated else ROLE_SIDECAR
     return ROLE_INPUT
@@ -307,6 +314,7 @@ def _insert_documents(
             declared_inputs=declared,
             sibling_names=names,
             translation_languages=translation_languages,
+            unit_dir=unit_dir,
         )
         record = manifest.get(name)
         cursor = conn.execute(
@@ -575,6 +583,7 @@ def _index_knowledge_sources(
             declared_inputs=declared,
             sibling_names=names,
             translation_languages=translation_languages,
+            unit_dir=unit_dir,
         )
         if role == ROLE_GENERATED:
             continue

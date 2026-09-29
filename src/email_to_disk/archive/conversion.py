@@ -71,6 +71,17 @@ class ConversionHistory:
     skipped: int = 0
     failed: int = 0
     records: list[ConversionRecord] = field(default_factory=list)
+    #: Attachments no extractor reads, named inside the archive (review RC8).
+    #: Not in ``total_found``, which counts what conversion was offered.
+    unreadable: list[str] = field(default_factory=list)
+
+    def unreadable_by_suffix(self) -> dict[str, int]:
+        """``{".doc": 3, ".heic": 2, "(no suffix)": 1}`` for the summary line."""
+        counts: dict[str, int] = {}
+        for name in self.unreadable:
+            suffix = Path(name).suffix.lower() or "(no suffix)"
+            counts[suffix] = counts.get(suffix, 0) + 1
+        return counts
 
     def counts_by_extractor(self) -> dict[str, dict[str, int]]:
         """Per-extractor tallies: ``{name: {converted, skipped, failed, ocr}}``."""

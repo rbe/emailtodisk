@@ -27,12 +27,26 @@ MAX_FILENAME_BYTES = 255
 
 
 def is_attachment_part(part: Message) -> bool:
+    """Whether ``part`` is written to disk as a file of its own.
+
+    A named part or one marked ``attachment`` always is. One that says neither
+    is a file when it is not a body a reader sees: anything but ``text/plain``
+    and ``text/html``. Only an *inline* non-text part used to count, so a
+    scanner's PDF sent with neither header, an image in ``multipart/related``
+    or a ``text/calendar`` invite was neither body nor attachment and vanished
+    at export (review [RC8](../../../docs/AUDIT-2026-09-28.md#rc8)). A
+    forwarded message is read into the body (``mime.collect_body``) and is a
+    file only when inline or named, as before.
+    """
     disposition = (part.get_content_disposition() or "").lower()
-    if disposition == "attachment":
+    if disposition == "attachment" or part.get_filename():
         return True
-    if part.get_filename():
-        return True
-    return disposition == "inline" and part.get_content_maintype() != "text"
+    maintype = part.get_content_maintype()
+    if maintype == "multipart":
+        return False
+    if maintype == "message":
+        return disposition == "inline"
+    return part.get_content_type() not in ("text/plain", "text/html")
 
 
 def attachment_parts(msg: Message) -> list[Message]:

@@ -115,7 +115,18 @@ def run_extraction(
     # This run, and nothing else. Nothing is loaded first and nothing is
     # written afterwards: the durable record is each folder's `.sidecars.json`,
     # and `stats` reconstructs the archive-wide view from those (bug 52).
-    history = ConversionHistory(last_run=timestamps.now(), total_found=len(all_files))
+    history = ConversionHistory(
+        last_run=timestamps.now(),
+        total_found=len(all_files),
+        # Against the whole registry, not --only: a format nothing reads is the
+        # finding whichever formats this run converts (review RC8).
+        unreadable=[
+            storage.relative_to_root(p)
+            for p in storage.find_unreadable_attachments(
+                registry.suffixes(), unit_dirs=selected_dirs
+            )
+        ],
+    )
 
     if not targets:
         print("No attachments to process.")
@@ -315,6 +326,13 @@ def print_stats_summary(
     print(f" Successfully Converted   : {history.converted}")
     print(f" Skipped (Already Exists) : {history.skipped}")
     print(f" Failed / Empty Output    : {history.failed}")
+    unreadable = history.unreadable_by_suffix()
+    if unreadable:
+        # Not part of the total above: those were offered to an extractor,
+        # these have none. Kept on disk and never guessed at (review RC8).
+        by_count = sorted(unreadable.items(), key=lambda item: (-item[1], item[0]))
+        shown = ", ".join(f"{suffix} {count}" for suffix, count in by_count)
+        print(f" No Extractor For Format  : {len(history.unreadable)} ({shown})")
 
     by_extractor = history.counts_by_extractor()
     if by_extractor:
@@ -343,6 +361,11 @@ def print_stats_summary(
                 print(f"  ❌ {full_path}{err}")
         else:
             print("\n No failed or empty conversions recorded.")
+        if history.unreadable:
+            print("\nATTACHMENTS NO EXTRACTOR READS (kept, not converted):")
+            for name in history.unreadable:
+                full_path = storage.resolve_full_path(name) if storage else Path(name).resolve()
+                print(f"  ∅ {full_path}")
     print()
 
 

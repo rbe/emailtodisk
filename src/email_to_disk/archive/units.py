@@ -13,12 +13,15 @@ from email.parser import BytesParser
 from enum import Enum
 import os
 from pathlib import Path
+import email.policy
 import email.utils
+import re
 import uuid
 
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.conversion import HISTORY_FILENAME, LEGACY_HISTORY_FILENAME
+from email_to_disk.archive.translation_record import parse_front_matter, read_provenance
 
 # ---------------------------------------------------------------------------
 # Filename constants
@@ -402,6 +405,42 @@ def is_generated_markdown(
     )
 
 
+def is_recorded_translation(
+        name: str,
+        text: str,
+        recorded_names: Iterable[str] = (),
+        input_names: Iterable[str] = (),
+) -> bool:
+    """True when a Markdown file says the translate stage wrote it (review RV3).
+
+    The record the name rules above could not be. They know a translation by
+    ``_<Language>`` in its name, and only for a language still configured, so
+    a translation into a language no longer configured read as an input: the
+    model extracted from its own translation, and those quotes "verified"
+    against it. The front matter the translator writes says so whatever the
+    name or the configuration. Asked after ``is_generated_markdown`` and behind
+    the same two records it puts first: a file acquisition brought in is the
+    user's document, whoever once wrote it, and a sidecar the manifest claims
+    was written by ``convert``, not by the translator.
+
+    ``text`` is the file's content, or at least its head.
+    """
+    if name in set(input_names) or name in set(recorded_names):
+        return False
+    return parse_front_matter(text) is not None
+
+
+def carries_translation_record(
+        path: Path,
+        recorded_names: Iterable[str] = (),
+        input_names: Iterable[str] = (),
+) -> bool:
+    """``is_recorded_translation`` for a file not otherwise read: its head only."""
+    if path.name in set(input_names) or path.name in set(recorded_names):
+        return False
+    return read_provenance(path) is not None
+
+
 def is_attachment_sidecar(name: str, sibling_names: Iterable[str] = ()) -> bool:
     """True when this Markdown file holds the extracted text of an attachment on disk.
 
@@ -619,24 +658,108 @@ def _read_addresses(eml_path: Path) -> tuple[str, tuple[str, ...]]:
 
     Headers are ground truth for who wrote to whom, so they are read from the
     message rather than left to the model to guess at.
+
+    Each header is split into addresses *before* a name is decoded (review
+    [RC9](../../../docs/AUDIT-2026-09-28.md#rc9)). Decoding first turned
+    ``=?utf-8?q?Schmidt=2C_Anna?= <anna@x>`` into ``Schmidt, Anna <anna@x>``,
+    whose comma the address parser then read as a list separator: the sender
+    kept a name and lost the address, and a recipient became two people.
     """
     if not eml_path.exists():
         return "", ()
     try:
         with eml_path.open("rb") as handle:
-            msg = BytesParser().parse(handle, headersonly=True)
+            msg = BytesParser(policy=email.policy.default).parse(handle, headersonly=True)
     except (OSError, ValueError) as e:
         print(f"Warning: failed to read headers from {eml_path.name}: {e}")
         return "", ()
 
-    sender = EmailTools.decode_header_str(msg.get("From"))
+    senders = _header_addresses(msg, "From")
     recipients: list[str] = []
     for header in ("To", "Cc"):
-        decoded = EmailTools.decode_header_str(msg.get(header))
-        if not decoded:
-            continue
-        for name, address in email.utils.getaddresses([decoded]):
-            entry = f"{name} <{address}>" if name and address else (address or name)
-            if entry and entry not in recipients:
+        for entry in _header_addresses(msg, header):
+            if entry not in recipients:
                 recipients.append(entry)
-    return sender, tuple(recipients)
+    return (senders[0] if senders else ""), tuple(recipients)
+
+
+#: What makes a display name need quotes to be read back as one name: the
+#: RFC 5322 specials, less the dot an obsolete phrase may carry ("Dr. Klee").
+_NEEDS_QUOTES = re.compile(r'[()<>\[\]:;@\\,"]')
+
+
+def format_address(name: str, address: str) -> str:
+    """``Name <address>``, quoting a name that would otherwise split on re-reading.
+
+    ``_split_address`` parses the entry again, so "Schmidt, Anna" is written
+    ``"Schmidt, Anna" <anna@x>`` - the form every mail client writes it in.
+    """
+    name, address = name.strip(), address.strip()
+    if not (name and address):
+        return address or name
+    if _NEEDS_QUOTES.search(name):
+        name = '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return f"{name} <{address}>"
+
+
+def _header_addresses(msg, header: str) -> list[str]:
+    """Every address in one header, as ``format_address`` writes it, in order."""
+    try:
+        value = msg[header]
+        addresses = list(value.addresses) if value is not None else []
+    except Exception:  # a header the address parser cannot read at all
+        text = EmailTools.decode_header_str(str(msg.get(header) or ""))
+        return [text] if text else []
+    pairs = [
+        (_readable(address.display_name), _readable(address.addr_spec).strip("<>"))
+        for address in addresses
+    ]
+    entries: list[str] = []
+    for name, address in _rejoin_split_names(pairs):
+        entry = format_address(name, address)
+        if entry and entry not in entries:
+            entries.append(entry)
+    return entries
+
+
+def _readable(text: str) -> str:
+    """Undo the surrogates a raw 8-bit header is parsed into.
+
+    RFC 2047 names arrive decoded. A client that wrote UTF-8 straight into the
+    header is read as bytes the parser could not name, which the text carries
+    as surrogates; they are the header's own bytes, and UTF-8 reads them back.
+    """
+    try:
+        return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+    except UnicodeEncodeError:
+        return text.encode("utf-8", "replace").decode("utf-8")
+
+
+def _rejoin_split_names(pairs: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Put back a "Nachname, Vorname" a malformed header split at its comma.
+
+    A client that writes ``Müller, Jörg <j@x>`` unquoted and unencoded sends
+    what the standard reads as two addresses: ``Müller``, then ``Jörg <j@x>``.
+    The first cannot be an address - no ``@``, no name of its own - so when a
+    named address follows it, the two are one person. Nothing else is merged:
+    a name that was quoted or encoded never reaches this split.
+    """
+    rejoined: list[tuple[str, str]] = []
+    index = 0
+    while index < len(pairs):
+        name, address = pairs[index]
+        following = pairs[index + 1] if index + 1 < len(pairs) else None
+        if (
+            not name
+            and address
+            and "@" not in address
+            and following is not None
+            and following[0]
+            and "@" in following[1]
+        ):
+            rejoined.append((f"{address}, {following[0]}", following[1]))
+            index += 2
+            continue
+        rejoined.append((name, address))
+        index += 1
+    return rejoined

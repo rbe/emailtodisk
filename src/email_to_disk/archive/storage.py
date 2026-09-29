@@ -64,9 +64,11 @@ from email_to_disk.archive.units import (  # noqa: F401
     UnitKind,
     unit_register,
     atomic_write_text,
+    carries_translation_record,
     is_attachment_sidecar,
     is_generated_markdown,
     is_pipeline_output,
+    is_recorded_translation,
     _display_date,
     _identify_message,
     _is_superseded_legacy_sidecar,
@@ -369,7 +371,10 @@ class ArchiveStorage:
 
         ``translation_languages`` names the configured translation languages so
         ``report.pdf_German.md`` is recognised even when its source sidecar has
-        since been deleted.
+        since been deleted. A translation that carries the translator's front
+        matter is recognised by that record whatever its name and whatever is
+        configured now (``is_recorded_translation``, review RV3); the language
+        list only matters for one written before the record existed.
         """
         if not unit_dir.is_dir():
             return None
@@ -391,9 +396,10 @@ class ArchiveStorage:
                 md_file.name, sibling_names, translation_languages, recorded, brought_in
             ):
                 continue
-            documents[md_file.name] = md_file.read_text(
-                encoding="utf-8", errors="ignore"
-            )
+            text = md_file.read_text(encoding="utf-8", errors="ignore")
+            if is_recorded_translation(md_file.name, text, recorded, brought_in):
+                continue
+            documents[md_file.name] = text
 
         if not body_text and not documents:
             return None
@@ -494,27 +500,54 @@ class ArchiveStorage:
         outside any unit, is no longer found. It never belonged to a unit, so no
         stage after conversion could have read its sidecar anyway.
         """
+        wanted = self._extractor_suffixes(suffixes)
+        return sorted(
+            p for p in self._attachment_candidates(unit_dirs) if p.suffix.lower() in wanted
+        )
+
+    def find_unreadable_attachments(
+            self,
+            suffixes: Iterable[str] | None = None,
+            *,
+            unit_dirs: Iterable[Path] | None = None,
+    ) -> list[Path]:
+        """Every attachment no extractor reads: the rest of what the walk above sees.
+
+        Review [RC8](../../../docs/AUDIT-2026-09-28.md#rc8): a ``.doc``, ``.xls``,
+        ``.rtf``, ``.heic``, ``.msg``, ``winmail.dat``, ``.zip`` or voice
+        message was neither converted nor counted, so a message whose content
+        was only that reported nothing missing. Counting it is the whole fix
+        here; reading one of those formats is a converter's job, and until one
+        is registered the file is kept, listed, and not guessed at.
+        """
+        wanted = self._extractor_suffixes(suffixes)
+        return sorted(
+            p for p in self._attachment_candidates(unit_dirs) if p.suffix.lower() not in wanted
+        )
+
+    @staticmethod
+    def _extractor_suffixes(suffixes: Iterable[str] | None) -> set[str]:
         if suffixes is None:
             # Imported lazily: convert.registry imports this module, so a
             # module-level import here would be circular.
             from email_to_disk.convert.registry import default_registry
 
             suffixes = default_registry().suffixes()
-        wanted = {s.lower() for s in suffixes}
-        scan = list(unit_dirs) if unit_dirs is not None else self.list_unit_dirs()
+        return {s.lower() for s in suffixes}
 
-        found = [
+    def _attachment_candidates(self, unit_dirs: Iterable[Path] | None) -> list[Path]:
+        """Every file in the units that is not pipeline output, whatever its format."""
+        scan = list(unit_dirs) if unit_dirs is not None else self.list_unit_dirs()
+        return [
             _stable_path(p)
             for unit_dir in scan
             for p in unit_dir.rglob("*")
             if _is_convertible_entry(p)
-            and p.suffix.lower() in wanted
             and not is_pipeline_output(p)
             # A hidden *directory* hides its contents too, which is what keeps a
             # superseded export from being converted a second time.
             and not self._is_hidden(p)
         ]
-        return sorted(found)
 
     def find_pdf_attachments(self) -> list[Path]:
         """Deprecated: use ``find_convertible_attachments``. PDFs only."""
@@ -711,6 +744,7 @@ class ArchiveStorage:
             skipped=counts[STATUS_SKIPPED],
             failed=counts[STATUS_FAILED],
             records=records,
+            unreadable=[self.relative_to_root(p) for p in self.find_unreadable_attachments()],
         )
 
     #: Stands in for the timestamp a manifest did not record, which is every
