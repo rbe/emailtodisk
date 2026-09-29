@@ -20,8 +20,13 @@ from typing import Literal
 from email_to_disk.acquire.chat.messages import ChatConversation, ChatMessage
 from email_to_disk.acquire.chat.telegram import parse_export
 from email_to_disk.acquire.chat.whatsapp import parse_chat
+from email_to_disk.archive import time_frame
 
 WhatsAppClock = Literal["ios", "android", "twelve_hour"]
+
+#: The zone every synthetic export's clock shows: the archive's default, so a
+#: naive ``ChatLine.sent_at`` is what a phone in Berlin displayed (#32).
+EXPORT_ZONE = time_frame.DEFAULT_TIME_ZONE
 
 
 @dataclass(frozen=True)
@@ -120,6 +125,16 @@ def _telegram_media(name: str) -> str:
     return f'<a class="photo_wrap" href="{name}">Photo</a>'
 
 
+def _telegram_stamp(moment: datetime) -> str:
+    """A Telegram ``title``: the wall clock, and the offset the zone had then.
+
+    Telegram states it, so a fixture that wrote ``UTC+01:00`` on a summer
+    date would be describing a phone that does not exist.
+    """
+    aware = time_frame.read_in(moment, EXPORT_ZONE)
+    return f"{moment:%d.%m.%Y %H:%M:%S} UTC{time_frame.offset_text(aware)}"
+
+
 def _telegram_message(line: ChatLine, *, joined: bool) -> str:
     classes = "message default clearfix" + (" joined" if joined else "")
     if line.is_system_note:
@@ -144,7 +159,7 @@ def _telegram_message(line: ChatLine, *, joined: bool) -> str:
             f"</div></div></div>"
         )
     ident = f' id="{line.message_id}"' if line.message_id else ""
-    stamp = f"{line.sent_at:%d.%m.%Y %H:%M:%S} UTC+01:00"
+    stamp = _telegram_stamp(line.sent_at)
     # Telegram writes a bare <br> for a line break, and no text div at all for
     # a message that is only media - the two shapes RC1 and RC3 were about.
     text = f'<div class="text">{line.text.replace(chr(10), "<br>")}</div>' if line.text else ""
@@ -154,7 +169,7 @@ def _telegram_message(line: ChatLine, *, joined: bool) -> str:
         original = line.sent_at - timedelta(days=2)
         text = (
             f'<div class="forwarded body"><div class="from_name">{line.forwarded_from} '
-            f'<span class="date details" title="{original:%d.%m.%Y %H:%M:%S} UTC+01:00">'
+            f'<span class="date details" title="{_telegram_stamp(original)}">'
             f"{original:%d.%m.%Y %H:%M:%S}</span></div>{text}</div>"
         )
     return (
@@ -376,7 +391,7 @@ COVERAGE_SPECS: tuple[ChatExportSpec, ...] = (
 def as_messages(spec: ChatExportSpec) -> tuple[ChatMessage, ...]:
     return tuple(
         ChatMessage(
-            sent_at=line.sent_at,
+            sent_at=time_frame.read_in(line.sent_at, EXPORT_ZONE),
             sender=line.sender,
             text=line.text,
             attachments=line.attachments,

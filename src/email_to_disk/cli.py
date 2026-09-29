@@ -90,8 +90,8 @@ def run_import_chat(settings: PipelineSettings, args: argparse.Namespace | None 
         return
     backfill = bool(getattr(args, "backfill_fingerprints", False)) if args is not None else False
     if backfill:
-        if getattr(args, "refresh", False):
-            print("--backfill-fingerprints and --refresh cannot be combined.")
+        if getattr(args, "refresh", False) or getattr(args, "reparse", False):
+            print("--backfill-fingerprints cannot be combined with --refresh or --reparse.")
             return
         if getattr(args, "process", False):
             print("--process and --backfill-fingerprints cannot be combined.")
@@ -113,6 +113,8 @@ def run_import_chat(settings: PipelineSettings, args: argparse.Namespace | None 
         overlap=int(getattr(args, "overlap", None) or DEFAULT_OVERLAP),
         refresh=bool(getattr(args, "refresh", False)),
         date_order=getattr(args, "date_order", None),
+        zone=getattr(args, "zone", None),
+        reparse=bool(getattr(args, "reparse", False)),
     )
     run_process_imported(settings, args, report.created)
 
@@ -1400,7 +1402,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--dry-run",
         action="store_true",
         default=False,
-        help="Print the segments that would be created and write nothing",
+        help=(
+            "Print the segments that would be created (with --reparse, what the "
+            "re-parse would do to each burst) and write nothing"
+        ),
     )
     sub["import-chat"].add_argument(
         "--overlap",
@@ -1417,11 +1422,35 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help=(
-            "Rewrite the body and metadata of bursts already imported from this "
-            "conversation instead of creating second copies of them. For picking "
-            "up reply edges in an archive imported before they were captured; "
-            "analyses are kept, and 'summarize --redo-changed-sources' re-runs "
-            "the ones whose body actually moved"
+            "Rewrite, in place, the bursts already imported from this conversation "
+            "whose messages now read differently (a plain import leaves them as "
+            "they are and counts them). Refused when the export cannot be shown to "
+            "be the same conversation. Analyses are kept, and 'summarize "
+            "--redo-changed-sources' re-runs the ones whose body actually moved"
+        ),
+    )
+    sub["import-chat"].add_argument(
+        "--reparse",
+        action="store_true",
+        default=False,
+        help=(
+            "With --refresh: replace what was imported from this conversation with "
+            "this parse, after a parser change or a --zone correction. Prints both "
+            "fingerprints and what happens to each burst, rewrites matching bursts "
+            "in place, moves bursts this parse no longer has aside (analysis "
+            "included, nothing deleted) and records the new fingerprint. Add "
+            "--dry-run to see the plan only"
+        ),
+    )
+    sub["import-chat"].add_argument(
+        "--zone",
+        default=None,
+        metavar="ZONE",
+        help=(
+            "The time zone the exporting phone's clock showed, for an export made "
+            "outside the archive's time_zone (an IANA name such as "
+            "America/New_York). Times are read in it and still written and filed "
+            "in time_zone. Not remembered: give it for each import of that export"
         ),
     )
     sub["import-chat"].add_argument(

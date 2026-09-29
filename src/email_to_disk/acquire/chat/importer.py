@@ -51,13 +51,41 @@ An archive imported before the field existed proves sameness from the bodies
 themselves: ``--backfill-fingerprints`` stamps the digest, and ``--refresh``
 will reconstruct it on the fly when the field is still empty. Overwriting on a
 maybe is the outcome being avoided.
+
+**A burst is found by where it begins, not by its position** (review RC6). The
+header once said "Segment 3 of 5", so every body - and with it every unit's
+identity - changed whenever the conversation grew, and each plain re-import
+added a second copy of the whole history. The header now carries no total, a
+stored burst is matched to a new one by the minute its first own message was
+sent (``burst_anchor``), and two bodies are the same burst when everything
+below their headers agrees (``message_lines``), so a body written under the
+old header is not new either. A matched burst whose messages changed is
+counted and left alone by a plain import, and rewritten in place by
+``--refresh``; it is never imported a second time.
+
+**A parser correction is applied explicitly** ([bug 86](../../../../docs/bugs/index-and-chat.md)).
+It changes the parsed opening messages, so the fingerprint no longer matches
+and ``--refresh`` refuses, exactly as it would for another conversation.
+``--refresh --reparse`` is the operator saying which of the two it is: it
+prints both digests and what happens to each burst, rewrites the matched ones,
+moves the ones this parse no longer has aside with their analyses, and is the
+one path that replaces the stored digest. It still refuses what can be shown
+to be another conversation: nobody who spoke before speaks now, or a stored
+parse none of whose bursts this export begins while it begins others.
+
+**Every time is written on the archive's clock** (DECISIONS #32). A WhatsApp
+line states no offset and is read in the zone the exporting phone showed -
+the archive's ``time_zone``, or ``--zone`` for an export made abroad - and a
+Telegram title's stated offset is kept. Bodies, anchors, fingerprints and
+folder names then all use the declared zone, so two exports of one
+conversation made in different zones render the same bursts.
 """
 
 from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, tzinfo
 import json
 from pathlib import Path
 import re
@@ -67,9 +95,10 @@ from email_to_disk.acquire.chat import telegram, whatsapp
 from email_to_disk.acquire.chat.messages import ChatMessage, ChatConversation
 from email_to_disk.acquire.chat.segmentation import Segment, adaptive_threshold, segment
 from email_to_disk.archive.identity import digest_text, identity_for_documents
-from email_to_disk.archive import timestamps
+from email_to_disk.archive import time_frame, timestamps
 from email_to_disk.analysis.context_block import CONTEXT_BEGIN, CONTEXT_END
 from email_to_disk.archive.storage import (
+    ANALYSIS_FILENAME,
     BODY_FILENAME,
     UNIT_METADATA_FILENAME,
     ArchiveStorage,
@@ -125,6 +154,23 @@ class ImportReport:
     #: be settled (RC4). Nothing was read into the archive, and the printed
     #: message names the lines and the flag that would settle it.
     date_order_refused: bool = False
+    #: Bursts already imported whose messages now read differently (the
+    #: conversation grew, or the parser changed). A plain import never
+    #: overwrites and never adds a second copy: it counts them, and --refresh
+    #: rewrites them.
+    changed: int = 0
+    #: Units already under this conversation's name that no burst of this
+    #: export matched: a boundary moved, the export is shorter, or they hold
+    #: lines the parser now reads differently. Left alone except by --reparse,
+    #: which moves them aside.
+    unmatched: int = 0
+    #: How many of ``unmatched`` are a second copy of a burst that did match:
+    #: what an earlier re-import made when the header's total changed (RC6).
+    duplicates: int = 0
+    #: True for --refresh --reparse. ``moved_aside`` lists the archive-relative
+    #: units it moved into the superseded holding area, analysis included.
+    reparsed: bool = False
+    moved_aside: list[str] = field(default_factory=list)
     #: Archive-relative paths of units this run wrote or whose body it refreshed.
     created: list[str] = field(default_factory=list)
 
@@ -134,7 +180,12 @@ class ImportReport:
 # ---------------------------------------------------------------------------
 
 
-def read_conversation(source: Path, *, date_order: str | None = None) -> ChatConversation | None:
+def read_conversation(
+    source: Path,
+    *,
+    date_order: str | None = None,
+    zone: tzinfo | str = time_frame.DEFAULT_TIME_ZONE,
+) -> ChatConversation | None:
     """Parse whatever kind of export ``source`` is, or None if it is neither.
 
     Recognised by structure rather than by being told: a Telegram export is a
@@ -145,6 +196,11 @@ def read_conversation(source: Path, *, date_order: str | None = None) -> ChatCon
     order, for a file that never states it; Telegram writes full dates and
     ignores it. Raises ``whatsapp.DateOrderError`` when a WhatsApp file cannot
     be read in one order.
+
+    ``zone`` is the zone the export's own clock showed: what a time with no
+    stated offset (every WhatsApp time) is read in. It is a property of the
+    export, not of the conversation - a phone renders every time in the zone it
+    is in when the export is made - so it is never remembered between imports.
     """
     source = Path(source)
     if source.is_file() and source.suffix.lower() == ".txt":
@@ -152,17 +208,19 @@ def read_conversation(source: Path, *, date_order: str | None = None) -> ChatCon
             source.read_text(encoding="utf-8", errors="ignore"),
             name=source.parent.name,
             date_order=date_order,
+            zone=zone,
         )
     if not source.is_dir():
         return None
     if any(source.glob("messages*.html")):
-        return telegram.parse_export(source)
+        return telegram.parse_export(source, zone=zone)
     chats = sorted(source.glob("*_chat.txt")) or sorted(source.glob("*.txt"))
     if chats:
         return whatsapp.parse_chat(
             chats[0].read_text(encoding="utf-8", errors="ignore"),
             name=source.name,
             date_order=date_order,
+            zone=zone,
         )
     return None
 
@@ -172,7 +230,9 @@ def read_conversation(source: Path, *, date_order: str | None = None) -> ChatCon
 # ---------------------------------------------------------------------------
 
 
-def conversation_fingerprint(messages: list[ChatMessage]) -> str:
+def conversation_fingerprint(
+    messages: list[ChatMessage], zone: tzinfo | str = time_frame.DEFAULT_TIME_ZONE
+) -> str:
     """A digest of how this conversation opens: which chat, not which rendering.
 
     Deliberately over `(sent_at, sender, text)` and nothing else. Reply and
@@ -192,12 +252,27 @@ def conversation_fingerprint(messages: list[ChatMessage]) -> str:
     everything it has, so appending to one that short does change the value and
     a refresh of it is refused rather than allowed. That direction is the safe
     one: the cost is a re-import, not an overwritten analysis.
+
+    The minute is the declared ``zone``'s, the clock the body is written in, so
+    a digest reconstructed from a stored body (naive, read in the zone) and one
+    computed from a fresh parse agree, whichever zone the export's clock showed.
     """
     triples = [
-        f"{m.sent_at.strftime('%Y-%m-%dT%H:%M')}\n{m.sender}\n{m.text}"
+        f"{_wall(m.sent_at, zone):%Y-%m-%dT%H:%M}\n{m.sender}\n{m.text}"
         for m in list(messages)[:FINGERPRINT_MESSAGES]
     ]
     return digest_text("\n".join(triples))
+
+
+def _wall(moment: datetime, zone: tzinfo | str) -> datetime:
+    """``moment`` on the declared zone's clock: how every time in a body is written.
+
+    Not the export's own clock (DECISIONS #32). Two exports of one conversation -
+    one made abroad and read with ``--zone``, one made at home - must render the
+    same body, or the second import is a duplicate of the first. For an export
+    made in the declared zone this is the time exactly as the export wrote it.
+    """
+    return time_frame.read_in(moment, zone).astimezone(time_frame.zone_of(zone))
 
 
 # ---------------------------------------------------------------------------
@@ -367,7 +442,11 @@ def _write_state(storage: ArchiveStorage, state: dict) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _line(message: ChatMessage, by_id: dict[str, ChatMessage] | None = None) -> str:
+def _line(
+    message: ChatMessage,
+    by_id: dict[str, ChatMessage] | None = None,
+    zone: tzinfo | str = time_frame.DEFAULT_TIME_ZONE,
+) -> str:
     """One rendered message. A stated reply or forward says so, in the line itself.
 
     The markers go in the *prefix* rather than around the text, so a quote
@@ -379,6 +458,8 @@ def _line(message: ChatMessage, by_id: dict[str, ChatMessage] | None = None) -> 
     A forward reads ``Bob (forwarded from Carol): ...``: Bob is the speaker
     (``speaker_of_quote`` returns him), because he is who said it in this
     chat, and the reader still sees whose words they were.
+
+    Every time is written on the declared ``zone``'s clock (``_wall``).
     """
     who = message.sender or "(system)"
     if message.forwarded_from:
@@ -388,13 +469,13 @@ def _line(message: ChatMessage, by_id: dict[str, ChatMessage] | None = None) -> 
         target = (by_id or {}).get(message.reply_to)
         if target is not None:
             answered = target.sender or "(system)"
-            marker = f" (reply to {target.sent_at:%Y-%m-%d %H:%M} {answered})"
+            marker = f" (reply to {_wall(target.sent_at, zone):%Y-%m-%d %H:%M} {answered})"
         else:
             # The export names a message it did not include. Kept and marked,
             # never dropped: the same treatment `threads.py` gives a dangling
             # In-Reply-To, and for the same reason - the gap is data.
             marker = " (reply to a message not in this export)"
-    return f"[{message.sent_at:%Y-%m-%d %H:%M}] {who}{marker}: {message.text}".rstrip()
+    return f"[{_wall(message.sent_at, zone):%Y-%m-%d %H:%M}] {who}{marker}: {message.text}".rstrip()
 
 
 #: Inverse of ``_line``: the prefix that starts a rendered message. Both
@@ -559,8 +640,8 @@ def render_segment(
     conversation: str,
     part: Segment,
     index: int,
-    total: int,
     by_id: dict[str, ChatMessage] | None = None,
+    zone: tzinfo | str = time_frame.DEFAULT_TIME_ZONE,
 ) -> str:
     """The unit's body text: what a quote will be checked against.
 
@@ -572,24 +653,55 @@ def render_segment(
     from it. The block stays in the file either way - removing it would break
     the quote check for anything that legitimately cites it, and throw away
     readable history for a human opening the folder.
+
+    The header no longer says how many segments follow ("Segment 3 of 5"):
+    that number changed every time the conversation grew, so every body - and
+    with it every unit's identity - changed with it, and a re-import doubled
+    the history (review RC6). ``segments_total`` stays in the metadata.
     """
     head = [
         f"# {conversation}",
-        f"# Segment {index} of {total}: {part.started_at:%Y-%m-%d %H:%M}"
-        f" to {part.ended_at:%Y-%m-%d %H:%M}",
+        f"# Segment {index}: {_wall(part.started_at, zone):%Y-%m-%d %H:%M}"
+        f" to {_wall(part.ended_at, zone):%Y-%m-%d %H:%M}",
         "",
     ]
     if part.context:
         head += [
             CONTEXT_BEGIN,
-            *(_line(m, by_id) for m in part.context),
+            *(_line(m, by_id, zone) for m in part.context),
             CONTEXT_END,
         ]
-    return "\n".join([*head, *(_line(m, by_id) for m in part.messages), ""])
+    return "\n".join([*head, *(_line(m, by_id, zone) for m in part.messages), ""])
 
 
 def segment_identity(conversation: str, body: str) -> str:
     return identity_for_documents({conversation: digest_text(body)})
+
+
+def burst_anchor(part: Segment, zone: tzinfo | str = time_frame.DEFAULT_TIME_ZONE) -> str:
+    """Where a burst begins, on the declared zone's clock to the minute.
+
+    What an existing burst is found by. Not its position: the segment number
+    moves when a re-parse moves a boundary, and "of N" moved with every import
+    of a grown conversation. A silence of at least the threshold (twenty
+    minutes or more) separates two bursts, so they begin in the same minute
+    only when the size cap split one inside its first minute - a long paste -
+    and ``match_bursts`` then tells them apart by their messages, then by order.
+    """
+    return f"{_wall(part.started_at, zone):%Y-%m-%d %H:%M}"
+
+
+def message_lines(body: str) -> str:
+    """A body without its ``#`` header lines: what the burst says, not its label.
+
+    A body written before the header changed says "Segment 3 of 5" and a new
+    render "Segment 3"; the burst is the same when everything below agrees.
+    """
+    lines = body.split("\n")
+    start = 0
+    while start < len(lines) and lines[start].startswith("#"):
+        start += 1
+    return "\n".join(lines[start:])
 
 
 def _copy_media(part: Segment, source_root: Path, unit_dir: Path, report: ImportReport) -> list[str]:
@@ -611,16 +723,22 @@ def _copy_media(part: Segment, source_root: Path, unit_dir: Path, report: Import
 
 def _metadata_needs_update(
     unit_dir: Path, unit_id: str, parents: list[str], edges: list[dict[str, str]],
-    *, fingerprint: str = "",
+    *, fingerprint: str = "", segment: int | None = None, total: int | None = None,
 ) -> bool:
     """Would rewriting this unit's metadata actually say anything new?
 
     Asked so that a refresh over an unchanged conversation touches nothing and
     reports honestly, rather than rewriting 962 identical files and calling it
-    work.
+    work. The segment number and total count too: a grown conversation moves
+    them without touching an earlier burst's messages, and they are free to
+    correct because `unit_metadata.json` is not an analysis source.
     """
     stored = ArchiveStorage.load_unit_metadata(unit_dir) or {}
     if fingerprint and str(stored.get("conversation_fingerprint") or "") != fingerprint:
+        return True
+    if segment is not None and stored.get("segment") != segment:
+        return True
+    if total is not None and stored.get("segments_total") != total:
         return True
     return (
         str(stored.get("message_id") or "") != unit_id
@@ -642,6 +760,8 @@ def _write_metadata(
     edges: list[dict[str, str]],
     *,
     documents: list[str] | None,
+    zone: tzinfo | str,
+    source_zone: tzinfo | str,
 ) -> None:
     """Write `unit_metadata.json`, keeping the document list when not restating it.
 
@@ -649,6 +769,10 @@ def _write_metadata(
     rewritten and no media were copied, so the stored list is the truth and
     regenerating it from a segment that copied nothing would drop every
     attachment the first import brought in.
+
+    ``zone`` is the archive's declared zone, which ``date`` and ``ended_at``
+    are written in; ``source_zone`` is the one the export's own clock was read
+    in, recorded because nothing else in the unit says so.
     """
     stored = ArchiveStorage.load_unit_metadata(unit_dir) or {}
     if documents is None:
@@ -658,16 +782,18 @@ def _write_metadata(
         "conversation": conversation.name,
         # What `--refresh` checks before it overwrites this body in place: the
         # name above is a folder basename and two conversations can share one.
-        "conversation_fingerprint": conversation_fingerprint(conversation.messages),
+        "conversation_fingerprint": conversation_fingerprint(conversation.messages, zone),
         "segment": index,
         "segments_total": total,
         "title": f"{conversation.name} {index}/{total}",
-        "subject": f"{conversation.name} {part.started_at:%Y-%m-%d}",
+        "subject": f"{conversation.name} {_wall(part.started_at, zone):%Y-%m-%d}",
         # The export states when each line was sent, so this is a real
-        # timestamp - unlike an imported file's mtime, which is not.
-        "date": timestamps.stamp(part.started_at),
+        # timestamp - unlike an imported file's mtime, which is not. Written in
+        # the declared zone with its offset: a chat states no sender's clock.
+        "date": time_frame.stamp_in(part.started_at, zone),
         "date_synthesised": False,
-        "ended_at": timestamps.stamp(part.ended_at),
+        "ended_at": time_frame.stamp_in(part.ended_at, zone),
+        "source_zone": time_frame.zone_name(source_zone),
         # Ground truth in the same sense mail headers are: the export says who
         # spoke, so it is never left to the model (schema 7's ParticipantSource).
         "participants": list(part.participants),
@@ -701,9 +827,22 @@ def import_segment(
     *,
     by_id: dict[str, ChatMessage] | None = None,
     owners: dict[str, str] | None = None,
-    existing: dict[tuple[str, int], Path] | None = None,
+    stored: "StoredBurst | None" = None,
+    refresh: bool = False,
+    source_zone: tzinfo | str | None = None,
 ) -> tuple[str, Path | None]:
-    body = render_segment(conversation.name, part, index, total, by_id)
+    """Write one burst, or say why it was not written.
+
+    ``stored`` is the burst already in the archive that this one continues,
+    found by where it begins (``match_bursts``). The status is ``imported``,
+    ``refreshed`` (rewritten in place), ``metadata_refreshed``,
+    ``already_present``, or ``changed`` - its messages differ from what was
+    imported and this is not a --refresh, so nothing was written and no
+    second copy was made.
+    """
+    zone = storage.zone
+    stamps = dict(zone=zone, source_zone=source_zone or zone)
+    body = render_segment(conversation.name, part, index, by_id, zone)
     identity = segment_identity(conversation.name, body)
 
     # Counted before any decision about writing, because these describe the
@@ -718,37 +857,44 @@ def import_segment(
     )
     report.repeated_messages += count_repeats(part)
 
-    # --refresh: this burst already has a folder, and only its rendering
-    # changed. Rewriting in place keeps the analysis, the media and the
-    # folder name, and moves the body's mtime - which is exactly the signal
-    # `summarize --redo-changed-sources` exists to read.
-    reused = (existing or {}).get((conversation.name, index))
-
-    if identity in known:
-        # The body is unchanged, so there is nothing to re-analyse - but the
-        # *metadata* may still be missing a field this import can derive, and
-        # `unit_metadata.json` is not a source `--redo-changed-sources` looks
-        # at. So under --refresh it is brought up to date for free.
+    if stored is not None and stored.lines == message_lines(body):
+        # The messages are unchanged, whatever the header says ("Segment 3 of
+        # 5" on a body written before the header lost its total), so there is
+        # nothing to re-analyse - but the *metadata* may still be missing a
+        # field this import can derive, and `unit_metadata.json` is not a
+        # source `--redo-changed-sources` looks at. So under --refresh it is
+        # brought up to date for free.
         #
         # This is [bug 57](../../../../docs/bugs/index-and-chat.md): without it a burst is
         # only given its `message_id` when its rendering happens to change, so
         # the *target* of a cross-segment reply - which usually contains no
         # reply itself, and therefore does not change - never gets one, and
         # every edge pointing at it dangles.
-        if reused is None or not _metadata_needs_update(
-            reused, unit_id, parents, edges,
-            fingerprint=conversation_fingerprint(conversation.messages),
+        if not refresh or not _metadata_needs_update(
+            stored.unit_dir, unit_id, parents, edges,
+            fingerprint=conversation_fingerprint(conversation.messages, zone),
+            segment=index, total=total,
         ):
-            return "already_present", reused
-        _write_metadata(reused, conversation, part, index, total, source_root, identity,
-                        unit_id, parents, edges, documents=None)
-        return "metadata_refreshed", reused
+            return "already_present", stored.unit_dir
+        # The identity stays the one of the body on disk, which is not rewritten.
+        kept = str(stored.metadata.get("message_identity") or identity)
+        _write_metadata(stored.unit_dir, conversation, part, index, total, source_root, kept,
+                        unit_id, parents, edges, documents=None, **stamps)
+        return "metadata_refreshed", stored.unit_dir
 
-    status = "imported"
-    if reused is not None:
-        unit_dir = reused
-        status = "refreshed"
+    if stored is None and identity in known:
+        return "already_present", None
+    if stored is not None and not refresh:
+        return "changed", stored.unit_dir
+
+    # --refresh: this burst already has a folder, and its messages changed.
+    # Rewriting in place keeps the analysis, the media and the folder name,
+    # and moves the body's mtime - which is exactly the signal
+    # `summarize --redo-changed-sources` exists to read.
+    if stored is not None:
+        unit_dir, status = stored.unit_dir, "refreshed"
     else:
+        status = "imported"
         unit_dir = storage.create_unit_dir(
             part.started_at, f"{conversation.name} {index:04d}", f"c{identity[7:15]}"
         )
@@ -757,7 +903,7 @@ def import_segment(
 
     _write_metadata(
         unit_dir, conversation, part, index, total, source_root, identity,
-        unit_id, parents, edges, documents=[BODY_FILENAME, *media],
+        unit_id, parents, edges, documents=[BODY_FILENAME, *media], **stamps,
     )
     known[identity] = storage.relative_dir(unit_dir)
     return status, unit_dir
@@ -778,26 +924,94 @@ def existing_identities(storage: ArchiveStorage) -> dict[str, str]:
     return found
 
 
-def existing_segment_dirs(storage: ArchiveStorage, conversation: str) -> dict[tuple[str, int], Path]:
-    """Where each already-imported burst of one conversation lives.
+@dataclass
+class StoredBurst:
+    """One burst of a conversation already in the archive, as a re-import sees it."""
 
-    Keyed on ``(conversation, segment)`` rather than on the content digest,
-    because the digest is precisely what changes when the rendering does -
-    which is the case ``--refresh`` exists for.
+    unit_dir: Path
+    metadata: dict
+    #: Where it begins, read from its own body: the minute of its first message
+    #: that is not carried context, as ``burst_anchor`` writes a new one.
+    anchor: str
+    #: Its body without the header (``message_lines``).
+    lines: str
+    #: How many messages it owns, for the --reparse plan.
+    messages: int
+    #: Whether an analysis was already paid for, which decides which of two
+    #: copies of one burst is kept.
+    analysed: bool = False
+
+    @property
+    def segment(self) -> int | None:
+        value = self.metadata.get("segment")
+        return value if isinstance(value, int) else None
+
+    @property
+    def fingerprint(self) -> str:
+        return str(self.metadata.get("conversation_fingerprint") or "")
+
+
+def stored_bursts(storage: ArchiveStorage, conversation: str) -> list[StoredBurst]:
+    """Every burst already imported under this conversation's name, by path.
+
+    Found by name and read by body rather than keyed on the segment number:
+    the number is a position, and a position is what a re-parse or a grown
+    conversation moves (review RC6).
     """
-    found: dict[tuple[str, int], Path] = {}
-    for unit_dir in storage.list_unit_dirs():
+    found: list[StoredBurst] = []
+    for unit_dir in sorted(storage.list_unit_dirs()):
         metadata = ArchiveStorage.load_unit_metadata(unit_dir) or {}
         if metadata.get("kind") != UnitKind.CHAT.value:
             continue
-        name = str(metadata.get("conversation") or "")
-        segment_index = metadata.get("segment")
-        if name == conversation and isinstance(segment_index, int):
-            found.setdefault((name, segment_index), unit_dir)
+        if str(metadata.get("conversation") or "") != conversation:
+            continue
+        try:
+            body = (unit_dir / BODY_FILENAME).read_text(encoding="utf-8")
+        except OSError:
+            body = ""
+        own = messages_from_body(body)
+        anchor = f"{own[0].sent_at:%Y-%m-%d %H:%M}" if own else ""
+        found.append(
+            StoredBurst(
+                unit_dir, metadata, anchor, message_lines(body), len(own),
+                analysed=(unit_dir / ANALYSIS_FILENAME).exists(),
+            )
+        )
     return found
 
 
-def fingerprints_of_existing_units(existing: dict[tuple[str, int], Path]) -> set[str]:
+def match_bursts(
+    parts: list[Segment], bodies: list[str], bursts: list[StoredBurst], zone: tzinfo | str
+) -> tuple[list[StoredBurst | None], list[StoredBurst]]:
+    """Pair each new burst with the stored one that begins where it begins.
+
+    Returns one match (or None) per part, and the stored bursts nothing
+    claimed. Where the archive holds a burst twice - an earlier re-import made
+    a second copy (RC6) - the copy whose messages read the same is preferred,
+    then one already analysed, and the other is left unclaimed.
+    """
+    by_anchor: dict[str, list[StoredBurst]] = {}
+    for burst in bursts:
+        if burst.anchor:
+            by_anchor.setdefault(burst.anchor, []).append(burst)
+    claimed: set[int] = set()
+    matches: list[StoredBurst | None] = []
+    for part, body in zip(parts, bodies):
+        candidates = [
+            b for b in by_anchor.get(burst_anchor(part, zone), []) if id(b) not in claimed
+        ]
+        if not candidates:
+            matches.append(None)
+            continue
+        lines = message_lines(body)
+        # Stable, so a tie keeps path order.
+        pick = sorted(candidates, key=lambda b: (b.lines != lines, not b.analysed))[0]
+        claimed.add(id(pick))
+        matches.append(pick)
+    return matches, [b for b in bursts if id(b) not in claimed]
+
+
+def fingerprints_of_bursts(bursts: list[StoredBurst]) -> set[str]:
     """Every fingerprint the units about to be overwritten carry, "" included.
 
     A set rather than the first hit, and an empty string is a member rather
@@ -805,11 +1019,26 @@ def fingerprints_of_existing_units(existing: dict[tuple[str, int], Path]) -> set
     conversation cannot be established, and the caller has to see that instead
     of borrowing its neighbour's answer.
     """
-    found: set[str] = set()
-    for unit_dir in existing.values():
-        metadata = ArchiveStorage.load_unit_metadata(unit_dir) or {}
-        found.add(str(metadata.get("conversation_fingerprint") or ""))
-    return found
+    return {burst.fingerprint for burst in bursts}
+
+
+def foreign_fingerprints(
+    matches: list[StoredBurst | None], unclaimed: list[StoredBurst], incoming: str
+) -> list[str]:
+    """Fingerprints only bursts this parse left unmatched carry, when it matched any.
+
+    What ``--reparse`` refuses on. Two conversations unpacked under one folder
+    name share the name and nothing else: a re-parse of one begins some of its
+    own bursts and none of the other's, and moving the other aside would be
+    the collision the fingerprint exists to catch. A re-parse of *one*
+    conversation always begins at least one burst of every stored parse of it,
+    unless it moved every anchor (a --zone correction), and then there is
+    nothing matched to compare with and nothing is claimed here.
+    """
+    claimed = {burst.fingerprint for burst in matches if burst is not None}
+    if not claimed:
+        return []
+    return sorted({burst.fingerprint for burst in unclaimed} - claimed - {"", incoming})
 
 
 def refuse_refresh(
@@ -840,6 +1069,84 @@ def refuse_refresh(
     if stored:
         known = ", ".join(f[:12] for f in stored)
         print(f"  stored fingerprint(s) {known}, this export {incoming[:12]}.")
+        print(
+            "  If this is the same conversation and it reads differently because the "
+            "parser changed since it was imported, --refresh --reparse replaces what was "
+            "imported with this parse. Add --dry-run to see its plan first."
+        )
+
+
+def replace_fingerprint(
+    storage: ArchiveStorage, state: dict, conversation: str, fingerprint: str
+) -> None:
+    """Record a re-parsed conversation's digest: the one path that replaces a stored one.
+
+    ``remember_fingerprint`` only fills a gap, so that a colliding export cannot
+    authorise itself on the next run. ``--reparse`` is the operator stating that
+    this export is the conversation, so its digest takes the old one's place;
+    the old one is kept beside it for a reader asking what changed.
+    """
+    entry = state.get(conversation)
+    if not isinstance(entry, dict):
+        entry = state[conversation] = {}
+    previous = str(entry.get("conversation_fingerprint") or "")
+    entry["conversation_fingerprint"] = fingerprint
+    if previous and previous != fingerprint:
+        entry["replaced_fingerprint"] = previous
+    entry["reparsed_at"] = timestamps.now()
+    _write_state(storage, state)
+
+
+def print_reparse_plan(
+    storage: ArchiveStorage,
+    conversation: ChatConversation,
+    parts: list[Segment],
+    bodies: list[str],
+    matches: list[StoredBurst | None],
+    unclaimed: list[StoredBurst],
+    stored: list[str],
+    fingerprint: str,
+) -> None:
+    """What ``--reparse`` does to each burst, before it does it (bug 86)."""
+    shown = ", ".join(f[:12] for f in stored) or "none"
+    print(
+        f"\nRe-parsing '{conversation.name}': stored fingerprint(s) {shown}, "
+        f"this export {fingerprint[:12]}."
+    )
+    before = sum(1 for match in matches if match is not None) + len(unclaimed)
+    print(f"  {len(parts)} burst(s) in this parse; {before} imported before.")
+    for part, body, match in zip(parts, bodies, matches):
+        anchor = burst_anchor(part, storage.zone)
+        if match is None:
+            print(f"  {anchor}  new, {len(part.messages)} message(s)")
+        elif match.lines == message_lines(body):
+            print(f"  {anchor}  unchanged, {len(part.messages)} message(s)")
+        else:
+            print(
+                f"  {anchor}  {match.messages} -> {len(part.messages)} message(s), "
+                f"rewritten in place"
+            )
+    moments = [m.sent_at for m in conversation.messages]
+    first = f"{_wall(min(moments), storage.zone):%Y-%m-%d %H:%M}"
+    last = f"{_wall(max(moments), storage.zone):%Y-%m-%d %H:%M}"
+    outside = 0
+    for burst in unclaimed:
+        analysed = " and its analysis" if burst.analysed else ""
+        beyond = bool(burst.anchor) and not first <= burst.anchor <= last
+        outside += beyond
+        print(
+            f"  moved aside: {storage.relative_dir(burst.unit_dir)} "
+            f"({burst.messages} message(s){analysed}"
+            f"{', outside this export' if beyond else ''})"
+        )
+    if outside:
+        # Worth saying either way: a burst the old parser made of pasted dates
+        # lies outside, and so does every burst of a longer export than this.
+        print(
+            f"  {outside} of them begin outside this export ({first} to {last}): expected "
+            f"for bursts made of misdated lines, but if this export is shorter than the one "
+            f"imported, they hold messages it does not have."
+        )
 
 
 def run_chat_import(
@@ -850,12 +1157,36 @@ def run_chat_import(
     overlap: int = DEFAULT_OVERLAP,
     refresh: bool = False,
     date_order: str | None = None,
+    zone: str | None = None,
+    reparse: bool = False,
 ) -> ImportReport:
-    """`corpus import-chat --from DIR`. Writes only inside the archive."""
+    """`corpus import-chat --from DIR`. Writes only inside the archive.
+
+    ``zone`` (``--zone``) is the zone the export's own clock showed, for an
+    export made outside the archive's ``time_zone``; the archive still files and
+    writes every time in ``time_zone``. ``reparse`` (``--refresh --reparse``)
+    replaces what was imported from this conversation with this parse, and is
+    the one path that may replace a stored fingerprint (bug 86).
+    """
     source_root = Path(source).expanduser()
     report = ImportReport()
+    if reparse and not refresh:
+        print(
+            "--reparse rewrites what was imported, so it is given with --refresh: "
+            "import-chat --from PATH --refresh --reparse (add --dry-run to see the plan)."
+        )
+        return report
     try:
-        conversation = read_conversation(source_root, date_order=date_order)
+        source_zone = time_frame.load_zone(zone or settings.time_zone)
+    except ValueError:
+        print(
+            f"Refusing {source_root}: --zone {zone!r} is not a time zone this machine "
+            f"knows. Use an IANA name such as 'Europe/Berlin' or 'America/New_York'."
+        )
+        print("  Nothing was written.")
+        return report
+    try:
+        conversation = read_conversation(source_root, date_order=date_order, zone=source_zone)
     except whatsapp.DateOrderError as refused:
         # Refused whole, before anything is written, and the same way on a
         # plain import, a --refresh and a dry run - all three read the file
@@ -876,6 +1207,7 @@ def run_chat_import(
         return report
 
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
+    filing = storage.zone
     state = load_chat_state(storage)
     threshold = frozen_threshold(state, conversation.name)
     report.threshold_was_frozen = threshold is not None
@@ -894,26 +1226,40 @@ def run_chat_import(
         f"'{conversation.name}': {len(conversation.messages)} message(s), "
         f"{len(parts)} segment(s) at a {hours:.1f}h silence threshold ({origin})."
     )
+    if time_frame.zone_name(source_zone) != time_frame.zone_name(filing):
+        print(
+            f"  Read on the export's clock ({time_frame.zone_name(source_zone)}) and written "
+            f"in the archive's ({time_frame.zone_name(filing)})."
+        )
 
-    if dry_run:
+    if dry_run and not reparse:
         for index, part in enumerate(parts, 1):
             print(
-                f"  would import segment {index:>4}  {part.started_at:%Y-%m-%d %H:%M}"
-                f" .. {part.ended_at:%Y-%m-%d %H:%M}  {len(part.messages):>4} message(s)"
+                f"  would import segment {index:>4}  {_wall(part.started_at, filing):%Y-%m-%d %H:%M}"
+                f" .. {_wall(part.ended_at, filing):%Y-%m-%d %H:%M}  {len(part.messages):>4} message(s)"
             )
         print(f"\nDry run: {len(parts)} unit(s) would be created. Nothing was written.")
         return report
 
     known = existing_identities(storage)
-    existing = existing_segment_dirs(storage, conversation.name) if refresh else {}
+    bursts = stored_bursts(storage, conversation.name)
+    fingerprint = conversation_fingerprint(conversation.messages, filing)
+    by_id = {m.message_id: m for m in conversation.messages if m.message_id}
+    bodies = [
+        render_segment(conversation.name, part, index, by_id, filing)
+        for index, part in enumerate(parts, 1)
+    ]
+    matches, unclaimed = match_bursts(parts, bodies, bursts, filing)
+    claimed_anchors = {match.anchor for match in matches if match is not None}
+    report.unmatched = len(unclaimed)
+    report.duplicates = sum(1 for burst in unclaimed if burst.anchor in claimed_anchors)
+    on_disk = fingerprints_of_bursts(bursts)
+    in_state = stored_fingerprint(state, conversation.name)
 
     # The guard runs before the first write rather than per segment: a refusal
     # halfway through would leave the archive holding two conversations spliced
     # together, which is worse than the state it was called to prevent.
-    fingerprint = conversation_fingerprint(conversation.messages)
-    if existing:
-        on_disk = fingerprints_of_existing_units(existing)
-        in_state = stored_fingerprint(state, conversation.name)
+    if refresh and bursts and not reparse:
         # Classic: the stored fingerprint matches the incoming export
         agreed = on_disk == {fingerprint} and in_state in ("", fingerprint)
         reconstructed_fp = ""
@@ -923,31 +1269,72 @@ def run_chat_import(
         if not agreed and in_state in ("", fingerprint):
             non_empty = {f for f in on_disk if f}
             if not non_empty or non_empty == {fingerprint}:
-                seg_dirs = {
-                    seg: d for (name, seg), d in existing.items() if name == conversation.name
-                }
+                seg_dirs: dict[int, Path] = {}
+                for burst in bursts:
+                    if burst.segment is not None:
+                        seg_dirs.setdefault(burst.segment, burst.unit_dir)
                 reconstructed = opening_messages_from_units(seg_dirs)
                 if reconstructed is not None:
-                    reconstructed_fp = conversation_fingerprint(reconstructed)
+                    reconstructed_fp = conversation_fingerprint(reconstructed, filing)
                     agreed = reconstructed_fp == fingerprint
         if not agreed:
-            report.refresh_refused = len(existing)
+            report.refresh_refused = len(bursts)
             stored_shown = sorted(f for f in on_disk | {in_state} if f)
             if not stored_shown and reconstructed_fp:
                 stored_shown = [reconstructed_fp]
             refuse_refresh(
                 source_root,
                 conversation.name,
-                len(existing),
+                len(bursts),
                 stored_shown,
                 fingerprint,
             )
             return report
 
-    by_id = {m.message_id: m for m in conversation.messages if m.message_id}
+    if reparse:
+        # The flag is the operator's statement that this export is the
+        # conversation already imported under its name; the plan is what makes
+        # it an informed one. What can be checked without guessing is checked:
+        # a re-parse corrects how one conversation was read, so somebody who
+        # spoke in it before must speak in it now.
+        before = {str(p) for b in bursts for p in (b.metadata.get("participants") or [])}
+        if before and not before & set(conversation.participants):
+            report.refresh_refused = len(bursts)
+            print(
+                f"\nRefusing --reparse for '{conversation.name}': nobody who speaks in the "
+                f"{len(bursts)} unit(s) imported under that name ({', '.join(sorted(before))}) "
+                f"speaks in {source_root}. A re-parse corrects how one conversation was "
+                f"read; this is another conversation under the same folder name."
+            )
+            print("  Nothing was written.")
+            return report
+        foreign = foreign_fingerprints(matches, unclaimed, fingerprint)
+        if foreign:
+            others = [b for b in unclaimed if b.fingerprint in foreign]
+            report.refresh_refused = len(bursts)
+            print(
+                f"\nRefusing --reparse for '{conversation.name}': {len(others)} unit(s) "
+                f"imported under that name carry fingerprint(s) "
+                f"{', '.join(f[:12] for f in foreign)}, and {source_root} begins none of "
+                f"their bursts while it does begin others. They are another conversation "
+                f"unpacked under the same folder name, and a re-parse would move them aside."
+            )
+            print(
+                "  Nothing was written. Re-import this export from a directory with a "
+                "distinct name instead."
+            )
+            return report
+        print_reparse_plan(
+            storage, conversation, parts, bodies, matches, unclaimed,
+            sorted(f for f in on_disk | {in_state} if f), fingerprint,
+        )
+        if dry_run:
+            print("\nDry run: nothing was written.")
+            return report
+
     owners = owners_by_message_id(conversation.name, parts)
     root_for_media = source_root if source_root.is_dir() else source_root.parent
-    for index, part in enumerate(parts, 1):
+    for index, (part, match) in enumerate(zip(parts, matches), 1):
         status, unit_dir = import_segment(
             storage,
             conversation,
@@ -959,7 +1346,9 @@ def run_chat_import(
             report,
             by_id=by_id,
             owners=owners,
-            existing=existing,
+            stored=match,
+            refresh=refresh,
+            source_zone=source_zone,
         )
         if status == "imported":
             report.imported += 1
@@ -971,8 +1360,23 @@ def run_chat_import(
                 report.created.append(storage.relative_dir(unit_dir))
         elif status == "metadata_refreshed":
             report.metadata_refreshed += 1
+        elif status == "changed":
+            report.changed += 1
         else:
             report.already_present += 1
+
+    if reparse and unclaimed:
+        # Bursts this parse no longer has: a boundary moved, or they were made
+        # of lines the parser now reads as text. Moved aside with their
+        # analysis rather than deleted, as every superseded unit is.
+        leaving = [storage.relative_dir(burst.unit_dir) for burst in unclaimed]
+        storage.supersede_unit_dirs(
+            leaving, label=f"reparse-{conversation_key(conversation.name)}-{fingerprint[:12]}"
+        )
+        # Only what actually left: a folder that could not be moved was warned
+        # about, and is still where it was.
+        report.moved_aside = [r for r in leaving if not (storage.base_path / r).exists()]
+    report.reparsed = reparse
 
     if not report.threshold_was_frozen:
         freeze_threshold(
@@ -983,6 +1387,8 @@ def run_chat_import(
             len(conversation.messages),
             fingerprint=fingerprint,
         )
+    elif reparse:
+        replace_fingerprint(storage, state, conversation.name, fingerprint)
     else:
         remember_fingerprint(storage, state, conversation.name, fingerprint)
 
@@ -997,6 +1403,30 @@ def run_chat_import(
         + f"skipped {report.already_present} already present, "
         f"copied {report.media_copied} media file(s)."
     )
+    if report.changed:
+        print(
+            f"  {report.changed} burst(s) read differently from what was imported and were "
+            f"left as they are, with no second copy made. 'import-chat --refresh' rewrites "
+            f"them in place."
+        )
+    if report.unmatched and not reparse:
+        copies = (
+            f" ({report.duplicates} of them a second copy of one that does)"
+            if report.duplicates
+            else ""
+        )
+        print(
+            f"  {report.unmatched} unit(s) already under '{conversation.name}' match no "
+            f"burst of this export{copies}, and were left as they are. If this export "
+            f"holds the whole conversation, 'import-chat --refresh --reparse --dry-run' "
+            f"shows what a re-parse would move aside."
+        )
+    if report.moved_aside:
+        print(
+            f"  Moved aside {len(report.moved_aside)} unit(s) this parse no longer has, "
+            f"analysis included. They are hidden from every later stage but still on disk; "
+            f"run 'render' and 'index' to drop them from the timeline and the index."
+        )
     if report.format_states_replies:
         print(
             f"  {report.reply_edges} stated reply edge(s), "
@@ -1103,7 +1533,7 @@ def run_fingerprint_backfill(settings, *, dry_run: bool = False) -> BackfillRepo
             print(f"  SKIP '{conversation_name}': cannot reconstruct opening messages")
             continue
 
-        fp = conversation_fingerprint(opening)
+        fp = conversation_fingerprint(opening, storage.zone)
 
         stored_fps = set()
         for unit_dir in dirs.values():
@@ -1171,6 +1601,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--overlap", type=int, default=DEFAULT_OVERLAP)
     parser.add_argument("--refresh", action="store_true")
+    parser.add_argument("--reparse", action="store_true")
+    parser.add_argument("--zone", default=None)
     parser.add_argument("--date-order", choices=whatsapp.DATE_ORDERS, default=None)
     parser.add_argument(
         "--backfill-fingerprints",
@@ -1186,8 +1618,8 @@ def main(argv: list[str] | None = None) -> int:
     settings = resolve_or_exit(overrides=build_overrides(args))
 
     if args.backfill_fingerprints:
-        if args.refresh:
-            print("--backfill-fingerprints and --refresh cannot be combined.")
+        if args.refresh or args.reparse:
+            print("--backfill-fingerprints cannot be combined with --refresh or --reparse.")
             return 1
         if args.source:
             print("--backfill-fingerprints reads the archive, not an export; omit --from.")
@@ -1205,5 +1637,7 @@ def main(argv: list[str] | None = None) -> int:
         overlap=args.overlap,
         refresh=args.refresh,
         date_order=args.date_order,
+        zone=args.zone,
+        reparse=args.reparse,
     )
     return 0

@@ -37,6 +37,7 @@ from email_to_disk.acquire.chat.messages import ChatMessage
 from email_to_disk.acquire.chat.segmentation import MAX_REPLY_CONTEXT, Segment, segment
 from email_to_disk.acquire.chat.telegram import parse_html
 from email_to_disk.analysis.context_block import CONTEXT_BEGIN, CONTEXT_END
+from email_to_disk.archive import time_frame
 from email_to_disk.archive.storage import BODY_FILENAME, UNIT_METADATA_FILENAME, ArchiveStorage
 from email_to_disk.analysis.threads import build_thread_graph, load_thread_messages
 
@@ -65,9 +66,14 @@ def message(
     )
     link = f'<a class="photo_wrap" href="{media}">Photo</a>' if media else ""
     ident_attr = f' id="{ident}"' if ident else ""
+    # The offset Berlin had at that wall time, as a phone there writes it: a
+    # June stamp saying UTC+01:00 would be an hour off the clock it shows.
+    offset = time_frame.offset_text(
+        time_frame.read_in(datetime.strptime(stamp, "%d.%m.%Y %H:%M:%S"), "Europe/Berlin")
+    )
     return (
         f'<div class="message default clearfix"{ident_attr}><div class="body">'
-        f'<div class="pull_right date details" title="{stamp} UTC+01:00">x</div>'
+        f'<div class="pull_right date details" title="{stamp} UTC{offset}">x</div>'
         f'{name}{reply}<div class="text">{text}</div>{link}'
         f"</div></div>"
     )
@@ -276,7 +282,7 @@ class TestRendering:
                     chat(4, "Ralf", "Ich auch nicht", ident="m2", reply_to="m1"))
         by_id = {m.message_id: m for m in messages}
 
-        body = render_segment("Anna", Segment(messages=messages), 1, 1, by_id)
+        body = render_segment("Anna", Segment(messages=messages), 1, by_id)
 
         assert "(reply to 2024-03-12 09:00 Anna)" in body
 
@@ -286,21 +292,21 @@ class TestRendering:
         messages = (chat(0, "Anna", "eins", ident="m1"),
                     chat(4, "Ralf", "Ich auch nicht", ident="m2", reply_to="m1"))
 
-        body = render_segment("Anna", Segment(messages=messages), 1, 1, {m.message_id: m for m in messages})
+        body = render_segment("Anna", Segment(messages=messages), 1, {m.message_id: m for m in messages})
 
         assert "Ich auch nicht" in body
 
     def test_a_target_outside_the_export_is_marked_rather_than_dropped(self):
         messages = (chat(0, "Ralf", "Ich auch nicht", ident="m2", reply_to="gone"),)
 
-        body = render_segment("Anna", Segment(messages=messages), 1, 1, {})
+        body = render_segment("Anna", Segment(messages=messages), 1, {})
 
         assert "reply to a message not in this export" in body
 
     def test_a_unique_quote_names_the_speaker_on_that_line(self):
         messages = (chat(0, "Anna", "Hab ich nicht bestellt", ident="m1"),
                     chat(4, "Ralf", "Ich auch nicht", ident="m2", reply_to="m1"))
-        body = render_segment("Anna", Segment(messages=messages), 1, 1, {m.message_id: m for m in messages})
+        body = render_segment("Anna", Segment(messages=messages), 1, {m.message_id: m for m in messages})
 
         from email_to_disk.acquire.chat.importer import speaker_of_quote
 
@@ -310,7 +316,7 @@ class TestRendering:
     def test_a_quote_on_two_lines_names_nobody(self):
         messages = (chat(0, "Anna", "ok", ident="m1"),
                     chat(4, "Ralf", "ok", ident="m2"))
-        body = render_segment("Anna", Segment(messages=messages), 1, 1, {})
+        body = render_segment("Anna", Segment(messages=messages), 1, {})
 
         from email_to_disk.acquire.chat.importer import speaker_of_quote
 
@@ -320,7 +326,7 @@ class TestRendering:
         from email_to_disk.acquire.chat.importer import speaker_of_quote
 
         body = render_segment(
-            "Anna", Segment(messages=(chat(0, "", "Anna hat die Gruppe erstellt"),)), 1, 1, {}
+            "Anna", Segment(messages=(chat(0, "", "Anna hat die Gruppe erstellt"),)), 1, {}
         )
 
         assert speaker_of_quote(body, "Anna hat die Gruppe erstellt") is None
@@ -332,7 +338,7 @@ class TestRendering:
             sent_at=START, sender="Bob", text="Ich zahle nichts mehr", forwarded_from="Carol Example"
         )
 
-        body = render_segment("Bob", Segment(messages=(forwarded,)), 1, 1, {})
+        body = render_segment("Bob", Segment(messages=(forwarded,)), 1, {})
 
         assert body.splitlines()[3] == "[2024-03-12 09:00] Bob (forwarded from Carol Example): Ich zahle nichts mehr"
 
@@ -355,7 +361,7 @@ class TestRendering:
             sent_at=START + timedelta(minutes=1), sender="Bob", text="Ich zahle nichts mehr",
             message_id="m2", reply_to="m1", forwarded_from="Carol Example",
         )
-        body = render_segment("Bob", Segment(messages=(target, forwarded)), 1, 1, {"m1": target})
+        body = render_segment("Bob", Segment(messages=(target, forwarded)), 1, {"m1": target})
 
         assert (
             "[2024-03-12 09:01] Bob (forwarded from Carol Example) (reply to 2024-03-12 09:00 Anna): "
@@ -439,7 +445,7 @@ class TestSpeakerOfQuote:
 
         earlier = chat(0, "Anna", "Kannst du die Rechnung schicken?", ident="m1")
         answer = chat(600, "Bob", "Ist raus", ident="m2", reply_to="m1")
-        body = render_segment("Rechnung", Segment(messages=(answer,), context=(earlier,)), 2, 2, {"m1": earlier})
+        body = render_segment("Rechnung", Segment(messages=(answer,), context=(earlier,)), 2, {"m1": earlier})
 
         assert speaker_of_quote(body, "Rechnung") == "Anna"
         assert speaker_of_quote(body, "this segment begins here") is None
@@ -522,7 +528,7 @@ class TestAttributionReachesTheIndex:
         answer = chat(600, "Ralf", "Ist raus", ident="m2", reply_to="m1")
         part = Segment(messages=(answer,), context=(target,))
 
-        body = render_segment("Anna", part, 2, 2, {"m1": target, "m2": answer})
+        body = render_segment("Anna", part, 2, {"m1": target, "m2": answer})
         block = body.split(CONTEXT_BEGIN)[1].split(CONTEXT_END)[0]
 
         assert "Rechnung" in block
@@ -535,7 +541,7 @@ class TestAttributionReachesTheIndex:
             ChatMessage(sent_at=START + timedelta(minutes=1), sender="Ralf", text="zwei"),
         )
 
-        body = render_segment("Anna", Segment(messages=messages), 1, 1, {})
+        body = render_segment("Anna", Segment(messages=messages), 1, {})
 
         assert body.splitlines()[3] == "[2024-03-12 09:00] Anna: eins"
 
@@ -782,14 +788,22 @@ class TestRefreshBackfillsMetadata:
 
 
 class TestRefresh:
-    def test_by_default_a_changed_rendering_makes_a_second_unit(self, tmp_path, settings):
-        """Stated plainly rather than hidden: the body is the identity, so an
-        archive imported before the edge was captured gains duplicates unless
-        --refresh is asked for."""
+    def test_by_default_a_changed_rendering_is_counted_not_copied(self, tmp_path, settings, capsys):
+        """RC6. This test used to pin the duplicate: the body was the identity,
+        so a burst whose rendering changed was imported a second time. A burst
+        is now found by where it begins, and a plain import leaves a changed
+        one alone and says that --refresh is what rewrites it."""
         run_chat_import(settings, telegram_export(tmp_path / "tg", reply=False))
-        run_chat_import(settings, telegram_export(tmp_path / "tg", reply=True))
+        before = sorted(ArchiveStorage(tmp_path / "box").list_unit_dirs())
+        bodies = [(unit / BODY_FILENAME).read_bytes() for unit in before]
 
-        assert len(ArchiveStorage(tmp_path / "box").list_unit_dirs()) == 3
+        report = run_chat_import(settings, telegram_export(tmp_path / "tg", reply=True))
+
+        after = sorted(ArchiveStorage(tmp_path / "box").list_unit_dirs())
+        assert after == before
+        assert [(unit / BODY_FILENAME).read_bytes() for unit in after] == bodies
+        assert (report.imported, report.changed, report.already_present) == (0, 1, 1)
+        assert "--refresh' rewrites them in place" in capsys.readouterr().out
 
     def test_refresh_rewrites_the_burst_in_place(self, tmp_path, settings):
         run_chat_import(settings, telegram_export(tmp_path / "tg", reply=False))

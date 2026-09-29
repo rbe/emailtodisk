@@ -9,11 +9,20 @@ from __future__ import annotations
 
 from dataclasses import asdict, replace
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from email_to_disk.acquire.chat.telegram import parse_export, parse_html
 from tests.fixtures.chat import COVERAGE_SPECS, as_messages, parse_written, write_chat_export
+
+BERLIN = ZoneInfo("Europe/Berlin")
+
+
+def at(*fields: int) -> datetime:
+    """A Berlin wall time. Every stamp below states ``UTC+01:00``, which is
+    what Berlin was in March 2024 before the change, so the two are one instant."""
+    return datetime(*fields, tzinfo=BERLIN)
 
 
 def page(*bodies: str) -> str:
@@ -38,7 +47,7 @@ class TestOneMessage:
     def test_sender_time_and_text(self):
         [m] = parse_html(page(message("12.03.2024 14:32:11", "Anna", "Passt dir Freitag?")))
 
-        assert m.sent_at == datetime(2024, 3, 12, 14, 32, 11)
+        assert m.sent_at == at(2024, 3, 12, 14, 32, 11)
         assert m.sender == "Anna"
         assert m.text == "Passt dir Freitag?"
 
@@ -136,7 +145,7 @@ class TestAMessageWithoutText:
         assert second.text == "<voice message>"
         assert second.attachments == (href,)
         assert second.sender == "Anna"
-        assert second.sent_at == datetime(2024, 3, 12, 14, 41)
+        assert second.sent_at == at(2024, 3, 12, 14, 41)
 
     def test_a_voice_note_the_export_left_out_is_still_a_message(self):
         """That Anna sent a voice note at 14:41 is a fact whether or not the
@@ -152,7 +161,7 @@ class TestAMessageWithoutText:
         assert first.text == "Ich zahle nichts mehr"
         assert second.text == "<voice message, not included in the export>"
         assert second.attachments == ()
-        assert (second.sender, second.sent_at) == ("Anna", datetime(2024, 3, 12, 14, 41))
+        assert (second.sender, second.sent_at) == ("Anna", at(2024, 3, 12, 14, 41))
         assert second.message_id == "message104"
 
     @pytest.mark.parametrize(
@@ -231,7 +240,7 @@ class TestAForwardedMessage:
         assert m.sender == "Bob"
         assert m.forwarded_from == "Carol Example"
         assert m.text == "Ich zahle nichts mehr"
-        assert m.sent_at == datetime(2024, 3, 12, 14, 40)
+        assert m.sent_at == at(2024, 3, 12, 14, 40)
         assert m.message_id == "message102"
 
     def test_the_forwarded_author_is_not_a_participant(self, tmp_path):

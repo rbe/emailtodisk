@@ -45,11 +45,12 @@ and reads exactly as it always did.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, tzinfo
 from typing import NamedTuple
 import re
 
 from email_to_disk.acquire.chat.messages import ChatMessage, ChatConversation
+from email_to_disk.archive import time_frame
 
 #: Marks an export inserts that carry no information and confuse matching.
 _INVISIBLE = dict.fromkeys(map(ord, "‎‏‪‬﻿"), None)
@@ -221,7 +222,13 @@ def _split_attachments(text: str) -> tuple[str, tuple[str, ...]]:
     return text, tuple(n.strip() for n in names if n)
 
 
-def parse_chat(raw: str, name: str = "chat", *, date_order: str | None = None) -> ChatConversation:
+def parse_chat(
+    raw: str,
+    name: str = "chat",
+    *,
+    date_order: str | None = None,
+    zone: tzinfo | str = time_frame.DEFAULT_TIME_ZONE,
+) -> ChatConversation:
     """Every message in one ``_chat.txt``.
 
     Lines that carry no timestamp attach to the message above; a run of them
@@ -232,6 +239,11 @@ def parse_chat(raw: str, name: str = "chat", *, date_order: str | None = None) -
     ``date_order`` ("dmy" or "mdy") is the operator's statement for a file
     whose slash dates never say; ``DateOrderError`` is raised when the file
     cannot be read in one order, before anything is returned.
+
+    The file states no offset. Its times are the exporting phone's clock at
+    export time, so they are read in ``zone`` - the archive's declared zone,
+    or ``import-chat --zone`` for an export made elsewhere (DECISIONS #32) -
+    and every ``sent_at`` returned is aware.
     """
     lines = raw.translate(_INVISIBLE).splitlines()
     headers = [_header(line.strip()) for line in lines]
@@ -248,7 +260,12 @@ def parse_chat(raw: str, name: str = "chat", *, date_order: str | None = None) -
         body = "\n".join(pending).strip()
         text, attachments = _split_attachments(body)
         conversation.messages.append(
-            ChatMessage(sent_at=stamp, sender=sender, text=text, attachments=attachments)
+            ChatMessage(
+                sent_at=time_frame.read_in(stamp, zone),
+                sender=sender,
+                text=text,
+                attachments=attachments,
+            )
         )
 
     for line, header in zip(lines, headers):

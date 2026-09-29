@@ -74,19 +74,23 @@ the importer equal to what this parser produced.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone, tzinfo
 from html.parser import HTMLParser
 from pathlib import Path
 import re
 
 from email_to_disk.acquire.chat.messages import ChatMessage, ChatConversation
+from email_to_disk.archive import time_frame
 
 #: The `title` attribute of the date div: "12.03.2024 14:32:11 UTC+01:00".
-#: The offset is deliberately ignored rather than parsed - every timestamp in
-#: one export carries the same one, so dropping it keeps the ordering exact and
-#: only shifts the wall clock, while half-parsing it would silently mix naive
-#: and aware datetimes in one conversation.
-_TITLE_STAMP = re.compile(r"(\d{2}\.\d{2}\.\d{4})\s+(\d{2}:\d{2}:\d{2})")
+#: The offset is kept (review RC21). It was dropped on the reasoning that one
+#: export carries one offset, but it is the exporting computer's offset *on each
+#: message's date*: across a summer-time change one export carries two, and the
+#: wall clock alone reverses the messages of the autumn's repeated hour. A title
+#: that states no offset is read in the export's zone.
+_TITLE_STAMP = re.compile(
+    r"(\d{2}\.\d{2}\.\d{4})\s+(\d{2}:\d{2}:\d{2})(?:\s+UTC([+-])(\d{2}):?(\d{2}))?"
+)
 
 _MEDIA_HREF = re.compile(r"^(?:photos|files|video_files|voice_messages|stickers|round_video_messages)/")
 
@@ -156,10 +160,11 @@ def _placeholder(kind: str, attachments: list[str]) -> str:
 class _MessageParser(HTMLParser):
     """Collects one ``ChatMessage`` per ``div.message`` in document order."""
 
-    def __init__(self) -> None:
+    def __init__(self, zone: tzinfo | str = time_frame.DEFAULT_TIME_ZONE) -> None:
         super().__init__(convert_charrefs=True)
         self.messages: list[ChatMessage] = []
         self._last_sender = ""
+        self._zone = zone
         self._reset_message()
 
     def _reset_message(self) -> None:
@@ -297,15 +302,20 @@ class _MessageParser(HTMLParser):
         elif self._inside("text"):
             self._buffer.append(data)
 
-    @staticmethod
-    def _parse_title(value: str) -> datetime | None:
+    def _parse_title(self, value: str) -> datetime | None:
+        """The message's moment, aware: with the offset the title states, else in the zone."""
         found = _TITLE_STAMP.search(value)
         if not found:
             return None
+        day, clock, sign, hours, minutes = found.groups()
         try:
-            return datetime.strptime(" ".join(found.groups()), "%d.%m.%Y %H:%M:%S")
+            stamp = datetime.strptime(f"{day} {clock}", "%d.%m.%Y %H:%M:%S")
         except ValueError:
             return None
+        if sign is None:
+            return time_frame.read_in(stamp, self._zone)
+        offset = timedelta(hours=int(hours), minutes=int(minutes))
+        return stamp.replace(tzinfo=timezone(-offset if sign == "-" else offset))
 
     def _flush(self) -> None:
         if self._stamp is None:
@@ -338,9 +348,9 @@ class _MessageParser(HTMLParser):
         self._reset_message()
 
 
-def parse_html(raw: str) -> list[ChatMessage]:
-    """Every message in one ``messages*.html``."""
-    parser = _MessageParser()
+def parse_html(raw: str, zone: tzinfo | str = time_frame.DEFAULT_TIME_ZONE) -> list[ChatMessage]:
+    """Every message in one ``messages*.html``; ``zone`` reads a title with no offset."""
+    parser = _MessageParser(zone)
     parser.feed(raw)
     parser.close()
     return parser.messages
@@ -357,12 +367,18 @@ def _page_order(path: Path) -> tuple[int, str]:
     return (int(digits) if digits else 1, path.name)
 
 
-def parse_export(directory: Path, name: str = "") -> ChatConversation:
-    """Every message across a Telegram export directory, in time order."""
+def parse_export(
+    directory: Path, name: str = "", zone: tzinfo | str = time_frame.DEFAULT_TIME_ZONE
+) -> ChatConversation:
+    """Every message across a Telegram export directory, in the order they were sent.
+
+    By the instant: each title's own offset decides, so the autumn's repeated
+    hour keeps its order. ``zone`` reads a title that states no offset.
+    """
     directory = Path(directory)
     pages = sorted(directory.glob("messages*.html"), key=_page_order)
     messages: list[ChatMessage] = []
     for page in pages:
-        messages.extend(parse_html(page.read_text(encoding="utf-8", errors="ignore")))
+        messages.extend(parse_html(page.read_text(encoding="utf-8", errors="ignore"), zone))
     messages.sort(key=lambda m: m.sent_at)
     return ChatConversation(name=name or directory.name, messages=messages)

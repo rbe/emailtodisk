@@ -182,10 +182,14 @@ class TestTheFrozenThreshold:
             "the fixture must actually make the re-derived threshold diverge"
         )
 
-        run_chat_import(settings, source)
+        report = run_chat_import(settings, source)
         second_pass = {d.name for d in archive(tmp_path).list_unit_dirs()}
 
         assert first_pass <= second_pass, "an earlier segment was re-cut"
+        # Not only kept but not copied either: `<=` alone held while every
+        # burst was imported a second time under "Segment i of 4" (RC6).
+        assert len(second_pass - first_pass) == 1
+        assert (report.imported, report.already_present, report.changed) == (1, 3, 0)
 
     def test_a_second_import_of_an_unchanged_export_creates_nothing(self, tmp_path, settings):
         source = whatsapp_export(tmp_path / "chat")

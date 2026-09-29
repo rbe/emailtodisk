@@ -10,11 +10,21 @@ from __future__ import annotations
 
 from dataclasses import asdict, replace
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from email_to_disk.acquire.chat.whatsapp import DateOrderError, parse_chat
 from tests.fixtures.chat import COVERAGE_SPECS, as_messages, parse_written, write_chat_export
+
+
+#: The zone a file is read in when nobody says otherwise: the archive's default.
+BERLIN = ZoneInfo("Europe/Berlin")
+
+
+def at(*fields: int) -> datetime:
+    """A time as the exporting phone showed it, in the zone it is read in."""
+    return datetime(*fields, tzinfo=BERLIN)
 
 
 def messages(raw: str, date_order: str | None = None):
@@ -25,14 +35,14 @@ class TestTheShapesInTheWild:
     def test_ios_brackets_and_seconds(self):
         [m] = messages("[12.03.2024, 14:32:11] Anna: Passt dir Freitag?")
 
-        assert m.sent_at == datetime(2024, 3, 12, 14, 32, 11)
+        assert m.sent_at == at(2024, 3, 12, 14, 32, 11)
         assert m.sender == "Anna"
         assert m.text == "Passt dir Freitag?"
 
     def test_android_dash_and_no_seconds(self):
         [m] = messages("12.03.2024, 14:32 - Anna: Passt dir Freitag?")
 
-        assert m.sent_at == datetime(2024, 3, 12, 14, 32)
+        assert m.sent_at == at(2024, 3, 12, 14, 32)
         assert m.sender == "Anna"
 
     def test_two_digit_year(self):
@@ -46,15 +56,15 @@ class TestTheShapesInTheWild:
         in, so the order is stated here as an operator would."""
         [m] = messages("3/12/2024, 2:32 PM - Anna: afternoon", date_order="mdy")
 
-        assert m.sent_at == datetime(2024, 3, 12, 14, 32)
+        assert m.sent_at == at(2024, 3, 12, 14, 32)
 
     @pytest.mark.parametrize(
         "clock, expected",
         [
-            ("12:05 AM", datetime(2024, 3, 13, 0, 5)),
-            ("12:05 PM", datetime(2024, 3, 13, 12, 5)),
-            ("11:59 PM", datetime(2024, 3, 13, 23, 59)),
-            ("9:05 a.m.", datetime(2024, 3, 13, 9, 5)),
+            ("12:05 AM", at(2024, 3, 13, 0, 5)),
+            ("12:05 PM", at(2024, 3, 13, 12, 5)),
+            ("11:59 PM", at(2024, 3, 13, 23, 59)),
+            ("9:05 a.m.", at(2024, 3, 13, 9, 5)),
         ],
     )
     def test_twelve_hour_edges(self, clock, expected):
@@ -67,18 +77,18 @@ class TestTheShapesInTheWild:
         [
             # Every shape the parser accepted before RC5 tightened the header,
             # and still must.
-            ("[12.03.24, 14:32:11] Anna: x", datetime(2024, 3, 12, 14, 32, 11)),
-            ("[12.03.24, 14:32] Anna: x", datetime(2024, 3, 12, 14, 32)),
-            ("[12.03.24 14:32:11] Anna: x", datetime(2024, 3, 12, 14, 32, 11)),
-            ("[12.03.24, 14:32:11] - Anna: x", datetime(2024, 3, 12, 14, 32, 11)),
-            ("[3/13/24, 2:32:11 PM] Anna: x", datetime(2024, 3, 13, 14, 32, 11)),
-            ("[3/13/24, 2:32:11 PM] Anna: x", datetime(2024, 3, 13, 14, 32, 11)),
-            ("12.03.24, 14:32 - Anna: x", datetime(2024, 3, 12, 14, 32)),
-            ("12.03.2024, 14:32 - Anna: x", datetime(2024, 3, 12, 14, 32)),
-            ("12.03.24 14:32 - Anna: x", datetime(2024, 3, 12, 14, 32)),
-            ("3/13/24, 2:32 PM - Anna: x", datetime(2024, 3, 13, 14, 32)),
-            ("13/3/24, 14:32 - Anna: x", datetime(2024, 3, 13, 14, 32)),
-            ("2024-03-12, 14:32 - Anna: x", datetime(2024, 3, 12, 14, 32)),
+            ("[12.03.24, 14:32:11] Anna: x", at(2024, 3, 12, 14, 32, 11)),
+            ("[12.03.24, 14:32] Anna: x", at(2024, 3, 12, 14, 32)),
+            ("[12.03.24 14:32:11] Anna: x", at(2024, 3, 12, 14, 32, 11)),
+            ("[12.03.24, 14:32:11] - Anna: x", at(2024, 3, 12, 14, 32, 11)),
+            ("[3/13/24, 2:32:11 PM] Anna: x", at(2024, 3, 13, 14, 32, 11)),
+            ("[3/13/24, 2:32:11 PM] Anna: x", at(2024, 3, 13, 14, 32, 11)),
+            ("12.03.24, 14:32 - Anna: x", at(2024, 3, 12, 14, 32)),
+            ("12.03.2024, 14:32 - Anna: x", at(2024, 3, 12, 14, 32)),
+            ("12.03.24 14:32 - Anna: x", at(2024, 3, 12, 14, 32)),
+            ("3/13/24, 2:32 PM - Anna: x", at(2024, 3, 13, 14, 32)),
+            ("13/3/24, 14:32 - Anna: x", at(2024, 3, 13, 14, 32)),
+            ("2024-03-12, 14:32 - Anna: x", at(2024, 3, 12, 14, 32)),
         ],
     )
     def test_every_accepted_shape_is_still_accepted(self, line, expected):
@@ -92,7 +102,7 @@ class TestTheShapesInTheWild:
         of nothing and the export imported empty."""
         [m] = messages("31-12-2019 23:59 - Anna: Frohes Neues")
 
-        assert m.sent_at == datetime(2019, 12, 31, 23, 59)
+        assert m.sent_at == at(2019, 12, 31, 23, 59)
 
     def test_invisible_marks_do_not_stop_a_line_parsing(self):
         """Exports carry U+200E and narrow no-break spaces around the time. They
@@ -140,7 +150,7 @@ class TestContinuationLines:
             "12.03.24, 14:40 - Bob: ok\n"
         )
 
-        assert (first.sender, first.sent_at) == ("Anna", datetime(2024, 3, 12, 14, 32))
+        assert (first.sender, first.sent_at) == ("Anna", at(2024, 3, 12, 14, 32))
         assert first.text == "Termine:\n15.03.24 10:00 Zahnarzt\n20.03.24 08:30 Treffen\nBitte bestaetigen"
         assert (second.sender, second.text) == ("Bob", "ok")
 
@@ -174,18 +184,18 @@ class TestTheDateOrderIsAFileProperty:
         stamps = [m.sent_at for m in messages(self.US)]
 
         assert stamps == [
-            datetime(2024, 1, 3, 9, 5),
-            datetime(2024, 1, 13, 9, 6),
-            datetime(2024, 3, 4, 22, 0),
+            at(2024, 1, 3, 9, 5),
+            at(2024, 1, 13, 9, 6),
+            at(2024, 3, 4, 22, 0),
         ]
 
     def test_a_day_first_slash_export_is_read_day_first_throughout(self):
         raw = "3/1/24, 09:05 - Anna: erste\n13/1/24, 09:06 - Bob: zweite\n4/3/24, 22:00 - Anna: dritte\n"
 
         assert [m.sent_at for m in messages(raw)] == [
-            datetime(2024, 1, 3, 9, 5),
-            datetime(2024, 1, 13, 9, 6),
-            datetime(2024, 3, 4, 22, 0),
+            at(2024, 1, 3, 9, 5),
+            at(2024, 1, 13, 9, 6),
+            at(2024, 3, 4, 22, 0),
         ]
 
     def test_a_file_that_reads_both_ways_is_refused_naming_a_line_of_each(self):
@@ -208,7 +218,7 @@ class TestTheDateOrderIsAFileProperty:
 
     @pytest.mark.parametrize(
         "order, expected",
-        [("mdy", datetime(2024, 1, 3, 9, 5)), ("dmy", datetime(2024, 3, 1, 9, 5))],
+        [("mdy", at(2024, 1, 3, 9, 5)), ("dmy", at(2024, 3, 1, 9, 5))],
     )
     def test_the_operator_can_state_the_order_a_file_cannot(self, order, expected):
         [m, _] = messages("1/3/24, 9:05 AM - Anna: erste\n3/4/24, 10:00 PM - Anna: dritte\n", order)
@@ -226,7 +236,7 @@ class TestTheDateOrderIsAFileProperty:
         about slash dates and must not reorder anything else."""
         [m] = messages("[03.04.24, 08:00:00] Anna: april", date_order="mdy")
 
-        assert m.sent_at == datetime(2024, 4, 3, 8, 0)
+        assert m.sent_at == at(2024, 4, 3, 8, 0)
 
     def test_a_german_export_reads_exactly_as_before(self):
         """Byte-identical to the stamps the per-line parser produced for the
@@ -245,16 +255,18 @@ class TestTheDateOrderIsAFileProperty:
             "[12.03.24, 14:32:11] Nachrichten sind Ende-zu-Ende-verschluesselt.\n"
         )
 
+        # The wall clocks are the export's, digit for digit; the offsets are
+        # the ones Berlin had on each day (#32), summer time included.
         assert [(m.sent_at.isoformat(), m.sender, m.text) for m in messages(raw)] == [
-            ("2024-03-12T14:32:11", "Anna", "kurz"),
-            ("2024-03-12T14:33:00", "Ralf", "lang\nzweite Zeile"),
-            ("2024-03-12T14:40:00", "Anna", "android"),
-            ("2024-03-12T23:59:00", "Ralf", "spaet"),
-            ("2024-02-01T09:05:07", "Anna", "februar"),
-            ("2024-04-03T08:00:00", "Ralf", "april"),
-            ("2024-06-05T07:05:00", "Anna", "einstellige Stunde"),
-            ("2023-12-13T00:00:00", "Ralf", "mitternacht"),
-            ("2024-03-12T14:32:11", "", "Nachrichten sind Ende-zu-Ende-verschluesselt."),
+            ("2024-03-12T14:32:11+01:00", "Anna", "kurz"),
+            ("2024-03-12T14:33:00+01:00", "Ralf", "lang\nzweite Zeile"),
+            ("2024-03-12T14:40:00+01:00", "Anna", "android"),
+            ("2024-03-12T23:59:00+01:00", "Ralf", "spaet"),
+            ("2024-02-01T09:05:07+01:00", "Anna", "februar"),
+            ("2024-04-03T08:00:00+02:00", "Ralf", "april"),
+            ("2024-06-05T07:05:00+02:00", "Anna", "einstellige Stunde"),
+            ("2023-12-13T00:00:00+01:00", "Ralf", "mitternacht"),
+            ("2024-03-12T14:32:11+01:00", "", "Nachrichten sind Ende-zu-Ende-verschluesselt."),
         ]
 
     def test_a_date_like_continuation_is_not_evidence(self):
@@ -265,7 +277,7 @@ class TestTheDateOrderIsAFileProperty:
 
         [m] = messages(raw)
 
-        assert m.sent_at == datetime(2024, 3, 13, 9, 5)
+        assert m.sent_at == at(2024, 3, 13, 9, 5)
         assert m.text == "Termine\n14/1/24 10:00 Treffen"
 
 
