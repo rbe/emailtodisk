@@ -289,6 +289,12 @@ A line inside a message that merely starts with a date (a pasted list of
 appointments) is no longer taken for a new message: a header needs `[date, time]`
 or `date, time - `.
 
+**A chat imported before these fixes** is corrected with `import-chat --refresh`,
+but only when the conversation's first eight messages parse as they did. If one of
+them changed, the refresh is refused as "a different conversation", and a plain
+re-import would add corrected bursts beside the old ones: leave such a conversation
+alone until [bug 86](docs/bugs/index-and-chat.md) is fixed.
+
 ```bash
 uv run corpus threads              # add --json for the machine-readable form
 uv run corpus annotate UNIT --quote "..." --note "Resolved by phone."

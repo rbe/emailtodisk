@@ -121,7 +121,7 @@ runner.
   [the next prompt batch](../DECISIONS.md#batched-a-prompt-change-next).
 - **Machine-local time** ([audit L4](../AUDIT-2026-08-22.md#l4)). The suite is pinned, not
   fixed. The owner decided to keep each message's original offset; how days are filed is
-  review Phase 1.
+  [DECISIONS #32](../DECISIONS.md#open), and the work is review Phase 1.
 - **Near-miss as a verdict.** It stays a grade that is shown and marked. Tightening it into a
   rejection would hide OCR-damaged but genuine records, which the verifier's own reasoning
   counts as the cheaper error only while they remain visible.
@@ -158,5 +158,9 @@ runner.
 - `convert --force --only pdf`, then `summarize --redo-changed-sources`, reads the scanned pages;
   only PDFs whose sidecar changed are re-analysed.
 - `import-chat --from … --refresh` rewrites chat bursts whose body changed (a forward, a
-  text-less message, a bare `<br>`, a pasted date line). A US-format WhatsApp export now needs
+  text-less message, a bare `<br>`, a pasted date line) — **but only for a conversation whose
+  first eight messages parse the same as before.** Where one of them changed, the refresh is
+  refused as "a different conversation", and a plain re-import duplicates bursts
+  ([bug 86](../bugs/index-and-chat.md), filed after this wave). Until that is fixed, do not
+  re-import such a conversation without `--refresh`. A US-format WhatsApp export now needs
   `--date-order`. Then `index`, which re-attributes chat actors under the new rule.

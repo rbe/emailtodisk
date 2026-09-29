@@ -10,11 +10,12 @@ Stages take one frozen `PipelineSettings`. Commands come from one
 
 Docs map: [docs/README.md](../../docs/README.md). The chronological log is
 [docs/waves/README.md](../../docs/waves/README.md) — read the entry for the
-area you are about to change. Open decisions:
-[docs/DECISIONS.md](../../docs/DECISIONS.md) (#11). The 22 August audit is a
-dated snapshot
-([docs/AUDIT-2026-08-22.md](../../docs/AUDIT-2026-08-22.md)); treat its
-present tense as audit-day state. Package layout:
+area you are about to change. Open decisions and the ordered work queue
+(**Next**): [docs/DECISIONS.md](../../docs/DECISIONS.md). The 22 August audit
+and the 28 September review are dated snapshots
+([docs/AUDIT-2026-08-22.md](../../docs/AUDIT-2026-08-22.md),
+[docs/AUDIT-2026-09-28.md](../../docs/AUDIT-2026-09-28.md)); treat their
+present tense as snapshot-day state and read their status banners. Package layout:
 [docs/REFACTORING.md](../../docs/REFACTORING.md).
 
 ## Acquisition

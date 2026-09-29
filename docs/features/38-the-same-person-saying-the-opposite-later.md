@@ -6,7 +6,7 @@ other.
 
 **Status: PROPOSED.** Not built. Depends on the attribution layer
 ([review Phase 1](../AUDIT-2026-09-28.md#6-recommended-sequencing)) and on a decision about
-time ([audit L4](../AUDIT-2026-08-22.md#l4)). The owner ranked it first of the two divergence
+time ([audit L4](../AUDIT-2026-08-22.md#l4), open as [DECISIONS #32](../DECISIONS.md#open)). The owner ranked it first of the two divergence
 views; the sibling view, *two people's accounts of one occasion*, reuses almost all of it
 ([below](#the-sibling-view-two-accounts-of-one-occasion)).
 

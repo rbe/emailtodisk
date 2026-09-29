@@ -33,8 +33,10 @@ Working agreements (not derivable from code):
 ## Orientation
 
 Start at [docs/README.md](docs/README.md). The log is [docs/waves/README.md](docs/waves/README.md);
-open decisions are [docs/DECISIONS.md](docs/DECISIONS.md) (#11). The 22 August audit is a
-snapshot — [docs/AUDIT-2026-08-22.md](docs/AUDIT-2026-08-22.md) — not a live defect list.
+open decisions and the work queue (its **Next** section) are [docs/DECISIONS.md](docs/DECISIONS.md).
+The 22 August audit and the 28 September review are snapshots —
+[docs/AUDIT-2026-08-22.md](docs/AUDIT-2026-08-22.md), [docs/AUDIT-2026-09-28.md](docs/AUDIT-2026-09-28.md) —
+not live defect lists; read each one's status banner first.
 
 Pipeline: `acquire → convert → summarize → render` (translate opt-in). Frozen `PipelineSettings`;
 one `cli.COMMANDS`. Acquisition writes *analysis units* (folder + `unit_metadata.json`).

@@ -6,9 +6,118 @@ areas that did not exist when the original audits ran. Part of the bug tracker s
 feature on the owner's archive and finding that the number that should have moved could not.
 Bug 73 is the 22 August audit's I3, folded here because `--until` lives on the derived index.
 
-**In this file:** Fixed: 5 · **Total: 5**
+**In this file:** Open: 1 · Fixed: 5 · **Total: 6**
 
 ---
+
+## Open
+
+### High
+
+#### 86. `import-chat --refresh` cannot apply a parser fix: it calls the same export "a different conversation", and the stale digest outlives the units
+
+**Severity:** High · **Status:** Open · **Location:** `src/email_to_disk/acquire/chat/importer.py` — `conversation_fingerprint` (~175), the guard in `run_chat_import` (`agreed = on_disk == {fingerprint} and in_state in ("", fingerprint)`, ~913-945), `remember_fingerprint` (~344) — found while applying [wave 86](../waves/86-a-one-letter-change-was-still-a-verified-quote.md)'s chat fixes to an archive imported before it
+
+**Mechanism.**
+
+- `conversation_fingerprint` digests `(sent_at to the minute, sender, text)` of the first
+  `FINGERPRINT_MESSAGES = 8` *parsed* messages. Its docstring promises "which chat, not which
+  rendering … rewriting the rendering is precisely `--refresh`'s legitimate job".
+- A parser correction changes exactly those fields. Wave 86 does it in four ways:
+  - it stops pasted date lines becoming WhatsApp messages
+    ([RC5](../AUDIT-2026-09-28.md#rc5));
+  - it re-dates US exports ([RC4](../AUDIT-2026-09-28.md#rc4));
+  - it makes a forward's forwarder its sender ([RC2](../AUDIT-2026-09-28.md#rc2));
+  - it keeps media-only Telegram messages ([RC1](../AUDIT-2026-09-28.md#rc1)).
+- So the guard refuses the whole refresh with `refuse_refresh`'s "holds a different
+  conversation".
+- `remember_fingerprint` "Only ever fills a gap", so `chat_state.json` keeps the old digest even
+  after every unit of the conversation has been deleted and re-imported.
+
+**Evidence** (lead, 29 September). A synthetic `Chat Anna/_chat.txt`:
+
+```
+12.03.24, 14:32 - Anna: Termine:
+15.03.24 10:00 Zahnarzt
+20.03.24 08:30 Treffen
+Bitte bestaetigen
+12.03.24, 14:40 - Bob: ok
+13.03.24, 09:00 - Anna: Danke
+```
+
+1. Imported with the pre-wave-86 tree (`git archive f90ed70`): 5 messages, 4 units, digest
+   `b21c2bd293c1`. Two of the units are misdated bursts made of pasted lines, with no sender:
+   `2024-03-15_1000_Chat_Anna_0002_…` and `2024-03-20_0830_Chat_Anna_0003_…`.
+2. `run_chat_import(..., refresh=True)` with the current tree: *Refusing --refresh for 'Chat
+   Anna': … holds a different conversation … stored fingerprint(s) b21c2bd293c1, this export
+   03124e386631*. Nothing written.
+3. A plain re-import with the current tree adds 2 correct units beside the 4 old ones, making 6.
+   `chat_state.json` still holds `b21c2bd293c1`.
+4. Delete every unit of the conversation and import again: 2 units. Then `--refresh` of the
+   same file is refused again: *stored fingerprint(s) 03124e386631, b21c2bd293c1, this export
+   03124e386631*.
+
+Reported by the wave-86 chat agent and **not re-run by the lead**: a refresh that *is* allowed
+(first eight messages unchanged) rewrote segments 1–2 of the new segmentation in place and left
+the old segments 3–4, still holding fake messages.
+
+**Not a regression.**
+
+- The guard and the fill-only `remember_fingerprint` date from `edb3b0c` (wave 20, audit
+  [A1-chat](../AUDIT-2026-08-22.md#a1-chat)). Wave 86 changed only `_MESSAGE_LINE_RE` near them,
+  to read the forward marker.
+- Wave 86 is the first change to what the parsers return for text already imported, so this is
+  the first time the guard has met a legitimate re-parse.
+- Established by running the import on the pre-wave-86 tree and the refresh on the current one.
+
+**Contradicts:**
+
+- the digest's own docstring, quoted above;
+- wave 86's advice for an existing archive, which holds only for conversations whose first
+  eight messages read the same;
+- `README.md`: "`import-chat --refresh` rewrites the affected bursts in place instead of making
+  second copies of them".
+
+Related: [RC6](../AUDIT-2026-09-28.md#rc6), a burst's identity keyed on "Segment i of N".
+
+**Fix, as options.**
+
+1. **An explicit re-parse** (recommended), e.g. `--refresh --reparse`; the name is open.
+   - It prints both digests and, per segment, the old and new message counts.
+   - It proceeds only when asked, then replaces the digest in `chat_state.json` and in every
+     unit.
+   - It removes, or moves aside, segments past the new count together with their
+     `analysis.json`, listing each one.
+   - Precedent: the refusal already prints both digests; `import-imap --full` and
+     `convert --force` are the tree's explicit re-do flags.
+   - Best done together with RC6's identity, so a burst is keyed on its first message rather
+     than on its position.
+2. **Fingerprint what a parser cannot change**, such as the export's raw opening header lines.
+   This survives parser fixes, but it needs a migration for every stored digest, and the
+   bodies-only reconstruction that pre-fingerprint archives rely on cannot produce it.
+3. **Accept a partial match**, e.g. k of 8 opening messages agreeing on minute and sender.
+   This is fuzzy, and against the person model's and the verifier's rule. Not recommended.
+
+**What must not change.** A genuinely different conversation unpacked under the same folder name
+is still refused, and a refusal still writes nothing.
+
+**Acceptance check.** In `tests/test_chat_importer.py`, write units and a `chat_state.json`
+carrying the digest of the old five-message parse of the export above, then assert:
+
+- (a) `--refresh` alone still refuses, and now says a re-parse is the likely cause;
+- (b) the re-parse flag rewrites the bursts, removes the two misdated ones, and leaves
+  `chat_state.json` holding `conversation_fingerprint` of the current parse;
+- (c) a following plain `--refresh` succeeds with nothing to change.
+
+**Pages to update when fixed:**
+
+- this entry;
+- wave 86's "For an existing archive" and "deliberately left alone";
+- `README.md`'s `--refresh` paragraphs;
+- the status banner of [the 28 September review](../AUDIT-2026-09-28.md).
+
+**Guardrails for whoever picks this up.** Never run `import-chat` on a real export. Build the
+export in a temporary directory, as `tests/fixtures/chat.py` does, and use `make test`.
 
 ## Fixed
 

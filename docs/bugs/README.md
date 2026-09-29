@@ -29,18 +29,26 @@ severity govern order, not the number.
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 11 | 1 | **12** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 17 | 0 | **17** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 5 | 0 | **5** |
-| Index & chat acquisition (the derived index, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 0 | 0 | 5 | 0 | **5** |
+| Index & chat acquisition (the derived index, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 1 | 0 | 5 | 0 | **6** |
 
 ## Summary
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 0 | 0 | 0 | **0** |
+| **Open** | 0 | 1 | 0 | 0 | **1** |
 | **Partially fixed** | 0 | 0 | 1 | 0 | **1** |
 | **Fixed** | 10 | 29 | 33 | 9 | **81** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
-| **Total** | 10 | 29 | 37 | 9 | **85** |
+| **Total** | 10 | 30 | 37 | 9 | **86** |
+
+**This tracker is not the whole list.** Two dated registers hold findings not yet folded in:
+[the 22 August audit](../AUDIT-2026-08-22.md) (most closed in waves 20–26) and
+[the 28 September review](../AUDIT-2026-09-28.md), whose status banner lists what wave 86
+closed and what is still open. Folding them is queued in
+[`DECISIONS.md` → Next](../DECISIONS.md#next). Until then, "0 open" in an area above means
+"none filed here", not "none known". [86](index-and-chat.md) is the first entry filed from
+the review's follow-up work.
 
 [54](analysis.md) is now fixed: the extraction schema bounded how many records could come back
 and not how long any of them could be, so constrained decoding could not stop a model repeating
@@ -204,9 +212,9 @@ and [19](../features/19-absence-queries.md)), not fixes.
 
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
-against a table showing 39, which is what hand-counting buys. Current tally: **85** entries,
-**0** Open, **1** Partially fixed ([39](analysis.md)), **81** Fixed,
-**3** Closed, severity totals 10 Critical / 29 High / 37 Medium / 9 Low.
+against a table showing 39, which is what hand-counting buys. Current tally: **86** entries,
+**1** Open ([86](index-and-chat.md)), **1** Partially fixed ([39](analysis.md)), **81** Fixed,
+**3** Closed, severity totals 10 Critical / 30 High / 37 Medium / 9 Low.
 Bugs 63 and 64 are the last §7.4 cluster ([wave 40](../waves/40-a-recorded-no-hid-the-page-that-said-otherwise.md)):
 63 is the recurring "unknown written as a negative" shape in the *reader* (bug 53 was the
 writer); 64 is NFC-vs-NFD lookup at the filename boundary, now closed by normalising to NFC

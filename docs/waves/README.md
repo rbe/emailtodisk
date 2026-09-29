@@ -575,5 +575,6 @@ code these waves produced, and
 [`docs/features/README.md`](../features/README.md) for design ideas.
 [`docs/REFACTORING.md`](../REFACTORING.md) remains the map of the
 package-layout pass ([wave 22](22-packages-at-the-top.md)). Open
-decision: #11 in [`docs/DECISIONS.md`](../DECISIONS.md).
+decisions (#11, #32, #33) and the work queue after wave 86 are in
+[`docs/DECISIONS.md`](../DECISIONS.md).
 
