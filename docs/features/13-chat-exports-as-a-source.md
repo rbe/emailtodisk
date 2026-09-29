@@ -108,6 +108,22 @@ conversation writes nothing. An archive imported before that field existed can s
 Neither path overwrites on a maybe. See
 [wave 21](../waves/21-the-archive-could-not-prove-it-was-itself.md).
 
+**Decided:** a parser correction is applied on request, not guessed at (DECISIONS #33 (a), built as
+[wave 88](../waves/88-a-re-import-copied-the-history-it-meant-to-correct.md)).
+
+- A fix that changes the opening messages changes the fingerprint, and the refusal cannot tell
+  that from another conversation. So `--refresh --reparse` is the operator saying which it is.
+- It prints both digests and each burst's fate, rewrites in place, and moves what the new parse
+  no longer has aside, analyses included. It is the one path that replaces a stored digest.
+- A burst is found by the minute it begins, so neither a grown conversation nor a moved boundary
+  makes a second copy.
+- Rejected: fingerprinting the raw opening lines (option b), because pre-fingerprint archives
+  could not reconstruct it; and accepting a partial match (option c), because it is fuzzy.
+
+**Times** ([wave 87](../waves/87-a-day-belonged-to-whoever-ran-the-import.md)). A WhatsApp line is
+read in the zone the exporting phone showed: the archive's `time_zone`, or `--zone` for an export
+made abroad. Telegram's stated offsets are kept. Everything is written in the archive's zone.
+
 ## Closed: overlap can duplicate a record
 
 This page proposed overlap to rescue the backward reference — "wie besprochen", answering a

@@ -56,62 +56,63 @@ here.
 | `email_summary.md` → what (#1) | **`unit_summary.md`** — for the pairing with `unit_metadata.json`. `summary.md` stays in `ANALYSIS_OUTPUT_NAMES` only; re-adopting it would collide with the rule that prevents the summariser from reading its own output back in. Old name stays read-never-written, same contract as `export_metadata.json`. **Done** ([wave 49](waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md)) |
 | Two absence surfaces (#8) | **Folded.** `query --unanswered` is the surface and carries `--grade` / `--as-of`. `threads --absence` is gone. [Wave 32](waves/32-the-older-absence-was-the-weaker-of-two-commands.md) / [feature 19](features/19-absence-queries.md) |
 | `to_analyze/` location (audit L7) | **Removed.** Not moved outside the repository: the directory is gone. The gitignore line for the historical name stays so a recreate cannot be committed. [Wave 43](waves/43-a-file-of-typos-looked-like-no-file.md) / [bug 72](bugs/config-cli.md) |
+| The time frame (#32, [audit L4](AUDIT-2026-08-22.md#l4), [review RP2](AUDIT-2026-09-28.md#rp2)) | **(a)**, the owner's choice (29 Sept), on top of their 28 Sept ruling to keep each message's own offset. **Built:** moments order by the instant; days and folder names file in one declared `time_zone` (default Europe/Berlin), and offset-less sources are read in it; `import-chat --zone` covers a phone abroad; a reader sees the original time where it differs. Existing folders were not renamed. [Wave 87](waves/87-a-day-belonged-to-whoever-ran-the-import.md) |
+| Chat re-import identity (#33, [bug 86](bugs/index-and-chat.md), [review RC6](AUDIT-2026-09-28.md#rc6)) | **(a)**, the recommendation, built when the owner asked for the Next queue to be worked (29 Sept); its item 3 was this option. `--refresh --reparse` prints both digests and each burst's fate, rewrites in place, moves the rest aside with their analyses and replaces the digest; a burst is keyed on where it begins, not on "Segment i of N". [Wave 88](waves/88-a-re-import-copied-the-history-it-meant-to-correct.md) |
 
 ## Next
 
-The work queue after [wave 86](waves/86-a-one-letter-change-was-still-a-verified-quote.md)
-(Phase 0 of [the 28 September review](AUDIT-2026-09-28.md)), in order. Details live on the linked
-pages, and this list only says what comes next. Open: #11, #32, #33; raised: #31.
+The work queue after [wave 89](waves/89-the-model-read-its-own-translation.md): Phase 0 of
+[the 28 September review](AUDIT-2026-09-28.md), then the time frame, chat re-import identity and
+the four Phase-0-sized Highs ([waves 86–89](waves/README.md)). In order. Details live on the linked
+pages, and this list only says what comes next. Open: #11; raised: #31.
 
-1. **Owner decisions.** #32 (the time frame) blocks Phase 1. #31 (feature 38's three choices) is
-   not blocking yet.
-2. **The owner's archive after wave 86.** Only the owner runs these; an agent never points the
+1. **Owner decisions.** #31 (feature 38's three choices) is not blocking yet.
+2. **The owner's archive after wave 89.** Only the owner runs these; an agent never points the
    pipeline at real data.
-   - `reverify`, then `render` and `index`.
-   - `convert --force --only pdf`, then `summarize --redo-changed-sources`.
-   - `import-chat --refresh` only where [bug 86](bugs/index-and-chat.md) does not bite.
+   - If the archive's day should not be Berlin's, set `time_zone` in `config.json` first.
+   - `reverify`, then `render` and `index`. The index rebuilds at version 10. It files send times
+     in `time_zone` and reads "Nachname, Vorname" senders as one person (RC9).
+   - `convert --force --only pdf`, then `summarize --redo-changed-sources`. `convert` and `stats`
+     now count the attachments no extractor reads (RC8).
+   - `import-chat --refresh` for each chat. Where it is refused as "a different conversation"
+     because the parser changed, run `--refresh --reparse --dry-run`, read the plan, then
+     `--refresh --reparse` ([bug 86](bugs/index-and-chat.md)). A chat exported from a phone
+     abroad takes `--zone`.
    - Report how the unverified count moved: it is the first real-data measurement of the stricter
      verifier.
-3. **[Bug 86](bugs/index-and-chat.md) / #33.** An explicit re-parse path for `--refresh`, then
-   [RC6](AUDIT-2026-09-28.md#rc6)'s burst identity. Until then, wave 86's chat fixes do not reach
-   every conversation already imported.
-4. **Phase-0-sized Highs no phase owns:**
-   - [RV3](AUDIT-2026-09-28.md#rv3): a translation becomes an analysis source. Read the
-     translator's front matter.
-   - [RC8](AUDIT-2026-09-28.md#rc8): count unconverted attachments, and keep nameless parts.
-   - [RC9](AUDIT-2026-09-28.md#rc9): "Nachname, Vorname" loses its address.
-   - [RW4](AUDIT-2026-09-28.md#rw4): serialise the workshop's writers.
-5. **Review Phase 1: attribution** ([§6](AUDIT-2026-09-28.md#6-recommended-sequencing)), after #32:
+   - Parts with no name that an earlier export dropped come back only with a re-export
+     (`import-imap --full`). That is the owner's call, not a step here.
+3. **Review Phase 1: attribution** ([§6](AUDIT-2026-09-28.md#6-recommended-sequencing)); the time
+   frame it waited on is [wave 87](waves/87-a-day-belonged-to-whoever-ran-the-import.md):
    - record-level `speaker`, `said_at` and `quoted_from`;
    - mail quoted history as a context block ([RV4](AUDIT-2026-09-28.md#rv4));
-   - `query --said-by` and `--said-since/--said-until`, with speaker, quote and ordinal in every
-     hit ([RQ1](AUDIT-2026-09-28.md#rq1)).
-6. **Review Phase 2: follow-through.**
+   - `query --said-by` and `--said-since/--said-until`, filtering on `units.date` (the filing
+     day), with speaker, quote and ordinal in every hit ([RQ1](AUDIT-2026-09-28.md#rq1)).
+4. **Review Phase 2: follow-through.**
    - Fix [RQ2](AUDIT-2026-09-28.md#rq2), [RQ3](AUDIT-2026-09-28.md#rq3),
      [RQ4](AUDIT-2026-09-28.md#rq4), [RQ6](AUDIT-2026-09-28.md#rq6),
      [RQ8](AUDIT-2026-09-28.md#rq8) and [RW5](AUDIT-2026-09-28.md#rw5).
    - Unadjudicated candidates stop closing obligations.
    - An answer is `responded | fulfilled | refused`.
-7. **[Feature 38](features/38-the-same-person-saying-the-opposite-later.md)**, after Phase 1, in
+5. **[Feature 38](features/38-the-same-person-saying-the-opposite-later.md)**, after Phase 1, in
    its own order of work. The sibling view follows it.
-8. **The next prompt batch** (below), when an archive re-run is scheduled. Bench it first
+6. **The next prompt batch** (below), when an archive re-run is scheduled. Bench it first
    (`bench-a-change`).
-9. **Review Phase 4: asking and handing over.**
+7. **Review Phase 4: asking and handing over.**
    - A person timeline and an evidence export.
    - Natural-language questions, answered as a visible `QuerySpec`.
    - FTS prefix matching ([RQ12](AUDIT-2026-09-28.md#rq12)), and the honesty notes in the UI
      ([RW6](AUDIT-2026-09-28.md#rw6)).
-   - The missing sources: Signal/SMS, `.msg`, mbox, audio.
-10. **Fold both dated registers into [`docs/bugs/`](bugs/README.md)**, so that "Open" there means
-    what it says. This is a docs-agent job.
+   - The missing sources: Signal/SMS, `.msg`, mbox, audio. `convert` now counts the attachments
+     of these kinds it cannot read ([wave 89](waves/89-the-model-read-its-own-translation.md)).
+8. **Fold both dated registers into [`docs/bugs/`](bugs/README.md)**, so that "Open" there means
+   what it says. This is a docs-agent job.
 
 ## Open
 
 | # | decision | options | recommendation | blocked by |
 |---|---|---|---|---|
 | 11 | Separate derived artifacts from inputs on disk | split unit folders into inputs/outputs · leave, and rely on `documents.role` | **Leave for now.** The index records the role of every file; the split is mechanical whenever it is wanted. `reorganize` (wave 48) exists and did not do this — deliberate. | — |
-| 32 | The time frame ([audit L4](AUDIT-2026-08-22.md#l4), [review RP2](AUDIT-2026-09-28.md#rp2)). **Settled by the owner (28 Sept):** keep each message's original offset. **Open:** which calendar a day belongs to | **(a)** sort by the instant; file days, folder names and date filters in **one declared zone** (a setting, default Europe/Berlin, overridable per chat import for a phone abroad), and read offset-less sources (WhatsApp, file dates) in it; show the original time where it differs ("13.03. 00:30, sent 23:30 +00:00") · **(b)** file each message by its own offset | **(a).** Under (b), day headings run backwards whenever one sender's clock is UTC (common for mail systems), and chat carries no offset to file by, so a zone has to be assumed there anyway. Existing folders are not renamed either way: re-export finds a message's folder by identity | the owner's choice between (a) and (b) |
-| 33 | Chat re-import identity ([bug 86](bugs/index-and-chat.md), [review RC6](AUDIT-2026-09-28.md#rc6)) | **(a)** an explicit `--refresh --reparse` that shows both digests and the per-segment changes, replaces the stored digest and removes segments past the new count; key a burst on its first message rather than "Segment i of N" · **(b)** fingerprint the export's raw opening lines, migrating every stored digest · **(c)** accept a partial match of the opening messages | **(a).** It keeps the guard's refusal of a genuinely different conversation and makes a correction explicit. (b) cannot be reconstructed for pre-fingerprint archives; (c) is fuzzy | — |
 
 ## Batched: a prompt change (next)
 

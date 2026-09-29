@@ -117,6 +117,17 @@ This is worth knowing about beyond this feature: `segments_total` is part of the
 *any* append to a conversation already re-imports the whole conversation as new units. `--refresh` is
 the first thing in the codebase that can repair that.
 
+**Since [wave 88](../waves/88-a-re-import-copied-the-history-it-meant-to-correct.md)** (review RC6,
+bug 86), neither paragraph above describes the importer:
+
+- The header no longer carries the total.
+- A stored burst is matched by the minute it begins, not by `(conversation, segment)`, and two
+  bodies are the same burst when everything below the header agrees.
+- A plain re-import therefore makes no second copies. A burst whose messages changed is counted
+  and left for `--refresh`.
+- A parser change that alters the opening messages is applied with `--refresh --reparse`, which
+  prints its plan first.
+
 ### What it actually yielded, measured on the owner's archive
 
 The refresh, run once over the one Telegram conversation (6,873 messages, 692 bursts at a 14.5h

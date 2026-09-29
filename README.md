@@ -72,6 +72,15 @@ Token counts accept the usual shorthand — `"16k"` is 16384, `"256k"` is 262144
 or a plain integer. The same applies to `--num-ctx 32k` and
 `EMAIL_TO_DISK_LLM_NUM_CTX`.
 
+**Which day a message belongs to** is decided by one zone: `time_zone`, a
+top-level key in `config.json`, `"Europe/Berlin"` unless you set another IANA name.
+It is never the zone of the machine that runs the import, so an archive files the
+same way on every laptop. Messages are ordered by the moment they were sent. A mail
+keeps its own `Date` offset, and where that differs, the original is shown beside the
+archive's time: `2024-03-14 00:30:00 (sent 2024-03-13 23:30:00 +00:00)`. A time
+that states no offset, such as a WhatsApp line or a file's date, is read in
+`time_zone`. Folders already on disk are not renamed.
+
 Store the password in the macOS Keychain — never in the config file:
 
 ```bash
@@ -211,6 +220,10 @@ uv run corpus convert --force --only pdf
 # GIL. Check the "via OCR" count in `stats` before raising it. Default is 1.
 uv run corpus convert --force --only pdf --workers 4
 
+# What no extractor reads (.doc, .heic, winmail.dat, a voice message, ...) is kept
+# and counted by suffix under "No Extractor For Format"; --verbose lists each file.
+uv run corpus stats --verbose
+
 # ...then re-analyse only the messages whose extracted text actually changed,
 # reusing every other stored analysis. The cheap half of the pair above.
 uv run corpus summarize --redo-changed-sources
@@ -241,7 +254,7 @@ uv run corpus summarize --force --redo-before 2026-08-11T17:00
 # No model call, so an existing archive is fixed in seconds.
 uv run corpus reverify
 
-# Write a config.json holding all 30 settings at their defaults (refuses to
+# Write a config.json holding all 36 settings at their defaults (refuses to
 # overwrite an existing one without --force).
 uv run corpus config
 ```
@@ -262,7 +275,9 @@ states which message a reply answers, so `import-chat` records it as a fact and
 change to the module. **WhatsApp** `_chat.txt` flattens a quoted reply into an
 ordinary line, so there is nothing to read and nothing is reconstructed. An
 archive imported before this has no such edges; `import-chat --refresh` rewrites
-the affected bursts in place instead of making second copies of them. An archive
+the affected bursts in place. A plain re-import never makes a second copy of a
+burst: a burst is found by the minute it begins, and one whose messages now read
+differently is counted and left for `--refresh`. An archive
 imported before fingerprints were introduced should first run
 `import-chat --backfill-fingerprints` (metadata only) so each unit can prove which
 conversation it is; `--refresh` will also reconstruct that from the body when the
@@ -289,11 +304,33 @@ A line inside a message that merely starts with a date (a pasted list of
 appointments) is no longer taken for a new message: a header needs `[date, time]`
 or `date, time - `.
 
-**A chat imported before these fixes** is corrected with `import-chat --refresh`,
-but only when the conversation's first eight messages parse as they did. If one of
-them changed, the refresh is refused as "a different conversation", and a plain
-re-import would add corrected bursts beside the old ones: leave such a conversation
-alone until [bug 86](docs/bugs/index-and-chat.md) is fixed.
+**A chat imported before these fixes** is corrected with `import-chat --refresh`.
+When a fix changed one of the conversation's first eight messages, the refresh is
+refused as "a different conversation", because that is what the digest it checks
+cannot tell apart. Say which it is with a re-parse, after reading its plan:
+
+```bash
+uv run corpus import-chat --from ./export --refresh --reparse --dry-run   # the plan
+uv run corpus import-chat --from ./export --refresh --reparse
+```
+
+The plan prints both digests and what happens to each burst: unchanged, rewritten in
+place, new, or moved aside. Units this parse no longer has, such as a burst the old
+parser made of a pasted date line, go into a hidden `.superseded-reparse-…` folder
+with their analyses. Nothing is deleted. A re-parse still refuses an export nobody
+from the imported conversation speaks in.
+
+**Times in a chat.** WhatsApp writes no offset, so its times are read on the
+archive's clock: `time_zone` in `config.json`, `Europe/Berlin` unless you set another.
+For an export made on a phone in another zone, say so for that import:
+
+```bash
+uv run corpus import-chat --from ./export --zone America/New_York
+```
+
+It is read in New York and written, filed and shown in `time_zone`, like everything
+else. `--zone` is not remembered, because it belongs to the export, not the chat.
+Telegram states each message's offset, and that offset is used.
 
 ```bash
 uv run corpus threads              # add --json for the machine-readable form

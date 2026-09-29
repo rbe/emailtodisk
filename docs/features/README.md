@@ -463,9 +463,11 @@ page because it made decisions of its own.
     every time someone agrees by repeating a phrase. Repeated messages are reported, never removed —
     the rule [26](26-dedupe-exported-duplicates.md) already set. Built as stated, and `threads.py`
     did not change: a chat segment gets a namespaced `chat:<conversation>:<stated id>` unit id and
-    an `in_reply_to`, so it enters feature 18's reply graph as an ordinary node. Records the cost it
-    could not avoid — the body *is* the unit identity, so an archive imported before this gains
-    duplicates unless `import-chat --refresh` is used.
+    an `in_reply_to`, so it enters feature 18's reply graph as an ordinary node. Recorded the cost
+    it could not avoid then — the body *was* the unit identity, so an archive imported before this
+    gained duplicates unless `import-chat --refresh` was used. Since
+    [wave 88](../waves/88-a-re-import-copied-the-history-it-meant-to-correct.md) a burst is found by
+    where it begins, and a plain re-import makes no second copies.
 
 34. **[BUILT]** [A PDF comment needs the text it was written about](34-pdf-comment-anchoring.md) —
     [16](16-pdf-comment-annotations-not-extracted.md) recovered the comment text and deferred
@@ -597,7 +599,8 @@ of the database and the UI it was drawn for. Nothing below had to move for eithe
    folders, `reorganize`) landed as [wave 48](../waves/48-every-message-rewrote-the-map.md).
 6. ~~**Chats** ([13](13-chat-exports-as-a-source.md)).~~ **Built** (WhatsApp and Telegram;
    Signal was never claimed). Burst segmentation, frozen threshold, `--refresh`, fingerprint
-   backfill.
+   backfill, `--reparse` for a parser fix, and `--zone` for a phone abroad
+   ([wave 88](../waves/88-a-re-import-copied-the-history-it-meant-to-correct.md)).
 
 [11](11-directory-as-input-source.md) and [12](12-text-and-markdown-as-input.md) fell out of 9
 and shipped. [17](17-query-and-navigation-ui.md) was sequenced last — it needed 14's database

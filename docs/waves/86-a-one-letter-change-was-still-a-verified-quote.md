@@ -122,6 +122,8 @@ runner.
 - **Machine-local time** ([audit L4](../AUDIT-2026-08-22.md#l4)). The suite is pinned, not
   fixed. The owner decided to keep each message's original offset; how days are filed is
   [DECISIONS #32](../DECISIONS.md#open), and the work is review Phase 1.
+  *Since [wave 87](87-a-day-belonged-to-whoever-ran-the-import.md): decided as (a) and built, and
+  the pin is gone.*
 - **Near-miss as a verdict.** It stays a grade that is shown and marked. Tightening it into a
   rejection would hide OCR-damaged but genuine records, which the verifier's own reasoning
   counts as the cheaper error only while they remain visible.
@@ -131,6 +133,7 @@ runner.
 - **Workshop hardening beyond the file view.** Serialising concurrent writers
   ([RW4](../AUDIT-2026-09-28.md#rw4)), the people-queue race ([RW8](../AUDIT-2026-09-28.md#rw8))
   and the rest of RW11 are later work. The Analysis tab's summary is still capped without a note.
+  *RW4 shipped in [wave 87](87-a-day-belonged-to-whoever-ran-the-import.md).*
 - **Chat re-import identity** ([RC6](../AUDIT-2026-09-28.md#rc6)).
   - A plain re-import of a conversation whose bursts now render differently adds the new
     bursts beside the old, wrong ones.
@@ -140,6 +143,8 @@ runner.
   - Segments that a fake WhatsApp message created stay behind after a refresh.
   - All three are the segment-identity problem RC6 names, and they need a decision about the
     guard, not a patch.
+  - *Since [wave 88](88-a-re-import-copied-the-history-it-meant-to-correct.md): decided as
+    DECISIONS #33 (a) and fixed, with [bug 86](../bugs/index-and-chat.md).*
 - **Smaller chat gaps.**
   - A continuation line shaped like `[..] Name:` still starts a message
     ([RC22](../AUDIT-2026-09-28.md#rc22)).
@@ -164,3 +169,6 @@ runner.
   ([bug 86](../bugs/index-and-chat.md), filed after this wave). Until that is fixed, do not
   re-import such a conversation without `--refresh`. A US-format WhatsApp export now needs
   `--date-order`. Then `index`, which re-attributes chat actors under the new rule.
+  *Since [wave 88](88-a-re-import-copied-the-history-it-meant-to-correct.md): where the refresh
+  is refused for that reason, `--refresh --reparse --dry-run` shows the plan and `--refresh
+  --reparse` applies it; a plain re-import no longer duplicates a burst.*

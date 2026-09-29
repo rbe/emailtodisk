@@ -6,17 +6,17 @@ areas that did not exist when the original audits ran. Part of the bug tracker s
 feature on the owner's archive and finding that the number that should have moved could not.
 Bug 73 is the 22 August audit's I3, folded here because `--until` lives on the derived index.
 
-**In this file:** Open: 1 · Fixed: 5 · **Total: 6**
+**In this file:** Fixed: 6 · **Total: 6**
 
 ---
 
-## Open
+## Fixed
 
 ### High
 
 #### 86. `import-chat --refresh` cannot apply a parser fix: it calls the same export "a different conversation", and the stale digest outlives the units
 
-**Severity:** High · **Status:** Open · **Location:** `src/email_to_disk/acquire/chat/importer.py` — `conversation_fingerprint` (~175), the guard in `run_chat_import` (`agreed = on_disk == {fingerprint} and in_state in ("", fingerprint)`, ~913-945), `remember_fingerprint` (~344) — found while applying [wave 86](../waves/86-a-one-letter-change-was-still-a-verified-quote.md)'s chat fixes to an archive imported before it
+**Severity:** High · **Status:** Fixed ([wave 88](../waves/88-a-re-import-copied-the-history-it-meant-to-correct.md)) · **Location, as filed:** `src/email_to_disk/acquire/chat/importer.py` — `conversation_fingerprint` (~175), the guard in `run_chat_import` (`agreed = on_disk == {fingerprint} and in_state in ("", fingerprint)`, ~913-945), `remember_fingerprint` (~344) — found while applying [wave 86](../waves/86-a-one-letter-change-was-still-a-verified-quote.md)'s chat fixes to an archive imported before it
 
 **Mechanism.**
 
@@ -116,12 +116,27 @@ carrying the digest of the old five-message parse of the export above, then asse
 - `README.md`'s `--refresh` paragraphs;
 - the status banner of [the 28 September review](../AUDIT-2026-09-28.md).
 
-**Guardrails for whoever picks this up.** Never run `import-chat` on a real export. Build the
-export in a temporary directory, as `tests/fixtures/chat.py` does, and use `make test`.
+**Fixed** by option 1, as [DECISIONS #33](../DECISIONS.md) (a), together with RC6's identity
+([wave 88](../waves/88-a-re-import-copied-the-history-it-meant-to-correct.md)):
 
-## Fixed
+- `import-chat --refresh --reparse` prints both digests and what happens to each burst.
+- It rewrites matched bursts in place and moves the rest aside, with their `analysis.json`,
+  into `.superseded-reparse-<key>-<digest>/`. Nothing is deleted.
+- It replaces the digest in `chat_state.json` and in every remaining unit. The old digest is
+  kept as `replaced_fingerprint`.
+- `--dry-run` shows the plan only.
+- A refused `--refresh` now names the re-parse.
+- A burst is found by the minute it begins, not by "Segment i of N".
 
-### High
+What must not change still holds. `--reparse` refuses an export in which nobody who spoke before
+speaks, or one that begins bursts of one stored parse and none of another's. Every refusal
+writes nothing.
+
+The acceptance check lives in `tests/test_chat_reparse.py::TestBug86` rather than
+`test_chat_importer.py`, and runs on the export above. Its digests are the ones in the evidence:
+`b21c2bd293c1` for the old parse, `03124e386631` for the current one. (a), (b) and (c) pass, and
+(b) moves exactly the two misdated units. Step 4 of the evidence has its own test: a digest that
+outlived deleted units is replaced by the re-parse.
 
 #### 57. `import-chat --refresh` gave a burst its `message_id` only when its body happened to change
 

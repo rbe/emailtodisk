@@ -568,6 +568,23 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     WhatsApp date order no longer misattribute or misdate a message; every
     console script starts on Python 3.10–3.13 again.
 
+88. [`87-a-day-belonged-to-whoever-ran-the-import.md`](87-a-day-belonged-to-whoever-ran-the-import.md)
+    — Wave 87: DECISIONS #32 (a). Moments order by the instant, days file in
+    one declared `time_zone`, and each mail keeps its sender's offset; the
+    index gains `date_original` and `instant`; workshop writers take one
+    lock; the suite no longer pins the machine's zone.
+
+89. [`88-a-re-import-copied-the-history-it-meant-to-correct.md`](88-a-re-import-copied-the-history-it-meant-to-correct.md)
+    — Wave 88: bug 86 and RC6. A chat burst is found by where it begins, so
+    a re-import never copies history; `--refresh --reparse` applies a parser
+    fix with a printed plan; WhatsApp is read on the phone's clock
+    (`--zone`), Telegram keeps its offsets.
+
+90. [`89-the-model-read-its-own-translation.md`](89-the-model-read-its-own-translation.md)
+    — Wave 89: RV3, RC8, RC9. A translation is recognised by its own
+    record; parts with no name are kept and files no extractor reads are
+    counted; a "Nachname, Vorname" sender keeps the address.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the
@@ -575,6 +592,6 @@ code these waves produced, and
 [`docs/features/README.md`](../features/README.md) for design ideas.
 [`docs/REFACTORING.md`](../REFACTORING.md) remains the map of the
 package-layout pass ([wave 22](22-packages-at-the-top.md)). Open
-decisions (#11, #32, #33) and the work queue after wave 86 are in
+decisions (#11) and the work queue after wave 89 are in
 [`docs/DECISIONS.md`](../DECISIONS.md).
 

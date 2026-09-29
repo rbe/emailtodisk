@@ -5,8 +5,10 @@ One design idea proposed by the project owner, part of the set indexed in
 other.
 
 **Status: PROPOSED.** Not built. Depends on the attribution layer
-([review Phase 1](../AUDIT-2026-09-28.md#6-recommended-sequencing)) and on a decision about
-time ([audit L4](../AUDIT-2026-08-22.md#l4), open as [DECISIONS #32](../DECISIONS.md#open)). The owner ranked it first of the two divergence
+([review Phase 1](../AUDIT-2026-09-28.md#6-recommended-sequencing)). The decision about time it
+also waited on ([audit L4](../AUDIT-2026-08-22.md#l4), DECISIONS #32) is settled and built as
+[wave 87](../waves/87-a-day-belonged-to-whoever-ran-the-import.md): statements order by the
+instant, and a day is the archive's `time_zone`'s. The owner ranked it first of the two divergence
 views; the sibling view, *two people's accounts of one occasion*, reuses almost all of it
 ([below](#the-sibling-view-two-accounts-of-one-occasion)).
 

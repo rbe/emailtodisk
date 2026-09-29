@@ -30,9 +30,19 @@ uv run corpus import-files --from DIR [--knowledge] [--process]  # subdirectory 
 uv run corpus import-chat --from PATH [--process]                # WhatsApp _chat.txt or Telegram export
 uv run corpus import-chat --from PATH --date-order dmy|mdy       # a WhatsApp file whose slash dates never show their order
 uv run corpus import-chat --from PATH --refresh [--process]      # rewrite bursts in place
+uv run corpus import-chat --from PATH --refresh --reparse [--dry-run]  # a parser fix: prints the plan, moves stale bursts aside
+uv run corpus import-chat --from PATH --zone America/New_York    # an export made on a phone in another zone
 uv run corpus import-chat --backfill-fingerprints                # metadata-only; before --refresh on a pre-fingerprint archive
 uv run corpus import-url URL [--knowledge] [--process]           # one https:// page + its document links; never a crawl
 ```
+
+Time: moments order by the instant, and days (folder names, `units.date`,
+month shards) belong to one declared `time_zone` setting, default
+Europe/Berlin, never the machine's zone. Rules and helpers live in
+`archive/time_frame.py`. A mail keeps its own offset in `unit_metadata.json`;
+an `Event.date` is never converted; `timestamps.now()` stays machine-local.
+The suite does not pin `TZ`, so a test that depends on the machine's zone is
+a bug.
 
 `--process` runs convert then summarize on **only the units this import
 wrote**. `convert` / `summarize` without `--unit`, and `all` after IMAP,
@@ -95,7 +105,9 @@ Config and env cannot open the gate. Not a fallback.
 documents, events, actors, participants, reply edges, human off-channel notes,
 FTS5. It reads and never
 writes the mailbox (asserted). Disposable: delete it and rebuild. `INDEX_VERSION`
-is 9. `units.register` is correspondence or knowledge.
+is 10. `units.register` is correspondence or knowledge. `units.date` is the
+declared zone's wall clock, and `units.instant` (UTC) is what orders by send time.
+`serve` takes one process-wide lock for every writing POST.
 
 `annotations.json` is human-authored per unit. `annotate` writes it (no model
 calls); `index` reads it; `query --unanswered` excludes a matching
