@@ -129,7 +129,7 @@ def _body_digest(folder: Path) -> str:
 
 def scan(settings: PipelineSettings) -> tuple[list[DuplicateGroup], int, int]:
     """``(groups, scanned, without_message_id)``. Reads only; writes nothing."""
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     # Resolved on both sides: list_unit_dirs returns absolute paths while
     # output_dir is whatever the user typed, so relative_to on the raw pair
     # raises for any relative --dir. The relative form is what
@@ -220,7 +220,7 @@ def dedupe_mailbox(settings: PipelineSettings, apply: bool = False) -> int:
         print("\nNothing to move.")
         return 0
 
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     storage.supersede_unit_dirs(
         [extra.relative for group in actionable for extra in group.redundant],
         label="duplicate-message-ids",

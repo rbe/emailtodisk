@@ -741,7 +741,7 @@ def run_report(settings: PipelineSettings, args: argparse.Namespace | None = Non
     month folder - since ``ArchiveStorage`` walks whatever directory it is
     given; no separate scoping flag is needed.
     """
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     unit_dirs = storage.list_unit_dirs()
     data = build_report(
         unit_dirs,

@@ -265,7 +265,7 @@ def run_threads(settings: PipelineSettings, args: argparse.Namespace | None = No
     the record level what a header-only "no children" scan answers at the
     message level.
     """
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     graph = build_thread_graph(load_thread_messages(storage))
     payload = summarise(graph)
 
@@ -343,7 +343,7 @@ def run_annotate(settings: PipelineSettings, args: argparse.Namespace | None = N
         print("annotate needs --note (what was resolved off-channel).")
         return
 
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     try:
         unit_dir = find_unit_dir(storage, token)
         add(
@@ -367,7 +367,7 @@ def run_annotate(settings: PipelineSettings, args: argparse.Namespace | None = N
 
 
 def run_stats(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     history = storage.load_history()
     print_stats_summary(history, storage=storage, verbose=settings.verbose)
 

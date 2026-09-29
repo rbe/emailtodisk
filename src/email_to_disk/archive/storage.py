@@ -6,12 +6,14 @@ every existing ``from email_to_disk.archive.storage import X`` keeps working.
 """
 
 from collections.abc import Callable, Iterable
+from datetime import tzinfo
 import fnmatch
 import json
 import os
 import sqlite3
 from pathlib import Path
 
+from email_to_disk.archive import time_frame
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive.provenance import (
     STATUS_CONVERTED,
@@ -93,7 +95,15 @@ from email_to_disk.archive.conversion import (  # noqa: F401
 
 class ArchiveStorage:
 
-    def __init__(self, base_dir: str | Path):
+    def __init__(self, base_dir: str | Path, *, zone: str | tzinfo | None = None):
+        """``zone`` is the archive's declared zone (``settings.time_zone``).
+
+        Every stage that files or orders by time reads it from here. It
+        defaults to ``DEFAULT_TIME_ZONE`` for a caller holding no settings (a
+        test); every production caller passes the setting, which
+        ``tests/test_time_frame.py`` checks by reading the source.
+        """
+        self.zone: tzinfo = time_frame.zone_of(zone or time_frame.DEFAULT_TIME_ZONE)
         self.base_path = Path(base_dir).resolve()
         self.base_path.mkdir(parents=True, exist_ok=True)
         self.export_state_file = self.base_path / "export_state.json"
@@ -251,9 +261,15 @@ class ArchiveStorage:
         by this - ``list_unit_dirs`` walks rather than assuming a shape, so both
         layouts are found in the same archive, and ``corpus reorganize``
         is the migration.
+
+        The day and time are the archive's declared zone's (DECISIONS #32), not
+        the machine's and not the sender's: a mail stamped ``23:30 +0000`` is
+        filed under the next day in Berlin. A naive ``msg_date`` is read as
+        already being in that zone.
         """
-        day_folder = msg_date.strftime("%Y-%m-%d")
-        time_stamp = msg_date.strftime("%Y-%m-%d_%H%M")
+        filed = time_frame.read_in(msg_date, self.zone).astimezone(self.zone)
+        day_folder = filed.strftime("%Y-%m-%d")
+        time_stamp = filed.strftime("%Y-%m-%d_%H%M")
         sanitized_subj = EmailTools.sanitize_filename(subject)
 
         email_folder = (

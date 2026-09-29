@@ -13,13 +13,14 @@ from email_to_disk.settings import PipelineSettings
 
 def archive_relative(output_dir: Path, unit_dir: Path) -> str:
     """Path as ``--unit`` accepts it: relative to the archive root, not a stream tree."""
-    return ArchiveStorage(output_dir).relative_dir(unit_dir)
+    # Path arithmetic only: no moment is filed, so no zone is needed.
+    return ArchiveStorage(output_dir, zone=None).relative_dir(unit_dir)
 
 
 def _tokens(
     settings: PipelineSettings, unit_dirs: Sequence[str | Path | None]
 ) -> tuple[str, ...]:
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     tokens: list[str] = []
     seen: set[str] = set()
     for item in unit_dirs:

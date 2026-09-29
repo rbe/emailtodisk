@@ -605,7 +605,7 @@ def _print_estimate(settings: PipelineSettings, throughput: Throughput, needed: 
     """
     from email_to_disk.archive.storage import ArchiveStorage
 
-    count = len(ArchiveStorage(settings.output_dir).list_unit_dirs())
+    count = len(ArchiveStorage(settings.output_dir, zone=settings.time_zone).list_unit_dirs())
     if not count:
         return
     rate = throughput.tokens_per_second

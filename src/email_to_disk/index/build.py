@@ -811,7 +811,7 @@ def format_stats(stats: IndexStats, destination: Path) -> str:
 
 def run_index(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
     """``corpus index``. Reads the archive, writes one database, no model calls."""
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     destination = index_path(storage.base_path)
     stats = build_index(
         storage,

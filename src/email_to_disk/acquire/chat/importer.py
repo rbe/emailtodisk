@@ -875,7 +875,7 @@ def run_chat_import(
         print(f"Nothing to import: {source_root} holds no readable messages.")
         return report
 
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     state = load_chat_state(storage)
     threshold = frozen_threshold(state, conversation.name)
     report.threshold_was_frozen = threshold is not None
@@ -1082,7 +1082,7 @@ def run_fingerprint_backfill(settings, *, dry_run: bool = False) -> BackfillRepo
     wrote, and fills the field in ``unit_metadata.json`` for units that lack it.
     Writes metadata only — no body rewrite, no model calls, no export needed.
     """
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     state = load_chat_state(storage)
     report = BackfillReport()
 

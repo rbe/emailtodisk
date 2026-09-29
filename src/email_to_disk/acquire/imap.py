@@ -831,7 +831,7 @@ def export_emails(settings: PipelineSettings) -> list[str]:
 
 
 def export_one_stream(settings: PipelineSettings, account, folder: str) -> list[str]:
-    storage = ArchiveStorage(settings.tree_for(account, folder))
+    storage = ArchiveStorage(settings.tree_for(account, folder), zone=settings.time_zone)
     account_name = account.name
 
     mail = connect_and_select_folder(settings, account, folder)
@@ -890,7 +890,7 @@ def export_one_stream(settings: PipelineSettings, account, folder: str) -> list[
     outcomes: Counter = Counter()
     alarming_uids: dict[str, list[int]] = {}
     created: list[str] = []
-    archive = ArchiveStorage(settings.output_dir)
+    archive = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
 
     try:
         for uid in uids:
@@ -1073,7 +1073,7 @@ def main() -> None:
     settings = resolve_or_exit(overrides=build_overrides(args))
 
     if args.backfill_threading_headers:
-        storage = ArchiveStorage(settings.output_dir)
+        storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
         stats = backfill_threading_headers(storage)
         print(
             f"Backfilled threading headers: {stats.updated} updated, "

@@ -422,7 +422,7 @@ def run_relate(settings, args=None) -> None:
     from email_to_disk.llm import create_provider
     from email_to_disk.archive.storage import ArchiveStorage
 
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     conn = open_index(storage.base_path)
     if conn is None:
         return

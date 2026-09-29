@@ -330,7 +330,7 @@ def run_people(settings, args=None) -> None:
 
     from email_to_disk.archive.storage import ArchiveStorage
 
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     path = storage.base_path / MANUAL_PEOPLE_FILENAME
 
     if not draft:

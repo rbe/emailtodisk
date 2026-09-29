@@ -79,7 +79,7 @@ def refile_unit(settings: PipelineSettings, token: str, register: str) -> Refile
             "register is knowledge or correspondence.",
             status=400,
         )
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     try:
         unit_dir = find_unit_dir(storage, needle)
     except AnnotationError as exc:

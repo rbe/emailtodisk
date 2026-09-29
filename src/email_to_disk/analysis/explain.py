@@ -147,7 +147,7 @@ def explain_mailbox(settings: PipelineSettings, limit: int) -> int:
         )
         return 2
 
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     unit_dirs = storage.list_unit_dirs()[:limit]
     if not unit_dirs:
         print(f"No email folders found in {settings.output_dir}.")

@@ -108,4 +108,4 @@ def _import_url(settings, url: str, knowledge: bool) -> list[str]:
         return []
     from email_to_disk.archive.storage import ArchiveStorage
 
-    return [ArchiveStorage(settings.output_dir).relative_dir(unit_dir)]
+    return [ArchiveStorage(settings.output_dir, zone=settings.time_zone).relative_dir(unit_dir)]

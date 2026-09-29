@@ -204,7 +204,7 @@ def plan_nest(settings: PipelineSettings) -> NestPlan:
     if not pending:
         return NestPlan(nothing_to_do=True)
 
-    storage = ArchiveStorage(archive)
+    storage = ArchiveStorage(archive, zone=settings.time_zone)
     plan = NestPlan()
     for source, dest in pending:
         relocation = NestRelocation(
@@ -268,7 +268,7 @@ def nest_mail_archive(settings: PipelineSettings, *, dry_run: bool = False) -> N
     if dry_run:
         return stats
 
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     storage.close_acquisition_store()
 
     all_moves: list[Move] = []
@@ -282,7 +282,7 @@ def nest_mail_archive(settings: PipelineSettings, *, dry_run: bool = False) -> N
     for relocation in plan.relocations:
         if not relocation.state_files:
             continue
-        ArchiveStorage(relocation.source).close_acquisition_store()
+        ArchiveStorage(relocation.source, zone=settings.time_zone).close_acquisition_store()
         relocation.destination.mkdir(parents=True, exist_ok=True)
         for name in relocation.state_files:
             source = relocation.source / name

@@ -321,7 +321,7 @@ def run_url_import(
 
     digests = {name: _digest(item.body) for name, item in files}
     identity = identity_for_documents(digests)
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     print(f"Importing {requested} into '{storage.base_path}'.")
     if dry_run:
         for name, item in files:

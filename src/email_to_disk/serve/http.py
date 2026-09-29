@@ -253,10 +253,30 @@ def _payload_mailboxes(payload: dict) -> tuple[str, list[str]]:
     return str(payload.get("address") or ""), [str(item) for item in extra]
 
 
-def _maybe_reindex(root: Path, payload: dict) -> bool:
+def _archive(root: Path, settings) -> ArchiveStorage:
+    """The archive as every handler opens it: in the declared zone.
+
+    Without settings (a test calling ``dispatch`` directly) that is the
+    settings' own default, ``DEFAULT_TIME_ZONE``.
+    """
+    return ArchiveStorage(root, zone=settings.time_zone if settings is not None else None)
+
+
+def _rebuild_index(root: Path, settings):
+    """``corpus index`` as the CLI runs it, not a variant of it.
+
+    The workshop used to rebuild with neither the declared zone nor the
+    translation languages, so a rebuild from the browser could file and
+    read the archive differently from one run in a terminal.
+    """
+    languages = (settings.translation.target_language,) if settings is not None else ()
+    return build_index(_archive(root, settings), translation_languages=languages)
+
+
+def _maybe_reindex(root: Path, payload: dict, settings=None) -> bool:
     if not payload.get("reindex"):
         return False
-    build_index(ArchiveStorage(root))
+    _rebuild_index(root, settings)
     return True
 
 
@@ -292,7 +312,7 @@ def _handle_people_get(root: Path, parsed) -> ServeResponse:
     return _json_ok(_state_payload(root, document))
 
 
-def _handle_people_post(root: Path, parsed, payload: dict) -> ServeResponse:
+def _handle_people_post(root: Path, parsed, payload: dict, settings=None) -> ServeResponse:
     document, error = _load_people(root)
     if error is not None:
         return error
@@ -362,7 +382,7 @@ def _handle_people_post(root: Path, parsed, payload: dict) -> ServeResponse:
             return _json_error(400, "threshold must be at least 1.")
         document, moved = ignore_below(document, _counts(root), threshold=threshold)
         _save(root, document)
-        rebuilt = _maybe_reindex(root, payload)
+        rebuilt = _maybe_reindex(root, payload, settings)
         fresh, err = _load_people(root)
         if err is not None:
             return err
@@ -379,7 +399,7 @@ def _handle_people_post(root: Path, parsed, payload: dict) -> ServeResponse:
     if message:
         return _json_error(400, message)
     _save(root, document)
-    rebuilt = _maybe_reindex(root, payload)
+    rebuilt = _maybe_reindex(root, payload, settings)
     fresh, err = _load_people(root)
     if err is not None:
         return err
@@ -484,8 +504,8 @@ def _page(payload: dict) -> tuple[int, int]:
     return limit, offset
 
 
-def _handle_index_post(root: Path) -> ServeResponse:
-    stats = build_index(ArchiveStorage(root))
+def _handle_index_post(root: Path, settings=None) -> ServeResponse:
+    stats = _rebuild_index(root, settings)
     return _json_ok({"units": stats.units, "events": stats.events})
 
 
@@ -538,7 +558,7 @@ def _handle_reanalyze_job(
         normalised = archive_relative_path(token)
     except ValueError as exc:
         return _json_error(400, str(exc))
-    storage = ArchiveStorage(root)
+    storage = _archive(root, settings)
     try:
         resolve_unit_dirs(storage, (normalised,))
     except AnnotationError as exc:
@@ -630,13 +650,13 @@ def _handle_timeline_post(root: Path, payload: dict) -> ServeResponse:
     return _json_ok(body)
 
 
-def _handle_annotate_post(root: Path, payload: dict) -> ServeResponse:
+def _handle_annotate_post(root: Path, payload: dict, settings=None) -> ServeResponse:
     token = str(payload.get("path") or "")
     people = payload.get("with") or []
     if isinstance(people, str):
         people = [part.strip() for part in people.replace(";", ",").split(",")]
     try:
-        unit_dir = find_unit_dir(ArchiveStorage(root), token)
+        unit_dir = find_unit_dir(_archive(root, settings), token)
         note = add_annotation(
             unit_dir,
             source_file=str(payload.get("source_file") or ""),
@@ -650,7 +670,7 @@ def _handle_annotate_post(root: Path, payload: dict) -> ServeResponse:
         message = str(exc)
         status = 404 if message.startswith("No unit") else 400
         return _json_error(status, message)
-    build_index(ArchiveStorage(root))
+    _rebuild_index(root, settings)
     return _json_ok(
         {
             "path": token,
@@ -738,7 +758,7 @@ def dispatch(
         if err is not None:
             return err
         assert payload is not None
-        return _handle_people_post(root, parsed, payload)
+        return _handle_people_post(root, parsed, payload, settings)
     if method == "GET" and path == "/api/queries":
         return _handle_query_get(root)
     if method == "GET" and path == "/api/unit":
@@ -772,7 +792,7 @@ def dispatch(
             root, parsed, payload, near_miss_threshold=near_miss_threshold
         )
     if method == "POST" and path == "/api/index":
-        return _handle_index_post(root)
+        return _handle_index_post(root, settings)
     if method == "POST" and path == "/api/import":
         payload, err = _read_json(request)
         if err is not None:
@@ -801,7 +821,7 @@ def dispatch(
         if err is not None:
             return err
         assert payload is not None
-        return _handle_annotate_post(root, payload)
+        return _handle_annotate_post(root, payload, settings)
     if method == "POST" and path == "/api/refile":
         payload, err = _read_json(request)
         if err is not None:

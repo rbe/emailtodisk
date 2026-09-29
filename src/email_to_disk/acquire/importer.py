@@ -349,7 +349,7 @@ def run_import(
         print(f"Nothing to import: {source_root} is not a directory.")
         return ImportPlan()
 
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     plan = plan_import(source_root, max_files)
 
     if not plan.units and not plan.refused:

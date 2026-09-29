@@ -338,7 +338,7 @@ def process_mailbox_timeline(
     folder is a refusal; the rest of the archive is not walked. Units this
     run does not touch still reach the timeline from disk.
     """
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     if only_units:
         try:
             unit_dirs = resolve_unit_dirs(storage, only_units)
@@ -620,7 +620,7 @@ def reverify_mailbox(settings: PipelineSettings) -> int:
 
     Returns the number of analyses rewritten.
     """
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     threshold = settings.analysis.near_miss_threshold
     languages = _translation_languages(settings)
 
@@ -687,7 +687,7 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
 
     Returns the number of analyses rendered.
     """
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     include_unverified = _include_unverified(settings)
     near_miss_threshold = settings.analysis.near_miss_threshold
     unit_dirs = storage.list_unit_dirs()

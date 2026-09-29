@@ -74,7 +74,7 @@ def run_extraction(
     verbose = settings.verbose
     retry_failed_only = settings.retry_failed
 
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
 
     known_suffixes = registry.suffixes()
     only_suffixes = _normalise_only(only)

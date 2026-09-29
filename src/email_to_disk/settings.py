@@ -46,6 +46,9 @@ import os
 import re
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
+
+from email_to_disk.archive.time_frame import DEFAULT_TIME_ZONE, load_zone
 
 DEFAULT_CONFIG_FILE = Path("config.json")
 
@@ -455,6 +458,11 @@ def _tree_slug(name: str) -> str:
 @dataclass(frozen=True)
 class PipelineSettings:
     output_dir: Path = Path("./Organized_Mailbox")
+    #: The one zone the archive files days in (DECISIONS #32): folder names, day
+    #: and month headings, date filters over send times. A source time that
+    #: states no offset is read in it. Never the machine's own zone, so the same
+    #: archive files the same way whoever runs the import. See ``time_frame``.
+    time_zone: str = DEFAULT_TIME_ZONE
     imap: ImapSettings = field(default_factory=ImapSettings)
     #: Further accounts beyond ``imap``. Empty for every configuration that
     #: existed before feature 10, and that case must stay byte-identical on
@@ -464,6 +472,11 @@ class PipelineSettings:
     extraction: ExtractionSettings = field(default_factory=ExtractionSettings)
     translation: TranslationSettings = field(default_factory=TranslationSettings)
     analysis: AnalysisSettings = field(default_factory=AnalysisSettings)
+
+    @property
+    def zone(self) -> ZoneInfo:
+        """``time_zone``, loaded. Validated when the settings were resolved."""
+        return load_zone(self.time_zone)
 
     @property
     def mail_accounts(self) -> tuple[ImapSettings, ...]:
@@ -575,6 +588,7 @@ def _apply(base: dict[str, Any], additions: Mapping[str, Any]) -> None:
 def _default_layer() -> dict[str, Any]:
     return {
         "output_dir": "./Organized_Mailbox",
+        "time_zone": DEFAULT_TIME_ZONE,
         "imap.server": "",
         "imap.username": "",
         "imap.folders": (),
@@ -640,13 +654,17 @@ def default_config_document() -> dict[str, Any]:
     document: dict[str, Any] = {}
     for key, value in _default_layer().items():
         if "." not in key:
-            if key == "output_dir":
+            if key in _TOP_LEVEL_CONFIG_KEYS:
                 document[key] = value
             continue
         section, _, name = key.partition(".")
         document.setdefault(section, {})[name] = value
     return document
 
+
+#: Undotted layer keys that are settings rather than per-run CLI flags: they sit
+#: at the top of ``config.json``, outside any section.
+_TOP_LEVEL_CONFIG_KEYS = frozenset({"output_dir", "time_zone"})
 
 _LEGACY_FLAT_CONFIG_KEYS = frozenset(
     {
@@ -700,7 +718,7 @@ def _warn_unknown_config_keys(data: dict[str, Any], path: Path) -> None:
     comment convention — they warn like any other unknown.
     """
     nested = _known_nested_config_keys()
-    known_top = frozenset({"output_dir"}) | frozenset(nested) | _LEGACY_FLAT_CONFIG_KEYS
+    known_top = _TOP_LEVEL_CONFIG_KEYS | frozenset(nested) | _LEGACY_FLAT_CONFIG_KEYS
     unknown: list[str] = []
     for key, value in data.items():
         if key not in known_top:
@@ -819,6 +837,8 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
     # Nested form first, so legacy flat keys below can take precedence.
     if "output_dir" in data:
         layer["output_dir"] = data["output_dir"]
+    if "time_zone" in data:
+        layer["time_zone"] = data["time_zone"]
     if "server" in imap_section:
         layer["imap.server"] = imap_section["server"]
     if "username" in imap_section:
@@ -1045,6 +1065,7 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
     # explicitly via CLI overrides or EMAIL_TO_DISK_* env vars if needed.
     return PipelineSettings(
         output_dir=Path(layer["output_dir"]).expanduser(),
+        time_zone=load_zone(str(layer["time_zone"])).key,
         imap=ImapSettings(
             server=layer["imap.server"],
             username=layer["imap.username"],

@@ -445,7 +445,7 @@ def collect_sources(settings: PipelineSettings) -> list[Path]:
                 sources.append(path)
         return sources
 
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     return storage.find_markdown_files(
         patterns=list(settings.patterns) or None,
         exclude_patterns=list(settings.exclude_patterns) or None,

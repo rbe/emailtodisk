@@ -1142,7 +1142,7 @@ def run_query(settings, args=None) -> None:
         write_queries_document,
     )
 
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     path = storage.base_path / SAVED_QUERIES_FILENAME
     save_as = str(getattr(args, "save_as", "") or "") if args is not None else ""
     load_name = str(getattr(args, "load_name", "") or "") if args is not None else ""

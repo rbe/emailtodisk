@@ -668,8 +668,27 @@ def test_default_config_document_covers_every_configurable_setting():
     }
     flattened |= {key for key, value in document.items() if not isinstance(value, dict)}
 
-    expected = {key for key in _default_layer() if "." in key} | {"output_dir"}
+    expected = {key for key in _default_layer() if "." in key} | {"output_dir", "time_zone"}
     assert flattened == expected
+
+
+def test_time_zone_defaults_to_the_declared_zone_not_the_machines():
+    """DECISIONS #32 (a): one declared zone, never the clock of whoever ran it."""
+    settings = PipelineSettings.resolve(config_file=None, env={"TZ": "America/New_York"})
+    assert settings.time_zone == "Europe/Berlin"
+    assert settings.zone.key == "Europe/Berlin"
+
+
+def test_time_zone_is_read_from_the_top_of_config_json(tmp_path):
+    config_file = write_config(tmp_path, {"time_zone": "America/New_York"})
+    settings = PipelineSettings.resolve(config_file=config_file, env={})
+    assert settings.time_zone == "America/New_York"
+
+
+def test_an_unknown_time_zone_is_refused_with_what_to_write_instead(tmp_path):
+    config_file = write_config(tmp_path, {"time_zone": "Mars/Olympus"})
+    with pytest.raises(SystemExit, match="time_zone: 'Mars/Olympus'.*IANA"):
+        resolve_or_exit(config_file=config_file, env={})
 
 
 def test_default_config_document_offers_no_password_field():
@@ -748,6 +767,7 @@ NON_DEFAULT_VALUES = {
     # covers it instead.
     "imap.accounts": [],
     "output_dir": "./Somewhere_Else",
+    "time_zone": "America/New_York",
     "imap.server": "imap.example.invalid",
     "imap.username": "someone@example.invalid",
     "imap.use_ssl": False,
@@ -784,7 +804,7 @@ NON_DEFAULT_VALUES = {
 def _flatten(settings: PipelineSettings) -> dict:
     from dataclasses import asdict
 
-    flat = {"output_dir": str(settings.output_dir)}
+    flat = {"output_dir": str(settings.output_dir), "time_zone": settings.time_zone}
     for name, section in (
         ("imap", settings.imap),
         ("llm", settings.llm),

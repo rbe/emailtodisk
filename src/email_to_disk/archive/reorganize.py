@@ -232,7 +232,7 @@ def rebuild_acquisition_stores(settings: PipelineSettings) -> list[Path]:
     """Rederive each stream's store from the units in that stream's tree."""
     written: list[Path] = []
     for root in stream_roots(settings):
-        storage = ArchiveStorage(root)
+        storage = ArchiveStorage(root, zone=settings.time_zone)
         store = storage.acquisition_store()
         try:
             state = store.rebuild_from_tree(storage)
@@ -263,7 +263,7 @@ def reorganize_archive(
     which is the "my database is gone" path: no path changed, so nothing that
     keys on a path needs touching.
     """
-    storage = ArchiveStorage(settings.output_dir)
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     stats = ReorganizeStats(plan=plan_moves(storage))
 
     if dry_run:
