@@ -172,3 +172,7 @@ runner.
   *Since [wave 88](88-a-re-import-copied-the-history-it-meant-to-correct.md): where the refresh
   is refused for that reason, `--refresh --reparse --dry-run` shows the plan and `--refresh
   --reparse` applies it; a plain re-import no longer duplicates a burst.*
+  *This list left out a step: a rewritten burst keeps its analysis, so the refresh needs
+  `summarize --redo-changed-sources` after it, and `render` and `index` after that. The full
+  order is in [`DECISIONS.md` → Next](../DECISIONS.md#next)
+  ([wave 90](90-a-translation-made-its-unit-look-changed.md)).*

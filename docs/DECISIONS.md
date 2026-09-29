@@ -61,25 +61,31 @@ here.
 
 ## Next
 
-The work queue after [wave 89](waves/89-the-model-read-its-own-translation.md): Phase 0 of
+The work queue after [wave 90](waves/90-a-translation-made-its-unit-look-changed.md): Phase 0 of
 [the 28 September review](AUDIT-2026-09-28.md), then the time frame, chat re-import identity and
-the four Phase-0-sized Highs ([waves 86–89](waves/README.md)). In order. Details live on the linked
-pages, and this list only says what comes next. Open: #11; raised: #31.
+the four Phase-0-sized Highs ([waves 86–89](waves/README.md)), then the owner's run order
+(wave 90). In order. Details live on the linked pages, and this list only says what comes next.
+Open: #11; raised: #31.
 
 1. **Owner decisions.** #31 (feature 38's three choices) is not blocking yet.
-2. **The owner's archive after wave 89.** Only the owner runs these; an agent never points the
-   pipeline at real data.
+2. **The owner's archive after wave 90.** Only the owner runs these; an agent never points the
+   pipeline at real data. In this order: each step reads what the one before it wrote.
    - If the archive's day should not be Berlin's, set `time_zone` in `config.json` first.
-   - `reverify`, then `render` and `index`. The index rebuilds at version 10. It files send times
-     in `time_zone` and reads "Nachname, Vorname" senders as one person (RC9).
-   - `convert --force --only pdf`, then `summarize --redo-changed-sources`. `convert` and `stats`
-     now count the attachments no extractor reads (RC8).
+   - `reverify`, and report how the unverified count moved. It is the first real-data
+     measurement of the stricter verifier, so it is taken before anything is re-analysed.
+   - `convert --force --only pdf`. `convert` and `stats` now count the attachments no extractor
+     reads (RC8).
    - `import-chat --refresh` for each chat. Where it is refused as "a different conversation"
      because the parser changed, run `--refresh --reparse --dry-run`, read the plan, then
      `--refresh --reparse` ([bug 86](bugs/index-and-chat.md)). A chat exported from a phone
      abroad takes `--zone`.
-   - Report how the unverified count moved: it is the first real-data measurement of the stricter
-     verifier.
+   - `summarize --redo-changed-sources`, once, after both. It re-analyses the units whose PDF
+     sidecar or chat body moved, and analyses every burst the import wrote new. Since
+     [wave 90](waves/90-a-translation-made-its-unit-look-changed.md), a translation no longer
+     counts as a changed source.
+   - `render` and `index`, last. The index rebuilds at version 10. It files send times in
+     `time_zone`, reads "Nachname, Vorname" senders as one person (RC9), and drops the units a
+     re-parse moved aside.
    - Parts with no name that an earlier export dropped come back only with a re-export
      (`import-imap --full`). That is the owner's call, not a step here.
 3. **Review Phase 1: attribution** ([§6](AUDIT-2026-09-28.md#6-recommended-sequencing)); the time

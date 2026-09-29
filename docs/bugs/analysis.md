@@ -682,6 +682,33 @@ Current source treats "the only named ids are this message" as a root. A truly a
 is still dangling. Pinned by `test_a_message_citing_itself_is_a_root_not_a_dangling_gap`.
 Closed as [wave 47](../waves/47-the-two-spellings-were-two-messages.md) (audit ACQ-8).
 
+#### 87. `--redo-changed-sources` re-analysed every translated unit
+
+**Severity:** Medium · **Status:** Fixed, verified by test · **Location:** `src/email_to_disk/analysis/pipeline.py`, `_sources_changed_since_analysis`
+
+The check globbed every `*.md` in a unit folder, plus the body, and set aside only the analysis
+stage's own file names. A translation is not one of those names, so it counted as a source.
+`translate` always writes after the analysis it translates, so every translated unit
+(`unit_summary_French.md`, `report.pdf_German.md`) looked changed. The next
+`summarize --redo-changed-sources` re-analysed each of them although nothing it reads had moved.
+A legacy `summary_*.md` counted the same way.
+
+This is bug 46 turned around: that one was a re-run that did not happen, this one a re-run that
+should not have. It is the same defect as [RV3](../AUDIT-2026-09-28.md#rv3), in a second place.
+RV3 was the loader deciding what the model reads by name. This check never asked the loader at all.
+
+**Fix:** the check takes the unit `load_unit` returned and looks only at its body and
+`documents`, which are exactly what the analysis reads. There is one rule for "what is a source",
+and it lives in the loader.
+
+Found while checking the owner's run order ([wave 90](../waves/90-a-translation-made-its-unit-look-changed.md)),
+which puts this flag after `convert` and the chat refresh. On the old code a recorded translation
+and a translation known only by name both read as changed; now neither does, and a rewritten body
+still does. Pinned by `test_a_translation_written_after_the_analysis_is_not_a_changed_source`,
+`test_a_translation_from_before_the_record_is_not_a_changed_source`, and end to end by
+`test_redo_changed_sources_does_not_redo_a_unit_for_its_translation`. On the old code the last of
+these reports "1 redone because their sources changed".
+
 ### Low
 
 #### 37. `Event.precision` is model-authored and can contradict the `date` string it describes

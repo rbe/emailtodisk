@@ -58,7 +58,6 @@ from email_to_disk.archive.annotations import (
     resolve_unit_dirs,
 )
 from email_to_disk.archive.storage import (
-    ANALYSIS_OUTPUT_NAMES,
     BODY_FILENAME,
     AnalysisUnit,
     ArchiveStorage,
@@ -122,7 +121,7 @@ def _is_stale(analysis: EmailAnalysis, redo_before: str | None) -> bool:
     return (analysis.generated_at or "") < redo_before
 
 
-def _sources_changed_since_analysis(unit_dir: Path, analysis: EmailAnalysis) -> bool:
+def _sources_changed_since_analysis(unit: AnalysisUnit, analysis: EmailAnalysis) -> bool:
     """True when a source file is newer than the analysis built from it.
 
     The complement of ``_is_stale``. That one asks "was this made before a wall
@@ -135,6 +134,13 @@ def _sources_changed_since_analysis(unit_dir: Path, analysis: EmailAnalysis) -> 
     in this pipeline rewrites a sidecar as a side effect of reading it, and
     ``convert`` deliberately leaves a byte-identical result untouched so its
     mtime keeps meaning "the text changed" rather than "the file was visited".
+
+    The sources are the files ``load_unit`` read: the body and ``unit.documents``.
+    This check used to glob every ``*.md`` in the folder and exclude only the
+    analysis stage's own names, so a translation counted as a source. The
+    translate stage always writes after the analysis it translates, so every
+    translated unit looked changed and was re-analysed for nothing. Asking the
+    loader keeps one rule for "what the model reads".
 
     An analysis with no ``generated_at`` counts as changed: a record that cannot
     say when it was made cannot claim to be newer than anything.
@@ -163,8 +169,9 @@ def _sources_changed_since_analysis(unit_dir: Path, analysis: EmailAnalysis) -> 
     # happened: the sidecar was written just *before* the analysis read it.
     deadline = made_at + timedelta(seconds=1)
 
-    for source in (*unit_dir.glob("*.md"), unit_dir / BODY_FILENAME):
-        if source.name in ANALYSIS_OUTPUT_NAMES or not source.exists():
+    for name in (BODY_FILENAME, *unit.documents):
+        source = unit.unit_dir / name
+        if not source.exists():
             continue
         try:
             modified = datetime.fromtimestamp(source.stat().st_mtime)
@@ -424,7 +431,7 @@ def process_mailbox_timeline(
         if (
             existing is not None
             and redo_changed_sources
-            and _sources_changed_since_analysis(unit_dir, existing)
+            and _sources_changed_since_analysis(ctx, existing)
         ):
             resummarised += 1
             existing = None

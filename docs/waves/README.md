@@ -585,6 +585,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     record; parts with no name are kept and files no extractor reads are
     counted; a "Nachname, Vorname" sender keeps the address.
 
+91. [`90-a-translation-made-its-unit-look-changed.md`](90-a-translation-made-its-unit-look-changed.md)
+    — Wave 90: bug 87. `--redo-changed-sources` reads only the files the
+    loader reads, so a translation no longer brings its unit back; the
+    owner's run order re-analyses once, after `convert` and the chat refresh,
+    and renders and indexes last.
+
 ## See also
 
 [`docs/bugs/README.md`](../bugs/README.md) for audit findings against the
@@ -592,6 +598,6 @@ code these waves produced, and
 [`docs/features/README.md`](../features/README.md) for design ideas.
 [`docs/REFACTORING.md`](../REFACTORING.md) remains the map of the
 package-layout pass ([wave 22](22-packages-at-the-top.md)). Open
-decisions (#11) and the work queue after wave 89 are in
+decisions (#11) and the work queue after wave 90 are in
 [`docs/DECISIONS.md`](../DECISIONS.md).
 

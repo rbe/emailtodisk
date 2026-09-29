@@ -761,6 +761,39 @@ def test_a_readable_stored_analysis_is_still_replaced_under_force(
     assert len(provider.prompts) == 2
 
 
+def test_redo_changed_sources_does_not_redo_a_unit_for_its_translation(
+    tmp_path: Path, settings_for, monkeypatch
+):
+    """The translate stage writes after the analysis it translates, so a check
+    that counted every *.md re-analysed each translated unit. Only a file the
+    loader reads may bring a unit back, and the body still does."""
+    import os
+    import time
+
+    from email_to_disk.archive.translation_record import Provenance, format_front_matter
+
+    root = small_mailbox(tmp_path)
+    provider = FakeProvider(text=PROSE_OUTPUT)
+    patch_provider(monkeypatch, provider)
+    settings = settings_for(root, **{"analysis.strategy": "prose"})
+    process_mailbox_timeline(settings)
+    assert len(provider.prompts) == 1
+
+    unit_dir = next(d for d in ArchiveStorage(root).list_unit_dirs())
+    later = time.time() + 60
+    translation = unit_dir / "unit_summary_French.md"
+    record = Provenance("unit_summary.md", "German", "French")
+    translation.write_text(format_front_matter(record) + "Résumé", encoding="utf-8")
+    os.utime(translation, (later, later))
+
+    process_mailbox_timeline(settings, redo_changed_sources=True)
+    assert len(provider.prompts) == 1
+
+    os.utime(unit_dir / "message_body.txt", (later, later))
+    process_mailbox_timeline(settings, redo_changed_sources=True)
+    assert len(provider.prompts) == 2
+
+
 def test_preflight_health_check_runs_before_any_email_is_processed(
     tmp_path: Path, settings_for, monkeypatch, capsys
 ):

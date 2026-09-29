@@ -225,7 +225,8 @@ uv run corpus convert --force --only pdf --workers 4
 uv run corpus stats --verbose
 
 # ...then re-analyse only the messages whose extracted text actually changed,
-# reusing every other stored analysis. The cheap half of the pair above.
+# reusing every other stored analysis. The cheap half of the pair above. A source
+# is a file the analysis reads; a translation written since does not count.
 uv run corpus summarize --redo-changed-sources
 
 # Re-analyse only the units whose stored analysis already holds a given kind,
@@ -319,6 +320,11 @@ place, new, or moved aside. Units this parse no longer has, such as a burst the 
 parser made of a pasted date line, go into a hidden `.superseded-reparse-…` folder
 with their analyses. Nothing is deleted. A re-parse still refuses an export nobody
 from the imported conversation speaks in.
+
+A refresh keeps each rewritten burst's analysis, so follow it with
+`summarize --redo-changed-sources`. That re-analyses the bursts whose body moved and
+analyses any the import wrote new. Then run `render` and `index`, which drop the units
+moved aside.
 
 **Times in a chat.** WhatsApp writes no offset, so its times are read on the
 archive's clock: `time_zone` in `config.json`, `Europe/Berlin` unless you set another.

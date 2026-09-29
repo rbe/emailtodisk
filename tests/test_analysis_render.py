@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timedelta
+import os
 import re
 import time
 from pathlib import Path
@@ -1066,6 +1067,13 @@ def test_reverify_demotes_a_near_miss_that_an_earlier_verifier_certified(
 # ---------------------------------------------------------------------------
 
 
+def _loaded(unit_dir: Path, languages: tuple[str, ...] = ()):
+    """The unit as the analysis stage loads it: the sources are what the loader read."""
+    from email_to_disk.archive.storage import ArchiveStorage
+
+    return ArchiveStorage(unit_dir.parent).load_unit(unit_dir, translation_languages=languages)
+
+
 def test_sources_changed_is_false_when_nothing_moved(tmp_path, corpus):
     from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
 
@@ -1075,7 +1083,7 @@ def test_sources_changed_is_false_when_nothing_moved(tmp_path, corpus):
     (unit_dir / "report.pdf.md").write_text("extracted", encoding="utf-8")
     analysis = replace(corpus[0], generated_at=datetime.now().isoformat())
 
-    assert _sources_changed_since_analysis(unit_dir, analysis) is False
+    assert _sources_changed_since_analysis(_loaded(unit_dir), analysis) is False
 
 
 def test_sources_changed_is_true_when_a_sidecar_is_rewritten(tmp_path, corpus):
@@ -1089,7 +1097,7 @@ def test_sources_changed_is_true_when_a_sidecar_is_rewritten(tmp_path, corpus):
     analysis = replace(corpus[0], generated_at="2020-01-01T00:00:00")
     (unit_dir / "report.pdf.md").write_text("now with PDF comments", encoding="utf-8")
 
-    assert _sources_changed_since_analysis(unit_dir, analysis) is True
+    assert _sources_changed_since_analysis(_loaded(unit_dir), analysis) is True
 
 
 def test_the_pipelines_own_output_never_counts_as_a_changed_source(tmp_path, corpus):
@@ -1109,7 +1117,7 @@ def test_the_pipelines_own_output_never_counts_as_a_changed_source(tmp_path, cor
     (unit_dir / "unit_summary.md").write_text("rendered later", encoding="utf-8")
     (unit_dir / "email_summary.md").write_text("left over from before", encoding="utf-8")
 
-    assert _sources_changed_since_analysis(unit_dir, analysis) is False
+    assert _sources_changed_since_analysis(_loaded(unit_dir), analysis) is False
 
 
 def test_an_analysis_with_no_timestamp_counts_as_changed(tmp_path, corpus):
@@ -1119,8 +1127,9 @@ def test_an_analysis_with_no_timestamp_counts_as_changed(tmp_path, corpus):
     unit_dir.mkdir()
     (unit_dir / "message_body.txt").write_text("body", encoding="utf-8")
 
-    assert _sources_changed_since_analysis(unit_dir, replace(corpus[0], generated_at="")) is True
-    assert _sources_changed_since_analysis(unit_dir, replace(corpus[0], generated_at="???")) is True
+    unit = _loaded(unit_dir)
+    assert _sources_changed_since_analysis(unit, replace(corpus[0], generated_at="")) is True
+    assert _sources_changed_since_analysis(unit, replace(corpus[0], generated_at="???")) is True
 
 
 def test_an_aware_generated_at_is_compared_correctly(tmp_path, corpus):
@@ -1134,7 +1143,7 @@ def test_an_aware_generated_at_is_compared_correctly(tmp_path, corpus):
     future = datetime.now().astimezone().replace(year=datetime.now().year + 1)
     analysis = replace(corpus[0], generated_at=future.isoformat())
 
-    assert _sources_changed_since_analysis(unit_dir, analysis) is False
+    assert _sources_changed_since_analysis(_loaded(unit_dir), analysis) is False
 
 
 def test_a_source_written_in_the_same_second_does_not_count_as_changed(tmp_path, corpus):
@@ -1154,7 +1163,7 @@ def test_a_source_written_in_the_same_second_does_not_count_as_changed(tmp_path,
     truncated = datetime.fromtimestamp(sidecar.stat().st_mtime).replace(microsecond=0)
     analysis = replace(corpus[0], generated_at=truncated.isoformat())
 
-    assert _sources_changed_since_analysis(unit_dir, analysis) is False
+    assert _sources_changed_since_analysis(_loaded(unit_dir), analysis) is False
 
 
 def test_a_source_written_a_second_later_does_count_as_changed(tmp_path, corpus):
@@ -1169,7 +1178,47 @@ def test_a_source_written_a_second_later_does_count_as_changed(tmp_path, corpus)
     made = datetime.fromtimestamp(sidecar.stat().st_mtime) - timedelta(seconds=2)
     analysis = replace(corpus[0], generated_at=made.replace(microsecond=0).isoformat())
 
-    assert _sources_changed_since_analysis(unit_dir, analysis) is True
+    assert _sources_changed_since_analysis(_loaded(unit_dir), analysis) is True
+
+
+def test_a_translation_written_after_the_analysis_is_not_a_changed_source(tmp_path, corpus):
+    """The translate stage always writes after the analysis it translates. When
+    this check globbed every *.md, each translated unit looked changed and was
+    re-analysed. A translation carrying the translator's record is not read by
+    the loader, so it is not a source here either."""
+    from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
+    from email_to_disk.archive.translation_record import Provenance, format_front_matter
+
+    unit_dir = tmp_path / "msg"
+    unit_dir.mkdir()
+    (unit_dir / "message_body.txt").write_text("body", encoding="utf-8")
+    (unit_dir / "report.pdf.md").write_text("extracted", encoding="utf-8")
+    analysis = replace(corpus[0], generated_at=datetime.now().isoformat())
+    translation = unit_dir / "report.pdf_French.md"
+    record = Provenance("report.pdf.md", "German", "French")
+    translation.write_text(format_front_matter(record) + "traduit", encoding="utf-8")
+    later = time.time() + 60
+    os.utime(translation, (later, later))
+
+    assert _sources_changed_since_analysis(_loaded(unit_dir), analysis) is False
+
+
+def test_a_translation_from_before_the_record_is_not_a_changed_source(tmp_path, corpus):
+    """A translation written before the translator marked its output is known by
+    its name and the configured languages, the same fallback the loader uses."""
+    from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
+
+    unit_dir = tmp_path / "msg"
+    unit_dir.mkdir()
+    (unit_dir / "message_body.txt").write_text("body", encoding="utf-8")
+    analysis = replace(corpus[0], generated_at=datetime.now().isoformat())
+    (unit_dir / "unit_summary.md").write_text("rendered", encoding="utf-8")
+    translation = unit_dir / "unit_summary_French.md"
+    translation.write_text("traduit", encoding="utf-8")
+    later = time.time() + 60
+    os.utime(translation, (later, later))
+
+    assert _sources_changed_since_analysis(_loaded(unit_dir, ("French",)), analysis) is False
 
 
 def _participants_analysis(people: tuple) -> EmailAnalysis:
