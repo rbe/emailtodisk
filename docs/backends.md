@@ -62,8 +62,10 @@ Put sections 2 and 3 together and the collision is obvious.
 The grammar's job is to make anything that isn't valid JSON impossible. Thinking's job is to write
 several paragraphs of ordinary prose before the JSON starts.
 
-On **Ollama** these don't collide, because the prose goes in its own field. The grammar governs
-`response`; the scribbling goes on `thinking`.
+On **Ollama** they need not collide, because the prose has a field of its own: the grammar can
+govern `response` while the scribbling goes on `thinking`. When this project measured it, though,
+the grammar applied from the first token, so the model wrote no scribbling at all (section 5 says
+what changed in Ollama since, and what this project sends).
 
 On **oMLX** they collide head-on: there is one channel, so a grammar allowing only JSON would
 forbid the deliberation from ever being written. Faced with that, the server does not report a
@@ -85,7 +87,16 @@ That is not a hypothetical. It ran for an hour over a real archive
 | **oMLX** | `false` | Grammar in force. Malformed output impossible. **Use this.** |
 | **oMLX** | `true` | No grammar at all, silently. Deliberation can eat the whole budget. |
 | **Ollama** | `false` | Grammar in force. This project sends `"think": false` explicitly. |
-| **Ollama** | `true` | Grammar in force *and* deliberation — but it costs tokens and time. |
+| **Ollama** | `true` | The same as `false`: the Ollama provider never receives the setting, still sends `"think": false`, and `budget` lists it as ignored. It does change `prompt_id`, so `--redo-changed-prompt` then reads every stored analysis as stale. |
+
+Ollama itself can think: the `think` field asks for it, and the deliberation comes back in a
+`thinking` field of its own. What this project measured with thinking on *and* a schema
+([bug 40](bugs/llm.md), [feature 20](features/20-reading-the-models-reasoning.md)) was no
+deliberation at all: the answer was the whole output, filed under `thinking`, with `response`
+empty. Ollama's [PR #18479](https://github.com/ollama/ollama/pull/18479), merged on 22 September
+2026, applies the schema only to what follows the thinking, in one pass, on both endpoints. Which
+release carries it, and what it does to extraction here, has not been measured. Wiring
+`enable_thinking` into the Ollama provider waits on that measurement.
 
 The short version: **on oMLX, keep `enable_thinking` off.** You are not choosing between "thinking"
 and "no thinking" — you are choosing between "a fence" and "no fence", and the fence is worth more

@@ -23,6 +23,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from email_to_disk.archive import timestamps
+from email_to_disk.analysis.progress import CallProgress
 from email_to_disk.analysis.prompts import load_prompt, render_prompt
 from email_to_disk.analysis.schema import SCHEMA_VERSION, EmailAnalysis
 from email_to_disk.llm import compute_chunk_budget, split_text
@@ -98,7 +99,9 @@ class ProseAnalyzer:
         system_prompt = get_system_prompt(prompt_dir=prompt_dir)
         budget_chars = _attachment_budget_chars(ctx, settings, system_prompt)
         prompt = build_analysis_prompt(ctx, budget_chars=budget_chars, prompt_dir=prompt_dir)
-        text = llm.generate(prompt, system_prompt=system_prompt)
+        # One call per unit by definition, so the plan is a count of one.
+        with CallProgress(1, show_output=settings.show_output).call(llm):
+            text = llm.generate(prompt, system_prompt=system_prompt)
 
         return EmailAnalysis(
             schema_version=SCHEMA_VERSION,

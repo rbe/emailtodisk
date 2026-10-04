@@ -142,6 +142,16 @@ class BaseLLMProvider(ABC):
     #: `budget` advises raising a timeout that was never the problem.
     last_generation_seconds: float = 0.0
 
+    #: The response text the most recent completed call parsed, and the
+    #: reasoning the backend sent beside it in a field of its own ("" when it
+    #: sent none). Recorded, never printed here: model output is derived from
+    #: the correspondence, and whether it reaches a terminal is the operator's
+    #: call for one run (``--show-output``), made in the analysis layer. Set on
+    #: every completed response, so after the fallback ladder climbed they
+    #: describe the last attempt, like the two counters above.
+    last_response_text: str = ""
+    last_thinking_text: str = ""
+
     #: Where a thinking model's deliberation goes, and therefore whether
     #: ``llm.enable_thinking`` means anything here.
     #: "in_content"       - deliberation lands in the answer; can be enabled

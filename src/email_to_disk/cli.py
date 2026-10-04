@@ -47,6 +47,8 @@ from email_to_disk.analysis.translator import translate_markdown_exports
 
 
 def run_export(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    if _refuse_show_output_without_model(args):
+        return
     created = export_emails(settings)
     run_process_imported(settings, args, created)
 
@@ -61,7 +63,7 @@ def run_import(settings: PipelineSettings, args: argparse.Namespace | None = Non
     """
     from email_to_disk.acquire.importer import MAX_FILES_PER_UNIT, run_import as _run_import
 
-    if _refuse_process_on_dry_run(args):
+    if _refuse_process_on_dry_run(args) or _refuse_show_output_without_model(args):
         return
     source = getattr(args, "source", None) if args is not None else None
     if not source:
@@ -86,7 +88,7 @@ def run_import_chat(settings: PipelineSettings, args: argparse.Namespace | None 
     """
     from email_to_disk.acquire.chat.importer import DEFAULT_OVERLAP, run_chat_import, run_fingerprint_backfill
 
-    if _refuse_process_on_dry_run(args):
+    if _refuse_process_on_dry_run(args) or _refuse_show_output_without_model(args):
         return
     backfill = bool(getattr(args, "backfill_fingerprints", False)) if args is not None else False
     if backfill:
@@ -131,7 +133,7 @@ def run_import_url(settings: PipelineSettings, args: argparse.Namespace | None =
         run_url_import,
     )
 
-    if _refuse_process_on_dry_run(args):
+    if _refuse_process_on_dry_run(args) or _refuse_show_output_without_model(args):
         return
     url = getattr(args, "url", None) if args is not None else None
     if not url:
@@ -163,6 +165,30 @@ def _refuse_process_on_dry_run(args: argparse.Namespace | None) -> bool:
     return False
 
 
+def _refuse_show_output_without_model(args: argparse.Namespace | None) -> bool:
+    """``--show-output`` on an import that will call no model is refused, not ignored.
+
+    Only ``--process`` reaches the model, and a ``--knowledge`` import files
+    every unit it writes without one. Either way the flag would parse and do
+    nothing, which is the defect that produced ``--only``.
+    """
+    if args is None or not getattr(args, "show_output", None):
+        return False
+    if not getattr(args, "process", False):
+        print(
+            "--show-output needs --process: without it this import calls no model, "
+            "so there is no model output to show."
+        )
+        return True
+    if getattr(args, "knowledge", False):
+        print(
+            "--show-output and --knowledge cannot be combined: knowledge units are "
+            "filed without a model call, so there is no model output to show."
+        )
+        return True
+    return False
+
+
 def run_process_imported(
     settings: PipelineSettings,
     args: argparse.Namespace | None,
@@ -188,10 +214,12 @@ def run_convert(settings: PipelineSettings, args: argparse.Namespace | None = No
 def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
     # --explain diverts the command entirely rather than adding to it: it writes
     # no analysis.json, no summary and no timeline, so there is nothing to
-    # combine it with. Checked first for that reason.
+    # combine it with. Checked first for that reason. --unit is the exception:
+    # it chooses which units are traced, as it chooses which are analysed.
+    only_units = tuple(getattr(args, "only_units", None) or ()) if args is not None else ()
     explain = getattr(args, "explain", None) if args is not None else None
     if explain is not None:
-        explain_mailbox(settings, explain)
+        explain_mailbox(settings, explain, only_units=only_units)
         return
 
     # --redo-before resumes an interrupted --force run: reuse what that run
@@ -218,7 +246,6 @@ def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = 
     # that kind rather than the whole archive.
     only_kinds = tuple(getattr(args, "only_kinds", None) or ()) if args is not None else ()
     only_repair = bool(getattr(args, "only_repair", False)) if args is not None else False
-    only_units = tuple(getattr(args, "only_units", None) or ()) if args is not None else ()
     if only_kinds and only_repair:
         print("Choose one restriction: --only-kind or --only-repair, not both.")
         return
@@ -762,7 +789,13 @@ def _add_process_option(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _add_unit_restriction(parser: argparse.ArgumentParser) -> None:
+def _add_unit_restriction(parser: argparse.ArgumentParser, *, explain: bool = False) -> None:
+    traced = (
+        ". With --explain N it names the units traced instead: exactly these, "
+        "in the order given, at most N"
+        if explain
+        else ""
+    )
     parser.add_argument(
         "--unit",
         dest="only_units",
@@ -775,6 +808,46 @@ def _add_unit_restriction(parser: argparse.ArgumentParser) -> None:
             "touched, and does not change what counts as stale. Combine with "
             "--force to re-run convert or summarize on just those folders. "
             "A missing folder is a refusal; the rest of the archive is not walked"
+            f"{traced}"
+        ),
+    )
+
+
+def _add_show_output(
+    parser: argparse.ArgumentParser,
+    *,
+    explain: bool = False,
+    on_import: bool = False,
+    knowledge: bool = False,
+) -> None:
+    if on_import:
+        refused = "without --process, and with --knowledge" if knowledge else "without --process"
+        scope = (
+            "With --process: print what the model returned after each call, as "
+            f"summarize --show-output does. Refused {refused}, because then this "
+            "import calls no model. "
+        )
+    else:
+        scope = (
+            "Print what the model returned after each call: its reasoning first when "
+            "the backend sent that separately, then the response text it parsed, "
+            "unclipped. "
+        )
+        if explain:
+            scope += (
+                "With --explain, the reasoning and answer each trace captures, as "
+                "EXPLAIN.json records them. "
+            )
+    parser.add_argument(
+        "--show-output",
+        dest="show_output",
+        action="store_true",
+        default=None,
+        help=(
+            f"{scope}That text is derived from your correspondence: it goes to this "
+            "terminal and into any log kept of the run, and this flag writes none of "
+            "it to a file. This run only - config.json and the environment cannot "
+            "turn it on"
         ),
     )
 
@@ -933,10 +1006,12 @@ def build_parser() -> argparse.ArgumentParser:
     _add_extraction_options(sub["all"])
     _add_unit_restriction(sub["all"])
     _add_force(sub["all"], "conversions and analyses")
+    _add_show_output(sub["all"])
 
     _add_force(sub["import-imap"], "acquisitions (re-download messages already on disk)")
     _add_llm_options(sub["import-imap"])
     _add_process_option(sub["import-imap"])
+    _add_show_output(sub["import-imap"], on_import=True)
 
     _add_extraction_options(sub["convert"])
     _add_unit_restriction(sub["convert"])
@@ -1014,22 +1089,24 @@ def build_parser() -> argparse.ArgumentParser:
             "--force. Does not re-run units that simply extracted zero events"
         ),
     )
-    _add_unit_restriction(sub["summarize"])
+    _add_unit_restriction(sub["summarize"], explain=True)
     sub["summarize"].add_argument(
         "--explain",
         type=int,
         default=None,
         metavar="N",
         help=(
-            f"DIAGNOSTIC: trace the model's own reasoning over the first N messages "
-            f"(max {MAX_EXPLAIN}) and write EXPLAIN.json plus EXPLAIN.md beside each "
-            f"unit, with a run report at the archive root, to see whether a system-prompt "
-            f"rule is being read and weighed. Runs with the schema grammar OFF, because "
-            f"the model does not deliberate under it, so this explains the PROMPT and not "
-            f"a run. Writes no analysis.json, summary or timeline. SLOW: measured at ~7 "
-            f"minutes for one short message, so start with 1"
+            f"DIAGNOSTIC: trace the model's own reasoning over the first N units in "
+            f"archive order (max {MAX_EXPLAIN}) - or, with --unit, over exactly the units "
+            f"named, in the order given, at most N - and write EXPLAIN.json plus "
+            f"EXPLAIN.md beside each unit, with a run report at the archive root, to see "
+            f"whether a system-prompt rule is being read and weighed. Runs with the "
+            f"schema grammar OFF, because the model does not deliberate under it, so this "
+            f"explains the PROMPT and not a run. Writes no analysis.json, summary or "
+            f"timeline. SLOW: measured at ~7 minutes for one short message, so start with 1"
         ),
     )
+    _add_show_output(sub["summarize"], explain=True)
 
     sub["query"].add_argument(
         "--person",
@@ -1391,6 +1468,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_llm_options(sub["import-files"])
     _add_process_option(sub["import-files"])
+    _add_show_output(sub["import-files"], on_import=True, knowledge=True)
 
     sub["import-chat"].add_argument(
         "--from",
@@ -1477,6 +1555,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_llm_options(sub["import-chat"])
     _add_process_option(sub["import-chat"])
+    _add_show_output(sub["import-chat"], on_import=True)
 
     sub["import-url"].add_argument(
         "url",
@@ -1508,6 +1587,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_llm_options(sub["import-url"])
     _add_process_option(sub["import-url"])
+    _add_show_output(sub["import-url"], on_import=True, knowledge=True)
 
     _add_json(sub["report"])
 

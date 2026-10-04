@@ -88,3 +88,11 @@ a source document on the next run. The "summarized its own summary" failure
 `ANALYSIS_OUTPUT_NAMES` exists to prevent cannot happen. Reading `analysis.json`
 for the stale-prompt check uses raw `json.loads`, never `store.load`, which can
 migrate and rewrite.
+
+## Later
+
+[Wave 91](../waves/91-the-run-had-no-thinking-to-show.md) let `--unit` choose what is traced.
+`summarize --explain N --unit FOLDER` traces exactly the units named, in the order given, at most
+N, so the unit whose output puzzled you can be asked about directly. Without `--unit` it still
+takes the first N in archive order. With `--show-output`, each trace's reasoning and answer are
+also printed as they come back.

@@ -608,4 +608,8 @@ class OllamaProvider(BaseLLMProvider):
             # eval_duration is the generation alone, in nanoseconds; Ollama
             # reports the weight load separately as load_duration.
             self.last_generation_seconds = float(res_data.get("eval_duration") or 0) / 1e9
+            # The `response` every tier parses (the free-form tier strips a
+            # code fence first) and the `thinking` field beside it.
+            self.last_response_text = completion.text
+            self.last_thinking_text = completion.thinking
             return completion

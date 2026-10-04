@@ -29,6 +29,7 @@ at the archive root rendered from those records.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 import json
@@ -40,8 +41,9 @@ from email_to_disk.analysis.analyzers.structured import (
     chunk_prompts,
     system_prompt_for,
 )
+from email_to_disk.analysis.progress import SHOW_OUTPUT_NOTICE, output_block
 from email_to_disk.analysis.prompts import extraction_schema_id, prompt_id, prompt_path
-from email_to_disk.analysis.pipeline import _translation_languages
+from email_to_disk.analysis.pipeline import _translation_languages, select_unit_dirs
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.storage import (
     ANALYSIS_FILENAME,
@@ -133,8 +135,17 @@ class _PromptStamp:
     num_predict: int | None
 
 
-def explain_mailbox(settings: PipelineSettings, limit: int) -> int:
-    """Trace the model's reasoning over the first ``limit`` messages. Returns an exit code."""
+def explain_mailbox(
+    settings: PipelineSettings, limit: int, only_units: Sequence[str] = ()
+) -> int:
+    """Trace the model's reasoning over ``limit`` units. Returns an exit code.
+
+    Without ``only_units`` that is the first ``limit`` in archive order. With
+    it, exactly the units named, in the order given and at most ``limit`` of
+    them, resolved - and a missing one refused - by the same code
+    ``summarize --unit`` uses, so a name means the same thing to both. The cap
+    is checked first: a list of names is not a way past ``MAX_EXPLAIN``.
+    """
     if limit < 1:
         print(f"❌ --explain needs a positive number of messages, got {limit}.")
         return 2
@@ -148,10 +159,18 @@ def explain_mailbox(settings: PipelineSettings, limit: int) -> int:
         return 2
 
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
-    unit_dirs = storage.list_unit_dirs()[:limit]
+    selected = select_unit_dirs(storage, only_units)
+    if selected is None:
+        return 2
+    unit_dirs = selected[:limit]
     if not unit_dirs:
         print(f"No email folders found in {settings.output_dir}.")
         return 1
+    if only_units and len(selected) > limit:
+        print(
+            f"--explain {limit} traces the first {limit} of the {len(selected)} units "
+            f"named with --unit; the rest are not traced.\n"
+        )
 
     llm = create_provider(settings.llm)
     try:
@@ -166,6 +185,8 @@ def explain_mailbox(settings: PipelineSettings, limit: int) -> int:
         f"Expect minutes per chunk: unconstrained reasoning is long, and every token "
         f"of it is generated at full price.\n"
     )
+    if settings.show_output:
+        print(f"{SHOW_OUTPUT_NOTICE}\n")
     _warn_if_budget_exceeds_timeout(settings)
 
     stamp = _stamp_for(settings)
@@ -231,7 +252,9 @@ def _stamp_for(settings: PipelineSettings) -> _PromptStamp:
 
 def _explain_one(ctx, llm, settings: PipelineSettings, stamp: _PromptStamp) -> ExplainTrace:
     chunks: list[ExplainChunk] = []
-    for filename, prompts in chunk_prompts(ctx, settings):
+    plan = chunk_prompts(ctx, settings)
+    planned = sum(len(prompts) for _, prompts in plan)
+    for filename, prompts in plan:
         for part_no, prompt in enumerate(prompts, 1):
             label = filename if len(prompts) == 1 else f"{filename} (part {part_no} of {len(prompts)})"
             # Printed BEFORE the call, not after. A single chunk can hold the
@@ -246,6 +269,18 @@ def _explain_one(ctx, llm, settings: PipelineSettings, stamp: _PromptStamp) -> E
                 f" in {elapsed:.1f}s",
                 flush=True,
             )
+            if settings.show_output:
+                # What this trace captured, as EXPLAIN.json will hold it: the
+                # one place on this code path where reasoning exists to show.
+                print(
+                    output_block(
+                        len(chunks) + 1,
+                        planned,
+                        response=completion.text,
+                        thinking=completion.thinking,
+                    ),
+                    flush=True,
+                )
             chunks.append(
                 ExplainChunk(
                     label=label,

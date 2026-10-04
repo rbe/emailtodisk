@@ -590,6 +590,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     loader reads, so a translation no longer brings its unit back; the
     owner's run order re-analyses once, after `convert` and the chat refresh,
     and renders and indexes last.
+92. [`91-the-run-had-no-thinking-to-show.md`](91-the-run-had-no-thinking-to-show.md)
+    — Wave 91: a content-free line per model call (`chunk i/n · tokens ·
+    tok/s · seconds`); `--show-output` prints the model's words for one run
+    only; `summarize --explain N --unit` traces the units named.
+    `docs/backends.md` stops claiming Ollama deliberates under the grammar
+    here.
 
 ## See also
 

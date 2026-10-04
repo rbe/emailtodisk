@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from collections.abc import Sequence
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 
@@ -36,6 +37,7 @@ from email_to_disk.analysis.analyzers.structured import (
     system_prompt_for,
 )
 from email_to_disk.analysis.knowledge import is_knowledge_unit, knowledge_analysis
+from email_to_disk.analysis.progress import SHOW_OUTPUT_NOTICE
 from email_to_disk.analysis.prompts import prompt_id
 from email_to_disk.analysis.render import render_email_summary
 from email_to_disk.analysis.shards import write_timeline
@@ -319,6 +321,24 @@ def _is_repair_target(analysis: EmailAnalysis | None) -> bool:
     return bool(summary.total) and summary.drop_rate >= 1.0
 
 
+def select_unit_dirs(storage: ArchiveStorage, only_units: Sequence[str]) -> list[Path] | None:
+    """The folders ``--unit`` names, in the order given, or every unit without it.
+
+    None means a name did not resolve: the refusal has been printed and the
+    caller must stop, before a provider exists and without walking the rest of
+    the archive. ``summarize --unit`` and ``summarize --explain N --unit`` both
+    come through here, so the two cannot disagree about what a name means or
+    which names are refused.
+    """
+    if not only_units:
+        return storage.list_unit_dirs()
+    try:
+        return resolve_unit_dirs(storage, only_units)
+    except AnnotationError as e:
+        print(str(e))
+        return None
+
+
 def _open_provider(settings: PipelineSettings):
     """Construct the LLM for this run. Knowledge-only archives never call this."""
     llm = create_provider(settings.llm)
@@ -350,14 +370,9 @@ def process_mailbox_timeline(
     run does not touch still reach the timeline from disk.
     """
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
-    if only_units:
-        try:
-            unit_dirs = resolve_unit_dirs(storage, only_units)
-        except AnnotationError as e:
-            print(str(e))
-            return
-    else:
-        unit_dirs = storage.list_unit_dirs()
+    unit_dirs = select_unit_dirs(storage, only_units)
+    if unit_dirs is None:
+        return
     languages = _translation_languages(settings)
 
     try:
@@ -367,6 +382,8 @@ def process_mailbox_timeline(
         return
 
     print(f"Found {len(unit_dirs)} unit folders.\n")
+    if settings.show_output:
+        print(f"{SHOW_OUTPUT_NOTICE}\n")
 
     _install_interrupt_handler()
     _warn_if_schema_exceeds_token_budget(settings)

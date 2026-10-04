@@ -23,7 +23,7 @@ Your default stance: a claim without a number or a run behind it is not a result
 - `scripts/bench_prompt.py` — measures what a prompt actually extracts and diffs it against a stored record. Use `--label` to name a record and `--list` to see them.
 - `uv run email-pipeline budget` — checks that schema, context window, token cap, timeout and machine agree, before a long run rather than after it.
 - `uv run email-pipeline report` / `reverify` — read-only; report describes coverage and verification, reverify re-checks stored records against their sources.
-- `uv run email-pipeline summarize --explain N` — why a given unit produced what it did.
+- `uv run email-pipeline summarize --explain N --unit FOLDER` — why a given unit produced what it did (without `--unit`, the first N units in archive order).
 
 ## Non-negotiable rules (from CLAUDE.md)
 

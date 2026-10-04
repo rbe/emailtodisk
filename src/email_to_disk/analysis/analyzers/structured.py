@@ -67,6 +67,7 @@ from email_to_disk.analysis.serde import (
 )
 from email_to_disk.analysis.verify import normalise_for_matching
 from email_to_disk.analysis.context_block import split_context
+from email_to_disk.analysis.progress import CallProgress
 from email_to_disk.llm import compute_chunk_budget, estimate_tokens, map_reduce, reduce_all, split_text
 
 if TYPE_CHECKING:
@@ -511,12 +512,19 @@ class StructuredAnalyzer:
         # Prompts are built up front and map_reduce maps over *them*, so the
         # mapped function stays a pure function of its one argument and the
         # part numbering doesn't need a counter smuggled through a closure.
-        for filename, prompts in chunk_prompts(ctx, settings):
+        plan = chunk_prompts(ctx, settings)
+        # The progress line's tally is a side channel and nothing more: it is
+        # printed, and never reaches a prompt or a record.
+        progress = CallProgress(
+            sum(len(prompts) for _, prompts in plan), show_output=settings.show_output
+        )
+        for filename, prompts in plan:
 
             def extract(prompt: str, _file: str = filename) -> ChunkRecords:
-                payload = llm.generate_structured(
-                    prompt, system_prompt=system_prompt, schema=EXTRACTION_JSON_SCHEMA
-                )
+                with progress.call(llm):
+                    payload = llm.generate_structured(
+                        prompt, system_prompt=system_prompt, schema=EXTRACTION_JSON_SCHEMA
+                    )
                 return parse_extraction(payload, _file)
 
             per_source.append(

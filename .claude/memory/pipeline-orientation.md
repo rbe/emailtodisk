@@ -94,7 +94,9 @@ refused.
 Staleness axes besides `--force`: `--redo-before`, `--redo-changed-sources`,
 `--redo-changed-prompt`, `--redo-changed-model`.
 `summarize --explain N` reads the model's reasoning about the prompt (grammar
-off — it explains the prompt, not a run).
+off — it explains the prompt, not a run); `--unit` picks which units.
+Each model call prints a content-free `chunk i/n` line. `--show-output`
+prints the model's words for that run only — never config, never a file.
 `--remote PROVIDER` on `summarize` / `relate` / `translate` / `budget` / `all`
 and on `import-* --process` sends correspondence off-machine for that run only.
 Config and env cannot open the gate. Not a fallback.

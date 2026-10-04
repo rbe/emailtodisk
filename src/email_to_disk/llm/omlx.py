@@ -437,6 +437,11 @@ class OMLXProvider(BaseLLMProvider):
         # `total_time` is generation only; the server reports the weight load
         # separately as `model_load_duration`, and a cold call is dominated by it.
         self.last_generation_seconds = float(usage.get("total_time") or 0.0)
+        # `content` as parsed, and `reasoning_content` when the server split
+        # the deliberation out. With thinking enabled here it stays inside
+        # `content` instead, so it is part of the response text.
+        self.last_response_text = completion.text
+        self.last_thinking_text = completion.thinking
         return completion
 
     def _parsed_or_refuse(self, completion: Completion) -> dict:

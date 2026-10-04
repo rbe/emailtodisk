@@ -180,6 +180,23 @@ uv run corpus summarize --remote openai --model gpt-4o --archive-dir ./hard-scan
 uv run corpus relate --remote openai --model gpt-4o --limit 50
 ```
 
+While a unit is analysed, each model call prints one line when it returns:
+`chunk 2/5 · 812 tokens · 19.8 tok/s · 41.2s`. The rate appears only when the
+backend reported its generation time, and the line never carries text from a
+message. There is no "thinking" to show on a normal run: Ollama is sent
+`"think": false`, and the schema leaves the model no room to deliberate
+([`docs/backends.md`](docs/backends.md)). To see what the model actually
+returned, add `--show-output` to `summarize`, `all` or `import-* --process`:
+after each call it prints the response text, unclipped, and any reasoning the
+backend sent separately. That is text from your correspondence on the terminal,
+so it is for this run only. `config.json` cannot turn it on, and an import
+refuses it without `--process` or with `--knowledge`.
+
+```bash
+uv run corpus summarize --force --unit 2024-01-15_0930_a_1001 --show-output
+uv run corpus summarize --explain 1 --unit 2024-01-15_0930_a_1001   # the model's reasoning about this unit
+```
+
 ### When a run misbehaves
 
 ```bash
