@@ -524,6 +524,10 @@ class PipelineSettings:
     verbose: bool = False
     retry_failed: bool = False
     inplace: bool = False
+    #: Print what the model returned after each call: text derived from the
+    #: correspondence, so set only by ``--show-output`` for one invocation,
+    #: never from config.json or the environment.
+    show_output: bool = False
 
     # Translation file-selection.
     files: tuple[str, ...] = ()
@@ -627,6 +631,7 @@ def _default_layer() -> dict[str, Any]:
         "verbose": False,
         "retry_failed": False,
         "inplace": False,
+        "show_output": False,
         "files": (),
         "patterns": (),
         "exclude_patterns": (),
@@ -1123,6 +1128,7 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
         verbose=bool(layer["verbose"]),
         retry_failed=bool(layer["retry_failed"]),
         inplace=bool(layer["inplace"]),
+        show_output=bool(layer["show_output"]),
         files=tuple(str(Path(f).expanduser()) for f in layer["files"]),
         patterns=tuple(layer["patterns"]),
         exclude_patterns=tuple(layer["exclude_patterns"]),
@@ -1159,6 +1165,7 @@ CLI_ARG_MAPPING: dict[str, str] = {
     "verbose": "verbose",
     "retry_failed": "retry_failed",
     "inplace": "inplace",
+    "show_output": "show_output",
     "files": "files",
     "patterns": "patterns",
     "exclude_patterns": "exclude_patterns",
