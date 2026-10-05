@@ -80,7 +80,8 @@ Three places where the archive lost something, or invented it, and said nothing:
 
 - **Reading the unreadable formats.** An extractor for `.doc`, `.heic` or a voice message is a
   feature; this wave counts them. `.eml` stays pipeline-owned, because a forwarded message's
-  text is already in the body.
+  text is already in the body. (`.doc`, `.ics` and `.zip` are read since
+  [wave 93](93-a-doc-is-whatever-the-sender-called-one.md).)
 - **Logos get converted.** Keeping every non-text part means `convert` may OCR an image a
   mailer embedded in `multipart/related`, such as a signature logo. The rule is that nothing is
   lost. The cost is some OCR time and a small sidecar, which is shown with its OCR provenance

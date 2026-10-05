@@ -15,12 +15,15 @@ import time
 
 from email_to_disk.convert.opendocument import OpenDocumentConverter
 from email_to_disk.convert import (
+    CalendarConverter,
     ConversionResult,
     ConverterRegistry,
+    DocConverter,
     ImageConverter,
     OfficeConverter,
     PdfConverter,
     PlainTextConverter,
+    ZipConverter,
     build_default_registry,
     convert_file,
     default_registry,
@@ -200,6 +203,10 @@ def write_png(path: Path, text: str = "scan") -> Path:
         ("scan.png", "image"),
         ("scan.JPG", "image"),
         ("scan.tiff", "image"),
+        ("Brief.doc", "doc"),
+        ("BRIEF.DOC", "doc"),
+        ("invite.ics", "calendar"),
+        ("Unterlagen.zip", "zip"),
     ],
 )
 def test_registry_dispatches_by_suffix(filename, expected):
@@ -209,7 +216,16 @@ def test_registry_dispatches_by_suffix(filename, expected):
 
 
 def test_registry_returns_none_for_unknown_suffix():
-    assert default_registry().for_path(Path("/mailbox/archive.zip")) is None
+    assert default_registry().for_path(Path("/mailbox/archive.7z")) is None
+
+
+def test_for_suffix_ignores_the_pipeline_output_rule():
+    """Inside a ZIP, ``notes.md`` is the sender's document, not our sidecar."""
+    registry = default_registry()
+    assert registry.for_path(Path("/mailbox/notes.md")) is registry.skip_converter
+    assert registry.for_suffix(".md").name == "plain"
+    assert registry.for_suffix("PDF").name == "pdf"
+    assert registry.for_suffix(".7z") is None
 
 
 @pytest.mark.parametrize(
@@ -265,13 +281,18 @@ def test_registry_rejects_duplicate_name_and_suffix():
 
 def test_registry_suffixes_cover_every_registered_extractor():
     registry = build_default_registry()
-    assert registry.names() == ("image", "office", "opendocument", "pdf", "plain")
+    assert registry.names() == (
+        "calendar", "doc", "image", "office", "opendocument", "pdf", "plain", "zip"
+    )
     for extractor in (
         PdfConverter(),
         OfficeConverter(),
         OpenDocumentConverter(),
         PlainTextConverter(),
         ImageConverter(),
+        DocConverter(),
+        CalendarConverter(),
+        ZipConverter(registry),
     ):
         assert set(extractor.suffixes) <= registry.suffixes()
 
@@ -793,8 +814,8 @@ def test_convert_file_refuses_a_pipeline_output(tmp_path):
 
 
 def test_convert_file_reports_unknown_suffix(tmp_path):
-    path = tmp_path / "archive.zip"
-    path.write_bytes(b"PK\x03\x04")
+    path = tmp_path / "archive.7z"
+    path.write_bytes(b"7z\xbc\xaf\x27\x1c")
 
     status, _, result = convert_file(path, make_settings(tmp_path))
     assert status == "failed"

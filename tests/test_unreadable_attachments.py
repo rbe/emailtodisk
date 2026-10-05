@@ -7,8 +7,9 @@ Two ways content went missing without a word:
   ``multipart/related`` or a ``text/calendar`` invite was neither body nor
   attachment. A message holding only such a part then reported its body outcome
   as ``empty``: "nothing was lost, because there was nothing to convert".
-- **At conversion.** A ``.doc``, ``.heic``, ``winmail.dat`` or voice message has
-  no extractor, and was neither converted nor counted.
+- **At conversion.** A ``.heic``, ``.xls``, ``winmail.dat`` or voice message has
+  no extractor, and was neither converted nor counted. (``.doc``, ``.ics`` and
+  ``.zip`` had none either when this was written; they have since gained one.)
 
 Every message here is written by hand, header by header, because the case is
 precisely the headers a mailer left out.
@@ -127,7 +128,7 @@ def test_a_forwarded_message_is_still_read_into_the_body_and_not_written_twice(t
 # Conversion counts what it cannot read
 # ---------------------------------------------------------------------------
 
-UNREADABLE = ("Angebot.doc", "IMG_0001.heic", "Sprachnachricht.opus", "archiv.zip", "winmail.dat")
+UNREADABLE = ("Tabelle.xls", "IMG_0001.heic", "Sprachnachricht.opus", "archiv.7z", "winmail.dat")
 
 
 def unit_with_formats(root: Path) -> Path:
@@ -148,7 +149,7 @@ def test_convert_counts_every_attachment_no_extractor_reads(tmp_path, settings_f
     assert sorted(Path(name).name for name in history.unreadable) == sorted(UNREADABLE)
     assert history.total_found == 1 and history.converted == 1
     assert (
-        " No Extractor For Format  : 5 (.dat 1, .doc 1, .heic 1, .opus 1, .zip 1)"
+        " No Extractor For Format  : 5 (.7z 1, .dat 1, .heic 1, .opus 1, .xls 1)"
         in capsys.readouterr().out
     )
 
@@ -179,7 +180,7 @@ def test_stats_reads_the_same_count_from_the_archive(tmp_path):
     history = ArchiveStorage(tmp_path).load_history()
 
     assert sorted(Path(name).name for name in history.unreadable) == sorted(UNREADABLE)
-    assert history.unreadable_by_suffix() == {".dat": 1, ".doc": 1, ".heic": 1, ".opus": 1, ".zip": 1}
+    assert history.unreadable_by_suffix() == {".7z": 1, ".dat": 1, ".heic": 1, ".opus": 1, ".xls": 1}
 
 
 def test_pipeline_output_is_not_counted_as_unreadable(tmp_path):

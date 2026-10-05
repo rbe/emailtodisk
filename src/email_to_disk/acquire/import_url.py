@@ -55,6 +55,10 @@ USER_AGENT = "corpus-import-url"
 
 _HTML_TYPES = frozenset({"text/html", "application/xhtml+xml"})
 _HTML_SUFFIXES = frozenset({".html", ".htm"})
+#: Convert reads a ZIP, but a ZIP linked from a page is as often a software
+#: download, or a "download all" bundle of the documents linked beside it, as a
+#: document. So a link to one is not followed.
+_ARCHIVE_SUFFIXES = frozenset({".zip"})
 _FILENAME_HEADER = re.compile(
     r"filename\*?=(?:UTF-8''|utf-8'')?\"?([^\";]+)", re.IGNORECASE
 )
@@ -112,10 +116,10 @@ def https_url(url: str) -> str:
 
 
 def document_suffixes() -> frozenset[str]:
-    """Convert-known suffixes, minus HTML (linked HTML would be a crawl)."""
+    """Convert-known suffixes, minus HTML (linked HTML would be a crawl) and archives."""
     from email_to_disk.convert.registry import default_registry
 
-    return default_registry().suffixes() - _HTML_SUFFIXES
+    return default_registry().suffixes() - _HTML_SUFFIXES - _ARCHIVE_SUFFIXES
 
 
 def fetch_https(url: str, *, timeout: float = TIMEOUT_SECONDS) -> Fetched:

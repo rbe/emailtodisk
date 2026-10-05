@@ -1,7 +1,8 @@
 """The converter contract: one attachment file in, Markdown plus provenance out.
 
 Every concrete converter lives in a sibling module (``pdf``, ``office``,
-``plain``, ``image``, ``opendocument``) and is registered in ``registry.py``.
+``plain``, ``image``, ``opendocument``, ``doc``, ``ics``, ``zipped``) and is
+registered in ``registry.py``.
 
 Fail-soft rule
 --------------

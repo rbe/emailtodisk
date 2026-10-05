@@ -30,11 +30,14 @@ from __future__ import annotations
 from pathlib import Path
 
 from email_to_disk.convert.base import Converter, ConversionResult
+from email_to_disk.convert.doc import DocConverter
+from email_to_disk.convert.ics import CalendarConverter
 from email_to_disk.convert.image import ImageConverter
 from email_to_disk.convert.office import OfficeConverter
 from email_to_disk.convert.opendocument import OpenDocumentConverter
 from email_to_disk.convert.pdf import PdfConverter
 from email_to_disk.convert.plain import PlainTextConverter
+from email_to_disk.convert.zipped import ZipConverter
 from email_to_disk.archive.storage import (
     PIPELINE_OUTPUT_NAMES,
     PIPELINE_OUTPUT_SUFFIXES,
@@ -108,6 +111,18 @@ class ConverterRegistry:
             return self._skip
         return self._by_suffix.get(Path(path).suffix.lower())
 
+    def for_suffix(self, suffix: str) -> Converter | None:
+        """The extractor registered for ``suffix``, without the pipeline-output rule.
+
+        For a file that is not in the archive, such as a member read out of a
+        ZIP: inside one, a ``notes.md`` is the sender's document, not something
+        this pipeline wrote, so only the suffix decides.
+        """
+        normalised = suffix.lower()
+        if normalised and not normalised.startswith("."):
+            normalised = f".{normalised}"
+        return self._by_suffix.get(normalised)
+
     def get(self, name: str) -> Converter | None:
         if name == self._skip.name:
             return self._skip
@@ -136,6 +151,11 @@ def build_default_registry() -> ConverterRegistry:
     registry.register(OpenDocumentConverter())
     registry.register(PlainTextConverter())
     registry.register(ImageConverter())
+    registry.register(DocConverter())
+    registry.register(CalendarConverter())
+    # Reads each member through this same registry, so whatever is registered
+    # here is also read when it arrives inside a ZIP.
+    registry.register(ZipConverter(registry))
     return registry
 
 

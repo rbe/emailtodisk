@@ -177,6 +177,7 @@ Open decision is #11 (input/output split inside unit folders).
 | [22. Recording what happened away from the archive](22-off-channel-resolution.md) | [wave 35](../waves/35-a-phone-call-is-not-a-quote.md) | `annotate` writes sibling `annotations.json` against `(source_file, quote)`; `index` (v7) reads it; `query --unanswered` excludes a matching span. Captioned on `unit_summary.md`, not the timeline. Does not create events. |
 | **[29. Naming what this became](29-naming-what-this-became.md)** | [wave 49](../waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md) | `corpus` replaces `email-pipeline` as the console script (`email-pipeline` kept as alias); `import-imap` / `import-files` / `import-chat` replace `export` / `import` / `import-chat` (`export` and `import` kept as aliases); `--archive-dir` is the primary flag (`--dir` alias, `dest` unchanged); `unit_summary.md` replaces `email_summary.md` (old name kept in `ANALYSIS_OUTPUT_NAMES`, read never written). Python package `email_to_disk` and git history untouched. DECISIONS #1 closed: `unit_summary.md`. |
 | **[35. Remote models on explicit request](35-remote-models-on-explicit-request.md)** | [wave 50](../waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md) | `--remote PROVIDER` opens the gate for one invocation; config.json and env cannot. Loud, naming the host. No fallback. `OpenAIProvider` speaks chat-completions. Schema 6 already records where each analysis was computed. Tests stay hermetic. `CLAUDE.md` replaced in the same change. |
+| [39. `.doc`, `.ics` and `.zip`](39-reading-doc-ics-and-zip-attachments.md) | [wave 93](../waves/93-a-doc-is-whatever-the-sender-called-one.md) | Three of the formats the RC8 count named, stdlib only. `.doc`: the compound file and piece table by `struct`, table rows from paragraph properties, notes as Markdown footnotes; Word 6.0/95 in its fonts' code page; read by content, so RTF, HTML or a renamed `.docx` under the name is read too. `.ics`: times on the archive's clock, Windows zone names as written, a series described rather than expanded. `.zip`: members through the registry into one sidecar, nothing unpacked into the folder, bounded against bombs. Checked against Apache POI's 160 Word files. |
 
 Three are **partly delivered**. [Feature 17](17-query-and-navigation-ui.md) has its store, its
 person model, its query surface, all three relation tiers, and a loopback UI.
@@ -496,6 +497,12 @@ page because it made decisions of its own.
     called a lie. Optional local adjudication follows `relate`'s rules. Waits on record-level
     attribution ([review](../AUDIT-2026-09-28.md) Phase 1) and the time frame (audit L4). The
     sibling view — two people's accounts of one occasion — reuses it and comes second.
+39. **[BUILT]** [Read `.doc`, `.ics` and `.zip` attachments without a new dependency](39-reading-doc-ics-and-zip-attachments.md)
+    — the owner's three from the count [wave 89](../waves/89-the-model-read-its-own-translation.md)
+    made visible: 38 invitations, 7 letters and 2 archives on the owner's archive. Each with the
+    standard library, and each page section is the shortcut not taken: LibreOffice can fetch
+    linked content while opening a file, and MarkItDown's ZIP converter drops what it cannot read
+    without a word. **Shipped as stated** ([wave 93](../waves/93-a-doc-is-whatever-the-sender-called-one.md)).
 
 ## Suggested sequencing
 

@@ -61,14 +61,14 @@ here.
 
 ## Next
 
-The work queue after [wave 92](waves/92-every-stream-gets-its-own-directory-from-the-start.md): Phase 0 of
+The work queue after [wave 93](waves/93-a-doc-is-whatever-the-sender-called-one.md): Phase 0 of
 [the 28 September review](AUDIT-2026-09-28.md), then the time frame, chat re-import identity and
 the four Phase-0-sized Highs ([waves 86–89](waves/README.md)), then the owner's run order
-(waves 90 and 92). In order. Details live on the linked pages, and this list only says what comes next.
+(waves 90, 92 and 93). In order. Details live on the linked pages, and this list only says what comes next.
 Open: #11; raised: #31.
 
 1. **Owner decisions.** #31 (feature 38's three choices) is not blocking yet.
-2. **The owner's archive after wave 92.** Only the owner runs these; an agent never points the
+2. **The owner's archive after wave 93.** Only the owner runs these; an agent never points the
    pipeline at real data. In this order: each step reads what the one before it wrote.
    - If the archive's day should not be Berlin's, set `time_zone` in `config.json` first.
    - `nest-mail --dry-run`, read the plan, then `nest-mail`. Since
@@ -79,14 +79,17 @@ Open: #11; raised: #31.
      account's directory should not be its address.
    - `reverify`, and report how the unverified count moved. It is the first real-data
      measurement of the stricter verifier, so it is taken before anything is re-analysed.
-   - `convert --force --only pdf`. `convert` and `stats` now count the attachments no extractor
-     reads (RC8).
+   - `convert --force --only pdf`, then a plain `convert`. `convert` and `stats` now count the
+     attachments no extractor reads (RC8). Since
+     [wave 93](waves/93-a-doc-is-whatever-the-sender-called-one.md), `.doc`, `.ics` and `.zip`
+     are read. They have no sidecar yet, so the plain run converts those and nothing else.
    - `import-chat --refresh` for each chat. Where it is refused as "a different conversation"
      because the parser changed, run `--refresh --reparse --dry-run`, read the plan, then
      `--refresh --reparse` ([bug 86](bugs/index-and-chat.md)). A chat exported from a phone
      abroad takes `--zone`.
    - `summarize --redo-changed-sources`, once, after both. It re-analyses the units whose PDF
-     sidecar or chat body moved, and analyses every burst the import wrote new. Since
+     sidecar or chat body moved or that gained a sidecar, and analyses every burst the import
+     wrote new, and every message whose only content was an attachment just made readable. Since
      [wave 90](waves/90-a-translation-made-its-unit-look-changed.md), a translation no longer
      counts as a changed source.
    - `render` and `index`, last. The index rebuilds at version 10. It files send times in

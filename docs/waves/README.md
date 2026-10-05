@@ -602,6 +602,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     nothing; `nest-mail` is the one-time migration for every older shape,
     and moves a renamed account only on evidence. `reorganize` waits for
     it; `budget` and `diag` see nested mail.
+94. [`93-a-doc-is-whatever-the-sender-called-one.md`](93-a-doc-is-whatever-the-sender-called-one.md)
+    — Wave 93: `convert` reads `.doc` (Word 97–2003 with tables and
+    notes, Word 6.0/95, and the RTF, HTML or `.docx` sent under the name),
+    `.ics` invitations on the archive's clock, and `.zip` members through
+    the registry into one sidecar, with the standard library alone.
+    Checked against Apache POI's 160 Word files; feature 39.
 
 ## See also
 
@@ -610,6 +616,6 @@ code these waves produced, and
 [`docs/features/README.md`](../features/README.md) for design ideas.
 [`docs/REFACTORING.md`](../REFACTORING.md) remains the map of the
 package-layout pass ([wave 22](22-packages-at-the-top.md)). Open
-decisions (#11) and the work queue after wave 90 are in
+decisions (#11) and the work queue after wave 93 are in
 [`docs/DECISIONS.md`](../DECISIONS.md).
 

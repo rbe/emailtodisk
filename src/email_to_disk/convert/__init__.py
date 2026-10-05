@@ -10,10 +10,18 @@ Layout
 ``registry``  name/suffix registry, dispatch precedence, ``SkipConverter``
 ``pdf``       MarkItDown text layer with a Tesseract OCR fallback
 ``office``    .docx / .xlsx / .pptx via MarkItDown
+``opendocument``  .odt / .ods / .odp and the flat variants, stdlib only
 ``plain``     .txt / .md / .csv / .html / .htm
 ``image``     .png / .jpg / .tif / ... via Tesseract
+``doc``       .doc: Word 97-2003 and 6.0/95, or the RTF, HTML or .docx sent under that name
+``ics``       .ics calendar invitations, replies and cancellations
+``zipped``    .zip: each member through this registry, one sidecar for the archive
 ``sidecar``   single-file sidecar write (``convert_file`` and guards)
 ``driver``    batch orchestration, worker pool, history, CLI (``run_extraction``)
+
+The readers behind ``doc`` are modules of their own: ``cfb`` (the compound
+file a ``.doc`` is stored in), ``word97`` and ``word97_paragraphs`` (its text
+and table rows), ``rtf``, and ``textflow`` (paragraphs and cells into Markdown).
 """
 
 from email_to_disk.convert.base import (
@@ -30,6 +38,8 @@ from email_to_disk.convert.driver import (
     print_stats_summary,
     run_extraction,
 )
+from email_to_disk.convert.doc import DocConverter
+from email_to_disk.convert.ics import CalendarConverter
 from email_to_disk.convert.image import ImageConverter
 from email_to_disk.convert.office import OfficeConverter
 from email_to_disk.convert.opendocument import OpenDocumentConverter
@@ -42,6 +52,7 @@ from email_to_disk.convert.registry import (
     default_registry,
     is_pipeline_output,
 )
+from email_to_disk.convert.zipped import ZipConverter
 
 __all__ = [
     "Converter",
@@ -59,6 +70,9 @@ __all__ = [
     "PlainTextConverter",
     "ImageConverter",
     "OpenDocumentConverter",
+    "DocConverter",
+    "CalendarConverter",
+    "ZipConverter",
     "ocr_pdf_to_text",
     "convert_file",
     "run_extraction",

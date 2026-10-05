@@ -69,6 +69,22 @@ def test_linked_html_is_not_an_attachment():
     assert "https://example.com/other.html" not in urls
 
 
+def test_a_linked_doc_or_invitation_is_fetched_and_a_linked_zip_is_not():
+    page = (
+        '<a href="https://example.com/files/antrag.doc">Antrag</a>'
+        '<a href="https://example.com/files/termin.ics">Termin</a>'
+        '<a href="https://example.com/files/alles.zip">Alle Unterlagen</a>'
+    )
+
+    urls = attachment_urls(page, PAGE, suffixes=document_suffixes())
+
+    # convert reads all three, but a linked ZIP is as often a download or a
+    # bundle of the documents linked beside it as a document of its own.
+    assert "https://example.com/files/antrag.doc" in urls
+    assert "https://example.com/files/termin.ics" in urls
+    assert "https://example.com/files/alles.zip" not in urls
+
+
 def test_http_is_refused_before_any_fetch(tmp_path, settings_for):
     def boom(url: str) -> Fetched:
         raise AssertionError(f"must not fetch {url}")

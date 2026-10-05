@@ -101,7 +101,7 @@ import-imap   download mail via IMAP                              [expensive]
 import-files  take a directory of documents as units
 import-chat   take a WhatsApp or Telegram export as units
 import-url    copy one https:// page and its document links as one unit  [expensive]
-convert       extract attachments to Markdown (PDF/Office/ODF/images) [expensive]
+convert       extract attachments to Markdown (PDF/Office/ODF/.doc/.ics/ZIP/images) [expensive]
 summarize     analyze units into analysis.json and build the timeline  [expensive]
 translate     translate Markdown exports                          [expensive]
 
@@ -250,8 +250,9 @@ uv run corpus convert --force --only pdf
 # GIL. Check the "via OCR" count in `stats` before raising it. Default is 1.
 uv run corpus convert --force --only pdf --workers 4
 
-# What no extractor reads (.doc, .heic, winmail.dat, a voice message, ...) is kept
-# and counted by suffix under "No Extractor For Format"; --verbose lists each file.
+# What no extractor reads (.heic, .xls, winmail.dat, an S/MIME signature, a voice
+# message, ...) is kept and counted by suffix under "No Extractor For Format";
+# --verbose lists each file. A file inside a ZIP is listed in the ZIP's sidecar instead.
 uv run corpus stats --verbose
 
 # ...then re-analyse only the messages whose extracted text actually changed,
@@ -554,11 +555,30 @@ Attachment names are capped at 255 bytes, keeping their extension.
 scanned documents, and for scanned pages bound into a PDF that otherwise has a
 text layer — those are appended under `<!-- Page N (OCR) -->`, and a page OCR could
 not read is marked in the sidecar rather than dropped), Word, Excel, PowerPoint,
-HTML, CSV, plain text, and images. An archive converted earlier picks up those
+OpenDocument, HTML, CSV, plain text, and images. An archive converted earlier picks up those
 pages with `convert --force --only pdf`, then `summarize --redo-changed-sources`.
 Adding a format is one `register(...)` call. Sidecars *append* `.md`
 (`report.pdf` → `report.pdf.md`) so two attachments sharing a stem cannot collide,
 and pipeline outputs are excluded from discovery by construction.
+
+Three more are read with the standard library alone, nothing to install
+([wave 93](docs/waves/93-a-doc-is-whatever-the-sender-called-one.md)):
+
+- **`.doc`**: Word 97–2003 with its tables, footnotes, comments, headers and link
+  addresses, and the body of Word 6.0/95. A `.doc` is read by what it contains, so
+  the RTF, HTML page or renamed `.docx` many programs send under that name is read
+  too. A password-protected one is refused by name.
+- **`.ics`**: invitations, replies and cancellations, with who, where and when. Times
+  are shown on the archive's `time_zone` clock, with the sender's own clock beside them
+  where it differs; Outlook's Windows zone names are kept as written.
+- **`.zip`**: each file inside goes to the converter for its type (a PDF inside gets the
+  same OCR fallback), and their text becomes **one** sidecar for the ZIP. Nothing is
+  unpacked into the message folder. A file inside that cannot be read is listed in the
+  sidecar under "Not read" and named on the console; bounded against ZIP bombs.
+
+An archive converted before these existed picks them up with a plain `convert` (they
+have no sidecar yet, so nothing else is re-extracted), then `summarize
+--redo-changed-sources`.
 
 **Concurrency is per-stage, and only where it pays.** `convert --workers N`
 converts attachments in parallel; nothing else does. Measured on 8 scanned PDFs:

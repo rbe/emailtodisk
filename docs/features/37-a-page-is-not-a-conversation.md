@@ -10,7 +10,7 @@ The archive could take mail, a directory of files, and a chat export. A handbook
 
 ## What shipped
 
-`corpus import-url URL` GETs one `https://` address. HTML plus document-like links on that page (suffixes the convert registry already knows, except further HTML) become **one** `document` unit. A PDF or office file at the URL is a one-file unit. Linked HTML is not fetched — that would be a site, not a page. Redirects that leave HTTPS are refused. Bytes are copied into the owned archive; `unit_metadata.json` records `source_url`, `source_url_final` after redirects, and `register`. Tests inject the fetcher; nothing in the suite opens a socket.
+`corpus import-url URL` GETs one `https://` address. HTML plus document-like links on that page (suffixes the convert registry already knows, except further HTML and, since [wave 93](../waves/93-a-doc-is-whatever-the-sender-called-one.md) made ZIPs readable, `.zip`) become **one** `document` unit. A linked `.doc` or `.ics` is fetched like a linked PDF; a linked ZIP is as often a software download, or a bundle of the documents linked beside it, as a document. A PDF or office file at the URL is a one-file unit. Linked HTML is not fetched — that would be a site, not a page. Redirects that leave HTTPS are refused. Bytes are copied into the owned archive; `unit_metadata.json` records `source_url`, `source_url_final` after redirects, and `register`. Tests inject the fetcher; nothing in the suite opens a socket.
 
 `--knowledge` on `import-url` and `import-files` writes `register: knowledge`. Missing on an older unit is correspondence. `UnitKind` is still the source (`mail` / `document` / `chat`); register is the job.
 
