@@ -175,6 +175,12 @@ has run. A tree it cannot place with certainty is named, not moved, with what
 to change in `config.json`. Set `label` before the first export if you would
 rather not have your address in every path.
 
+`import-imap` fetches in UID order, the order the server stored the mail in
+that folder, because resuming depends on it. Each message is filed under its
+own `Date`, so the log and the day folders can list the same mail in a
+different order: a mail dated 9 June can be UID 1 when it reached the folder
+first. The UID is the last part of each unit folder's name.
+
 `--remote PROVIDER` on `summarize`, `relate`, `translate`, `budget`, `all`,
 and on `import-*` when `--process` will call summarize,
 sends correspondence off this machine **for that run only**. It is not stored

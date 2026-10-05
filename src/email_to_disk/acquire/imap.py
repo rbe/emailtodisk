@@ -907,7 +907,17 @@ def export_one_stream(settings: PipelineSettings, account, folder: str) -> list[
 
     if start_uid is not None:
         print(f"Resuming from UID {start_uid} (highest previously seen: {state.highest_uid_seen}).")
-    print(f"Found {len(uids)} message(s) to export into '{storage.base_path}'.\n")
+    print(f"Found {len(uids)} message(s) to export into '{storage.base_path}'.")
+    if len(uids) > 1:
+        # Ascending UIDs are what makes resuming safe (highest_uid_seen is
+        # the cursor), and the server numbers mail by when it entered the
+        # folder, not by its Date header. Said once, because the log and the
+        # day folders disagreeing reads like a bug.
+        print(
+            "In UID order, which is the order the server stored them in. Each is "
+            "filed under its own Date, so the day folders can come out in another order."
+        )
+    print()
 
     processed = skipped = failed = 0
     interrupted = False

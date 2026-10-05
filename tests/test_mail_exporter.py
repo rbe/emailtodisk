@@ -361,6 +361,37 @@ def stream_storage(settings: PipelineSettings, folder: str = "INBOX") -> Archive
 # --------------------------------------------------------------------------
 
 
+def test_the_log_says_it_runs_in_uid_order_while_folders_follow_the_date(
+    tmp_path, fake_imap, capsys
+):
+    """The server gave UID 1 to the mail dated 9 June, so the log's first line
+    names a folder that sorts after the 7 June ones. Both orders are right;
+    the line before the first message says which one the log follows."""
+    fake_imap.messages = {
+        1: plain_message("Rechnung", date="Sat, 09 Jun 2018 08:15:00 +0200"),
+        2: plain_message("Angebot", date="Thu, 07 Jun 2018 09:30:00 +0200"),
+    }
+    settings = make_settings(tmp_path)
+
+    export_emails(settings)
+
+    lines = capsys.readouterr().out.splitlines()
+    processed = [line for line in lines if line.startswith("Processed UID")]
+    assert processed[0].startswith("Processed UID 1: 2018-06-09/")
+    assert processed[1].startswith("Processed UID 2: 2018-06-07/")
+    note = next(i for i, line in enumerate(lines) if line.startswith("In UID order"))
+    assert note < lines.index(processed[0])
+    assert "filed under its own Date" in lines[note]
+
+
+def test_a_single_message_needs_no_word_about_order(tmp_path, fake_imap, capsys):
+    fake_imap.messages = {1: plain_message("Rechnung")}
+
+    export_emails(make_settings(tmp_path))
+
+    assert "In UID order" not in capsys.readouterr().out
+
+
 def test_export_refuses_when_no_folder_is_named(tmp_path, fake_imap, capsys):
     settings = make_settings(tmp_path, imap={"folders": ()})
 
