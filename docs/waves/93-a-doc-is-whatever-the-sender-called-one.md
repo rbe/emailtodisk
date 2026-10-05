@@ -104,6 +104,7 @@ sidecar.
   calendar's `VTIMEZONE` rules are not evaluated. A repeating event's occurrences are not
   expanded: those would be dates nobody wrote.
 - **The rest of the owner's count is still counted, not read:**
-  - `.p7s` (an S/MIME signature) and `.ico` (an icon) are not documents;
+  - `.p7s` (an S/MIME signature) and `.ico` (an icon) are not documents, and since
+    [wave 94](94-a-signature-is-not-a-gap.md) are counted on a line of their own;
   - `(no suffix)` and `.bin` are of unknown content;
   - `.m4a` is a voice message, which needs speech recognition.

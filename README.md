@@ -250,9 +250,10 @@ uv run corpus convert --force --only pdf
 # GIL. Check the "via OCR" count in `stats` before raising it. Default is 1.
 uv run corpus convert --force --only pdf --workers 4
 
-# What no extractor reads (.heic, .xls, winmail.dat, an S/MIME signature, a voice
-# message, ...) is kept and counted by suffix under "No Extractor For Format";
-# --verbose lists each file. A file inside a ZIP is listed in the ZIP's sidecar instead.
+# What no extractor reads (.heic, .xls, winmail.dat, a voice message, ...) is kept
+# and counted by suffix under "No Extractor For Format"; --verbose lists each file.
+# An S/MIME signature (.p7s) or an icon (.ico) is no document and is counted on its
+# own line, "Not A Document". Inside a ZIP, its sidecar lists what was not read.
 uv run corpus stats --verbose
 
 # ...then re-analyse only the messages whose extracted text actually changed,

@@ -593,6 +593,48 @@ def test_a_zip_of_only_noise_is_empty(unit):
     )
 
 
+def test_a_signature_or_an_icon_inside_is_counted_not_listed_as_unread(unit):
+    # No document, so no gap: the "Not read" list is for what is missing.
+    path = make_zip(
+        unit / "Unterlagen.zip",
+        [("Brief.txt", "Inhalt"), ("smime.p7s", b"\x30\x82"), ("img/Logo.ICO", b"\x00\x00\x01\x00")],
+    )
+
+    result = convert(path)
+
+    assert result.text.startswith(
+        "# ZIP archive: Unterlagen.zip\n\n1 file: 1 read, 0 not read."
+        " Ignored: 2 files that are not documents.\n"
+    )
+    assert "## Not read" not in result.text
+
+
+def test_a_zip_holding_only_a_signature_is_empty(unit):
+    path = make_zip(unit / "signiert.zip", [("smime.p7s", b"\x30\x82")])
+
+    result = convert(path)
+
+    assert result.status == STATUS_FAILED
+    assert result.error_message == (
+        "ZIP archive is empty: it holds only 1 file that is not a document"
+    )
+
+
+def test_a_converter_registered_for_an_icon_reads_it(unit):
+    class IconReader(Converter):
+        name = "icon"
+        suffixes = (".ico",)
+
+        def to_markdown(self, path, settings):
+            return ConversionResult.success("ein Symbol", self.name)
+
+    path = make_zip(unit / "Unterlagen.zip", [("Logo.ico", b"\x00\x00\x01\x00")])
+
+    result = convert(path, IconReader())
+
+    assert "## Logo.ico\n\nein Symbol" in result.text
+
+
 @pytest.mark.parametrize(
     "data",
     [b"", b"not a zip", zip_bytes([("a.txt", "x" * 1000)])[:60]],

@@ -74,14 +74,17 @@ class ConversionHistory:
     #: Attachments no extractor reads, named inside the archive (review RC8).
     #: Not in ``total_found``, which counts what conversion was offered.
     unreadable: list[str] = field(default_factory=list)
+    #: Attachments that are no document - an S/MIME signature, an icon - named
+    #: the same way. Counted apart from ``unreadable``: nothing is missing for them.
+    not_documents: list[str] = field(default_factory=list)
 
     def unreadable_by_suffix(self) -> dict[str, int]:
-        """``{".doc": 3, ".heic": 2, "(no suffix)": 1}`` for the summary line."""
-        counts: dict[str, int] = {}
-        for name in self.unreadable:
-            suffix = Path(name).suffix.lower() or "(no suffix)"
-            counts[suffix] = counts.get(suffix, 0) + 1
-        return counts
+        """``{".xls": 3, ".heic": 2, "(no suffix)": 1}`` for the summary line."""
+        return _by_suffix(self.unreadable)
+
+    def not_documents_by_suffix(self) -> dict[str, int]:
+        """``{".p7s": 10, ".ico": 6}`` for the summary line."""
+        return _by_suffix(self.not_documents)
 
     def counts_by_extractor(self) -> dict[str, dict[str, int]]:
         """Per-extractor tallies: ``{name: {converted, skipped, failed, ocr}}``."""
@@ -96,6 +99,14 @@ class ConversionHistory:
             if rec.used_ocr:
                 bucket["ocr"] += 1
         return totals
+
+
+def _by_suffix(names: list[str]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for name in names:
+        suffix = Path(name).suffix.lower() or "(no suffix)"
+        counts[suffix] = counts.get(suffix, 0) + 1
+    return counts
 
 
 def is_broken_symlink(path: Path) -> bool:

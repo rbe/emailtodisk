@@ -61,7 +61,7 @@ here.
 
 ## Next
 
-The work queue after [wave 93](waves/93-a-doc-is-whatever-the-sender-called-one.md): Phase 0 of
+The work queue after [wave 94](waves/94-a-signature-is-not-a-gap.md): Phase 0 of
 [the 28 September review](AUDIT-2026-09-28.md), then the time frame, chat re-import identity and
 the four Phase-0-sized Highs ([waves 86–89](waves/README.md)), then the owner's run order
 (waves 90, 92 and 93). In order. Details live on the linked pages, and this list only says what comes next.

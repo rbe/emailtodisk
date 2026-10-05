@@ -135,5 +135,7 @@ Left for later, each named where it applies:
 - Word's generated list numbers, which RTF's `\listtext` keeps and the binary format does not.
 - A member a ZIP could not read counts only in that ZIP's sidecar, not in `convert`'s totals.
 - What the rest of the owner's count holds:
-  - `.p7s` is an S/MIME signature, `.ico` an icon; neither is a document.
+  - `.p7s` is an S/MIME signature, `.ico` an icon; neither is a document. Since
+    [wave 94](../waves/94-a-signature-is-not-a-gap.md) both are counted as "Not A Document",
+    apart from the formats that lack a reader.
   - A voice message needs speech recognition.

@@ -52,6 +52,7 @@ from email_to_disk.archive.units import (  # noqa: F401
     EXPLAIN_RECORD_FILENAME,
     LEGACY_UNIT_METADATA_FILENAME,
     MASTER_TIMELINE_FILENAME,
+    NOT_DOCUMENT_SUFFIXES,
     PIPELINE_OUTPUT_NAMES,
     PIPELINE_OUTPUT_SUFFIXES,
     RECORDED_INPUT_KEYS,
@@ -67,6 +68,7 @@ from email_to_disk.archive.units import (  # noqa: F401
     carries_translation_record,
     is_attachment_sidecar,
     is_generated_markdown,
+    is_not_document,
     is_pipeline_output,
     is_recorded_translation,
     _display_date,
@@ -533,10 +535,33 @@ class ArchiveStorage:
         was only that reported nothing missing. Counting it is the whole fix
         here; reading one of those formats is a converter's job, and until one
         is registered the file is kept, listed, and not guessed at.
+
+        What is no document at all - a signature, an icon - is not a gap, and is
+        left to ``find_non_documents``.
         """
         wanted = self._extractor_suffixes(suffixes)
         return sorted(
-            p for p in self._attachment_candidates(unit_dirs) if p.suffix.lower() not in wanted
+            p
+            for p in self._attachment_candidates(unit_dirs)
+            if p.suffix.lower() not in wanted and not is_not_document(p)
+        )
+
+    def find_non_documents(
+            self,
+            suffixes: Iterable[str] | None = None,
+            *,
+            unit_dirs: Iterable[Path] | None = None,
+    ) -> list[Path]:
+        """Attachments that are no document (``NOT_DOCUMENT_SUFFIXES``): kept, counted apart.
+
+        A suffix an extractor is registered for is that extractor's, even when
+        it is listed as no document: registering a reader is the stronger claim.
+        """
+        wanted = self._extractor_suffixes(suffixes)
+        return sorted(
+            p
+            for p in self._attachment_candidates(unit_dirs)
+            if is_not_document(p) and p.suffix.lower() not in wanted
         )
 
     @staticmethod
@@ -759,6 +784,7 @@ class ArchiveStorage:
             failed=counts[STATUS_FAILED],
             records=records,
             unreadable=[self.relative_to_root(p) for p in self.find_unreadable_attachments()],
+            not_documents=[self.relative_to_root(p) for p in self.find_non_documents()],
         )
 
     #: Stands in for the timestamp a manifest did not record, which is every

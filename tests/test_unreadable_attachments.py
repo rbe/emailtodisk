@@ -183,6 +183,43 @@ def test_stats_reads_the_same_count_from_the_archive(tmp_path):
     assert history.unreadable_by_suffix() == {".7z": 1, ".dat": 1, ".heic": 1, ".opus": 1, ".xls": 1}
 
 
+def test_a_signature_and_an_icon_are_counted_as_not_documents_not_as_gaps(
+    tmp_path, settings_for, capsys
+):
+    folder = unit_with_formats(tmp_path)
+    (folder / "smime.p7s").write_bytes(b"\x30\x82")
+    (folder / "Logo.ICO").write_bytes(b"\x00\x00\x01\x00")
+    # An opaque-signed or encrypted S/MIME message is its content, not a signature.
+    (folder / "smime.p7m").write_bytes(b"\x30\x82")
+
+    history = run_extraction(settings_for(tmp_path))
+
+    assert sorted(Path(n).name for n in history.unreadable) == sorted([*UNREADABLE, "smime.p7m"])
+    assert sorted(Path(n).name for n in history.not_documents) == ["Logo.ICO", "smime.p7s"]
+    out = capsys.readouterr().out
+    assert " No Extractor For Format  : 6 (.7z 1, .dat 1, .heic 1, .opus 1, .p7m 1, .xls 1)" in out
+    assert " Not A Document           : 2 (.ico 1, .p7s 1)" in out
+
+
+def test_stats_reads_the_same_split_from_the_archive(tmp_path):
+    folder = unit_with_formats(tmp_path)
+    (folder / "smime.p7s").write_bytes(b"\x30\x82")
+
+    history = ArchiveStorage(tmp_path).load_history()
+
+    assert history.not_documents_by_suffix() == {".p7s": 1}
+    assert ".p7s" not in history.unreadable_by_suffix()
+
+
+def test_a_suffix_with_a_registered_reader_is_that_readers_not_a_non_document(tmp_path):
+    folder = unit_with_formats(tmp_path)
+    (folder / "Logo.ico").write_bytes(b"\x00\x00\x01\x00")
+    storage = ArchiveStorage(tmp_path)
+
+    assert [p.name for p in storage.find_non_documents({".txt", ".ico"})] == []
+    assert "Logo.ico" in [p.name for p in storage.find_convertible_attachments({".txt", ".ico"})]
+
+
 def test_pipeline_output_is_not_counted_as_unreadable(tmp_path):
     folder = unit_with_formats(tmp_path)
     (folder / "analysis.json").write_text("{}", encoding="utf-8")

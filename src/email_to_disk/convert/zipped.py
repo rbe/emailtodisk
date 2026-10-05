@@ -38,7 +38,9 @@ dispatch, which also makes `display_path` in an OCR progress line read
 decodes as such (macOS tools write UTF-8 without setting the flag), else as cp437.
 
 **File-system noise is skipped and counted, not listed:** folder entries, anything
-under `__MACOSX/`, dotfiles such as `.DS_Store`, `Thumbs.db` and `desktop.ini`.
+under `__MACOSX/`, dotfiles such as `.DS_Store`, `Thumbs.db` and `desktop.ini`. So
+is what is no document at all (`NOT_DOCUMENT_SUFFIXES`: a signature, an icon), as
+it is in the archive itself: a "Not read" line is for a gap.
 
 **It never raises and holds no state.** The driver calls one instance from several
 worker threads at once; everything a call accumulates lives in that call.
@@ -57,6 +59,7 @@ import unicodedata
 import zipfile
 
 from email_to_disk.archive.email_tools import EmailTools
+from email_to_disk.archive.units import NOT_DOCUMENT_SUFFIXES
 from email_to_disk.convert.base import Converter, ConversionResult, display_path, emit
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -141,6 +144,7 @@ class _Walk:
     archives: int = 0
     folders: int = 0
     system_files: int = 0
+    not_documents: int = 0
     attempted_ocr: bool = False
     read: list[_Read] = field(default_factory=list)
     not_read: list[_NotRead] = field(default_factory=list)
@@ -253,6 +257,9 @@ class ZipConverter(Converter):
             if _is_system_file(name):
                 walk.system_files += 1
                 continue
+            if self._is_not_document(name):
+                walk.not_documents += 1
+                continue
             files += 1
             if walk.members >= MAX_MEMBERS:
                 overflow += 1
@@ -274,6 +281,11 @@ class ZipConverter(Converter):
                 )
             )
         return files
+
+    def _is_not_document(self, name: str) -> bool:
+        """A signature or an icon, unless a converter has since been registered for it."""
+        suffix = PurePosixPath(_basename(name)).suffix.lower()
+        return suffix in NOT_DOCUMENT_SUFFIXES and self._registry.for_suffix(suffix) is None
 
     def _member(
         self, level: _Level, info: zipfile.ZipInfo, name: str, label: str, walk: _Walk
@@ -465,6 +477,10 @@ def _ignored(walk: _Walk) -> list[str]:
         parts.append(_count(walk.folders, "folder entry", "folder entries"))
     if walk.system_files:
         parts.append(_count(walk.system_files, "system file"))
+    if walk.not_documents:
+        parts.append(
+            _count(walk.not_documents, "file that is not a document", "files that are not documents")
+        )
     return parts
 
 

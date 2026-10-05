@@ -608,6 +608,11 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     `.ics` invitations on the archive's clock, and `.zip` members through
     the registry into one sidecar, with the standard library alone.
     Checked against Apache POI's 160 Word files; feature 39.
+95. [`94-a-signature-is-not-a-gap.md`](94-a-signature-is-not-a-gap.md)
+    — Wave 94: `.p7s` (an S/MIME signature) and `.ico` are counted as
+    "Not A Document" on a line of their own, so "No Extractor For Format"
+    names only real gaps; inside a ZIP they are ignored and counted.
+    `.p7m` stays a gap: it is the message's content.
 
 ## See also
 
@@ -616,6 +621,6 @@ code these waves produced, and
 [`docs/features/README.md`](../features/README.md) for design ideas.
 [`docs/REFACTORING.md`](../REFACTORING.md) remains the map of the
 package-layout pass ([wave 22](22-packages-at-the-top.md)). Open
-decisions (#11) and the work queue after wave 93 are in
+decisions (#11) and the work queue after wave 94 are in
 [`docs/DECISIONS.md`](../DECISIONS.md).
 

@@ -126,6 +126,10 @@ def run_extraction(
                 registry.suffixes(), unit_dirs=selected_dirs
             )
         ],
+        not_documents=[
+            storage.relative_to_root(p)
+            for p in storage.find_non_documents(registry.suffixes(), unit_dirs=selected_dirs)
+        ],
     )
 
     if not targets:
@@ -326,13 +330,18 @@ def print_stats_summary(
     print(f" Successfully Converted   : {history.converted}")
     print(f" Skipped (Already Exists) : {history.skipped}")
     print(f" Failed / Empty Output    : {history.failed}")
-    unreadable = history.unreadable_by_suffix()
-    if unreadable:
-        # Not part of the total above: those were offered to an extractor,
-        # these have none. Kept on disk and never guessed at (review RC8).
-        by_count = sorted(unreadable.items(), key=lambda item: (-item[1], item[0]))
-        shown = ", ".join(f"{suffix} {count}" for suffix, count in by_count)
-        print(f" No Extractor For Format  : {len(history.unreadable)} ({shown})")
+    # Neither line is part of the total above: those were offered to an
+    # extractor, these have none. Kept on disk and never guessed at (review
+    # RC8). A signature or an icon is no document, so it is no gap either and
+    # gets its own line, leaving the first to name what is missing.
+    for label, names, by_suffix in (
+        ("No Extractor For Format", history.unreadable, history.unreadable_by_suffix()),
+        ("Not A Document", history.not_documents, history.not_documents_by_suffix()),
+    ):
+        if by_suffix:
+            by_count = sorted(by_suffix.items(), key=lambda item: (-item[1], item[0]))
+            shown = ", ".join(f"{suffix} {count}" for suffix, count in by_count)
+            print(f" {label:<25}: {len(names)} ({shown})")
 
     by_extractor = history.counts_by_extractor()
     if by_extractor:

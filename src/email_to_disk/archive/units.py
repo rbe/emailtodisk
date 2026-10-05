@@ -125,6 +125,13 @@ PIPELINE_OUTPUT_NAMES = frozenset(
 # covers whatever a later rename does to that.
 PIPELINE_OUTPUT_SUFFIXES = frozenset({".md", ".json", ".eml", ".tmp", ".sqlite3"})
 
+# Attachments that carry no document, so no extractor is missing for them: an
+# S/MIME signature (``smime.p7s``) signs the message it came with, and an icon
+# is a logo a mailer embedded. They are still counted, on a line of their own,
+# so "No Extractor For Format" names only real gaps (wave 94). ``.p7m`` is not
+# here: an opaque-signed or encrypted S/MIME message *is* its content.
+NOT_DOCUMENT_SUFFIXES = frozenset({".p7s", ".ico"})
+
 # ---------------------------------------------------------------------------
 # Types
 # ---------------------------------------------------------------------------
@@ -323,6 +330,11 @@ def is_pipeline_output(path: Path) -> bool:
     if name in PIPELINE_OUTPUT_NAMES:
         return True
     return path.suffix.lower() in PIPELINE_OUTPUT_SUFFIXES
+
+
+def is_not_document(path: Path | str) -> bool:
+    """True for an attachment that is no document at all: a signature, an icon."""
+    return Path(path).suffix.lower() in NOT_DOCUMENT_SUFFIXES
 
 
 def is_generated_markdown(
