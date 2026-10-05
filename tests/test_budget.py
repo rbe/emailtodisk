@@ -276,6 +276,49 @@ class _Recorder:
         return "one two three"
 
 
+def test_a_model_the_server_does_not_serve_is_named_not_guessed(tmp_path, settings_for, capsys):
+    """The report said "is the server reachable?" for every failure. The
+    health check had already composed the answer the operator needed - the
+    model it was asked for and the ones it serves - and it was dropped."""
+    provider = _Recorder()
+
+    def not_served():
+        raise RuntimeError(
+            "Model 'qwen-x' is not served by http://localhost:8000/v1.\n"
+            "Available: Qwen3.5-9B-8bit"
+        )
+
+    provider.check_health = not_served
+    settings = settings_for(tmp_path, **{"llm.model": "qwen-x"})
+    with patch("email_to_disk.llm.budget.create_provider", return_value=provider):
+        measured = measure_throughput(settings)
+        report_budget(settings, measure=True)
+
+    assert not measured
+    assert "is not served" in measured.reason
+    out = capsys.readouterr().out
+    assert "Throughput  could not be measured:" in out
+    assert "            Model 'qwen-x' is not served by http://localhost:8000/v1." in out
+    assert "            Available: Qwen3.5-9B-8bit" in out
+    assert "is the server reachable" not in out
+    assert f"(qwen-x) at {settings.llm.host}" in out, "the report names the server it asked"
+
+
+def test_a_probe_call_that_fails_after_the_health_check_says_so(tmp_path, settings_for):
+    provider = _Recorder()
+
+    def refused(prompt, system_prompt=""):
+        raise RuntimeError("Ollama HTTP 500 Error: model failed to load")
+
+    provider.generate = refused
+    with patch("email_to_disk.llm.budget.create_provider", return_value=provider):
+        measured = measure_throughput(settings_for(tmp_path))
+
+    assert not measured
+    assert "health check" in measured.reason
+    assert "model failed to load" in measured.reason
+
+
 def test_the_probe_is_capped_and_the_setting_is_put_back(tmp_path, settings_for):
     """PROBE_TOKENS was declared and never wired, so the probe inherited
     num_predict. With deliberation on that made the preflight cost minutes -

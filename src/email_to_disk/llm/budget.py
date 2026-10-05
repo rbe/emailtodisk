@@ -267,8 +267,25 @@ class _capped:
         self.provider.num_predict = self.original
 
 
-def measure_throughput(settings: PipelineSettings) -> Throughput | None:
-    """Decode rate from one short, capped generation. None if it could not run.
+@dataclass(frozen=True)
+class Unmeasured:
+    """Why the probe produced no rate - the provider's own words, not a guess.
+
+    Falsy, so every caller that asks "did it measure?" reads the answer it
+    always did. It exists because the report used to say "is the server
+    reachable?" for four different failures, and the one the operator
+    could act on - a model the server does not serve, with the list it
+    does - was already composed by ``check_health`` and then dropped.
+    """
+
+    reason: str
+
+    def __bool__(self) -> bool:
+        return False
+
+
+def measure_throughput(settings: PipelineSettings) -> Throughput | Unmeasured:
+    """Decode rate from one short, capped generation, or why it could not run.
 
     Measured rather than assumed because this is the number that differs
     between an 8-bit and a 4-bit model, between one machine and another, and
@@ -283,8 +300,8 @@ def measure_throughput(settings: PipelineSettings) -> Throughput | None:
     provider = create_provider(settings.llm)
     try:
         provider.check_health()
-    except RuntimeError:
-        return None
+    except RuntimeError as e:
+        return Unmeasured(str(e))
 
     prompt = (
         "Count slowly from one to sixty in English words, one per line, "
@@ -299,8 +316,8 @@ def measure_throughput(settings: PipelineSettings) -> Throughput | None:
         started = time.perf_counter()
         try:
             text = provider.generate(prompt, system_prompt="Answer directly.")
-        except Exception:
-            return None
+        except Exception as e:
+            return Unmeasured(f"The server answered the health check, but the probe call failed: {e}")
         elapsed = time.perf_counter() - started
 
     # The backend's own figure when it reports one: a cold model spends seconds
@@ -309,11 +326,11 @@ def measure_throughput(settings: PipelineSettings) -> Throughput | None:
     # then failed the timeout check and advised raising a timeout that was fine.
     elapsed = provider.last_generation_seconds or elapsed
     if elapsed <= 0:
-        return None
+        return Unmeasured("The probe call returned in no measurable time.")
     visible = estimate_tokens(text)
     generated = provider.last_completion_tokens or visible
     if not generated:
-        return None
+        return Unmeasured("The probe call returned no text and reported no tokens.")
     return Throughput(
         tokens_per_second=generated / elapsed,
         generated=generated,
@@ -465,7 +482,7 @@ def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
     prompt_tokens = estimate_tokens(system_prompt_for(settings))
 
     provider_cls = PROVIDER_REGISTRY.get(settings.llm.provider, BaseLLMProvider)
-    print(f"Provider    {settings.llm.provider} ({settings.llm.model})")
+    print(f"Provider    {settings.llm.provider} ({settings.llm.model}) at {settings.llm.host}")
     mode, defeated = provider_cls.effective_constrained_decoding(settings.llm)
     declared = provider_cls.constrained_decoding
     # The effective mode, not the declared one. Printing the class's capability
@@ -540,7 +557,13 @@ def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
                     "                acting on it."
                 )
         else:
-            print("Throughput  could not be measured (is the server reachable?)")
+            reason = getattr(throughput, "reason", "")
+            if reason:
+                print("Throughput  could not be measured:")
+                for line in reason.splitlines():
+                    print(f"            {line}")
+            else:
+                print("Throughput  could not be measured (is the server reachable?)")
     else:
         print("\nThroughput  not measured (--no-measure)")
 

@@ -313,6 +313,28 @@ exists to stop: a setting that silently does nothing, selected by a provider the
 already print that list. Default `0` stays quiet. The payload still has no `top_k` field — the
 protocol has none to send. [Wave 37](../waves/37-the-backends-differed-in-more-places-than-the-table.md).
 
+#### 89. `budget` answered every failed probe with "is the server reachable?"
+
+**Severity:** Medium · **Status:** Fixed · **Location:** `src/email_to_disk/llm/budget.py` (`measure_throughput`, `report_budget`)
+
+`measure_throughput` returned `None` for four different failures, and `report_budget` printed
+one guess for all of them: the health check refused, the probe call raised, no measurable time
+passed, or no tokens came back. The health check had already written the answer the operator
+needed, and the probe dropped it. On oMLX that answer is "Model 'X' is not served by H.
+Available: …". The match there is exact, so a model name that differs only in case fails. On
+Ollama the answer is "Model 'X' not found … run 'ollama pull X'".
+
+Reported as "`budget --model X` never measures, the same model in `config.json` does". Both
+routes resolve the same `LLMSettings` and send the same requests to a fake oMLX server and a fake
+Ollama server, so the difference was not in how `--model` is read. What made it undiagnosable was
+the dropped reason.
+
+The probe now returns `Unmeasured(reason)` in the provider's own words. That is falsy, so every
+caller that asked "did it measure?" reads the same answer. The report prints the reason under
+"could not be measured:", and its first line names the host it asked as well as the provider and
+model. Pinned by `test_a_model_the_server_does_not_serve_is_named_not_guessed` and
+`test_a_probe_call_that_fails_after_the_health_check_says_so`.
+
 ### Low
 
 #### 15. `is_loopback_host` raises `ValueError` instead of returning `False`
