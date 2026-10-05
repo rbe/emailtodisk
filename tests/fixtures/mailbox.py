@@ -982,6 +982,11 @@ def eml_bytes(spec: MailboxSpec | None = None) -> list[bytes]:
 def build_mailbox(root: Path, spec: MailboxSpec | None = None) -> Path:
     """Write an exported-mailbox tree as ``mail_exporter`` would have produced it.
 
+    ``root`` stands for one stream's directory, the ``<account>/<folder>/``
+    that ``tree_for`` names; below it the tree is the export's. Every later
+    stage walks the archive (``list_unit_dirs``), so units rooted here read
+    the same as mail filed two levels deeper. Nothing exports into this tree.
+
     Reuses ``ArchiveStorage.create_unit_dir`` for folder naming and
     ``mail_exporter.extract_body_and_attachments`` for
     ``message_body.txt``/``message_body.html``/attachment writing - see the

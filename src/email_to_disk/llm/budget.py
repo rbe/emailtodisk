@@ -44,6 +44,7 @@ from email_to_disk.analysis.schema import (
     TOKENS_PER_PARTICIPANT,
 )
 from email_to_disk.analysis.context_block import split_context
+from email_to_disk.archive.storage import iter_unit_dirs
 from email_to_disk.llm import compute_chunk_budget, create_provider, estimate_tokens
 from email_to_disk.llm.base import BaseLLMProvider
 from email_to_disk.llm.factory import PROVIDER_REGISTRY
@@ -87,31 +88,22 @@ REPRESENTATIVE_CONTEXT = "x" * 1100
 def _analysis_paths(output_dir) -> "Iterator[str]":
     """Stored analyses, without descending into message folders.
 
-    ``export`` writes ``<root>/<period>/<message>/analysis.json`` - the period
-    being ``YYYY-MM-DD`` since feature 14b and ``YYYY-MM`` before it - so the
-    file is always exactly two levels down and every level below it is
-    attachments.
-    Globbing ``**`` enumerated all of them - thousands of files, to read a few
-    hundred - and did it before printing a single line.
+    A unit's ``analysis.json`` sits in the unit folder, and every level below
+    that is attachments. The folder itself is ``<period>/<unit>`` for chat and
+    imports and ``<account>/<folder>/<period>/<unit>`` for mail, so the walk is
+    ``iter_unit_dirs``'s, which stops at each unit: a fixed two-level scan
+    found no mail at all once every stream had its own directory (wave 92).
+    Globbing ``**`` enumerated every attachment - thousands of files, to read a
+    few hundred - and did it before printing a single line.
 
     Tolerant of a tree that does not match: anything unreadable is skipped, and
     finding nothing leaves the caller on the schema's constants, which it
     already reports as such.
     """
-    root = str(output_dir)
-    try:
-        periods = sorted(e.path for e in os.scandir(root) if e.is_dir() and e.name[0] != ".")
-    except OSError:
-        return
-    for period in periods:
-        try:
-            entries = sorted(e.path for e in os.scandir(period) if e.is_dir() and e.name[0] != ".")
-        except OSError:
-            continue
-        for message_dir in entries:
-            candidate = os.path.join(message_dir, "analysis.json")
-            if os.path.isfile(candidate):
-                yield candidate
+    for unit_dir in iter_unit_dirs(output_dir):
+        candidate = os.path.join(unit_dir, "analysis.json")
+        if os.path.isfile(candidate):
+            yield candidate
 
 
 def measure_record_sizes(output_dir) -> tuple[int, int, int]:
@@ -151,21 +143,11 @@ def measure_record_sizes(output_dir) -> tuple[int, int, int]:
 
 
 def _body_paths(output_dir) -> "Iterator[str]":
-    """``message_body.txt`` two levels down, the same walk as analyses."""
-    root = str(output_dir)
-    try:
-        periods = sorted(e.path for e in os.scandir(root) if e.is_dir() and e.name[0] != ".")
-    except OSError:
-        return
-    for period in periods:
-        try:
-            entries = sorted(e.path for e in os.scandir(period) if e.is_dir() and e.name[0] != ".")
-        except OSError:
-            continue
-        for message_dir in entries:
-            candidate = os.path.join(message_dir, "message_body.txt")
-            if os.path.isfile(candidate):
-                yield candidate
+    """Each unit's ``message_body.txt``, the same walk as analyses."""
+    for unit_dir in iter_unit_dirs(output_dir):
+        candidate = os.path.join(unit_dir, "message_body.txt")
+        if os.path.isfile(candidate):
+            yield candidate
 
 
 def measure_context_tokens(output_dir) -> tuple[int, int]:

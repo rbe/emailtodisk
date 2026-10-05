@@ -194,9 +194,11 @@ class ImapSettings:
     username: str = ""
     use_ssl: bool = True
     port: int | None = None
-    #: A name for this account, used for its directory when more than one is
-    #: configured. Empty means "derive one from the username", so an account
-    #: needs no extra configuration to be exported alongside another.
+    #: A name for this account, used for its directory under ``output_dir``
+    #: (``PipelineSettings.tree_for``). Empty means "derive one from the
+    #: username", so an account needs no extra configuration to be exported
+    #: alongside another. Changing it renames that directory, so
+    #: ``import-imap`` refuses until ``corpus nest-mail`` has moved the tree.
     label: str = ""
     #: Mailboxes to export, in order. Empty means none. INBOX is not inserted;
     #: name it here if you want it. ``FOLDER`` / ``imap.folder`` in config still
@@ -464,9 +466,9 @@ class PipelineSettings:
     #: archive files the same way whoever runs the import. See ``time_frame``.
     time_zone: str = DEFAULT_TIME_ZONE
     imap: ImapSettings = field(default_factory=ImapSettings)
-    #: Further accounts beyond ``imap``. Empty for every configuration that
-    #: existed before feature 10, and that case must stay byte-identical on
-    #: disk - see ``tree_for``.
+    #: Further accounts beyond ``imap``. Adding or removing one moves no
+    #: existing stream: every stream has its own ``<account>/<folder>/`` tree
+    #: whatever else is configured - see ``tree_for``.
     accounts: tuple[ImapSettings, ...] = ()
     llm: LLMSettings = field(default_factory=LLMSettings)
     extraction: ExtractionSettings = field(default_factory=ExtractionSettings)
@@ -484,20 +486,29 @@ class PipelineSettings:
         return (self.imap, *self.accounts)
 
     def tree_for(self, account: "ImapSettings", folder: str) -> Path:
-        """Where one account's exported units live.
+        """Where one account's exported units live: ``output_dir/<account>/<folder>/``.
 
-        **One account exporting one folder keeps the layout it already has**:
-        straight into ``output_dir``, so an existing archive is not moved,
-        re-exported or migrated by the mere existence of this feature.
+        Always, from a stream's very first export, whatever else is configured.
+        The path depends on that stream's own account and folder and on
+        nothing else, so adding or removing an account or a folder never moves
+        a stream that already exists.
 
-        A second *folder* of one account introduces a folder slug
-        (``output_dir/<folder>/``). A second *account* introduces both an
-        account slug and a folder slug for **every** stream
-        (``output_dir/<account>/<folder>/``), even an account that still has
-        only one folder. Otherwise the primary would sit at
-        ``<account>/<period>/`` while another account with two folders sat at
-        ``<account>/<folder>/<period>/``, and adding a folder to the primary
-        later would be another relocation.
+        [Feature 10](../../docs/features/10-multiple-accounts-and-folders.md)
+        promised the opposite - one account exporting one folder kept the
+        layout it already had, straight into ``output_dir`` - and that promise
+        is withdrawn on purpose. It made a stream's path depend on how many
+        accounts and folders were configured: a second account moved that
+        stream from ``output_dir`` to ``<account>/<folder>/``, a second folder
+        moved it to ``<folder>/``, and dropping the folder again moved it back.
+        Each of those config edits relocated mail the acquisition store did not
+        follow, which is the fork ACQ-1 refuses. ``corpus nest-mail`` is the
+        one-time migration for an archive written under the old rule, and
+        ``import-imap`` refuses until it has run.
+
+        Renaming an account - a ``label`` added, changed or removed - still
+        changes the account slug, because the slug is the account's name on
+        disk. ``nest-mail`` finds such a tree by the server and folder its
+        store records, and ``import-imap`` refuses until it has moved.
 
         `ArchiveStorage.list_unit_dirs` walks the tree, so every later stage
         reads across all of them without being told any of this - which is what
@@ -511,13 +522,7 @@ class PipelineSettings:
         An account directory that looked like a unit would hide every message
         underneath it.
         """
-        parts: list[str] = []
-        if self.accounts:
-            parts.append(_tree_slug(account.name))
-            parts.append(_tree_slug(folder))
-        elif len(account.folders) > 1:
-            parts.append(_tree_slug(folder))
-        return self.output_dir.joinpath(*parts) if parts else self.output_dir
+        return self.output_dir / _tree_slug(account.name) / _tree_slug(folder)
 
     # Run-scoped flags.
     force: bool = False

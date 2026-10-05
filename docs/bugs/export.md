@@ -147,6 +147,23 @@ The same class as [bug 64](extraction.md) (filename lookup). The fix is not "alw
 
 Pinned by `test_select_uses_the_servers_unicode_spelling` and `test_mailbox_from_list_line`. Closed as [wave 57](../waves/57-the-server-spelled-o-as-two-characters.md).
 
+#### 88. Three config edits moved a mail stream past `import-imap`'s refusal
+
+**Severity:** High · **Status:** Fixed · **Location:** `src/email_to_disk/settings.py` (`tree_for`), `src/email_to_disk/archive/nest_mail.py` (`pending_nest`)
+
+`tree_for` put a stream at the archive root, at `<folder>/` or at `<account>/<folder>/` depending on how many accounts and folders were configured. A config edit could therefore move a stream that already existed. `export_one_stream` loads its acquisition state only from `tree_for`, so after such a move the next export starts that stream again from UID 1. The units already on disk stay where they are, and every later stage reads both copies. That is the fork ACQ-1 refuses, and `refuse_relocating_existing_mail` knew two of the moves: mail at the root, and mail at `<account>/<period>/`. Three more went through without a refusal, and `nest-mail` had nothing to do for any of them:
+
+```
+one account, INBOX + Sent; a second account added   INBOX/                   -> user-example.invalid/INBOX/
+one account, INBOX + Sent; Sent dropped             INBOX/                   -> archive root
+two accounts; the primary given label "work"        user-example.invalid/INBOX/ -> work/INBOX/
+pending_relocations: []   plan_nest: nothing to do   import-imap: not refused
+```
+
+**Fix.** `tree_for` is always `<output_dir>/<account>/<folder>/`, so the first two edits no longer move anything. The guard and `nest-mail` share one plan (`pending_nest`) that covers every shape the old rule wrote: the root, `<account>/<period>/` and `<folder>/`. It also covers the directory an account had before a label was added. Such a tree is identified by the server and folder its store records, and by a directory named what the account is called without its label. A tree that could belong to more than one stream is named, never moved. That includes a label changed from one value to another, which looks exactly like an account replaced on the same server and folder. Moving in that case would file one login's mail under another's directory. `reorganize` refuses while anything is pending. The workshop shows the refusal as a 409 carrying its own text.
+
+Pinned by the three scenarios run end to end through the fake IMAP server in `tests/test_mail_exporter.py`: refused, `nest-mail`, then an export that fetches nothing already held. Also by `test_a_label_added_moves_the_tree_its_username_named`, `test_a_label_changed_to_another_is_named_not_moved` and `test_an_account_replaced_on_the_same_server_and_folder_is_named_not_moved` in `tests/test_nest_mail.py`, and by `tests/test_reorganize_nesting.py` and `tests/test_serve_import_refusal.py`. Closed as [wave 92](../waves/92-every-stream-gets-its-own-directory-from-the-start.md).
+
 ### Medium
 
 #### 48. Listing messages walked everything inside them, at the start of every stage

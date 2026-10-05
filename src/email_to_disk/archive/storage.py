@@ -5,7 +5,7 @@ Types and constants that used to live here have moved to sibling modules
 every existing ``from email_to_disk.archive.storage import X`` keeps working.
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from datetime import tzinfo
 import fnmatch
 import json
@@ -91,6 +91,28 @@ from email_to_disk.archive.conversion import (  # noqa: F401
     _is_convertible_entry,
     _stable_path,
 )
+
+
+def iter_unit_dirs(base_path: str | Path) -> Iterator[Path]:
+    """Every message folder under ``base_path``, lazily, without walking inside one.
+
+    The rule ``ArchiveStorage.list_unit_dirs`` sorts, for callers that read a
+    capped sample (``budget``, ``diag``) and must not touch the archive: no
+    directory is created, and an absent or unreadable one yields nothing. A
+    name carrying ``_`` is a unit and the walk stops there; an account or
+    folder slug never carries one, so mail at ``<account>/<folder>/<period>/``
+    is reached the same way as chat at ``<period>/``. Directory names are
+    visited in sorted order, so a capped sample is the same on every run.
+    """
+    for dirpath, dirnames, _ in os.walk(base_path):
+        # Hidden directories are the superseded holding areas; skipping
+        # them here also keeps os.walk out of them entirely.
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+        for name in dirnames:
+            if "_" in name:
+                yield Path(dirpath) / name
+        dirnames[:] = [d for d in dirnames if "_" not in d]
+
 
 # ── ArchiveStorage ─────────────────────────────────────────────────────────
 
@@ -344,18 +366,10 @@ class ArchiveStorage:
         that was worth keeping: ``<root>/<YYYY-MM>/<message>`` became
         ``<root>/<YYYY-MM-DD>/<message>`` without this method changing, so an
         archive holding both layouts at once - which is exactly what a
-        half-finished ``reorganize`` leaves - lists the same either way.
+        half-finished ``reorganize`` leaves - lists the same either way. The
+        walk itself is ``iter_unit_dirs``.
         """
-        found: list[Path] = []
-        for dirpath, dirnames, _ in os.walk(self.base_path):
-            # Hidden directories are the superseded holding areas; skipping
-            # them here also keeps os.walk out of them entirely.
-            dirnames[:] = [d for d in dirnames if not d.startswith(".")]
-            matched = [d for d in dirnames if "_" in d]
-            for name in matched:
-                found.append(Path(dirpath) / name)
-            dirnames[:] = [d for d in dirnames if d not in set(matched)]
-        return sorted(found)
+        return sorted(iter_unit_dirs(self.base_path))
 
     def load_unit(
             self,

@@ -357,6 +357,27 @@ def test_the_archive_scan_is_bounded_and_shallow(tmp_path, settings_for):
     assert sample == 3, "three events, no action items"
 
 
+def test_the_archive_scan_reaches_mail_under_its_account_and_folder(tmp_path):
+    """Every stream has its own <account>/<folder>/ directory, two levels
+    deeper than chat; a fixed two-level scan found none of its mail."""
+    from email_to_disk.llm.budget import _analysis_paths, _body_paths
+
+    root = tmp_path / "mailbox"
+    mail = root / "user-example.invalid" / "INBOX" / "2026-01-02" / "2026-01-02_1200_Msg_1"
+    chat = root / "2026-01-03" / "2026-01-03_1200_Chat_1"
+    for unit in (mail, chat):
+        unit.mkdir(parents=True)
+        (unit / "analysis.json").write_text("{}", encoding="utf-8")
+        (unit / "message_body.txt").write_text("body", encoding="utf-8")
+
+    assert sorted(_analysis_paths(root)) == sorted(
+        str(unit / "analysis.json") for unit in (mail, chat)
+    )
+    assert len(list(_body_paths(root))) == 2
+    assert list(_analysis_paths(tmp_path / "absent")) == []
+    assert not (tmp_path / "absent").exists(), "a scan must not create the archive"
+
+
 def test_the_probe_does_not_charge_weight_loading_to_decoding(tmp_path, settings_for):
     """A cold model costs ~5s to load. Timed by the wall clock, a 120-token
     probe then reads 3.5 tokens/second on a machine doing 8.3 - and the timeout

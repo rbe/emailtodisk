@@ -863,12 +863,14 @@ def test_every_setting_in_config_json_is_actually_read_back(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_one_account_and_one_folder_keeps_the_layout_it_already_has(tmp_path):
-    """The property that matters most here: an existing archive must not be
-    moved, re-exported or migrated by the mere existence of this feature."""
+def test_one_account_and_one_folder_nests_from_the_first_export(tmp_path):
+    """The feature-10 promise (one account, one folder writes straight into
+    output_dir) is withdrawn: it made a stream's path depend on how many
+    streams were configured, so a config edit moved it. The path now depends
+    only on the stream's own account and folder."""
     settings = PipelineSettings(output_dir=tmp_path, imap=ImapSettings(server="s", username="u"))
 
-    assert settings.tree_for(settings.imap, "INBOX") == tmp_path
+    assert settings.tree_for(settings.imap, "INBOX") == tmp_path / "u" / "INBOX"
 
 
 def test_a_second_account_is_read_from_config(tmp_path):
@@ -909,9 +911,9 @@ def test_each_account_gets_its_own_tree(tmp_path):
     cannot collide on UID 4711 - the UID namespace is separated by the
     directory rather than by a key the state file would have to learn.
 
-    A folder slug is always present once more than one account exists, even
-    for a one-folder primary: adding a folder later is then a sibling, not
-    a relocation of everything already exported.
+    A folder slug is always present, even for a one-folder primary: adding a
+    folder later is then a sibling, not a relocation of everything already
+    exported.
     """
     work = ImapSettings(server="s", username="work@x.test")
     home = ImapSettings(server="s", username="home@x.test")
@@ -925,8 +927,8 @@ def test_several_folders_of_one_account_get_their_own_trees(tmp_path):
     account = ImapSettings(server="s", username="u", folders=("INBOX", "Archive"))
     settings = PipelineSettings(output_dir=tmp_path, imap=account)
 
-    assert settings.tree_for(account, "INBOX") == tmp_path / "INBOX"
-    assert settings.tree_for(account, "Archive") == tmp_path / "Archive"
+    assert settings.tree_for(account, "INBOX") == tmp_path / "u" / "INBOX"
+    assert settings.tree_for(account, "Archive") == tmp_path / "u" / "Archive"
 
 
 def test_a_tree_name_never_carries_an_underscore(tmp_path):
@@ -970,15 +972,19 @@ def test_folders_drops_repeats_and_quotes():
 # ---------------------------------------------------------------------------
 
 
-def test_one_account_and_one_folder_keeps_the_layout_it_already_has(tmp_path):
-    """The property that matters most here: an existing archive must not be
-    moved, re-exported or migrated by the mere existence of this feature."""
+def test_one_account_and_one_folder_gets_the_layout_a_second_account_gets(tmp_path):
+    """The property that matters most here now: a stream's directory is the
+    same whatever else is configured, so nothing configured later moves it."""
     from email_to_disk.settings import ImapSettings, PipelineSettings
 
-    account = ImapSettings(server="s", username="one@x.test")
-    settings = PipelineSettings(output_dir=tmp_path, imap=account)
+    account = ImapSettings(server="s", username="one@x.test", folders=("INBOX",))
+    alone = PipelineSettings(output_dir=tmp_path, imap=account)
+    beside = PipelineSettings(
+        output_dir=tmp_path, imap=account, accounts=(ImapSettings(server="s", username="b@x.test"),)
+    )
 
-    assert settings.tree_for(account, "INBOX") == tmp_path
+    assert alone.tree_for(account, "INBOX") == tmp_path / "one-x.test" / "INBOX"
+    assert beside.tree_for(account, "INBOX") == alone.tree_for(account, "INBOX")
 
 
 def test_a_second_account_gets_its_own_tree(tmp_path):
@@ -1001,8 +1007,57 @@ def test_a_second_folder_gets_its_own_tree(tmp_path):
     account = ImapSettings(server="s", username="one@x.test", folders=("INBOX", "Archive"))
     settings = PipelineSettings(output_dir=tmp_path, imap=account)
 
-    assert settings.tree_for(account, "INBOX") == tmp_path / "INBOX"
-    assert settings.tree_for(account, "Archive") == tmp_path / "Archive"
+    assert settings.tree_for(account, "INBOX") == tmp_path / "one-x.test" / "INBOX"
+    assert settings.tree_for(account, "Archive") == tmp_path / "one-x.test" / "Archive"
+
+
+@pytest.mark.parametrize(
+    "before, after",
+    [
+        pytest.param({}, {"accounts": "second"}, id="a second account is added"),
+        pytest.param({"accounts": "second"}, {}, id="the second account is removed"),
+        pytest.param({}, {"folders": ("INBOX", "Sent")}, id="a folder is added"),
+        pytest.param({"folders": ("INBOX", "Sent")}, {}, id="a folder is dropped"),
+        pytest.param(
+            {"folders": ("INBOX", "Sent")},
+            {"folders": ("INBOX", "Sent"), "accounts": "second"},
+            id="an account is added to several folders",
+        ),
+    ],
+)
+def test_no_config_edit_moves_an_existing_stream(tmp_path, before, after):
+    """Bug 88: each of these used to move INBOX's tree with nothing following
+    it, so the next export started again from UID 1 beside the old copy. The
+    one edit that still renames a directory is a label, which nest-mail
+    handles; adding or removing a stream is never a move."""
+    second = ImapSettings(server="imap.example.invalid", username="home@example.invalid", folders=("INBOX",))
+
+    def configured(edit: dict) -> PipelineSettings:
+        primary = ImapSettings(
+            server="imap.example.invalid",
+            username="user@example.invalid",
+            folders=edit.get("folders", ("INBOX",)),
+        )
+        accounts = (second,) if edit.get("accounts") else ()
+        return PipelineSettings(output_dir=tmp_path, imap=primary, accounts=accounts)
+
+    old, new = configured(before), configured(after)
+
+    assert old.tree_for(old.imap, "INBOX") == new.tree_for(new.imap, "INBOX")
+    assert new.tree_for(new.imap, "INBOX") == tmp_path / "user-example.invalid" / "INBOX"
+
+
+def test_a_label_is_the_one_edit_that_renames_a_stream_directory(tmp_path):
+    """The account slug is the account's name on disk; nest-mail moves the tree."""
+    plain = ImapSettings(server="s", username="user@example.invalid", folders=("INBOX",))
+    labelled = ImapSettings(server="s", username="user@example.invalid", label="work", folders=("INBOX",))
+
+    assert PipelineSettings(output_dir=tmp_path, imap=plain).tree_for(plain, "INBOX") == (
+        tmp_path / "user-example.invalid" / "INBOX"
+    )
+    assert PipelineSettings(output_dir=tmp_path, imap=labelled).tree_for(labelled, "INBOX") == (
+        tmp_path / "work" / "INBOX"
+    )
 
 
 def test_a_tree_name_never_contains_an_underscore():

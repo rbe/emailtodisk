@@ -15,6 +15,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 
+from email_to_disk.archive.storage import iter_unit_dirs
 from email_to_disk.diag import backend_log, machine
 from email_to_disk.diag.redact import redact
 from email_to_disk.settings import PipelineSettings
@@ -25,36 +26,34 @@ MAX_UNITS_SCANNED = 20_000
 def archive_facts(output_dir: Path) -> list[machine.Fact]:
     """Date-folder, unit and analysis counts, without descending into attachments.
 
-    ``export`` writes ``<root>/<period>/<unit>/analysis.json``, so two levels
-    answer the question and the levels below it are attachments. The period is
-    ``YYYY-MM-DD`` since feature 14b and ``YYYY-MM`` in an archive written
-    before it; the depth is the same either way.
+    A unit sits at ``<period>/<unit>`` (chat, imports) or
+    ``<account>/<folder>/<period>/<unit>`` (mail), and the levels below it are
+    attachments, so the walk is ``iter_unit_dirs``'s, which stops at each
+    unit. A fixed two-level scan counted an account directory as a date
+    folder and a folder directory as a unit (wave 92). A date folder is any
+    directory a unit sits in, so the same day under two streams counts twice.
     """
     root = str(output_dir)
     if not os.path.isdir(root):
         return [machine.Fact("Archive", f"{output_dir} does not exist yet")]
-    periods = units = analyses = 0
     try:
-        for period in os.scandir(root):
-            if not period.is_dir() or period.name.startswith("."):
-                continue
-            periods += 1
-            for unit in os.scandir(period.path):
-                if not unit.is_dir() or unit.name.startswith("."):
-                    continue
-                units += 1
-                if os.path.isfile(os.path.join(unit.path, "analysis.json")):
-                    analyses += 1
-                if units >= MAX_UNITS_SCANNED:
-                    break
-            if units >= MAX_UNITS_SCANNED:
-                break
+        with os.scandir(root):
+            pass
     except OSError as exc:
         return [machine.Fact("Archive", f"unreadable: {exc.strerror or exc}")]
+    periods: set[Path] = set()
+    units = analyses = 0
+    for unit in iter_unit_dirs(root):
+        units += 1
+        periods.add(unit.parent)
+        if (unit / "analysis.json").is_file():
+            analyses += 1
+        if units >= MAX_UNITS_SCANNED:
+            break
     unanalysed = units - analyses
     return [
         machine.Fact("Root", str(output_dir)),
-        machine.Fact("Date folders", str(periods)),
+        machine.Fact("Date folders", str(len(periods))),
         machine.Fact("Units", f"{units}{'+ (scan capped)' if units >= MAX_UNITS_SCANNED else ''}"),
         machine.Fact("Analysed", f"{analyses} ({unanalysed} without analysis.json)"),
     ]

@@ -77,7 +77,7 @@ uv run corpus budget
 uv run corpus control --pause / --resume / --stop
 uv run corpus dedupe        # dry run: same message, different UIDs
 uv run corpus reorganize --dry-run   # month folders → day folders; omit --dry-run to move
-uv run corpus nest-mail --dry-run    # mail shallower than account/folder → that tree; chat stays
+uv run corpus nest-mail --dry-run    # one-time: older mail → <account>/<folder>/; chat stays
 ```
 
 `budget` is also how you check that constrained decoding is actually on

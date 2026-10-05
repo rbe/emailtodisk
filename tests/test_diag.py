@@ -125,11 +125,26 @@ def test_a_missing_archive_is_stated_rather_than_raised(tmp_path, settings_for):
 
 def test_archive_counts_do_not_descend_into_attachments(tmp_path, settings_for):
     root = tmp_path / "archive"
-    unit = root / "2021-08" / "a-message"
-    (unit / "attachments" / "deep").mkdir(parents=True)
+    unit = root / "2021-08" / "2021-08-01_1200_A_message_1"
+    (unit / "attachments" / "deep_inside").mkdir(parents=True)
     (unit / "analysis.json").write_text("{}", encoding="utf-8")
     facts = {f.label: f.value for f in bundle.archive_facts(root)}
     assert facts["Units"] == "1"
+    assert facts["Analysed"].startswith("1 ")
+
+
+def test_archive_counts_reach_mail_under_its_account_and_folder(tmp_path, settings_for):
+    """Mail sits two levels deeper than chat. A two-level scan counted the
+    account directory as a date folder and the folder directory as a unit."""
+    root = tmp_path / "archive"
+    chat = root / "2024-02-01" / "2024-02-01_1200_Chat_1"
+    mail = root / "user-example.invalid" / "INBOX" / "2024-01-15" / "2024-01-15_0930_Mail_12"
+    chat.mkdir(parents=True)
+    mail.mkdir(parents=True)
+    (mail / "analysis.json").write_text("{}", encoding="utf-8")
+    facts = {f.label: f.value for f in bundle.archive_facts(root)}
+    assert facts["Date folders"] == "2"
+    assert facts["Units"] == "2"
     assert facts["Analysed"].startswith("1 ")
 
 

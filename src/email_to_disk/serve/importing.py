@@ -60,10 +60,20 @@ class ImportRefused(Exception):
 
 
 def _import_imap(settings) -> list[str]:
+    """``import-imap``. Its two refusals arrive as two different errors.
+
+    Both raise ``SystemExit`` for the command line. A stream whose mail lives
+    outside its ``<account>/<folder>/`` tree is a conflict with the archive,
+    not a configuration gap, and the operator needs the refusal's own text:
+    it names the trees and ``corpus nest-mail``.
+    """
+    from email_to_disk.acquire.imap import RelocationRefused
     from email_to_disk.acquire.mail_exporter import export_emails
 
     try:
         created = export_emails(settings)
+    except RelocationRefused as exc:
+        raise ImportRefused(409, exc.message) from exc
     except SystemExit as exc:
         raise ImportRefused(
             400,

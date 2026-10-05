@@ -71,3 +71,8 @@ the operator path.
 the refuse.
 
 Open decisions #9 and #11 unchanged.
+
+[Wave 92](92-every-stream-gets-its-own-directory-from-the-start.md) later gave one account with
+one folder the same `<account>/<folder>/` tree, withdrawing the first item above. A stream's path
+had depended on what else was configured, and three such edits went past the refusal
+([bug 88](../bugs/export.md)).

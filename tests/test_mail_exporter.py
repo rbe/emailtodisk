@@ -351,6 +351,11 @@ def exported_dirs(base: Path) -> list[Path]:
     return sorted(p for p in base.rglob("*") if p.is_dir() and (p / "email.eml").exists())
 
 
+def stream_storage(settings: PipelineSettings, folder: str = "INBOX") -> ArchiveStorage:
+    """The primary's stream: ``<account>/<folder>/``, where its units and store live."""
+    return ArchiveStorage(settings.tree_for(settings.imap, folder))
+
+
 # --------------------------------------------------------------------------
 # UID-based, incremental, resumable export
 # --------------------------------------------------------------------------
@@ -377,6 +382,8 @@ def test_a_folders_list_without_folder_exports_only_what_was_named(tmp_path, fak
 
     assert FakeIMAP.instances[0].selected == '"Archive"'
     assert not (settings.output_dir / "INBOX").exists()
+    assert not settings.tree_for(settings.imap, "INBOX").exists()
+    assert settings.tree_for(settings.imap, "Archive").is_dir()
 
 
 def test_an_extra_account_with_no_named_folder_is_skipped(tmp_path, fake_imap, capsys):
@@ -421,10 +428,12 @@ def test_export_state_is_written(tmp_path, fake_imap):
 
     export_emails(settings)
 
-    storage = ArchiveStorage(settings.output_dir)
+    storage = stream_storage(settings)
     state = storage.load_export_state()
+    assert storage.base_path == (settings.output_dir / "user-example.invalid" / "INBOX").resolve()
     assert storage.acquisition_file.exists()
-    assert not (settings.output_dir / "export_state.json").exists()
+    assert not (storage.base_path / "export_state.json").exists()
+    assert not (settings.output_dir / ACQUISITION_FILENAME).exists(), "no stream lives at the root"
     assert state.schema_version == 1
     assert state.server == "imap.example.invalid"
     assert state.folder == "INBOX"
@@ -488,7 +497,7 @@ def test_uidvalidity_change_discards_state_and_reexports(tmp_path, fake_imap, ca
     assert "9000 -> 9001" in output
     assert FakeIMAP.instances[1].search_criteria == ["ALL"]
     assert FakeIMAP.instances[1].fetched_uids == [10, 20]
-    assert ArchiveStorage(settings.output_dir).load_export_state().uidvalidity == 9001
+    assert stream_storage(settings).load_export_state().uidvalidity == 9001
 
 
 def test_interrupted_run_resumes_from_persisted_state(tmp_path, fake_imap):
@@ -503,7 +512,7 @@ def test_interrupted_run_resumes_from_persisted_state(tmp_path, fake_imap):
 
     export_emails(settings)
 
-    state = ArchiveStorage(settings.output_dir).load_export_state()
+    state = stream_storage(settings).load_export_state()
     assert set(state.messages) == {"10", "20"}
     assert state.highest_uid_seen == 20
 
@@ -533,7 +542,7 @@ def test_existing_populated_folder_is_skipped_without_refetching(tmp_path, fake_
 
     # Rewind the cursor so the second run re-searches both UIDs; the on-disk
     # folders recorded in the state must still short-circuit the fetch.
-    storage = ArchiveStorage(settings.output_dir)
+    storage = stream_storage(settings)
     state = storage.load_export_state()
     state.highest_uid_seen = 0
     storage.save_export_state(state)
@@ -758,7 +767,7 @@ def test_uidvalidity_is_read_from_the_examine_response(tmp_path, monkeypatch):
 
     verbs = [line.split(" ", 1)[0] for line in WireIMAP.instances[0].sent]
     assert "STATUS" not in verbs
-    assert ArchiveStorage(settings.output_dir).load_export_state().uidvalidity == 4242
+    assert stream_storage(settings).load_export_state().uidvalidity == 4242
     directory = exported_dirs(settings.output_dir)[0]
     metadata = json.loads((directory / UNIT_METADATA_FILENAME).read_text())
     assert metadata["uidvalidity"] == 4242
@@ -1084,7 +1093,7 @@ def test_an_overlong_attachment_name_does_not_stall_the_export(tmp_path, fake_im
 
     export_emails(settings)
 
-    state = ArchiveStorage(settings.output_dir).load_export_state()
+    state = stream_storage(settings).load_export_state()
     assert set(state.messages) == {"10", "20", "30"}
     assert state.failed_uids == []
     assert FakeIMAP.instances[0].fetched_uids == [10, 20, 30]
@@ -1113,7 +1122,7 @@ def test_a_write_failure_records_the_uid_and_the_stream_continues(
     export_emails(settings)
 
     out = capsys.readouterr().out
-    state = ArchiveStorage(settings.output_dir).load_export_state()
+    state = stream_storage(settings).load_export_state()
     assert FakeIMAP.instances[0].fetched_uids == [10, 20, 30]
     assert set(state.messages) == {"10", "30"}
     assert state.failed_uids == [20]
@@ -1143,7 +1152,7 @@ def test_a_failed_uid_is_retried_and_cleared_once_it_can_be_written(tmp_path, fa
 
     second = FakeIMAP.instances[1]
     assert second.fetched_uids == [20], "only the failed UID is fetched again"
-    state = ArchiveStorage(settings.output_dir).load_export_state()
+    state = stream_storage(settings).load_export_state()
     assert state.failed_uids == []
     assert set(state.messages) == {"10", "20", "30"}
     assert (unit_folder(settings, 20) / "message_body.txt").read_text(encoding="utf-8") != "half"
@@ -1162,7 +1171,7 @@ def test_a_persistent_failure_is_retried_every_run_without_holding_back_new_mail
 
     second = FakeIMAP.instances[1]
     assert second.fetched_uids == [10, 30]
-    state = ArchiveStorage(settings.output_dir).load_export_state()
+    state = stream_storage(settings).load_export_state()
     assert state.failed_uids == [10], "recorded once, not once per run"
     assert set(state.messages) == {"20", "30"}
     assert not any_folder_for(settings, 10)
@@ -1200,14 +1209,14 @@ def test_a_new_folder_that_already_held_files_is_left_in_place(tmp_path, fake_im
     Fault(monkeypatch, OSError(36, "File name too long"))
     settings = make_settings(tmp_path)
     when = email_tools.EmailTools.parse_header_date(parse(raw), settings.zone)
-    stray = ArchiveStorage(settings.output_dir).create_unit_dir(when, "Poison", "20")
+    stray = stream_storage(settings).create_unit_dir(when, "Poison", "20")
     (stray / "keep.txt").write_text("not this call's", encoding="utf-8")
 
     export_emails(settings)
 
     out = capsys.readouterr().out
     assert (stray / "keep.txt").read_text(encoding="utf-8") == "not this call's"
-    assert ArchiveStorage(settings.output_dir).load_export_state().failed_uids == [20]
+    assert stream_storage(settings).load_export_state().failed_uids == [20]
     reason = [line for line in out.splitlines() if "UID 20" in line and "fail" in line.lower()]
     assert len(reason) == 1 and "left" in reason[0], out
 
@@ -1227,7 +1236,7 @@ def test_ctrl_c_in_the_writer_still_aborts_and_is_not_recorded_as_a_failure(
 
     assert "Interrupted" in capsys.readouterr().out
     assert FakeIMAP.instances[0].fetched_uids == [10, 20]
-    state = ArchiveStorage(settings.output_dir).load_export_state()
+    state = stream_storage(settings).load_export_state()
     assert set(state.messages) == {"10"}
     assert state.failed_uids == []
 
@@ -1724,8 +1733,8 @@ def test_a_uidvalidity_change_leaves_only_one_copy_of_each_message(tmp_path, fak
         "2025-03-03_1000_Rechnung_120",
         "2025-03-03_1000_Vertrag_110",
     ]
-    # Moved aside, never deleted.
-    superseded = settings.output_dir / ".superseded-uidvalidity-9000"
+    # Moved aside inside the stream's own tree, never deleted.
+    superseded = stream_storage(settings).base_path / ".superseded-uidvalidity-9000"
     assert sorted(p.name for p in superseded.rglob("*") if (p / "email.eml").exists()) == [
         "2025-03-03_1000_Rechnung_20",
         "2025-03-03_1000_Vertrag_10",
@@ -1965,7 +1974,7 @@ def test_the_same_message_under_a_new_uid_reuses_its_folder(tmp_path, fake_imap)
 
     # Same message, new UID, and the cursor rewound so it is fetched again.
     FakeIMAPConfig.messages = {77: identified_message("<same@example.test>")}
-    storage = ArchiveStorage(settings.output_dir)
+    storage = stream_storage(settings)
     state = storage.load_export_state()
     state.highest_uid_seen = 0
     storage.save_export_state(state)
@@ -1985,7 +1994,7 @@ def test_a_reused_message_id_with_different_content_keeps_both(tmp_path, fake_im
     FakeIMAPConfig.messages = {
         77: identified_message("<recycled@example.test>", subject="Anderes", body="Different")
     }
-    storage = ArchiveStorage(settings.output_dir)
+    storage = stream_storage(settings)
     state = storage.load_export_state()
     state.highest_uid_seen = 0
     storage.save_export_state(state)
@@ -2029,7 +2038,7 @@ def test_the_index_is_backfilled_for_an_archive_that_predates_it(tmp_path, fake_
     export_emails(settings)
 
     # Simulate an export written before feature 5: no index, no identity field.
-    storage = ArchiveStorage(settings.output_dir)
+    storage = stream_storage(settings)
     state = storage.load_export_state()
     state.identities = {}
     storage.save_export_state(state)
@@ -2245,7 +2254,7 @@ def test_re_exporting_those_two_mailings_reuses_their_folders(tmp_path, fake_ima
 
     # Rewind the cursor so both UIDs are searched again rather than skipped by
     # the incremental range.
-    storage = ArchiveStorage(settings.output_dir)
+    storage = stream_storage(settings)
     state = storage.load_export_state()
     state.highest_uid_seen = 0
     storage.save_export_state(state)
@@ -2288,19 +2297,107 @@ SECOND_ACCOUNT = ImapSettings(
 PRIMARY_SLUG = "user-example.invalid"
 
 
-def test_adding_an_account_refuses_rather_than_relocating_the_archive(
-    tmp_path, fake_imap, capsys
-):
-    """ACQ-1. tree_for decides the *primary* stream's directory by whether a
-    second stream exists, so one new entry in imap.accounts moves the whole
-    archive - orphaning the cursor, the UID map and the identity index, and
-    leaving every message on disk twice."""
+def as_the_old_rule_wrote_it(settings: PipelineSettings, folder: str = "INBOX", into: str = "") -> Path:
+    """Move one of the primary's streams to where the old ``tree_for`` put it.
+
+    One account exporting one folder wrote straight into ``output_dir``
+    (``into`` empty); one account exporting several wrote ``<folder>/``. A
+    store records unit paths relative to its own tree, so moving the tree's
+    contents is the whole difference between the two layouts.
+    """
+    tree = settings.tree_for(settings.imap, folder)
+    target = settings.output_dir / into
+    target.mkdir(parents=True, exist_ok=True)
+    for child in sorted(tree.iterdir()):
+        child.rename(target / child.name)
+    tree.rmdir()
+    if not any(tree.parent.iterdir()):
+        tree.parent.rmdir()
+    return target
+
+
+def test_adding_an_account_moves_nothing_and_resumes_the_primary(tmp_path, fake_imap):
+    """ACQ-1 by construction (bug 88): the primary's directory no longer depends
+    on whether a second stream exists, so a new imap.accounts entry adds a
+    sibling tree instead of relocating the archive."""
     fake_imap.messages = {10: plain_message("Vertrag"), 20: plain_message("Rechnung")}
     settings = make_settings(tmp_path)
     export_emails(settings)
+    before = exported_dirs(settings.output_dir)
+    state_before = stream_storage(settings).load_export_state()
+
+    connections = len(FakeIMAP.instances)
+    both = make_settings(tmp_path, accounts=(SECOND_ACCOUNT,))
+    export_emails(both)
+
+    primary_server, extra_server = FakeIMAP.instances[connections:]
+    assert primary_server.fetched_uids == [], "the primary resumed from its own store"
+    assert extra_server.fetched_uids == [10, 20]
+    assert [p for p in exported_dirs(settings.output_dir) if PRIMARY_SLUG in p.parts] == before
+    state_after = stream_storage(both).load_export_state()
+    assert state_after.messages == state_before.messages
+    assert state_after.highest_uid_seen == state_before.highest_uid_seen
+    assert (settings.output_dir / "home-example.invalid" / "INBOX" / ACQUISITION_FILENAME).exists()
+    assert not (settings.output_dir / ACQUISITION_FILENAME).exists()
+
+
+def test_adding_a_folder_moves_nothing_and_resumes_the_first(tmp_path, fake_imap):
+    fake_imap.messages = {10: plain_message("Vertrag")}
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+    before = exported_dirs(settings.output_dir)
+
+    connections = len(FakeIMAP.instances)
+    two = make_settings(tmp_path, imap={"folders": ("INBOX", "Archive")})
+    export_emails(two)
+
+    inbox, archive = FakeIMAP.instances[connections:]
+    assert inbox.fetched_uids == []
+    assert archive.fetched_uids == [10], "the fake server holds the same mail in every folder"
+    assert all(path.is_dir() for path in before)
+    assert stream_storage(two).load_export_state().highest_uid_seen == 10
+    assert (two.tree_for(two.imap, "Archive") / ACQUISITION_FILENAME).exists()
+
+
+def test_an_archive_the_old_rule_wrote_refuses_with_its_configuration_unchanged(
+    tmp_path, fake_imap, capsys
+):
+    """One account exporting one folder used to write into output_dir itself.
+    That stream now has its own tree, so the same configuration would start
+    again from UID 1 there: the migration is nest-mail, once, and explicit."""
+    fake_imap.messages = {10: plain_message("Vertrag")}
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+    as_the_old_rule_wrote_it(settings)
+    capsys.readouterr()
+
+    connections = len(FakeIMAP.instances)
+    with pytest.raises(SystemExit) as refusal:
+        export_emails(settings)
+
+    assert refusal.value.code == 1
+    assert len(FakeIMAP.instances) == connections
+    assert not (settings.output_dir / PRIMARY_SLUG).exists()
+    out = capsys.readouterr().out
+    assert str(settings.tree_for(settings.imap, "INBOX")) in out
+    assert "nest-mail" in out
+
+
+def test_adding_an_account_refuses_rather_than_relocating_the_archive(
+    tmp_path, fake_imap, capsys
+):
+    """ACQ-1, on an archive the old rule wrote: one account exporting one
+    folder sat in output_dir itself, so exporting into <account>/<folder>/
+    would orphan the cursor, the UID map and the identity index, and leave
+    every message on disk twice."""
+    fake_imap.messages = {10: plain_message("Vertrag"), 20: plain_message("Rechnung")}
+    settings = make_settings(tmp_path)
+    export_emails(settings)
+    as_the_old_rule_wrote_it(settings)
     before = [p.name for p in exported_dirs(settings.output_dir)]
     storage = ArchiveStorage(settings.output_dir)
     state_before = storage.load_export_state()
+    storage.close_acquisition_store()
     capsys.readouterr()
 
     connections = len(FakeIMAP.instances)
@@ -2321,10 +2418,12 @@ def test_adding_an_account_refuses_rather_than_relocating_the_archive(
 
 
 def test_a_second_folder_on_the_primary_account_refuses_too(tmp_path, fake_imap):
-    """Same relocation, other predicate: one added folder does it as well."""
+    """Same relocation, other predicate: one added folder does it as well, on
+    an archive the old rule wrote."""
     fake_imap.messages = {10: plain_message("Vertrag")}
     settings = make_settings(tmp_path)
     export_emails(settings)
+    as_the_old_rule_wrote_it(settings)
 
     with pytest.raises(SystemExit):
         export_emails(make_settings(tmp_path, imap={"folders": ("INBOX", "Archive")}))
@@ -2382,6 +2481,7 @@ def test_nest_mail_then_a_second_account_does_not_refetch_the_primary(
     fake_imap.messages = {10: plain_message("Vertrag")}
     settings = make_settings(tmp_path)
     export_emails(settings)
+    as_the_old_rule_wrote_it(settings)
     original = exported_dirs(settings.output_dir)
     assert len(original) == 1
     original_rel = original[0].relative_to(settings.output_dir)
@@ -2448,6 +2548,127 @@ def test_mail_under_the_account_slug_without_a_folder_still_refuses(
     assert "would relocate the mail already exported here" in out
     assert str(account / "INBOX") in out
     assert "nest-mail" in out
+
+
+# --------------------------------------------------------------------------
+# Bug 88: config edits that moved a stream with nothing following it
+# --------------------------------------------------------------------------
+
+
+def highest_uid_at(tree: Path) -> int:
+    """What ``export_one_stream`` resumes from: the store it opens at ``tree_for``."""
+    assert (tree / ACQUISITION_FILENAME).is_file(), f"no store at {tree}"
+    storage = ArchiveStorage(tree)
+    try:
+        return storage.load_export_state().highest_uid_seen
+    finally:
+        storage.close_acquisition_store()
+
+
+def test_bug_88_a_second_account_beside_a_two_folder_archive(tmp_path, fake_imap, capsys):
+    """One account exporting INBOX and Sent wrote <folder>/ with no account
+    level. Adding a second account moved INBOX/ to <account>/INBOX/ with no
+    refusal and nothing for nest-mail to do."""
+    from email_to_disk.acquire.imap import refuse_relocating_existing_mail
+    from email_to_disk.archive.nest_mail import nest_mail_archive
+
+    fake_imap.messages = {10: plain_message("Vertrag"), 20: plain_message("Rechnung")}
+    two_folders = make_settings(tmp_path, imap={"folders": ("INBOX", "Sent")})
+    export_emails(two_folders)
+    for folder in ("INBOX", "Sent"):
+        as_the_old_rule_wrote_it(two_folders, folder, into=folder)
+    settings = make_settings(
+        tmp_path, imap={"folders": ("INBOX", "Sent")}, accounts=(SECOND_ACCOUNT,)
+    )
+    capsys.readouterr()
+
+    with pytest.raises(SystemExit) as refusal:
+        refuse_relocating_existing_mail(settings)
+    assert refusal.value.code == 1
+    out = capsys.readouterr().out
+    for folder in ("INBOX", "Sent"):
+        assert str(settings.output_dir / folder) in out
+        assert str(settings.tree_for(settings.imap, folder)) in out
+
+    stats = nest_mail_archive(settings)
+
+    assert len(stats.moved) == 4
+    for folder in ("INBOX", "Sent"):
+        assert highest_uid_at(settings.tree_for(settings.imap, folder)) == 20
+        assert not (settings.output_dir / folder).exists()
+    refuse_relocating_existing_mail(settings)
+
+    connections = len(FakeIMAP.instances)
+    export_emails(settings)
+    inbox, sent, extra = FakeIMAP.instances[connections:]
+    assert inbox.fetched_uids == [] and sent.fetched_uids == []
+    assert extra.fetched_uids == [10, 20]
+    assert len([p for p in exported_dirs(settings.output_dir) if PRIMARY_SLUG in p.parts]) == 4
+
+
+def test_bug_88_dropping_a_folder_from_a_two_folder_archive(tmp_path, fake_imap):
+    """Dropping Sent sent INBOX/ back to the archive root, again unrefused.
+    Sent's tree is no configured stream's any more: it stays where it is, read
+    by every later stage and exported into by nothing."""
+    from email_to_disk.acquire.imap import refuse_relocating_existing_mail
+    from email_to_disk.archive.nest_mail import nest_mail_archive
+
+    fake_imap.messages = {10: plain_message("Vertrag")}
+    two_folders = make_settings(tmp_path, imap={"folders": ("INBOX", "Sent")})
+    export_emails(two_folders)
+    for folder in ("INBOX", "Sent"):
+        as_the_old_rule_wrote_it(two_folders, folder, into=folder)
+    sent_units = exported_dirs(tmp_path / "Mailbox" / "Sent")
+    settings = make_settings(tmp_path)
+
+    with pytest.raises(SystemExit):
+        refuse_relocating_existing_mail(settings)
+
+    nest_mail_archive(settings)
+
+    assert highest_uid_at(settings.tree_for(settings.imap, "INBOX")) == 10
+    assert not (settings.output_dir / "INBOX").exists()
+    assert (settings.output_dir / "Sent" / ACQUISITION_FILENAME).is_file()
+    assert exported_dirs(settings.output_dir / "Sent") == sent_units
+    refuse_relocating_existing_mail(settings)
+
+    connections = len(FakeIMAP.instances)
+    export_emails(settings)
+    (inbox,) = FakeIMAP.instances[connections:]
+    assert inbox.fetched_uids == []
+
+
+def test_bug_88_a_label_on_the_primary_of_several_accounts(tmp_path, fake_imap, capsys):
+    """With several accounts every stream already had <account>/<folder>/, so
+    a label is the move that remains: user-example.invalid/INBOX/ becomes
+    work/INBOX/. The second account is configured and has not exported yet -
+    same server, same folder, no store - which is the shape the probe found."""
+    from email_to_disk.acquire.imap import refuse_relocating_existing_mail
+    from email_to_disk.archive.nest_mail import nest_mail_archive
+
+    fake_imap.messages = {10: plain_message("Vertrag")}
+    export_emails(make_settings(tmp_path))
+    settings = make_settings(tmp_path, imap={"label": "work"}, accounts=(SECOND_ACCOUNT,))
+    old_tree = settings.output_dir / PRIMARY_SLUG / "INBOX"
+    capsys.readouterr()
+
+    with pytest.raises(SystemExit):
+        refuse_relocating_existing_mail(settings)
+    out = capsys.readouterr().out
+    assert str(old_tree) in out
+    assert str(settings.output_dir / "work" / "INBOX") in out
+
+    nest_mail_archive(settings)
+
+    assert highest_uid_at(settings.output_dir / "work" / "INBOX") == 10
+    assert not (settings.output_dir / PRIMARY_SLUG).exists()
+    refuse_relocating_existing_mail(settings)
+
+    connections = len(FakeIMAP.instances)
+    export_emails(settings)
+    work, home = FakeIMAP.instances[connections:]
+    assert work.fetched_uids == []
+    assert home.fetched_uids == [10]
 
 
 # --------------------------------------------------------------------------

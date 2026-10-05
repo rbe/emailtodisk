@@ -20,7 +20,7 @@ import-imap  →  convert  →  summarize  →  render        (translate is opt-
 
 | stage | what it does | output |
 |---|---|---|
-| `import-imap` | UID-based incremental IMAP download | `YYYY-MM-DD/<date>_<time>_<subject>_<uid>/` with `email.eml`, `message_body.txt`, `message_body.html`, `unit_metadata.json`, attachments. Older archives use `YYYY-MM/` until `reorganize` is run |
+| `import-imap` | UID-based incremental IMAP download | `<account>/<folder>/YYYY-MM-DD/<date>_<time>_<subject>_<uid>/` with `email.eml`, `message_body.txt`, `message_body.html`, `unit_metadata.json`, attachments. Every stream gets its own `<account>/<folder>/` from its first export. Older archives keep mail at the root, under `<folder>/` or under `<account>/` until `nest-mail` is run, and use `YYYY-MM/` until `reorganize` is run |
 | `convert` | registry-driven text extraction | `<attachment>.<ext>.md` sidecars, `.sidecars.json` per-folder manifest |
 | `summarize` | typed fact extraction via a local LLM | `analysis.json` per unit |
 | `render` | pure, deterministic rendering — **no LLM calls** | `unit_summary.md`, `timeline/YYYY-MM.md`, `MASTER_TIMELINE.md` |
@@ -122,7 +122,7 @@ diag          write a redacted bundle describing this machine, run and archive
 control       pause, resume or stop a long run from another terminal
 dedupe        report messages exported twice under different UIDs
 reorganize    migrate month-sharded folders to day-sharded, rebuild sqlite and the timeline
-nest-mail     move mail shallower than account/folder into that tree; leave chat
+nest-mail     one-time move of older mail into <account>/<folder>/; leave chat
 config        write a config.json with every setting at its default
 secrets       manage the Keychain-stored IMAP password
 ```
@@ -163,10 +163,17 @@ File as knowledge rewrites `unit_metadata.json` and rebuilds the index),
 `query --save` writes `queries.json`, `annotate` writes
 `annotations.json` into the unit, and `refile` writes `register` on that unit. `reorganize` and `nest-mail` also make no LLM
 calls, but they move unit folders and rebuild derived state — `--dry-run` first.
-`nest-mail` is the operator path when adding a second IMAP account or folder:
-it moves only mail plus `.acquisition.sqlite3` under `account/folder` (from the
-archive root, or from an account slug that is still missing its folder), and
-leaves WhatsApp, Telegram and `import-files` units at the archive root.
+Every IMAP stream lives at `<account>/<folder>/` from its first export, named
+after the account's `label`, or its username when there is none. Adding or
+dropping an account or a folder moves nothing. `nest-mail` is the one-time
+migration for an archive written before that rule. It moves only mail plus
+`.acquisition.sqlite3` into `<account>/<folder>/`, from the archive root, from
+`<folder>/`, from `<account>/` without a folder level, or from the directory an
+account had before a label was added. WhatsApp, Telegram and `import-files`
+units stay at the archive root. `import-imap` and `reorganize` refuse until it
+has run. A tree it cannot place with certainty is named, not moved, with what
+to change in `config.json`. Set `label` before the first export if you would
+rather not have your address in every path.
 
 `--remote PROVIDER` on `summarize`, `relate`, `translate`, `budget`, `all`,
 and on `import-*` when `--process` will call summarize,

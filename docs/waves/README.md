@@ -596,6 +596,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     only; `summarize --explain N --unit` traces the units named.
     `docs/backends.md` stops claiming Ollama deliberates under the grammar
     here.
+93. [`92-every-stream-gets-its-own-directory-from-the-start.md`](92-every-stream-gets-its-own-directory-from-the-start.md)
+    — Wave 92: bug 88. Every IMAP stream lives at `<account>/<folder>/`
+    from its first export, so adding or dropping an account or folder moves
+    nothing; `nest-mail` is the one-time migration for every older shape,
+    and moves a renamed account only on evidence. `reorganize` waits for
+    it; `budget` and `diag` see nested mail.
 
 ## See also
 

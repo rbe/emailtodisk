@@ -189,15 +189,16 @@ landed, and wants to bring that archive up without losing what was already compu
    produced 1,384 units (962 chat / 422 mail); index counts were identical before and after
    `render`, which is expected — the index reads analyses, not the timeline.
 
-3. **Mail: re-export with the existing single-account config.**
-   Do **not** add a second IMAP account yet. `export` refuses to proceed when mail already lives at
-   the single-stream root and a second account slug would collide with it; that refusal (ACQ-1)
-   exists because silent migration is not safe. When you *are* adding a second
-   account, `corpus nest-mail --dry-run` then `corpus nest-mail` moves only the
-   mail ([wave 52](waves/52-the-chat-sat-in-the-same-dated-folder.md),
-   [wave 53](waves/53-the-primary-skipped-the-folder-the-others-used.md)). Chat and import units at the archive root are not
-   mail-shaped and do not trigger the refusal. Re-export writes back into existing folders, repairing
-   HTML-only bodies and identity (EXT-4/ACQ-2). Then:
+3. **Mail: nest it, then re-export.**
+   Every IMAP stream lives at `<account>/<folder>/` since
+   [wave 92](waves/92-every-stream-gets-its-own-directory-from-the-start.md), and `export` refuses
+   while mail still lives at the archive root (or under `<folder>/` or `<account>/` alone). That
+   refusal (ACQ-1) exists because silent migration is not safe. `corpus nest-mail --dry-run`
+   then `corpus nest-mail` moves only the mail
+   ([wave 52](waves/52-the-chat-sat-in-the-same-dated-folder.md),
+   [wave 53](waves/53-the-primary-skipped-the-folder-the-others-used.md)). Chat and import units at
+   the archive root are not mail-shaped; they stay and do not trigger the refusal. Re-export writes
+   back into existing folders, repairing HTML-only bodies and identity (EXT-4/ACQ-2). Then:
    ```bash
    uv run corpus summarize --redo-changed-sources
    ```

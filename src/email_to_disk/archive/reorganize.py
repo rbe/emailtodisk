@@ -23,9 +23,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace as dataclass_replace
 from pathlib import Path
 import re
+from typing import TYPE_CHECKING
 
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.settings import PipelineSettings
+
+if TYPE_CHECKING:  # the real import is circular: nest_mail builds on this module
+    from email_to_disk.archive.nest_mail import PendingNest
 
 #: ``YYYY-MM`` (the old layout) or ``YYYY-MM-DD`` (the new one).
 _PERIOD_DIR = re.compile(r"\d{4}-\d{2}(?:-\d{2})?")
@@ -60,6 +64,8 @@ class ReorganizeStats:
     stores: list[Path] = field(default_factory=list)
     indexed: bool = False
     rendered: bool = False
+    #: A dry run on an archive ``nest-mail`` has not migrated yet.
+    nest_first: bool = False
 
 
 # ── Planning ───────────────────────────────────────────────────────────────
@@ -218,14 +224,21 @@ def stream_roots(settings: PipelineSettings) -> list[Path]:
     account/folder pair gets its own tree from ``PipelineSettings.tree_for``,
     and its UID map is relative to that tree. One store at ``output_dir`` would
     record a second account's UID 4711 over the first's.
+
+    ``output_dir`` itself only when no stream is configured at all, which is an
+    archive this command cannot tell the streams of. A configured stream never
+    lives there, so a configured archive whose trees do not exist yet has no
+    store to rebuild, rather than one at the root that ``import-imap`` would
+    then read as mail waiting for ``nest-mail``.
     """
     roots = {
         settings.tree_for(account, folder)
         for account in settings.mail_accounts
         for folder in account.folders
     }
-    existing = sorted(root for root in roots if root.is_dir())
-    return existing or [Path(settings.output_dir)]
+    if not roots:
+        return [Path(settings.output_dir)]
+    return sorted(root for root in roots if root.is_dir())
 
 
 def rebuild_acquisition_stores(settings: PipelineSettings) -> list[Path]:
@@ -262,9 +275,21 @@ def reorganize_archive(
     ``keep_layout`` moves nothing and rebuilds only the acquisition stores,
     which is the "my database is gone" path: no path changed, so nothing that
     keys on a path needs touching.
+
+    Both refuse while ``nest-mail`` has mail still to move or name. The stores
+    are rebuilt inside ``tree_for``, so on an archive that has not been nested
+    they would be rebuilt where the mail is not, and the stream would start
+    again from UID 1 beside its own copy. A dry run still prints its plan and
+    says so.
     """
+    from email_to_disk.archive.nest_mail import pending_nest
+
+    pending = pending_nest(settings)
+    if pending and not dry_run:
+        _refuse_until_nested(pending)
+
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
-    stats = ReorganizeStats(plan=plan_moves(storage))
+    stats = ReorganizeStats(plan=plan_moves(storage), nest_first=bool(pending))
 
     if dry_run:
         return stats
@@ -295,6 +320,21 @@ def reorganize_archive(
     return stats
 
 
+def _refuse_until_nested(pending: PendingNest) -> None:
+    from email_to_disk.archive.nest_mail import describe_pending
+
+    print("ERROR: mail still lives outside the <account>/<folder>/ directory its stream requires.")
+    for line in describe_pending(pending):
+        print(line)
+    print(
+        "  reorganize rebuilds each stream's acquisition store inside that "
+        "directory, so it would rebuild them where the mail is not.\n"
+        "  Refusing. Run 'corpus nest-mail --dry-run', then 'corpus nest-mail', "
+        "then reorganize."
+    )
+    raise SystemExit(1)
+
+
 def format_stats(stats: ReorganizeStats, *, dry_run: bool, keep_layout: bool) -> str:
     plan = stats.plan
     lines: list[str] = []
@@ -320,8 +360,16 @@ def format_stats(stats: ReorganizeStats, *, dry_run: bool, keep_layout: bool) ->
         lines.append(f"  relations.json keys rewritten {stats.relations_rewritten}")
     for path in stats.stores:
         lines.append(f"  acquisition state rebuilt at {path}")
+    if not dry_run and not stats.stores:
+        lines.append("  no acquisition state rebuilt: no configured stream has a directory yet")
     if stats.indexed:
         lines.append("  query index rebuilt")
     if stats.rendered:
         lines.append("  timeline re-rendered")
+    if stats.nest_first:
+        lines.append(
+            "nest-mail must run first: mail still lives outside the "
+            "<account>/<folder>/ directory its stream requires, and reorganize "
+            "refuses until it does. Run 'corpus nest-mail --dry-run'."
+        )
     return "\n".join(lines)

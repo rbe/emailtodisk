@@ -127,3 +127,14 @@ units are mail; `nest-mail` moves those plus `.acquisition.sqlite3` into
 missing its folder — leaves chat and documents at the root, then `import-imap`
 can run. The sqlite is moved, not rebuilt.
 
+## Later
+
+**The promise above is withdrawn.**
+[Wave 92](../waves/92-every-stream-gets-its-own-directory-from-the-start.md) puts every stream at
+`<account>/<folder>/` from its first export, one account and one folder included. Under the
+promise, a stream's path depended on how many accounts and folders were configured, so a config
+edit moved it. Three such edits went past `import-imap`'s refusal ([bug 88](../bugs/export.md)).
+`nest-mail` is now the one-time migration for an archive written before wave 92. It moves from
+the root, from `<folder>/`, from `<account>/` without a folder level, and from the directory an
+account had before a label was added.
+

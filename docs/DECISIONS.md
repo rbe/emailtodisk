@@ -61,16 +61,22 @@ here.
 
 ## Next
 
-The work queue after [wave 90](waves/90-a-translation-made-its-unit-look-changed.md): Phase 0 of
+The work queue after [wave 92](waves/92-every-stream-gets-its-own-directory-from-the-start.md): Phase 0 of
 [the 28 September review](AUDIT-2026-09-28.md), then the time frame, chat re-import identity and
 the four Phase-0-sized Highs ([waves 86–89](waves/README.md)), then the owner's run order
-(wave 90). In order. Details live on the linked pages, and this list only says what comes next.
+(waves 90 and 92). In order. Details live on the linked pages, and this list only says what comes next.
 Open: #11; raised: #31.
 
 1. **Owner decisions.** #31 (feature 38's three choices) is not blocking yet.
-2. **The owner's archive after wave 90.** Only the owner runs these; an agent never points the
+2. **The owner's archive after wave 92.** Only the owner runs these; an agent never points the
    pipeline at real data. In this order: each step reads what the one before it wrote.
    - If the archive's day should not be Berlin's, set `time_zone` in `config.json` first.
+   - `nest-mail --dry-run`, read the plan, then `nest-mail`. Since
+     [wave 92](waves/92-every-stream-gets-its-own-directory-from-the-start.md), every IMAP stream
+     lives at `<account>/<folder>/`, and `import-imap` and `reorganize` refuse until older mail
+     is there. It says "Nothing to nest" when the archive already is. A tree it names rather than
+     moves comes with the `config.json` change that settles it. Set `label` first if the
+     account's directory should not be its address.
    - `reverify`, and report how the unverified count moved. It is the first real-data
      measurement of the stricter verifier, so it is taken before anything is re-analysed.
    - `convert --force --only pdf`. `convert` and `stats` now count the attachments no extractor
