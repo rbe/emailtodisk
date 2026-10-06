@@ -163,6 +163,9 @@ The speaker is not `about` unless the text is about them too ("ich habe gezahlt"
 
 Each has a recommendation. **Decided:** paragraphs go here once settled, not into `DECISIONS.md`.
 
+**Decided** (6 October 2026): the owner accepted all seven recommendations: 1a, 2b, 3a, 4a, 5a,
+6a and 7 as written.
+
 ### 1. Where the attribution lives
 
 - **a. Derived at `index` time** (`render` and the workshop call the same functions). No schema
