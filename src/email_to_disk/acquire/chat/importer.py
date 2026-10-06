@@ -94,6 +94,7 @@ import shutil
 from email_to_disk.acquire.chat import telegram, whatsapp
 from email_to_disk.acquire.chat.messages import ChatMessage, ChatConversation
 from email_to_disk.acquire.chat.segmentation import Segment, adaptive_threshold, segment
+from email_to_disk.archive.chat_spans import CHAT_LINE as _CHAT_LINE
 from email_to_disk.archive.identity import digest_text, identity_for_documents
 from email_to_disk.archive import time_frame, timestamps
 from email_to_disk.analysis.context_block import CONTEXT_BEGIN, CONTEXT_END
@@ -476,19 +477,6 @@ def _line(
             # In-Reply-To, and for the same reason - the gap is data.
             marker = " (reply to a message not in this export)"
     return f"[{_wall(message.sent_at, zone):%Y-%m-%d %H:%M}] {who}{marker}: {message.text}".rstrip()
-
-
-#: Inverse of ``_line``: the prefix that starts a rendered message. Both
-#: markers are lazy, so the text is everything after the first ``): `` that
-#: closes them - text of its own holding "(siehe oben): " stays text. A
-#: message with no text (a voice note) renders as ``[time] Name:``.
-_CHAT_LINE = re.compile(
-    r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2})\] "
-    r"(?P<who>.+?)"
-    r"(?: \(forwarded from .+?\))?"
-    r"(?: \(reply to .+?\))?"
-    r":(?: (?P<text>.*))?$"
-)
 
 
 def _rendered_messages(body: str) -> list[tuple[str, str]]:
