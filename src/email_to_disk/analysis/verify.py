@@ -246,13 +246,31 @@ def match_quote(quote: str, source_text: str, *, fuzzy_threshold: float = DEFAUL
     haystack = normalise_for_matching(source_text)
     if not haystack:
         return QUOTE_REASON
+    if occurs_normalised(needle, haystack):
+        return ""
     if needle in haystack:
-        return "" if _occurs_on_word_boundaries(needle, haystack) else PARTIAL_WORD_REASON
+        return PARTIAL_WORD_REASON
     if fuzzy_threshold >= 1.0:
         return QUOTE_REASON
     if _near_miss_contains(needle, haystack, fuzzy_threshold):
         return NEAR_MISS_REASON
     return QUOTE_REASON
+
+
+def occurs_normalised(needle: str, haystack: str) -> bool:
+    """True when ``needle`` occurs in ``haystack`` on word boundaries: the rule a verbatim quote verifies by.
+
+    Both must already have been through `normalise_for_matching`; this does
+    not normalise again, so a caller searching many texts for one quote pays
+    for each normalisation once. `match_quote` decides with this, and so does
+    anything that has to agree with it about where a quote is - attribution
+    asks which stretch of a file holds a verified quote, and an answer that
+    disagreed with the verifier would attribute a quote the verifier never
+    found. An empty needle occurs nowhere.
+    """
+    if not needle or needle not in haystack:
+        return False
+    return _occurs_on_word_boundaries(needle, haystack)
 
 
 def _occurs_on_word_boundaries(needle: str, haystack: str) -> bool:

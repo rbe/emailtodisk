@@ -47,7 +47,7 @@ from email_to_disk.archive.time_frame import DEFAULT_TIME_ZONE
 #: Bumped when the DDL below changes. A database built under an older version is
 #: rebuilt rather than migrated: it is derived, so migration would be work done
 #: to preserve something that costs seconds to recreate.
-INDEX_VERSION = 10
+INDEX_VERSION = 11
 
 #: A dotfile, for the same reason `.sidecars.json` is one: `is_pipeline_output`
 #: excludes every name starting with a dot, so the index cannot be mistaken for
@@ -282,6 +282,83 @@ CREATE TABLE relations (
 );
 CREATE INDEX relations_from ON relations (from_event);
 CREATE INDEX relations_to ON relations (to_event);
+
+-- Who said each record, to whom, about whom and when: feature 40, derived at
+-- index time from the spans each cited file is cut into, never stored in
+-- analysis.json. Two tables, split by how many values a record has. What is
+-- one value per record - where its quote was found, when it was said - lives
+-- here, so it is stated once rather than repeated on every party, and so a
+-- record nobody can be named for still has a row: its time and its
+-- `location` are the denominator a person query reports against. The parties
+-- are `record_roles`, one table for every role. Beside `events` and
+-- `action_items` rather than columns on them: those hold what the model
+-- extracted, this holds what the files on disk say about who said it.
+CREATE TABLE statements (
+    record_kind       TEXT NOT NULL,          -- event | action_item
+    record_id         INTEGER NOT NULL,       -- events.id or action_items.id
+    unit_id           INTEGER NOT NULL REFERENCES units (id),
+    span_kind         TEXT NOT NULL DEFAULT '',  -- the span read from; '' when none is
+    -- quote | citation | ambiguous | unlocated | no-source. Kept beside the
+    -- envelope rather than folded into it: "nobody is named because the quote
+    -- sits in two people's text" and "because the file was never cut" are
+    -- different findings, and only one is a gap in the archive.
+    location          TEXT NOT NULL,
+    depth             INTEGER NOT NULL DEFAULT 0,
+    reference_only    INTEGER NOT NULL DEFAULT 0,
+    -- When it was said, in the three shapes `units` keeps a send time in: the
+    -- declared zone's wall clock (`[:10]` is the day `--said-since` compares),
+    -- the UTC key every ordering uses, and the stamp as the source stated it,
+    -- or its text when it did not parse - unknown is NULL, never a guess.
+    said_at           TEXT,
+    said_at_instant   TEXT,
+    said_at_original  TEXT NOT NULL DEFAULT '',
+    said_at_precision TEXT NOT NULL DEFAULT '',
+    said_at_evidence  TEXT NOT NULL DEFAULT '',
+    passed_on_at      TEXT,                   -- the wall-clock shape of `said_at`
+    -- The unit holding the original of a record read from quoted history,
+    -- when the archive has it. NULL is not "own text": `span_kind` says that.
+    quoted_from_unit  INTEGER REFERENCES units (id),
+    -- The record of the same kind this one repeats (decision 2): set on a copy
+    -- read from quoted history whose original's own text holds the same
+    -- statement. Hidden by default rather than deleted, so a copy the rule
+    -- marked wrongly can still be found.
+    duplicate_of      INTEGER,
+    PRIMARY KEY (record_kind, record_id)
+);
+CREATE INDEX statements_unit ON statements (unit_id);
+CREATE INDEX statements_said_at ON statements (said_at);
+CREATE INDEX statements_said_at_instant ON statements (said_at_instant);
+
+-- One row per party per record, every role in one table: a future role is a
+-- new value, not a new column. The person model resolves these rows by the
+-- rule it applies to `mentions` (`people.resolve_record_roles`), but they are
+-- not mentions: `index` prints name mentions and `query` mention coverage,
+-- and both keep meaning what they meant before records had roles. A role
+-- nothing states has no row; the record's `statements` row still counts it.
+CREATE TABLE record_roles (
+    id          INTEGER PRIMARY KEY,
+    record_kind TEXT NOT NULL,                -- event | action_item
+    record_id   INTEGER NOT NULL,
+    unit_id     INTEGER NOT NULL REFERENCES units (id),
+    role        TEXT NOT NULL,                -- speaker | addressee | passed_on_by | signer | about
+    value       TEXT NOT NULL DEFAULT '',     -- as stated: Name <address>, or either half
+    name        TEXT NOT NULL DEFAULT '',
+    address     TEXT NOT NULL DEFAULT '',
+    normalised  TEXT NOT NULL DEFAULT '',     -- the string resolution keyed on
+    person_id   INTEGER REFERENCES people (id),
+    -- The vocabulary of `mentions.resolution`. '' only between the insert and
+    -- `resolve_record_roles`; a finished build leaves none.
+    resolution  TEXT NOT NULL DEFAULT '',
+    -- How the party was known: an envelope's evidence (headers ... unknown).
+    -- An `about` row is `quote` when the alias was found in the record's own
+    -- quote, `named-in-text` when the document names the person as mentioned.
+    evidence    TEXT NOT NULL DEFAULT 'unknown',
+    disputed    INTEGER NOT NULL DEFAULT 0,   -- two sources named different parties for this role
+    cue         TEXT NOT NULL DEFAULT ''      -- the text that said so, checkable like a quote
+);
+CREATE INDEX record_roles_record ON record_roles (record_kind, record_id);
+CREATE INDEX record_roles_person ON record_roles (person_id, role);
+CREATE INDEX record_roles_normalised ON record_roles (normalised, role);
 """
 
 #: Built separately: FTS5 is a compile-time option, and a stdlib `sqlite3`

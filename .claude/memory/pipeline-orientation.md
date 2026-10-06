@@ -107,7 +107,7 @@ Config and env cannot open the gate. Not a fallback.
 documents, events, actors, participants, reply edges, human off-channel notes,
 FTS5. It reads and never
 writes the mailbox (asserted). Disposable: delete it and rebuild. `INDEX_VERSION`
-is 10. `units.register` is correspondence or knowledge. `units.date` is the
+is 11. `units.register` is correspondence or knowledge. `units.date` is the
 declared zone's wall clock, and `units.instant` (UTC) is what orders by send time.
 `serve` takes one process-wide lock for every writing POST.
 
