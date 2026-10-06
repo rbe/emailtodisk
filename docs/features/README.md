@@ -503,6 +503,14 @@ page because it made decisions of its own.
     standard library, and each page section is the shortcut not taken: LibreOffice can fetch
     linked content while opening a file, and MarkItDown's ZIP converter drops what it cannot read
     without a word. **Shipped as stated** ([wave 93](../waves/93-a-doc-is-whatever-the-sender-called-one.md)).
+40. **[PROPOSED]** [Who said it, and when](40-who-said-it-and-when.md) — review Phase 1:
+    a `speaker`, `said_at` and `quoted_from` on every record, derived from the files with no
+    model call. A mail body is cut into the sender's own text, quoted blocks with the author and
+    date their header states, and forwarded messages; a chat body into its lines. Then
+    `query --said-by` and `--said-since/--said-until`. Five decisions for the owner, each with a
+    recommendation: where it lives (the index), quoted-history records (attributed, shown once),
+    attachments (author unknown, sender kept), HTML-only mail (measure first), and a quoted
+    header's time (the declared zone). The model-side half of RV4 joins the prompt batch.
 
 ## Suggested sequencing
 

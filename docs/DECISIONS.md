@@ -98,7 +98,9 @@ Open: #11; raised: #31.
    - Parts with no name that an earlier export dropped come back only with a re-export
      (`import-imap --full`). That is the owner's call, not a step here.
 3. **Review Phase 1: attribution** ([§6](AUDIT-2026-09-28.md#6-recommended-sequencing)); the time
-   frame it waited on is [wave 87](waves/87-a-day-belonged-to-whoever-ran-the-import.md):
+   frame it waited on is [wave 87](waves/87-a-day-belonged-to-whoever-ran-the-import.md). The
+   design, with five decisions for the owner, is
+   [feature 40](features/40-who-said-it-and-when.md):
    - record-level `speaker`, `said_at` and `quoted_from`;
    - mail quoted history as a context block ([RV4](AUDIT-2026-09-28.md#rv4));
    - `query --said-by` and `--said-since/--said-until`, filtering on `units.date` (the filing
