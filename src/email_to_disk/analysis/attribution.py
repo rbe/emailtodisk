@@ -3,8 +3,11 @@
 [Feature 40](../../../docs/features/40-who-said-it-and-when.md): each cited file
 is cut into spans, each with one envelope (``archive/envelope.py``), and a
 record takes the envelope of the span its quote lies in. This module is that
-step and nothing else. It reads spans a source's own module cut, and it decides
-no identity: the names it returns are resolved by the index, by the rules the
+step, for the index and for any reader that shows a record (decision 1: derived
+from the files, by the same functions everywhere). `unit_spans` has each file
+cut by its source's own module - a mail body, a chat body, a document, a web
+page - and `attribute` locates a quote in the result. Nothing here decides an
+identity: the names it returns are resolved by the index, by the rules the
 person model applies to every other string that names someone.
 
 **A quote from someone else's text is attributed to its own author or to
@@ -29,13 +32,17 @@ statement. They are never a location and never count as an author, and a quote
 found only there was written by the pipeline, not by the file's author, so the
 citation rule does not hand it to them: it is attributed to nobody.
 
-**Authors are compared as people, not as objects.** Two spans by one speaker at
-different minutes carry different cues and different times, and one speaker
-saying it twice is still one speaker. A party is its casefolded,
-whitespace-collapsed name and its casefolded address; nothing more is folded,
-for the person model's reason: "Anna" and "Anna <anna@example.test>" may be two
-people, and only the index can say they are one. No author at all (a system
-note) is a value of its own, never a match for a named one.
+**Authors are compared as people, not as objects**, by one rule inside one
+file. Two parties are one person when both state an address and the addresses
+are equal, or when their names are equal and at least one of them states no
+address: "Anna Schmidt <anna@example.test>" from a mail's ``From`` and "Anna
+Schmidt" from an attribution line in the same mail are one author. Two
+different addresses are two people, under one name or not. Names and addresses
+are casefolded and whitespace-collapsed, nothing more. One speaker saying it
+twice, at two minutes with two cues, is still one speaker. No author at all (a
+system note) is a value of its own, never a match for a named one. The rule is
+not transitive - "Anna" matches "Anna <a@x>" and "Anna <b@y>", which do not
+match each other - so every pair is compared, and those two stay two.
 
 **Several holding spans merge**, and a citation merges every statement in its
 file the same way. The authors are kept. Every other field is kept only where
@@ -49,22 +56,45 @@ it.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Hashable, Iterable, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import tzinfo
+import email.policy
+from email.message import Message
+from email.parser import BytesParser
+import json
+from pathlib import Path
 import re
 
+from email_to_disk.analysis.schema import EmailAnalysis, ParticipantSource
 from email_to_disk.analysis.verify import (
     normalise_for_matching,
     normalise_whitespace,
     occurs_normalised,
 )
+from email_to_disk.archive.chat_spans import chat_spans
 from email_to_disk.archive.envelope import (
     UNKNOWN_ENVELOPE,
     Envelope,
+    Evidence,
     Moment,
+    NamedInText,
     Party,
     Span,
     SpanKind,
+)
+from email_to_disk.archive.letter_cues import document_envelope
+from email_to_disk.archive.page_cues import page_envelope
+from email_to_disk.archive.provenance import written_sidecars
+from email_to_disk.archive.quoted_history import mail_spans
+from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.archive.units import (
+    BODY_FILENAME,
+    UnitKind,
+    _header_addresses,
+    _read_recorded_participants,
+    _read_unit_kind,
+    _split_address,
 )
 
 LOCATION_QUOTE = "quote"
@@ -172,8 +202,15 @@ def same_statement(a: str, b: str) -> bool:
     quotes the same sentence a little longer or shorter in each, never
     reworded. An empty quote is no statement and is the same as nothing.
     """
-    first = normalise_for_matching(a or "")
-    second = normalise_for_matching(b or "")
+    return same_normalised_statement(normalise_for_matching(a or ""), normalise_for_matching(b or ""))
+
+
+def same_normalised_statement(first: str, second: str) -> bool:
+    """`same_statement` for two quotes already through `normalise_for_matching`.
+
+    For a caller comparing one quote with many, which pays for each
+    normalisation once.
+    """
     if not first or not second:
         return False
     return first == second or occurs_normalised(first, second) or occurs_normalised(second, first)
@@ -192,26 +229,62 @@ def _read_from(holding: Sequence[Span]) -> Span:
 
 
 def _one_author(spans: Sequence[Span]) -> bool:
-    return len({_authors_key(span.envelope) for span in spans}) == 1
+    return _all_same_people(span.envelope.authors for span in spans)
 
 
-def _party_key(party: Party | None) -> tuple[str, str] | None:
-    """A party as a person: casefolded, whitespace-collapsed name and address. None names nobody."""
-    if party is None:
-        return None
-    name = normalise_whitespace(party.name).casefold()
-    address = normalise_whitespace(party.address).casefold()
-    if not name and not address:
-        return None
-    return name, address
+def _folded(text: str) -> str:
+    return normalise_whitespace(text).casefold()
 
 
-def _parties_key(parties: Iterable[Party]) -> frozenset[tuple[str, str]]:
-    return frozenset(key for key in (_party_key(p) for p in parties) if key is not None)
+def _stated(parties: Iterable[Party | None]) -> list[Party]:
+    """The parties that name someone: a name or an address. An empty party names nobody."""
+    return [p for p in parties if p is not None and (_folded(p.name) or _folded(p.address))]
 
 
-def _authors_key(envelope: Envelope) -> frozenset[tuple[str, str]]:
-    return _parties_key(envelope.authors)
+def same_party(first: Party, second: Party) -> bool:
+    """True when two parties stated inside one file are one person.
+
+    Both addresses stated: equal addresses. Otherwise: equal, non-empty names.
+    Symmetric, and deliberately not transitive; see the module docstring.
+    """
+    first_address, second_address = _folded(first.address), _folded(second.address)
+    if first_address and second_address:
+        return first_address == second_address
+    first_name = _folded(first.name)
+    return bool(first_name) and first_name == _folded(second.name)
+
+
+def _same_people(first: Iterable[Party | None], second: Iterable[Party | None]) -> bool:
+    """Every party on each side is one person with some party on the other. None for none."""
+    one, other = _stated(first), _stated(second)
+    if not one or not other:
+        return not one and not other
+    return all(any(same_party(a, b) for b in other) for a in one) and all(
+        any(same_party(b, a) for a in one) for b in other
+    )
+
+
+def _all_same_people(groups: Iterable[Iterable[Party | None]]) -> bool:
+    """Whether every group names the same people as every other, compared pairwise.
+
+    Groups stated identically are compared once, so a chat burst of two hundred
+    messages by two speakers costs one comparison, not twenty thousand.
+    """
+    distinct: dict[tuple[tuple[str, str], ...], list[Party]] = {}
+    for group in groups:
+        parties = _stated(group)
+        key = tuple(sorted((_folded(p.name), _folded(p.address)) for p in parties))
+        distinct.setdefault(key, parties)
+    kinds = list(distinct.values())
+    return all(
+        _same_people(one, other)
+        for index, one in enumerate(kinds)
+        for other in kinds[index + 1 :]
+    )
+
+
+def _alone(party: Party | None) -> tuple[Party, ...]:
+    return () if party is None else (party,)
 
 
 def _moment_key(moment: Moment | None) -> tuple[str, ...] | None:
@@ -234,12 +307,15 @@ def _merged(chosen: Span, spans: Sequence[Span]) -> Envelope:
     def agreed(key: Callable[[Envelope], Hashable]) -> bool:
         return len({key(envelope) for envelope in envelopes}) == 1
 
+    def same(parties: Callable[[Envelope], Iterable[Party | None]]) -> bool:
+        return _all_same_people(parties(envelope) for envelope in envelopes)
+
     return Envelope(
         authors=own.authors,
-        addressees=own.addressees if agreed(lambda e: _parties_key(e.addressees)) else (),
-        passed_on_by=own.passed_on_by if agreed(lambda e: _party_key(e.passed_on_by)) else None,
+        addressees=own.addressees if same(lambda e: e.addressees) else (),
+        passed_on_by=own.passed_on_by if same(lambda e: _alone(e.passed_on_by)) else None,
         passed_on_at=own.passed_on_at if agreed(lambda e: _moment_key(e.passed_on_at)) else None,
-        signed_by=own.signed_by if agreed(lambda e: _party_key(e.signed_by)) else None,
+        signed_by=own.signed_by if same(lambda e: _alone(e.signed_by)) else None,
         said_at=own.said_at if agreed(lambda e: _moment_key(e.said_at)) else None,
         public=own.public if agreed(lambda e: bool(e.public)) else False,
         disputed=own.disputed if agreed(lambda e: frozenset(e.disputed)) else frozenset(),
@@ -247,8 +323,330 @@ def _merged(chosen: Span, spans: Sequence[Span]) -> Envelope:
 
 
 # ---------------------------------------------------------------------------
+# One unit: every file its records cite, cut by its source's own rules
+# ---------------------------------------------------------------------------
+
+_HEADERS = Evidence.HEADERS.value
+_HTML_SUFFIXES = (".html", ".htm")
+
+
+def unit_spans(
+    *,
+    unit_dir: Path,
+    sources: Mapping[str, str],
+    metadata: Mapping | None,
+    analysis: EmailAnalysis,
+    zone: tzinfo | str,
+    members: Mapping[str, Sequence[str]] | None = None,
+) -> dict[str, SpanIndex]:
+    """A ``SpanIndex`` for each file ``analysis``'s records cite, cut by its source's rules.
+
+    ``sources`` is the unit's text as verification read it,
+    ``AnalysisUnit.source_documents()``, so a span's offsets are into the text
+    a quote was verified against. A cited file that is not among them gets no
+    entry, and its records are ``no-source``, as verification found them
+    ``missing-source``. ``members`` is `conversation_members` for the archive,
+    computed once per run; without it a chat message with no reply target is
+    addressed to the speakers this unit records.
+
+    - A mail's body: `quoted_history.mail_spans`, under the mail's own
+      envelope (`mail_envelope`).
+    - A chat's body: `chat_spans.chat_spans`.
+    - A page `import-url` fetched, cited through its converted text: one
+      ``page`` span, `page_cues.page_envelope` over the page's HTML.
+    - Anything else - an attachment, an imported file, a body of any other
+      unit: one ``document`` span, `letter_cues.document_envelope` with the
+      people the model named in that file. A mail's attachment was passed on by
+      the mail's sender, at the mail's time.
+    """
+    kind = _read_unit_kind(dict(metadata) if metadata else None)
+    cited = {record.source.file for record in (*analysis.events, *analysis.action_items)}
+    own: Envelope | None = None
+
+    def mail_own() -> Envelope:
+        # Read once, and only when a body or an attachment of a mail needs it.
+        nonlocal own
+        if own is None:
+            own = mail_envelope(unit_dir, metadata, analysis)
+        return own
+
+    found: dict[str, SpanIndex] = {}
+    for name in sorted(cited):
+        text = sources.get(name)
+        if text is None:
+            continue
+        if name == BODY_FILENAME and kind is UnitKind.MAIL:
+            spans = mail_spans(text, mail_own(), zone=zone, file=name)
+        elif name == BODY_FILENAME and kind is UnitKind.CHAT:
+            spans = chat_spans(text, members=members_for(members, metadata), file=name)
+        else:
+            sender = mail_own() if kind is UnitKind.MAIL else None
+            spans = _whole_file(name, text, unit_dir, metadata, analysis, kind, sender)
+        found[name] = SpanIndex(spans)
+    return found
+
+
+def _whole_file(
+    name: str,
+    text: str,
+    unit_dir: Path,
+    metadata: Mapping | None,
+    analysis: EmailAnalysis,
+    kind: UnitKind,
+    sender: Envelope | None,
+) -> tuple[Span, ...]:
+    """One span over a document or a page; none over an empty file."""
+    if not text:
+        return ()
+    url = _page_url(metadata) if kind is UnitKind.DOCUMENT else ""
+    html = _page_html(unit_dir, name, text) if url else None
+    if html is not None:
+        envelope = page_envelope(html, url=url)
+        span_kind = SpanKind.PAGE.value
+    else:
+        envelope = document_envelope(
+            text,
+            named=named_in(analysis, name),
+            passed_on_by=sender.authors[0] if sender is not None and sender.authors else None,
+            passed_on_at=sender.said_at if sender is not None else None,
+        )
+        span_kind = SpanKind.DOCUMENT.value
+    return (
+        Span(file=name, start=0, end=len(text), kind=span_kind, envelope=envelope, text=text),
+    )
+
+
+def _page_url(metadata: Mapping | None) -> str:
+    """Where an ``import-url`` page was fetched from, after redirects; "" for any other unit."""
+    data = metadata or {}
+    for key in ("source_url_final", "source_url"):
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def _page_html(unit_dir: Path, name: str, text: str) -> str | None:
+    """The HTML a cited file is: itself, or the input its sidecar was converted from."""
+    if name.lower().endswith(_HTML_SUFFIXES):
+        return text
+    record = written_sidecars(unit_dir).get(name)
+    source = record.source_file if record is not None else ""
+    if not source.lower().endswith(_HTML_SUFFIXES):
+        return None
+    root = unit_dir.resolve()
+    path = (unit_dir / source).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        return None
+    try:
+        return path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+
+
+def named_in(analysis: EmailAnalysis, file: str, *, role: str = "") -> tuple[NamedInText, ...]:
+    """The people the model named in ``file`` with a verified quote, optionally in one role.
+
+    Schema 7's document participants: ``sender``, ``recipient`` and
+    ``mentioned``. A header participant is not read here, and neither is one
+    whose quote did not verify.
+    """
+    document = ParticipantSource.DOCUMENT.value
+    return tuple(
+        NamedInText(
+            name=participant.name,
+            address=participant.address,
+            role=participant.role,
+            quote=participant.source.quote,
+        )
+        for participant in analysis.participants
+        if participant.provenance == document
+        and participant.verified
+        and participant.source is not None
+        and participant.source.file == file
+        and (not role or participant.role == role)
+    )
+
+
+def mail_envelope(
+    unit_dir: Path, metadata: Mapping | None, analysis: EmailAnalysis | None = None
+) -> Envelope:
+    """The mail itself: who sent it, to whom, and when, as its headers state it.
+
+    ``From`` is the author, ``To`` and ``Cc`` the addressees, read from
+    ``email.eml`` with the exporter's own address reading, which keeps a
+    "Nachname, Vorname" one person (review RC9); each party's cue is its header
+    line. Without ``email.eml``, the analysis's ``headers`` participants stand
+    in. The time is the ``date`` acquisition recorded, with the mail's own
+    offset; a date the exporter synthesised because the mail stated none is not
+    the mail's statement, and is left unknown.
+    """
+    headers = _read_headers(unit_dir / "email.eml")
+    if headers is not None:
+        authors = _header_parties(headers, "From")[:1]
+        addressees = _distinct([*_header_parties(headers, "To"), *_header_parties(headers, "Cc")])
+    else:
+        authors, addressees = _participant_parties(analysis)
+    return Envelope(
+        authors=tuple(authors),
+        addressees=tuple(addressees),
+        said_at=_sent_at(metadata, analysis),
+    )
+
+
+def _read_headers(path: Path) -> Message | None:
+    if not path.is_file():
+        return None
+    try:
+        with path.open("rb") as handle:
+            return BytesParser(policy=email.policy.default).parse(handle, headersonly=True)
+    except (OSError, ValueError):
+        return None
+
+
+def _header_parties(headers: Message, field: str) -> list[Party]:
+    """Everyone one address header names; its cue is the header as the exporter reads it."""
+    try:
+        entries = _header_addresses(headers, field)
+    except Exception:  # a header the parser cannot render: as if absent
+        return []
+    # Each address as `format_address` writes it, so a "Nachname, Vorname"
+    # stays quoted; parsing the header a second time for its raw text would
+    # double the cost of the most expensive step here.
+    cue = f"{field}: {', '.join(entries)}" if entries else ""
+    parties: list[Party] = []
+    for entry in entries:
+        name, address = _split_address(entry)
+        parties.append(_party(name, address, cue))
+    return [party for party in parties if party is not None]
+
+
+def _party(name: str, address: str, cue: str = "") -> Party | None:
+    name, address = " ".join((name or "").split()), (address or "").strip()
+    if "@" not in address:
+        name, address = name or address, ""
+    if name.casefold() == address.casefold():
+        name = ""
+    if not (name or address):
+        return None
+    return Party(name=name, address=address, evidence=_HEADERS, cue=cue)
+
+
+def _participant_parties(analysis: EmailAnalysis | None) -> tuple[list[Party], list[Party]]:
+    """Sender and recipients from the analysis's header participants, for a mail with no ``email.eml``."""
+    headers = ParticipantSource.HEADERS.value
+    stated = [p for p in (analysis.participants if analysis else ()) if p.provenance == headers]
+    senders = [_party(p.name, p.address) for p in stated if p.role == "sender"]
+    recipients = [_party(p.name, p.address) for p in stated if p.role == "recipient"]
+    return (
+        [p for p in senders if p is not None][:1],
+        _distinct([p for p in recipients if p is not None]),
+    )
+
+
+def _distinct(parties: list[Party]) -> list[Party]:
+    found: list[Party] = []
+    for party in parties:
+        if not any(
+            _folded(party.name) == _folded(seen.name)
+            and _folded(party.address) == _folded(seen.address)
+            for seen in found
+        ):
+            found.append(party)
+    return found
+
+
+def _sent_at(metadata: Mapping | None, analysis: EmailAnalysis | None) -> Moment | None:
+    """The ``Date`` acquisition recorded, as a stamp; the header is not parsed again for it."""
+    data = metadata or {}
+    if data.get("date_synthesised"):
+        return None
+    stamp = str(data.get("date") or "").strip() or (analysis.sent_at.strip() if analysis else "")
+    if not stamp:
+        return None
+    return Moment(stamp=stamp, precision="second", evidence=_HEADERS)
+
+
+def own_texts(unit_dir: Path, *, zone: tzinfo | str) -> tuple[str, ...]:
+    """The sender's own text of a mail body, normalised for matching; () when there is none.
+
+    Where a record read from quoted history first appeared: the original a
+    reply quotes may never have been analysed, and its own text has to be told
+    from the history it quotes in turn. The body is read as
+    `ArchiveStorage.load_unit` reads it. Who the parties are does not move
+    where quoted history starts, so the cut is made under the mail's time
+    alone, without reading its headers.
+    """
+    body = unit_dir / BODY_FILENAME
+    if not body.is_file():
+        return ()
+    try:
+        text = body.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return ()
+    timed = Envelope(said_at=_sent_at(_quiet_metadata(unit_dir), None))
+    return tuple(
+        normalise_for_matching(searchable)
+        for span in mail_spans(text, timed, zone=zone)
+        if span.kind == SpanKind.OWN.value
+        for searchable in span.searchable()
+    )
+
+
+def conversation_members(storage: ArchiveStorage) -> dict[str, tuple[str, ...]]:
+    """Everyone who spoke in each chat conversation of the archive, in the order first seen.
+
+    A chat message that names no reply target is addressed to everyone else in
+    the conversation (decision 4), and one burst does not hold them all, so the
+    index and ``render`` compute this once per run and hand it to `unit_spans`.
+    Keyed by the conversation as the person model scopes it: casefolded,
+    whitespace collapsed. Reads only ``unit_metadata.json``, quietly - a broken
+    one is reported by whatever reads the unit for itself.
+    """
+    members: dict[str, list[str]] = {}
+    for unit_dir in storage.list_unit_dirs():
+        metadata = _quiet_metadata(unit_dir)
+        if _read_unit_kind(metadata) is not UnitKind.CHAT:
+            continue
+        key = _scope_key(str(metadata.get("conversation") or ""))
+        if not key:
+            continue
+        names = members.setdefault(key, [])
+        for name in _read_recorded_participants(metadata):
+            if name not in names:
+                names.append(name)
+    return {key: tuple(names) for key, names in members.items()}
+
+
+def members_for(members: Mapping[str, Sequence[str]] | None, metadata: Mapping | None) -> tuple[str, ...]:
+    """One chat unit's conversation members: the archive's, and the speakers it records itself."""
+    data = dict(metadata) if metadata else None
+    key = _scope_key(str((data or {}).get("conversation") or ""))
+    names = list((members or {}).get(key, ())) if key else []
+    for name in _read_recorded_participants(data):
+        if name not in names:
+            names.append(name)
+    return tuple(names)
+
+
+def _quiet_metadata(unit_dir: Path) -> dict | None:
+    path = ArchiveStorage.unit_metadata_path(unit_dir)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+# ---------------------------------------------------------------------------
 # About whom: the people a quote names
 # ---------------------------------------------------------------------------
+
+#: How an ``about`` party was found, in ``record_roles.evidence``: an alias in
+#: the record's own quote, or a person the model named as ``mentioned`` in the
+#: document the record was read from, with a verified quote of its own.
+ABOUT_IN_QUOTE = "quote"
+ABOUT_NAMED = Evidence.NAMED_IN_TEXT.value
 
 ALIAS_ADDRESS = "address"
 ALIAS_NAME = "name"

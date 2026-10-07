@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from pathlib import Path
 
 import pytest
@@ -28,6 +30,12 @@ from email_to_disk.analysis.attribution import (
     AliasMatcher,
     SpanIndex,
     attribute,
+    mail_envelope,
+    members_for,
+    named_in,
+    own_texts,
+    same_normalised_statement,
+    same_party,
     same_statement,
 )
 from email_to_disk.analysis.schema import (
@@ -252,18 +260,59 @@ def test_every_field_two_copies_disagree_on_becomes_unknown():
     assert found.envelope.public is False
 
 
-def test_a_name_without_its_address_is_not_assumed_to_be_the_same_person():
-    """A quoted header naming "Anna Schmidt" alone may be another Anna Schmidt."""
-    name_only = Party(name="Anna Schmidt", evidence=QUOTED_HEADER)
+def test_a_name_stated_once_with_and_once_without_an_address_is_one_author():
+    """The From header and an attribution line naming the same "Anna Schmidt" in one mail."""
+    name_only = Party(name="anna  SCHMIDT", evidence=QUOTED_HEADER)
     anna_writes = Party(name="Anna Schmidt", address="anna@example.test", evidence=HEADERS)
     _, spans = cut(
         own_text("Wie gesagt: Die Miete ist seit März offen.\n\n", author=anna_writes),
         quoted_block(author=name_only),
     )
 
+    found = attribute("Die Miete ist seit März offen", SpanIndex(spans))
+
+    assert found.location == LOCATION_QUOTE
+    assert found.span.kind == SpanKind.OWN.value
+    assert found.envelope.authors == (anna_writes,)
+
+
+def test_one_name_on_two_addresses_is_two_people():
+    other_anna = Party(name="Anna Schmidt", address="a.schmidt@other.test", evidence=QUOTED_HEADER)
+    anna_writes = Party(name="Anna Schmidt", address="anna@example.test", evidence=HEADERS)
+    _, spans = cut(
+        own_text("Wie gesagt: Die Miete ist seit März offen.\n\n", author=anna_writes),
+        quoted_block(author=other_anna),
+    )
+
     assert attribute("Die Miete ist seit März offen", SpanIndex(spans)).location == (
         LOCATION_AMBIGUOUS
     )
+
+
+def test_one_address_under_two_names_is_one_person():
+    renamed = Party(name="A. Schmidt", address="ANNA@example.test", evidence=QUOTED_HEADER)
+    anna_writes = Party(name="Anna Schmidt", address="anna@example.test", evidence=HEADERS)
+    _, spans = cut(
+        own_text("Wie gesagt: Die Miete ist seit März offen.\n\n", author=anna_writes),
+        quoted_block(author=renamed),
+    )
+
+    assert attribute("Die Miete ist seit März offen", SpanIndex(spans)).location == LOCATION_QUOTE
+
+
+def test_a_bare_name_does_not_join_two_addresses_into_one_person():
+    """'Anna' matches each of two Annas, and they still do not match each other."""
+    _, spans = cut(
+        own_text("Die Miete ist offen.\n", author=Party(name="Anna", address="a@one.test")),
+        own_text("Die Miete ist offen.\n", author=Party(name="Anna")),
+        own_text("Die Miete ist offen.\n", author=Party(name="Anna", address="a@two.test")),
+    )
+
+    assert attribute("Die Miete ist offen", SpanIndex(spans)).location == LOCATION_AMBIGUOUS
+    assert attribute("Die Miete ist offen", SpanIndex(spans[:2])).location == LOCATION_QUOTE
+    assert same_party(Party(name="Anna"), Party(name="anna", address="a@one.test"))
+    assert not same_party(Party(name="Anna", address="a@one.test"), Party(name="Anna", address="a@two.test"))
+    assert not same_party(Party(name=""), Party(name=""))
 
 
 def test_words_inside_a_longer_word_are_not_an_occurrence():
@@ -485,6 +534,131 @@ def test_a_statement_is_not_found_inside_a_longer_word():
     assert not same_statement("Die Miete ist offen", "Die Rechnung ist offen")
     assert not same_statement("", "")
     assert not same_statement("Die Miete", None)
+
+
+def test_the_normalised_twin_decides_as_same_statement_does():
+    pairs = [
+        ("Die Miete ist seit März offen", "seit März offen"),
+        ("zahlen", "Bitte bezahlen Sie"),
+        ("„Ich zahle nicht“", '"Ich zahle nicht"'),
+        ("", "irgendwas"),
+    ]
+
+    for a, b in pairs:
+        assert same_normalised_statement(
+            normalise_for_matching(a), normalise_for_matching(b)
+        ) == same_statement(a, b), (a, b)
+
+
+# ---------------------------------------------------------------------------
+# One unit's parts: who the mail is from, whom a document names
+# ---------------------------------------------------------------------------
+
+
+def test_the_mail_s_own_envelope_is_read_from_its_headers(tmp_path):
+    (tmp_path / "email.eml").write_text(
+        "From: =?utf-8?q?Schmidt=2C_Anna?= <anna@example.test>\n"
+        "To: Ralf Bensmann <ralf@example.test>, bernd@example.test\n"
+        "Cc: Ralf Bensmann <ralf@example.test>, Dora <dora@example.test>\n"
+        f"Date: {format_datetime(datetime(2018, 6, 7, 10, 0, tzinfo=timezone(timedelta(hours=2))))}\n"
+        "Subject: s\n\nbody\n",
+        encoding="utf-8",
+    )
+
+    envelope = mail_envelope(tmp_path, {"date": "2018-06-07T10:00:00+02:00"})
+
+    # "Nachname, Vorname" is one person (review RC9), and one person is listed once.
+    assert [p.value for p in envelope.authors] == ["Schmidt, Anna <anna@example.test>"]
+    assert [p.value for p in envelope.addressees] == [
+        "Ralf Bensmann <ralf@example.test>",
+        "bernd@example.test",
+        "Dora <dora@example.test>",
+    ]
+    assert envelope.authors[0].cue == 'From: "Schmidt, Anna" <anna@example.test>'
+    assert envelope.addressees[2].cue.startswith("Cc: ")
+    assert {p.evidence for p in (*envelope.authors, *envelope.addressees)} == {"headers"}
+    assert envelope.said_at == Moment(
+        stamp="2018-06-07T10:00:00+02:00", precision="second", evidence="headers"
+    )
+
+
+def test_without_an_eml_the_analysis_s_header_participants_stand_in(tmp_path):
+    analysed = EmailAnalysis(
+        schema_version=SCHEMA_VERSION,
+        message_uid="1",
+        sent_at="2018-06-07T10:00:00+02:00",
+        subject="s",
+        language="German",
+        participants=(
+            Participant("Anna Schmidt", "anna@example.test", "sender", provenance="headers"),
+            Participant("ralf@example.test", "ralf@example.test", "recipient", provenance="headers"),
+            Participant("Bernd Krause", "", "recipient", provenance="document",
+                        source=SourceRef("brief.pdf.md", "Bernd Krause")),
+        ),
+        gist="g",
+        events=(),
+        action_items=(),
+        model="m",
+        generated_at="2024",
+    )
+
+    envelope = mail_envelope(tmp_path, None, analysed)
+
+    assert [p.value for p in envelope.authors] == ["Anna Schmidt <anna@example.test>"]
+    # A name that only repeats the address is no name; a document participant is no header.
+    assert [p.value for p in envelope.addressees] == ["ralf@example.test"]
+    assert envelope.said_at.stamp == "2018-06-07T10:00:00+02:00"
+
+
+def test_named_in_is_the_verified_document_participants_of_one_file():
+    def named(name, role, file="brief.md", **kwargs):
+        return Participant(name, "", role, provenance="document", source=SourceRef(file, name), **kwargs)
+
+    analysed = EmailAnalysis(
+        schema_version=SCHEMA_VERSION,
+        message_uid="1",
+        sent_at="",
+        subject="s",
+        language="German",
+        participants=(
+            named("Anna Schmidt", "sender"),
+            named("Bernd Krause", "mentioned"),
+            named("Erfunden", "mentioned", verified=False),
+            named("Dora", "mentioned", file="anderes.md"),
+            Participant("Ralf", "ralf@example.test", "sender", provenance="headers"),
+        ),
+        gist="g",
+        events=(),
+        action_items=(),
+        model="m",
+        generated_at="2024",
+    )
+
+    assert [p.name for p in named_in(analysed, "brief.md")] == ["Anna Schmidt", "Bernd Krause"]
+    assert [p.name for p in named_in(analysed, "brief.md", role="mentioned")] == ["Bernd Krause"]
+    assert named_in(analysed, "brief.md")[1].quote == "Bernd Krause"
+
+
+def test_a_chat_unit_s_members_are_the_archive_s_and_its_own():
+    members = {"familie schmidt": ("Anna", "Bob")}
+    metadata = {"conversation": "Familie  SCHMIDT", "participants": ["Dora", "Anna"]}
+
+    assert members_for(members, metadata) == ("Anna", "Bob", "Dora")
+    assert members_for(None, metadata) == ("Dora", "Anna")
+    assert members_for(members, None) == ()
+
+
+def test_a_mail_s_own_text_leaves_its_quoted_history_out(tmp_path):
+    (tmp_path / "message_body.txt").write_text(
+        "Erledigt.\n\nAm 07.06.2018 um 10:00 schrieb Anna Schmidt:\n> Bitte zahlen Sie.\n",
+        encoding="utf-8",
+    )
+
+    texts = own_texts(tmp_path, zone="Europe/Berlin")
+
+    assert any("erledigt." in text for text in texts)
+    assert not any("bitte zahlen" in text for text in texts)
+    assert own_texts(tmp_path / "missing", zone="Europe/Berlin") == ()
 
 
 # ---------------------------------------------------------------------------

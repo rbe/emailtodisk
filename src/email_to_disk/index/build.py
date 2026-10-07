@@ -20,14 +20,29 @@ import json
 import os
 import sqlite3
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, tzinfo
 from pathlib import Path
 
 from email_to_disk.analysis import store
+from email_to_disk.analysis.attribution import (
+    LOCATION_QUOTE,
+    Attribution,
+    SpanIndex,
+    attribute,
+    conversation_members,
+    unit_spans,
+)
 from email_to_disk.analysis.schema import EmailAnalysis, Participant
 from email_to_disk.analysis.verify import normalise_for_matching
+from email_to_disk.archive.envelope import SpanKind
+from email_to_disk.index import record_roles
 from email_to_disk.index.attachment_claim import attachment_claim
-from email_to_disk.index.people import PeopleStats, read_manual_people, resolve_people
+from email_to_disk.index.people import (
+    PeopleStats,
+    read_manual_people,
+    resolve_people,
+    resolve_record_roles,
+)
 from email_to_disk.index.adjudicate import read_verdicts
 from email_to_disk.index.relations import RelationStats, derive_relations
 from email_to_disk.index.schema import (
@@ -103,6 +118,10 @@ class IndexStats:
     reply_edges: int = 0
     dangling_edges: int = 0
     people: PeopleStats = field(default_factory=PeopleStats)
+    #: Feature 40: where each record's quote lies and how its parties are known.
+    attribution: record_roles.AttributionStats = field(
+        default_factory=record_roles.AttributionStats
+    )
     relations: RelationStats = field(default_factory=RelationStats)
     fts_rows: int = 0
     fts_available: bool = True
@@ -346,17 +365,22 @@ def _insert_analysis(
     stats: IndexStats,
     fts: bool,
     *,
-    unit_dir: Path,
     kind: UnitKind,
     metadata: dict | None,
+    spans: dict[str, SpanIndex],
+    zone: tzinfo | str,
+    failed: set[int],
 ) -> None:
-    body = ""
-    if kind is UnitKind.CHAT:
-        body_path = unit_dir / BODY_FILENAME
-        if body_path.is_file():
-            body = body_path.read_text(encoding="utf-8", errors="ignore")
+    """The unit's records, its participants, and who said each record (feature 40).
 
+    ``spans`` is every cited file, cut (`unit_spans`); a file missing from it
+    leaves its records ``no-source``. Their ``statements`` and ``record_roles``
+    rows are computed for the whole unit before any is written, so a unit that
+    cannot be attributed is counted in ``failed`` and indexed without them.
+    """
+    located: list[record_roles.Located] = []
     for ordinal, event in enumerate(analysis.events):
+        attribution = attribute(event.source.quote, spans.get(event.source.file))
         cursor = conn.execute(
             """
             INSERT INTO events (
@@ -386,7 +410,7 @@ def _insert_analysis(
         )
         event_id = int(cursor.lastrowid)
         stats.events += 1
-        for actor in _actors_for(event, kind=kind, body=body):
+        for actor in _actors_for(event, kind=kind, attribution=attribution):
             conn.execute(
                 "INSERT INTO event_actors (event_id, actor) VALUES (?, ?)",
                 (event_id, actor),
@@ -395,13 +419,14 @@ def _insert_analysis(
         if fts:
             stats.fts_rows += _index_text(conn, unit_id, event_id, "description", event.description)
             stats.fts_rows += _index_text(conn, unit_id, event_id, "quote", event.source.quote)
+        located.append(record_roles.Located("event", event_id, event.source.file, attribution))
 
     _insert_participants(
         conn, unit_id, _participants_for_index(analysis, metadata), stats
     )
 
     for item in analysis.action_items:
-        conn.execute(
+        cursor = conn.execute(
             """
             INSERT INTO action_items (
                 unit_id, description, owner, due, verified, source_file, quote
@@ -418,10 +443,28 @@ def _insert_analysis(
             ),
         )
         stats.action_items += 1
+        attribution = attribute(item.source.quote, spans.get(item.source.file))
+        located.append(
+            record_roles.Located("action_item", int(cursor.lastrowid), item.source.file, attribution)
+        )
 
     if fts:
         stats.fts_rows += _index_text(conn, unit_id, None, "subject", analysis.subject)
         stats.fts_rows += _index_text(conn, unit_id, None, "gist", analysis.gist)
+
+    try:
+        rows = record_roles.rows_for(
+            unit_id=unit_id,
+            records=located,
+            analysis=analysis,
+            unit_kind=kind,
+            metadata=metadata,
+            zone=zone,
+        )
+    except Exception:  # one odd unit must never stop the index; it is counted
+        failed.add(unit_id)
+        rows = record_roles.unattributed(unit_id=unit_id, records=located, unit_kind=kind)
+    record_roles.write(conn, rows, stats.attribution)
 
 
 def _participant_key(participant: Participant) -> tuple[str, str, str]:
@@ -519,25 +562,58 @@ def _insert_annotations(
         stats.annotations += 1
 
 
-def _actors_for(event, *, kind: UnitKind, body: str) -> tuple[str, ...]:
+def _actors_for(event, *, kind: UnitKind, attribution: Attribution) -> tuple[str, ...]:
     """Who this event is attributed to.
 
-    For a verified chat quote that sits in exactly one rendered ``[time] Name:
-    text`` line, Name is ground truth and replaces whatever the model wrote.
-    Mail, unverified records, and quotes that are not unique keep ``event.actors``.
+    A verified chat quote located in one message (a ``chat`` span) with one
+    author: that author is ground truth and replaces whatever the model wrote.
+    For a forward it is whom the message was forwarded from, whose words they
+    are. The quote is located by the rule every record is
+    (``analysis/attribution.py``), which refuses when two people's messages, or
+    a person's and a system note, hold it (review RQ5). Mail, unverified
+    records, and quotes not located that way keep ``event.actors``.
     """
+    span = attribution.span
+    authors = attribution.envelope.authors
     if (
         kind is UnitKind.CHAT
         and event.verified
-        and event.source.file == BODY_FILENAME
-        and body
+        and attribution.location == LOCATION_QUOTE
+        and span is not None
+        and span.kind == SpanKind.CHAT.value
+        and len(authors) == 1
+        and authors[0].name
     ):
-        from email_to_disk.acquire.chat.importer import speaker_of_quote
-
-        speaker = speaker_of_quote(body, event.source.quote)
-        if speaker:
-            return (speaker,)
+        return (authors[0].name,)
     return event.actors
+
+
+def _spans_for(
+    storage: ArchiveStorage,
+    unit_dir: Path,
+    *,
+    metadata: dict | None,
+    analysis: EmailAnalysis,
+    translation_languages: tuple[str, ...],
+    members: dict[str, tuple[str, ...]],
+) -> dict[str, SpanIndex] | None:
+    """Every file one unit's records cite, cut into spans; None when the unit cannot be read for it.
+
+    The texts are read by ``load_unit``, which is what verification read, so a
+    span's offsets are into the text each quote was verified against.
+    """
+    try:
+        unit = storage.load_unit(unit_dir, translation_languages=translation_languages)
+        return unit_spans(
+            unit_dir=unit_dir,
+            sources=unit.source_documents() if unit is not None else {},
+            metadata=metadata,
+            analysis=analysis,
+            zone=storage.zone,
+            members=members,
+        )
+    except Exception:  # one odd unit must never stop the index; it is counted
+        return None
 
 
 def _index_text(
@@ -668,6 +744,10 @@ def build_index(
     try:
         stats.fts_available = create_schema(conn)
         unit_ids: dict[str, int] = {}
+        # Everyone in each chat conversation, from every burst: one pass over
+        # the metadata before the walk, because a burst does not hold them all.
+        members = conversation_members(storage)
+        failed: set[int] = set()
 
         for unit_dir in storage.list_unit_dirs():
             metadata = ArchiveStorage.load_unit_metadata(unit_dir)
@@ -701,6 +781,16 @@ def build_index(
             )
             stats.documents += len(document_ids)
             if analysis is not None:
+                spans = _spans_for(
+                    storage,
+                    unit_dir,
+                    metadata=metadata,
+                    analysis=analysis,
+                    translation_languages=translation_languages,
+                    members=members,
+                )
+                if spans is None:
+                    failed.add(unit_id)
                 _insert_analysis(
                     conn,
                     unit_id,
@@ -708,9 +798,11 @@ def build_index(
                     document_ids,
                     stats,
                     stats.fts_available,
-                    unit_dir=unit_dir,
                     kind=unit_kind,
                     metadata=metadata,
+                    spans=spans or {},
+                    zone=storage.zone,
+                    failed=failed,
                 )
             else:
                 _insert_participants(
@@ -730,6 +822,14 @@ def build_index(
             conn, storage, unit_ids
         )
         stats.people = resolve_people(conn, read_manual_people(storage.base_path))
+        # Feature 40's second half needs the people and the reply graph: about
+        # whom each quote is, every role resolved by the rule mentions are, and
+        # each record read from quoted history tied to its original.
+        record_roles.add_quote_about(conn)
+        resolve_record_roles(conn)
+        record_roles.link_quoted_copies(conn, storage, stats.attribution)
+        record_roles.finish(conn, stats.attribution)
+        stats.attribution.failed_units = len(failed)
         stats.relations = derive_relations(conn, read_verdicts(storage.base_path))
 
         conn.executemany(
@@ -809,6 +909,7 @@ def format_stats(stats: IndexStats, destination: Path) -> str:
                 f"    people.json made {people.manual_unique_lost} previously unique "
                 "name(s) ambiguous"
             )
+    lines += record_roles.format_attribution(stats.attribution)
 
     rel = stats.relations
     if rel.obligations:
