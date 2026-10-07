@@ -29,10 +29,21 @@ GENERATOR = "corpus query --save"
 #: Lowercase letters, digits, hyphens. A name is a handle, not a title.
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 
-_TUPLE_FIELDS = ("person", "sender", "recipient", "kinds", "source_kinds", "registers")
-_TEXT_FIELDS = ("text", "since", "until", "grade", "as_of")
+_TUPLE_FIELDS = (
+    "person",
+    "sender",
+    "recipient",
+    "said_by",
+    "said_to",
+    "about",
+    "kinds",
+    "source_kinds",
+    "registers",
+)
+_TEXT_FIELDS = ("text", "since", "until", "said_since", "said_until", "grade", "as_of")
 _FLAG_FIELDS = (
     "verified_only",
+    "with_quoted_copies",
     "unanswered",
     "says_attached",
     "unresolved_people",
@@ -82,13 +93,19 @@ def spec_from_payload(
         person=many("person"),
         sender=many("sender"),
         recipient=many("recipient"),
+        said_by=many("said_by"),
+        said_to=many("said_to"),
+        about=many("about"),
         text=str(payload.get("text") or ""),
         kinds=many("kinds"),
         since=str(payload.get("since") or ""),
         until=str(payload.get("until") or ""),
+        said_since=str(payload.get("said_since") or ""),
+        said_until=str(payload.get("said_until") or ""),
         source_kinds=many("source_kinds"),
         registers=many("registers"),
         verified_only=flag("verified_only"),
+        with_quoted_copies=flag("with_quoted_copies"),
         unanswered=flag("unanswered"),
         says_attached=flag("says_attached"),
         unresolved_people=flag("unresolved_people"),

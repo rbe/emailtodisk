@@ -1116,7 +1116,8 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Units where this person is mentioned, as sender, recipient or as an "
             "actor the model named. Resolves through people.json and the alias "
-            "table; repeat to require several people in the same unit"
+            "table; repeat to require several people in the same unit. "
+            "--said-by, --said-to and --about select records instead"
         ),
     )
     sub["query"].add_argument(
@@ -1132,6 +1133,40 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         metavar="NAME|ADDRESS",
         help="Units sent to this person (header ground truth). Repeatable",
+    )
+    sub["query"].add_argument(
+        "--said-by",
+        dest="said_by",
+        action="append",
+        metavar="NAME|ADDRESS",
+        help=(
+            "Records this person said or signed, not units they took part in: "
+            "the author of the text each record's quote lies in, so a reply's "
+            "quoted history is its own author's. Resolves like --person; repeat "
+            "to require several on the same record. Says how many records in "
+            "scope name no speaker it could match"
+        ),
+    )
+    sub["query"].add_argument(
+        "--said-to",
+        dest="said_to",
+        action="append",
+        metavar="NAME|ADDRESS",
+        help=(
+            "Records addressed to this person: the recipients of the text the "
+            "quote lies in, a chat's reply target or its members, a letter's "
+            "addressee. Repeatable"
+        ),
+    )
+    sub["query"].add_argument(
+        "--about",
+        dest="about",
+        action="append",
+        metavar="NAME|ADDRESS",
+        help=(
+            "Records about this person: named exactly in the record's own quote, "
+            "or named as mentioned in the document it cites. Repeatable"
+        ),
     )
     sub["query"].add_argument(
         "--text",
@@ -1155,7 +1190,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Only records of these kinds (deadline, request, payment, ...)",
     )
     sub["query"].add_argument(
-        "--since", type=str, default=None, metavar="ISO", help="Records dated on or after this"
+        "--since",
+        type=str,
+        default=None,
+        metavar="ISO",
+        help="Records dated on or after this: the date a record is about (see --said-since)",
     )
     sub["query"].add_argument(
         "--until",
@@ -1165,6 +1204,29 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Records dated on or before this; a partial date includes the "
             "period it names (--until 2024-12 keeps December)"
+        ),
+    )
+    sub["query"].add_argument(
+        "--said-since",
+        dest="said_since",
+        type=str,
+        default=None,
+        metavar="ISO",
+        help=(
+            "Records said on or after this: when the text holding the quote was "
+            "written or sent, by its day in the declared time zone. A record "
+            "nothing dates cannot match, and is counted"
+        ),
+    )
+    sub["query"].add_argument(
+        "--said-until",
+        dest="said_until",
+        type=str,
+        default=None,
+        metavar="ISO",
+        help=(
+            "Records said on or before this; a partial date includes the period "
+            "it names (--said-until 2024-12 keeps December)"
         ),
     )
     sub["query"].add_argument(
@@ -1191,6 +1253,17 @@ def build_parser() -> argparse.ArgumentParser:
             "Exclude records whose quote did not verify. Off by default: a "
             "search reports what is present, and hiding records makes the "
             "corpus look emptier than it is"
+        ),
+    )
+    sub["query"].add_argument(
+        "--with-quoted-copies",
+        dest="with_quoted_copies",
+        action="store_true",
+        default=False,
+        help=(
+            "Also list records read from a reply's quoted history whose original "
+            "message is in the archive. Hidden by default, and counted: the "
+            "original is listed where it was said"
         ),
     )
     _add_llm_options(sub["relate"])

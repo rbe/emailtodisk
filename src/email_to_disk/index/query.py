@@ -27,12 +27,23 @@ records only ([feature 19](../../../docs/features/19-absence-queries.md)).
 `--unresolved-people` are computed against three different denominators, and one
 list of units printed under two sets of notes is a report nobody can read. Two of
 them together is refused with a sentence saying why.
+
+**Who said it is asked of records, not units.** `--person`, `--from` and `--to`
+select whole units, so `--person Anna --kind commitment` lists the owner's own
+commitment on a message to Anna (review RQ1). `--said-by`, `--said-to` and
+`--about` read each record's own roles instead
+([feature 40](../../../docs/features/40-who-said-it-and-when.md)), and each
+prints, per role, how many records in scope name nobody it could match. A
+quoted copy of a record whose original is in the archive is hidden unless asked
+for, and counted: the same sentence filed under every reply that quotes it
+would otherwise be counted once per reply.
 """
 
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 
 from email_to_disk.analysis.schema import (
     VerificationGrade,
@@ -53,13 +64,24 @@ class QuerySpec:
     person: tuple[str, ...] = ()
     sender: tuple[str, ...] = ()
     recipient: tuple[str, ...] = ()
+    #: Records, not units: whom a record's own roles name (`record_roles`).
+    #: ``said_by`` reads the speaker and the signer.
+    said_by: tuple[str, ...] = ()
+    said_to: tuple[str, ...] = ()
+    about: tuple[str, ...] = ()
     text: str = ""
     kinds: tuple[str, ...] = ()
     since: str = ""
     until: str = ""
+    #: When a record was said (`statements.said_at`), not the date it is about.
+    said_since: str = ""
+    said_until: str = ""
     source_kinds: tuple[str, ...] = ()
     registers: tuple[str, ...] = ()
     verified_only: bool = False
+    #: Also list records read from quoted history whose original is in the
+    #: archive (decision 2). Like ``verified_only``, it is not a question alone.
+    with_quoted_copies: bool = False
     unanswered: bool = False
     says_attached: bool = False
     unresolved_people: bool = False
@@ -74,8 +96,22 @@ class QuerySpec:
     offset: int = 0
 
     @property
-    def uses_people(self) -> bool:
+    def uses_mentions(self) -> bool:
+        """Whether a filter goes through name mentions: the unit-level person filters."""
         return bool(self.person or self.sender or self.recipient)
+
+    @property
+    def uses_roles(self) -> bool:
+        """Whether a filter reads records' own roles: who said it, to whom, about whom."""
+        return bool(self.said_by or self.said_to or self.about)
+
+    @property
+    def uses_people(self) -> bool:
+        return self.uses_mentions or self.uses_roles
+
+    @property
+    def uses_said_at(self) -> bool:
+        return bool(self.said_since or self.said_until)
 
     @property
     def is_empty(self) -> bool:
@@ -83,16 +119,57 @@ class QuerySpec:
             self.person
             or self.sender
             or self.recipient
+            or self.said_by
+            or self.said_to
+            or self.about
             or self.text
             or self.kinds
             or self.since
             or self.until
+            or self.said_since
+            or self.said_until
             or self.source_kinds
             or self.registers
             or self.unanswered
             or self.says_attached
             or self.unresolved_people
         )
+
+
+#: The `record_roles.role` values each record filter reads. A signer of an
+#: "i.A." letter writes for the organisation that is its author, and still said it.
+ROLE_FILTERS: dict[str, tuple[str, ...]] = {
+    "said_by": ("speaker", "signer"),
+    "said_to": ("addressee",),
+    "about": ("about",),
+}
+
+#: Every role a hit carries, in the order a reader is shown them. A role the
+#: index gains later is kept in the JSON under its own name.
+HIT_ROLES: tuple[str, ...] = ("speaker", "signer", "addressee", "passed_on_by", "about")
+
+#: The locations at which nothing could be read for a record, each a reason
+#: an unknown speaker is unknown (`analysis.attribution`).
+_UNLOCATED = ("ambiguous", "unlocated", "no-source")
+
+
+@dataclass
+class PartyHit:
+    """One party to a record, in one role, as the index stated and resolved it."""
+
+    role: str
+    #: As the source stated it: ``Name <address>``, or either half.
+    value: str
+    #: The resolved person's display name; empty when the row resolved to no one.
+    person: str = ""
+    resolved: bool = False
+    #: How the party was known (headers ... unknown).
+    evidence: str = ""
+    #: The `mentions.resolution` vocabulary: address, name, ... ambiguous, unknown.
+    resolution: str = ""
+    disputed: bool = False
+    #: The text that said so, checkable like a quote.
+    cue: str = ""
 
 
 @dataclass
@@ -108,6 +185,33 @@ class EventHit:
     grade: str = ""
     uncertain_because: str = ""
     overdue: bool = False
+    #: Position in analysis.json: ``<unit path>#<ordinal>`` names the record.
+    ordinal: int = 0
+    quote: str = ""
+    #: Who said it, to whom, about whom, by `record_roles.role`. Empty when the
+    #: index holds no roles for this record: an old index, an unanalysed unit.
+    roles: dict[str, list[PartyHit]] = field(default_factory=dict)
+    #: When it was said: the declared zone's wall clock as the index stores it,
+    #: and as a reader is shown it, to the precision the source stated.
+    said_at: str = ""
+    said_at_shown: str = ""
+    said_at_original: str = ""
+    said_at_precision: str = ""
+    said_at_evidence: str = ""
+    passed_on_at: str = ""
+    #: How the record's quote was found in its file (`statements.location`);
+    #: empty when the index has no statement for it.
+    location: str = ""
+    span_kind: str = ""
+    #: The unit holding the original of a record read from quoted history.
+    quoted_from: str = ""
+    #: A copy of a record whose original is in the archive (decision 2), and
+    #: that original as ``<unit path>#<ordinal>``.
+    quoted_copy: bool = False
+    copy_of: str = ""
+
+    def party(self, role: str) -> list[PartyHit]:
+        return self.roles.get(role, [])
 
 
 @dataclass
@@ -167,6 +271,29 @@ class AttachmentAudit:
 
 
 @dataclass
+class RoleCoverage:
+    """How many records in scope a role filter cannot match to a person, and why.
+
+    In scope means what the query's other filters select. A record counts as
+    resolved when any of its parties in the role is a person; otherwise it
+    falls in exactly one reason, the first of ambiguous, unresolved and shared
+    that one of its parties has, or ``unknown`` when nothing names anyone in
+    the role at all.
+    """
+
+    records: int = 0
+    resolved: int = 0
+    unknown: int = 0
+    unresolved: int = 0
+    ambiguous: int = 0
+    shared: int = 0
+
+    @property
+    def unreachable(self) -> int:
+        return self.records - self.resolved
+
+
+@dataclass
 class QueryResult:
     units: list[UnitHit] = field(default_factory=list)
     matched_units: int = 0
@@ -178,6 +305,12 @@ class QueryResult:
     overdue: int = 0
     off_channel: int = 0
     attachments: AttachmentAudit = field(default_factory=AttachmentAudit)
+    #: Per record filter used (said_by, said_to, about), in that order.
+    role_coverage: dict[str, RoleCoverage] = field(default_factory=dict)
+    #: Records in scope with no known `said_at`, when a said-at filter is used.
+    said_at_unknown: int = 0
+    #: Records this query matched but did not list, as quoted copies.
+    quoted_copies_hidden: int = 0
 
 
 def _people_for(conn: sqlite3.Connection, value: str) -> list[int]:
@@ -284,6 +417,169 @@ def _units_for_role(conn: sqlite3.Connection, value: str, role: str) -> set[int]
     return {int(r[0]) for r in rows}
 
 
+#: What a reader is told a record filter reads, in its notes and denominators.
+_ROLE_NOUNS = {
+    "said_by": "speaker or signer",
+    "said_to": "addressee",
+    "about": "someone they are about",
+}
+
+#: A quoted copy of a record whose original is in the archive (decision 2).
+_IS_A_COPY = (
+    "EXISTS (SELECT 1 FROM statements s WHERE s.record_kind = 'event' "
+    "AND s.record_id = events.id AND s.duplicate_of IS NOT NULL)"
+)
+
+
+@dataclass(frozen=True)
+class _RoleFilter:
+    """One ``--said-by``/``--said-to``/``--about`` value, resolved to what a role row must hold."""
+
+    flag: str
+    people: tuple[int, ...]
+    #: The value normalised, matched against a row the person model left unresolved.
+    key: str
+
+    def clause(self) -> tuple[str, list]:
+        roles = ROLE_FILTERS[self.flag]
+        params: list = list(roles)
+        matches: list[str] = []
+        if self.people:
+            matches.append(f"r.person_id IN ({','.join('?' * len(self.people))})")
+            params.extend(self.people)
+        if self.key:
+            # Only an unresolved row is matched by the string itself: a resolved
+            # row is its person, whatever it was called on this record.
+            matches.append(
+                "(r.person_id IS NULL AND (r.normalised = ? OR lower(trim(r.address)) = ?))"
+            )
+            params.extend([self.key, self.key])
+        if not matches:
+            return "0", []
+        return (
+            "EXISTS (SELECT 1 FROM record_roles r "
+            "WHERE r.record_kind = 'event' AND r.record_id = events.id "
+            f"AND r.role IN ({','.join('?' * len(roles))}) AND ({' OR '.join(matches)}))",
+            params,
+        )
+
+
+def _role_filter_for(
+    conn: sqlite3.Connection, spec: QuerySpec, flag: str, value: str, notes: list[str]
+) -> _RoleFilter:
+    """The rows this value matches in ``flag``'s roles, with a note when that is not one person."""
+    from email_to_disk.index.people_edit import TOPIC_LABELS
+
+    people = tuple(_people_for(conn, value))
+    found = _RoleFilter(flag=flag, people=people, key=normalise(value))
+    if len(people) > 1:
+        notes.append(
+            f"'{value}' names {len(people)} people in this archive; "
+            "all of them are included. Use an address to pick one."
+        )
+    if people:
+        return found
+
+    where, params = found.clause()
+    if not spec.with_quoted_copies:
+        where += f" AND NOT {_IS_A_COPY}"
+    matched = conn.execute(f"SELECT count(*) FROM events WHERE {where}", params).fetchone()[0]
+    noun = _ROLE_NOUNS[flag]
+    topic = _topic_kind_for(conn, value)
+    shared = conn.execute(
+        "SELECT owners, domain FROM shared_names WHERE normalised = ?", (found.key,)
+    ).fetchone()
+    if topic:
+        notes.append(
+            f"'{value}' is a {TOPIC_LABELS.get(topic, topic)} in people.json, not a person. "
+            f"Matched {matched} record(s) naming it as {noun} on the literal string."
+        )
+    elif shared is not None:
+        where_on = f" all on {shared[1]}" if shared[1] else ""
+        notes.append(
+            f"'{value}' is a display name on {shared[0]} different addresses{where_on}, "
+            f"so it names no one person. Matched {matched} record(s) naming it as {noun} "
+            "on the literal string."
+        )
+    elif matched:
+        notes.append(
+            f"'{value}' is not a resolved person; matched {matched} record(s) "
+            "on the literal string only. `people.json` can merge it."
+        )
+    return found
+
+
+def _role_filters(
+    conn: sqlite3.Connection, spec: QuerySpec, notes: list[str]
+) -> dict[str, tuple[_RoleFilter, ...]]:
+    return {
+        flag: tuple(
+            _role_filter_for(conn, spec, flag, value, notes) for value in getattr(spec, flag)
+        )
+        for flag in ROLE_FILTERS
+    }
+
+
+def _said_at_clause(spec: QuerySpec) -> tuple[str, list]:
+    """``--said-since``/``--said-until`` on the declared zone's wall clock, as ``--since`` compares.
+
+    A record with no statement row, or one whose time nothing stated, has no
+    `said_at` and so matches neither bound - counted in `search`, not guessed.
+    """
+    bounds: list[str] = []
+    params: list = []
+    if spec.said_since:
+        bounds.append("s.said_at >= ?")
+        params.append(spec.said_since)
+    if spec.said_until:
+        bound = exclusive_after(spec.said_until)
+        if bound is None:
+            bounds.append("s.said_at <= ?")
+            params.append(spec.said_until)
+        else:
+            bounds.append("s.said_at < ?")
+            params.append(bound)
+    if not bounds:
+        return "", []
+    return (
+        "EXISTS (SELECT 1 FROM statements s WHERE s.record_kind = 'event' "
+        f"AND s.record_id = events.id AND {' AND '.join(bounds)})",
+        params,
+    )
+
+
+def _note_unstated(conn: sqlite3.Connection, result: QueryResult, statements: bool) -> None:
+    """Say so when no record in this index can say who said it, or when.
+
+    Every record a finished build indexes has a statement row, so an index
+    with records and neither table filled was built before they existed: a
+    role or said-at filter there matches nothing because nothing was asked,
+    which is a rebuild away from an answer, not an answer.
+    """
+    stated = statements and conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM statements) OR EXISTS (SELECT 1 FROM record_roles)"
+    ).fetchone()[0]
+    if stated:
+        return
+    if conn.execute("SELECT EXISTS (SELECT 1 FROM events)").fetchone()[0]:
+        result.notes.append(
+            "No record in this index says who said it, to whom or when: it was built "
+            "before records had roles. Rebuild it with `corpus index`."
+        )
+
+
+def _has_record_roles(conn: sqlite3.Connection) -> bool:
+    """Whether this index has feature 40's two tables. One built by `index` always has."""
+    names = {
+        str(row[0])
+        for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name IN ('statements', 'record_roles')"
+        )
+    }
+    return names == {"statements", "record_roles"}
+
+
 def _fts_phrase(text: str) -> str:
     """A literal phrase FTS5 will accept, whatever punctuation the user typed."""
     return '"' + text.replace('"', '""') + '"'
@@ -311,8 +607,24 @@ def _units_for_text(conn: sqlite3.Connection, text: str, notes: list[str]) -> se
     return {int(r[0]) for r in rows}
 
 
-def _event_clauses(spec: QuerySpec, *, exclude_annotated: bool = True) -> tuple[str, list]:
-    """The event-level filters, shared by selection and by what gets displayed."""
+def _event_clauses(
+    spec: QuerySpec,
+    roles: Mapping[str, Sequence[_RoleFilter]] | None = None,
+    *,
+    exclude_annotated: bool = True,
+    shown: bool = False,
+    statements: bool = True,
+) -> tuple[str, list]:
+    """The event-level filters, shared by selection and by what gets displayed.
+
+    ``roles`` holds each record filter's values already resolved
+    (`_role_filters`), read only for the flags ``spec`` sets. ``shown`` adds
+    the one rule that is not a filter: a quoted copy is hidden unless asked
+    for. Selection applies that rule beside a filter only, so a query that
+    asks nothing of records never drops a unit for holding nothing but copies.
+    ``statements`` is False for an index without feature 40's tables, where
+    who said a record, and when, cannot match at all.
+    """
     clauses: list[str] = []
     params: list = []
     if spec.kinds:
@@ -359,12 +671,44 @@ def _event_clauses(spec: QuerySpec, *, exclude_annotated: bool = True) -> tuple[
                 "AND a.source_file = events.source_file "
                 "AND a.quote = events.quote)"
             )
+    if not statements:
+        if spec.uses_roles or spec.uses_said_at:
+            clauses.append("0")
+        return (" AND ".join(clauses), params)
+    for flag in ROLE_FILTERS:
+        values = getattr(spec, flag)
+        if not values:
+            continue
+        resolved = tuple((roles or {}).get(flag, ()))
+        if len(resolved) != len(values):
+            # A value nobody resolved must narrow to nothing, never to everything.
+            clauses.append("0")
+            continue
+        # One clause per value: repeating a flag narrows, like every filter.
+        for role in resolved:
+            sql, role_params = role.clause()
+            clauses.append(sql)
+            params.extend(role_params)
+    said_sql, said_params = _said_at_clause(spec)
+    if said_sql:
+        clauses.append(said_sql)
+        params.extend(said_params)
+    if (clauses or shown) and not spec.with_quoted_copies:
+        clauses.append(f"NOT {_IS_A_COPY}")
     return (" AND ".join(clauses), params)
 
 
-def _count_off_channel(conn: sqlite3.Connection, spec: QuerySpec) -> int:
+def _count_off_channel(
+    conn: sqlite3.Connection,
+    spec: QuerySpec,
+    roles: Mapping[str, Sequence[_RoleFilter]] | None = None,
+    *,
+    statements: bool = True,
+) -> int:
     """Obligations at this grade floor that a human note closed."""
-    where, params = _event_clauses(spec, exclude_annotated=False)
+    where, params = _event_clauses(
+        spec, roles, exclude_annotated=False, statements=statements
+    )
     if not where:
         return 0
     row = conn.execute(
@@ -415,12 +759,110 @@ def _is_overdue(date: str, as_of: str) -> bool:
     return stamp is not None and stamp[:3] < now[:3]
 
 
-def _units_for_events(conn: sqlite3.Connection, spec: QuerySpec) -> set[int] | None:
-    where, params = _event_clauses(spec)
+def _units_for_events(
+    conn: sqlite3.Connection,
+    spec: QuerySpec,
+    roles: Mapping[str, Sequence[_RoleFilter]] | None = None,
+    *,
+    statements: bool = True,
+) -> set[int] | None:
+    where, params = _event_clauses(spec, roles, statements=statements)
     if not where:
         return None
     rows = conn.execute(f"SELECT DISTINCT unit_id FROM events WHERE {where}", params).fetchall()
     return {int(r[0]) for r in rows}
+
+
+def _in_scope(
+    conn: sqlite3.Connection,
+    where: str,
+    params: list,
+    units: set[int] | None,
+    *,
+    extra: str = "",
+    extra_params: Sequence = (),
+) -> list:
+    """``(unit_id, ...)`` rows for the records ``where`` selects in ``units`` (None: all).
+
+    The unit-level filters are sets of ids intersected in Python, so a record
+    count "in scope" is taken the same way rather than through a join.
+    ``extra`` adds columns to the select list; its parameters precede
+    ``where``'s, because its placeholders come first in the statement.
+    """
+    sql = f"SELECT unit_id{extra} FROM events" + (f" WHERE {where}" if where else "")
+    return [
+        row
+        for row in conn.execute(sql, [*extra_params, *params])
+        if units is None or int(row[0]) in units
+    ]
+
+
+def _role_coverage(
+    conn: sqlite3.Connection,
+    spec: QuerySpec,
+    roles: Mapping[str, Sequence[_RoleFilter]],
+    flag: str,
+    units: set[int] | None,
+) -> RoleCoverage:
+    """What `RoleCoverage` says for one record filter, over the records its siblings select."""
+    others = replace(spec, **{flag: ()})
+    where, params = _event_clauses(others, roles, shown=True)
+    names = ROLE_FILTERS[flag]
+    # 0 resolved, then the reason a record nobody resolved falls in, first wins;
+    # NULL when no row names anyone in the role.
+    rank = (
+        ", (SELECT min(CASE WHEN r.person_id IS NOT NULL THEN 0 "
+        "WHEN r.resolution = 'ambiguous' THEN 1 "
+        "WHEN r.resolution = 'shared' THEN 3 ELSE 2 END) "
+        "FROM record_roles r WHERE r.record_kind = 'event' AND r.record_id = events.id "
+        f"AND r.role IN ({','.join('?' * len(names))}))"
+    )
+    found = RoleCoverage()
+    for row in _in_scope(conn, where, params, units, extra=rank, extra_params=names):
+        found.records += 1
+        reason = row[1]
+        if reason is None:
+            found.unknown += 1
+        elif reason == 0:
+            found.resolved += 1
+        elif reason == 1:
+            found.ambiguous += 1
+        elif reason == 3:
+            found.shared += 1
+        else:
+            found.unresolved += 1
+    return found
+
+
+def _count_said_at_unknown(
+    conn: sqlite3.Connection,
+    spec: QuerySpec,
+    roles: Mapping[str, Sequence[_RoleFilter]],
+    units: set[int] | None,
+) -> int:
+    """Records the other filters select that have no `said_at` to compare."""
+    others = replace(spec, said_since="", said_until="")
+    where, params = _event_clauses(others, roles, shown=True)
+    unknown = (
+        "NOT EXISTS (SELECT 1 FROM statements s WHERE s.record_kind = 'event' "
+        "AND s.record_id = events.id AND s.said_at IS NOT NULL)"
+    )
+    return len(_in_scope(conn, " AND ".join(c for c in (where, unknown) if c), params, units))
+
+
+def _count_quoted_copies(
+    conn: sqlite3.Connection,
+    spec: QuerySpec,
+    roles: Mapping[str, Sequence[_RoleFilter]],
+    units: set[int] | None,
+) -> int:
+    """Quoted copies this query would list with ``--with-quoted-copies``."""
+    if conn.execute(
+        "SELECT 1 FROM statements WHERE duplicate_of IS NOT NULL LIMIT 1"
+    ).fetchone() is None:
+        return 0
+    where, params = _event_clauses(replace(spec, with_quoted_copies=True), roles, shown=True)
+    return len(_in_scope(conn, " AND ".join(c for c in (where, _IS_A_COPY) if c), params, units))
 
 
 def _units_for_source_kinds(conn: sqlite3.Connection, kinds: tuple[str, ...]) -> set[int]:
@@ -634,6 +1076,104 @@ def _participants_for_unit(
     return hits
 
 
+_PRECISION_FORMATS = {
+    "second": "%Y-%m-%d %H:%M:%S",
+    "minute": "%Y-%m-%d %H:%M",
+}
+
+
+def said_at_shown(said_at: str, original: str, precision: str, zone: str) -> str:
+    """When a record was said, for a reader, to the precision the source stated.
+
+    `time_frame.shown`'s rule: the declared zone's clock, and the source's own
+    where it stated a different offset. A day is the day the record is filed
+    under, never converted and never given a time. ``original`` is used when
+    it is a stamp, because it keeps the offset; when it is prose that did not
+    parse, the stored wall clock is all there is.
+    """
+    if not said_at:
+        return ""
+    if precision == "day":
+        return said_at[:10]
+    pattern = _PRECISION_FORMATS.get(precision, _PRECISION_FORMATS["second"])
+    stated = original if original and time_frame.parse(original, zone) is not None else said_at
+    moment = time_frame.parse(stated, zone)
+    if moment is None:
+        return said_at
+    text = moment.astimezone(time_frame.zone_of(zone)).strftime(pattern)
+    if not time_frame.stated_offset_differs(stated, zone):
+        return text
+    return f"{text} (sent {moment.strftime(pattern)} {time_frame.offset_text(moment)})"
+
+
+def _chunks(ids: Sequence[int], size: int = 500):
+    for start in range(0, len(ids), size):
+        yield ids[start : start + size]
+
+
+def _attach_statements(
+    conn: sqlite3.Connection, hits: Sequence[tuple[int, EventHit]], zone: str
+) -> None:
+    """Fill each shown hit's roles and statement. A record with neither keeps them empty."""
+    by_id = {event_id: hit for event_id, hit in hits}
+    ids = list(by_id)
+    for chunk in _chunks(ids):
+        marks = ",".join("?" * len(chunk))
+        for row in conn.execute(
+            f"""
+            SELECT s.record_id, s.location, s.span_kind, s.said_at, s.said_at_original,
+                   s.said_at_precision, s.said_at_evidence, s.passed_on_at,
+                   s.duplicate_of, q.path AS quoted_from,
+                   o.ordinal AS copy_ordinal, ou.path AS copy_path
+            FROM statements s
+            LEFT JOIN units q ON q.id = s.quoted_from_unit
+            LEFT JOIN events o ON o.id = s.duplicate_of
+            LEFT JOIN units ou ON ou.id = o.unit_id
+            WHERE s.record_kind = 'event' AND s.record_id IN ({marks})
+            """,
+            chunk,
+        ):
+            hit = by_id[int(row["record_id"])]
+            hit.location = row["location"] or ""
+            hit.span_kind = row["span_kind"] or ""
+            hit.said_at = row["said_at"] or ""
+            hit.said_at_original = row["said_at_original"] or ""
+            hit.said_at_precision = row["said_at_precision"] or ""
+            hit.said_at_evidence = row["said_at_evidence"] or ""
+            hit.said_at_shown = said_at_shown(
+                hit.said_at, hit.said_at_original, hit.said_at_precision, zone
+            )
+            hit.passed_on_at = row["passed_on_at"] or ""
+            hit.quoted_from = row["quoted_from"] or ""
+            hit.quoted_copy = row["duplicate_of"] is not None
+            if row["copy_path"] is not None:
+                hit.copy_of = f"{row['copy_path']}#{row['copy_ordinal']}"
+        for row in conn.execute(
+            f"""
+            SELECT r.record_id, r.role, r.value, r.name, r.address, r.person_id,
+                   r.resolution, r.evidence, r.disputed, r.cue,
+                   p.display_name, p.address AS person_address
+            FROM record_roles r LEFT JOIN people p ON p.id = r.person_id
+            WHERE r.record_kind = 'event' AND r.record_id IN ({marks})
+            ORDER BY r.id
+            """,
+            chunk,
+        ):
+            resolved = row["person_id"] is not None
+            by_id[int(row["record_id"])].roles.setdefault(row["role"], []).append(
+                PartyHit(
+                    role=row["role"],
+                    value=row["value"] or row["name"] or row["address"] or "",
+                    person=(row["display_name"] or row["person_address"] or "") if resolved else "",
+                    resolved=resolved,
+                    evidence=row["evidence"] or "",
+                    resolution=row["resolution"] or "",
+                    disputed=bool(row["disputed"]),
+                    cue=row["cue"] or "",
+                )
+            )
+
+
 def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     """Every unit matching every filter, with the events that matched inside it.
 
@@ -644,7 +1184,10 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     """
     conn.row_factory = sqlite3.Row
     result = QueryResult(coverage=coverage(conn))
+    statements = _has_record_roles(conn)
 
+    # Unit-level filters, kept apart from the record-level ones: what they
+    # select is the scope every record denominator below is counted in.
     selections: list[set[int]] = []
     for value in spec.person:
         selections.append(_units_for_person(conn, value, result.notes))
@@ -652,6 +1195,7 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
         selections.append(_units_for_role(conn, value, "sender"))
     for value in spec.recipient:
         selections.append(_units_for_role(conn, value, "recipient"))
+    roles = _role_filters(conn, spec, result.notes) if statements else {}
     if spec.text:
         selections.append(_units_for_text(conn, spec.text, result.notes))
     if spec.source_kinds:
@@ -662,7 +1206,8 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
         result.attachments = _attachment_audit(conn)
         _note_attachment_denominator(result)
         selections.append(_units_says_attached(conn))
-    from_events = _units_for_events(conn, spec)
+    scope = set.intersection(*selections) if selections else None
+    from_events = _units_for_events(conn, spec, roles, statements=statements)
     if from_events is not None:
         selections.append(from_events)
 
@@ -671,9 +1216,32 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     else:
         matched = {int(r[0]) for r in conn.execute("SELECT id FROM units").fetchall()}
 
+    if spec.uses_roles or spec.uses_said_at:
+        _note_unstated(conn, result, statements)
+    if statements:
+        for flag in ROLE_FILTERS:
+            if getattr(spec, flag):
+                result.role_coverage[flag] = _role_coverage(conn, spec, roles, flag, scope)
+        if spec.uses_said_at:
+            result.said_at_unknown = _count_said_at_unknown(conn, spec, roles, scope)
+            if result.said_at_unknown:
+                result.notes.append(
+                    f"{result.said_at_unknown} record(s) in scope have no known said_at - "
+                    "nothing states when they were said - and cannot match "
+                    "--said-since or --said-until."
+                )
+        if not spec.with_quoted_copies:
+            result.quoted_copies_hidden = _count_quoted_copies(conn, spec, roles, scope)
+            if result.quoted_copies_hidden:
+                result.notes.append(
+                    f"{result.quoted_copies_hidden} record(s) are quoted copies of a "
+                    "statement whose original message is in the archive, and are listed "
+                    "there rather than here. --with-quoted-copies shows them."
+                )
+
     if spec.unanswered:
         _note_absence_denominator(conn, result)
-        result.off_channel = _count_off_channel(conn, spec)
+        result.off_channel = _count_off_channel(conn, spec, roles, statements=statements)
         if result.off_channel:
             result.notes.append(
                 f"{result.off_channel} obligation(s) were closed by an off-channel "
@@ -697,6 +1265,9 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
                 "cannot match a date filter."
             )
 
+    # The same note can come from two flags naming one string (--person Anna
+    # --said-by Anna); it is one fact, said once.
+    result.notes = list(dict.fromkeys(result.notes))
     result.matched_units = len(matched)
     if not matched:
         return result
@@ -714,7 +1285,15 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     ).fetchall()
     zone = index_zone(conn)
 
-    where, params = _event_clauses(spec)
+    where, params = _event_clauses(spec, roles, shown=True, statements=statements)
+    # Within a unit by the record's own date; an undated one by when it was
+    # said, so it keeps its place in time instead of sorting first.
+    order_by = (
+        "COALESCE(NULLIF(date, ''), (SELECT s.said_at FROM statements s "
+        "WHERE s.record_kind = 'event' AND s.record_id = events.id), ''), ordinal"
+        if statements
+        else "COALESCE(date, ''), ordinal"
+    )
     uncertain_by_unit: dict[int, str] = {}
     if spec.unanswered:
         uncertain_by_unit = {
@@ -730,10 +1309,12 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
         events = conn.execute(
             "SELECT * FROM events WHERE unit_id = ?"
             + (f" AND {where}" if where else "")
-            + " ORDER BY COALESCE(date, ''), ordinal",
+            + f" ORDER BY {order_by}",
             [row["id"], *params],
         ).fetchall()
+        shown = position >= offset and len(result.units) < spec.limit
         hits: list[EventHit] = []
+        located: list[tuple[int, EventHit]] = []
         for e in events:
             hit = EventHit(
                 date=e["date"] or "",
@@ -752,16 +1333,19 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
                 ).value,
                 uncertain_because=uncertain_by_unit.get(int(row["id"]), ""),
                 overdue=spec.unanswered and _is_overdue(e["date"] or "", spec.as_of),
+                ordinal=int(e["ordinal"]),
+                quote=e["quote"] or "",
             )
             if hit.uncertain_because:
                 result.uncertain += 1
             if hit.overdue:
                 result.overdue += 1
             hits.append(hit)
+            located.append((int(e["id"]), hit))
         result.matched_events += len(hits)
-        if position < offset:
-            continue
-        if len(result.units) < spec.limit:
+        if shown:
+            if statements:
+                _attach_statements(conn, located, zone)
             unit_id = int(row["id"])
             original = row["date_original"] or ""
             result.units.append(
@@ -803,6 +1387,84 @@ def _amount(hit: EventHit) -> str:
     return f"{hit.currency} {hit.amount:,.2f}".strip()
 
 
+#: Why a party names no one person, as a reader is told it.
+_UNRESOLVED_WORDS = {"ambiguous": "ambiguous", "shared": "shared name"}
+
+
+def _parties_text(parties: Sequence[PartyHit], most: int = 4) -> str:
+    """``Anna Beispiel, Bob [headers]``: names, each run sharing one bracket of how known.
+
+    A resolved party is shown by its person's name; any other by the string as
+    stated, with why it names no one person. Past ``most`` names the rest are
+    counted, so a chat with forty members stays one line.
+    """
+    seen: set[tuple[str, str]] = set()
+    groups: list[tuple[str, list[str]]] = []
+    for party in parties:
+        label = party.person or party.value or "unknown"
+        how = [party.evidence or "unknown"]
+        if not party.resolved:
+            how.append(_UNRESOLVED_WORDS.get(party.resolution, "unresolved"))
+        if party.disputed:
+            how.append("disputed")
+        bracket = ", ".join(how)
+        if (label, bracket) in seen:
+            continue
+        seen.add((label, bracket))
+        if groups and groups[-1][0] == bracket:
+            groups[-1][1].append(label)
+        else:
+            groups.append((bracket, [label]))
+    total = sum(len(labels) for _, labels in groups)
+    parts: list[str] = []
+    left = most
+    for bracket, labels in groups:
+        if left <= 0:
+            break
+        parts.append(f"{', '.join(labels[:left])} [{bracket}]")
+        left -= len(labels)
+    text = ", ".join(parts)
+    if total > most:
+        text += f" and {total - most} more"
+    return text
+
+
+def _who_line(hit: EventHit) -> str:
+    """Who said a record, to whom and when, and how each was known: one line."""
+    reason = f" ({hit.location})" if hit.location in _UNLOCATED else ""
+    said_by = f"by {_parties_text(hit.party('speaker')) or 'unknown' + reason}"
+    if hit.party("signer"):
+        said_by += f", signed {_parties_text(hit.party('signer'))}"
+    segments = [said_by, f"to {_parties_text(hit.party('addressee')) or 'unknown'}"]
+    if hit.said_at_shown:
+        evidence = f" [{hit.said_at_evidence}]" if hit.said_at_evidence else ""
+        segments.append(f"{hit.said_at_shown}{evidence}")
+    elif hit.said_at_original:
+        # What the source wrote, when it was not a date this archive can read.
+        segments.append(f"when unknown (\"{hit.said_at_original[:40]}\")")
+    else:
+        segments.append("when unknown")
+    if hit.party("passed_on_by"):
+        segments.append(f"passed on by {_parties_text(hit.party('passed_on_by'))}")
+    if hit.copy_of:
+        segments.append(f"quoted copy of {hit.copy_of}")
+    elif hit.quoted_from:
+        segments.append(f"quoted from {hit.quoted_from}")
+    elif hit.span_kind == "quoted":
+        segments.append("from quoted history")
+    return " · ".join(segments)
+
+
+def _role_coverage_line(flag: str, found: RoleCoverage) -> str:
+    name = "--" + flag.replace("_", "-")
+    return (
+        f"{name}: {found.resolved} of {found.records} record(s) in scope name a resolved "
+        f"person as {_ROLE_NOUNS[flag]}; {found.unreachable} cannot match a person: "
+        f"{found.unknown} unknown (nothing states one), {found.unresolved} unresolved, "
+        f"{found.ambiguous} ambiguous, {found.shared} naming an organisation or role."
+    )
+
+
 def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
     if not result.matched_units:
         if spec.unanswered:
@@ -820,6 +1482,8 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
             ]
         else:
             lines = ["Nothing matched."]
+        # A record filter that found nothing says what it could not look at.
+        lines += [_role_coverage_line(flag, found) for flag, found in result.role_coverage.items()]
         return "\n".join(lines + [""] + [f"note: {n}" for n in result.notes]).rstrip()
 
     lines: list[str] = []
@@ -849,6 +1513,15 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
             lines.append(
                 f"  {mark} {hit.date[:10] or '?':<10} {label:<11} {body[:width - 28]}{extra}"
             )
+            # Only where the index states it: an index built before records had
+            # roles prints what it always printed.
+            if hit.location or hit.roles:
+                lines.append(f"             {_who_line(hit)}")
+            if hit.party("about"):
+                lines.append(f"             about {_parties_text(hit.party('about'))}")
+            if spec.uses_roles and hit.quote:
+                quote = " ".join(hit.quote.split())
+                lines.append(f"             \"{quote[:width - 28]}\"")
             if spec.unanswered and hit.uncertain_because:
                 lines.append(f"             {hit.uncertain_because}")
         lines.append("")
@@ -879,7 +1552,7 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
     if any(not hit.verified for unit in result.units for hit in unit.events):
         lines.append("~ marks a record whose quote did not verify. --verified-only excludes them.")
 
-    if spec.uses_people:
+    if spec.uses_mentions:
         c = result.coverage
         share = 100.0 * c.resolved / c.mentions if c.mentions else 0.0
         lines.append(
@@ -887,9 +1560,31 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
             f"{c.ambiguous} ambiguous, {c.shared} naming an organisation or role, "
             f"{c.unresolved} unresolved and unreachable by this query."
         )
+    for flag, found in result.role_coverage.items():
+        lines.append(_role_coverage_line(flag, found))
     for note in result.notes:
         lines.append(f"note: {note}")
     return "\n".join(lines).rstrip()
+
+
+def _roles_json(hit: EventHit) -> dict[str, list[dict]]:
+    """Every role, the five a hit knows always present, any other kept under its own name."""
+    names = list(HIT_ROLES) + [role for role in hit.roles if role not in HIT_ROLES]
+    return {
+        role: [
+            {
+                "value": party.value,
+                "person": party.person,
+                "resolved": party.resolved,
+                "evidence": party.evidence,
+                "resolution": party.resolution,
+                "disputed": party.disputed,
+                "cue": party.cue,
+            }
+            for party in hit.party(role)
+        ]
+        for role in names
+    }
 
 
 def render_json(result: QueryResult, spec: QuerySpec) -> dict:
@@ -942,13 +1637,43 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
                         "source": hit.source_file,
                         "uncertain_because": hit.uncertain_because,
                         "overdue": hit.overdue,
+                        "ordinal": hit.ordinal,
+                        "quote": hit.quote,
+                        "roles": _roles_json(hit),
+                        "said_at": hit.said_at,
+                        "said_at_shown": hit.said_at_shown,
+                        "said_at_original": hit.said_at_original,
+                        "said_at_precision": hit.said_at_precision,
+                        "said_at_evidence": hit.said_at_evidence,
+                        "passed_on_at": hit.passed_on_at,
+                        "location": hit.location,
+                        "span_kind": hit.span_kind,
+                        "quoted_from": hit.quoted_from,
+                        "quoted_copy": hit.quoted_copy,
+                        "copy_of": hit.copy_of,
                     }
                     for hit in unit.events
                 ],
             }
             for unit in result.units
         ],
+        "with_quoted_copies": spec.with_quoted_copies,
+        "quoted_copies_hidden": result.quoted_copies_hidden,
     }
+    if spec.uses_roles:
+        payload["role_coverage"] = {
+            flag: {
+                "records": found.records,
+                "resolved": found.resolved,
+                "unknown": found.unknown,
+                "unresolved": found.unresolved,
+                "ambiguous": found.ambiguous,
+                "shared": found.shared,
+            }
+            for flag, found in result.role_coverage.items()
+        }
+    if spec.uses_said_at:
+        payload["said_at_unknown"] = result.said_at_unknown
     if spec.unanswered:
         payload["minimum_grade"] = VerificationGrade.coerce(spec.grade or "verified").value
         payload["off_channel"] = result.off_channel
@@ -1112,13 +1837,19 @@ def spec_from_args(args, *, near_miss_threshold: float = 0.8) -> QuerySpec:
         person=many("person"),
         sender=many("sender"),
         recipient=many("recipient"),
+        said_by=many("said_by"),
+        said_to=many("said_to"),
+        about=many("about"),
         text=str(getattr(args, "text", "") or ""),
         kinds=many("kinds"),
         since=str(getattr(args, "since", "") or ""),
         until=str(getattr(args, "until", "") or ""),
+        said_since=str(getattr(args, "said_since", "") or ""),
+        said_until=str(getattr(args, "said_until", "") or ""),
         source_kinds=many("source_kinds"),
         registers=many("registers"),
         verified_only=bool(getattr(args, "verified_only", False)),
+        with_quoted_copies=bool(getattr(args, "with_quoted_copies", False)),
         unanswered=bool(getattr(args, "unanswered", False)),
         says_attached=bool(getattr(args, "says_attached", False)),
         unresolved_people=bool(getattr(args, "unresolved_people", False)),
@@ -1214,6 +1945,7 @@ def run_query(settings, args=None) -> None:
         extra = (
             not flags.is_empty
             or flags.verified_only
+            or flags.with_quoted_copies
             or bool(flags.grade)
             or bool(flags.as_of)
         )
