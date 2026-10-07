@@ -315,6 +315,7 @@ _ZONE = re.compile(
     r")(?![a-z\d])"
 )
 _SECONDS = re.compile(r"\d{1,2}:\d{2}:\d{2}")
+_FRACTION = re.compile(r"[.,]\d{1,9}(?!\d)")
 
 # --------------------------------------------------------------------------
 # Names and addresses
@@ -1227,6 +1228,11 @@ def _read_clock(text: str) -> tuple[int, int, int | None, int | None] | bool | N
             return None
         hour, minute, second = int(match.group("hour")), int(match.group("minute") or 0), None
     position = match.end()
+    if second is not None:
+        # "08:00:00.000Z": the fraction sits between the seconds and the zone.
+        fraction = _FRACTION.match(text, position)
+        if fraction is not None:
+            position = fraction.end()
     meridiem = _MERIDIEM.match(text, position)
     if meridiem is not None and not _german_am(text, meridiem):
         position = meridiem.end()

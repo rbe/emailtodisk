@@ -883,6 +883,10 @@ def said_at_of(written: str, own: Envelope | None = None, zone: object = ZONE) -
         ("7. Juni 2018 um 10:00:00 MESZ", "2018-06-07T10:00:00+02:00", "second"),
         ("Thursday, June 7, 2018 10:00:00 AM GMT+2", "2018-06-07T10:00:00+02:00", "second"),
         ("2018-06-07T10:00:00Z", "2018-06-07T10:00:00+00:00", "second"),
+        # JavaScript's toISOString(), common in a web page's JSON-LD: the zone
+        # after the fraction is still the zone.
+        ("2018-06-07T10:00:00.000Z", "2018-06-07T10:00:00+00:00", "second"),
+        ("2018-06-07T10:00:00.123+02:00", "2018-06-07T10:00:00+02:00", "second"),
     ],
 )
 def test_a_stated_time_is_read_as_written(written, stamp, precision):
