@@ -108,9 +108,11 @@ class NamedInText:
 class Envelope:
     """Who wrote a span, to whom, who passed it on, and when. Empty means unknown.
 
-    ``authors`` holds more than one party only when two sources disagree - a
-    letter's closing and the model's named sender - and ``disputed`` then names
-    the field (``author``, ``addressees``). Both are shown; neither is chosen.
+    ``authors`` holds several parties when a source states several (a web
+    page's author list, the senders the model named in a document), or when
+    two sources disagree - a letter's closing and the model's named sender -
+    and ``disputed`` then names the field (``author``, ``addressees``). Both
+    are shown; neither is chosen.
 
     ``signed_by`` is the signer of an "i.A."/"i.V." letter, kept beside the
     organisation that is its author. ``passed_on_by``/``passed_on_at`` are the
