@@ -94,7 +94,6 @@ from email_to_disk.analysis.schema import (
 
 _WHITESPACE_RE = re.compile(r"\s+")
 _WORD_RE = re.compile(r"\w+", re.UNICODE)
-_WORD_CHAR_RE = re.compile(r"\w", re.UNICODE)
 _DIGIT_RE = re.compile(r"\d")
 
 # U+00AD marks where a word *may* break. It is invisible unless it does, so a
@@ -283,15 +282,28 @@ def _occurs_on_word_boundaries(needle: str, haystack: str) -> bool:
     side where the needle itself begins or ends with a word character: a quote
     that ends on a full stop or starts after a comma has nothing to continue.
 
-    A regex search rather than a single ``find``, because the first
-    occurrence may be the one inside a word and a later one the real quote.
+    Every occurrence is tried, not only the first, because the first may be
+    the one inside a word and a later one the real quote. A scan rather than
+    a regex built per quote: attribution asks this of every span of a file
+    for every record citing it (feature 40), and a pattern per quote was a
+    compile per call. ``_is_word_char`` is exactly what ``\\w`` matches.
     """
-    pattern = re.escape(needle)
-    if _WORD_CHAR_RE.match(needle[0]):
-        pattern = r"(?<!\w)" + pattern
-    if _WORD_CHAR_RE.match(needle[-1]):
-        pattern += r"(?!\w)"
-    return re.search(pattern, haystack) is not None
+    guard_start = _is_word_char(needle[0])
+    guard_end = _is_word_char(needle[-1])
+    start = haystack.find(needle)
+    while start != -1:
+        end = start + len(needle)
+        continues_before = guard_start and start > 0 and _is_word_char(haystack[start - 1])
+        continues_after = guard_end and end < len(haystack) and _is_word_char(haystack[end])
+        if not continues_before and not continues_after:
+            return True
+        start = haystack.find(needle, start + 1)
+    return False
+
+
+def _is_word_char(char: str) -> bool:
+    """What ``\\w`` matches in a str pattern: an alphanumeric character or the underscore."""
+    return char.isalnum() or char == "_"
 
 
 def _near_miss_contains(needle: str, haystack: str, threshold: float) -> bool:

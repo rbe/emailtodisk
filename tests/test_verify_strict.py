@@ -476,3 +476,32 @@ def test_each_failure_reason_is_captioned_as_what_it_is():
     assert "one character" in near_miss and "paraphrased" not in near_miss
     assert "inside a longer word" in partial and "paraphrased" not in partial
     assert "paraphrased" in paraphrase
+
+
+def _regex_rule(needle: str, haystack: str) -> bool:
+    """The word-boundary rule as a regex, the form it had before it became a scan."""
+    pattern = re.escape(needle)
+    if re.match(r"\w", needle[0]):
+        pattern = r"(?<!\w)" + pattern
+    if re.match(r"\w", needle[-1]):
+        pattern += r"(?!\w)"
+    return re.search(pattern, haystack) is not None
+
+
+def test_the_boundary_scan_agrees_with_the_regex_rule_it_replaced():
+    """Same verdict as `(?<!\\w)…(?!\\w)` on every pair, overlapping occurrences included."""
+    from random import Random
+
+    from email_to_disk.analysis.verify import occurs_normalised
+
+    rng = Random(40)
+    alphabet = "ab_1 .,-ßéǗ­?٣日"
+    for _ in range(4000):
+        haystack = "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 14)))
+        if haystack and rng.random() < 0.7:
+            start = rng.randrange(len(haystack))
+            needle = haystack[start : start + rng.randint(1, 5)]
+        else:
+            needle = "".join(rng.choice(alphabet) for _ in range(rng.randint(1, 3)))
+        expected = bool(needle) and needle in haystack and _regex_rule(needle, haystack)
+        assert occurs_normalised(needle, haystack) == expected, (needle, haystack)
