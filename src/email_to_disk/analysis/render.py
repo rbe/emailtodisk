@@ -596,7 +596,10 @@ def render_email_summary(
         for participant in analysis.participants:
             if not shown(participant):
                 continue
-            address = f" <{_escaped(participant.address)}>" if participant.address else ""
+            # The brackets escaped too: an address is whatever the header or
+            # the model wrote, and "img src=x onerror=..." between bare
+            # angle brackets is an HTML tag in every Markdown viewer.
+            address = f" \\<{_escaped(participant.address)}\\>" if participant.address else ""
             name = _escaped(participant.name) or "(unnamed)"
             marker = _document_participant_marker(participant, near_miss_threshold)
             lines.append(f"- {name}{address} — {_escaped(participant.role)}{marker}")

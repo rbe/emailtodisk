@@ -1251,7 +1251,7 @@ def test_a_participant_read_from_the_text_is_marked_as_such():
 
     text = render_email_summary(analysis)
 
-    assert "- Anna <anna@example.test> — sender\n" in text
+    assert "- Anna \\<anna@example.test\\> — sender\n" in text
     assert "named in the text" in text
     assert text.count("named in the text") == 1, "a header participant must carry no marker"
 
@@ -1336,3 +1336,19 @@ def test_a_near_miss_participant_is_not_captioned_unverified():
     line = _line_for(shown, "Halb GmbH")
     assert "unverified" in line
     assert PARAPHRASED not in line
+
+
+def test_a_participant_address_cannot_open_an_html_tag():
+    """An address is what a header or the model wrote; between bare angle
+    brackets "img src=x onerror=..." is a tag in every Markdown viewer."""
+    hostile = analysis(
+        "2024-01-15_0930_x",
+        "2024-01-15T09:30:00",
+        "x",
+        participants=(Participant("Anna", "img src=x onerror=alert(1)", "mentioned"),),
+    )
+
+    text = render_email_summary(hostile)
+
+    assert re.search(r"(?<!\\)<img", text) is None, "an unescaped bracket opens a tag"
+    assert "- Anna \\<img src=x onerror=alert(1)\\> — mentioned" in text
