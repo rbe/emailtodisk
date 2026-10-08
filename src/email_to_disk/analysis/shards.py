@@ -38,6 +38,7 @@ from email_to_disk.analysis.render import (
     DEFAULT_NEAR_MISS_THRESHOLD,
     DEFAULT_ZONE,
     TimelineEntry,
+    WhoSaid,
     collect_timeline_entries,
     render_timeline_document,
 )
@@ -184,6 +185,7 @@ def render_shard(
     *,
     near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
     zone: tzinfo | str = DEFAULT_ZONE,
+    said: WhoSaid | None = None,
 ) -> str:
     """One shard as Markdown, at the same cut its entries were selected at.
 
@@ -192,6 +194,7 @@ def render_shard(
     captioned a near-miss "unverified" on the one path the pipeline writes
     (audit A1/A2). ``zone`` is the same kind of parameter: it chose the shard a
     message went to, and it has to be the clock its heading is shown in.
+    ``said`` gives each event of a unit it holds its ``said:`` line.
     """
     return render_timeline_document(
         shard.messages,
@@ -203,6 +206,7 @@ def render_shard(
         summary_lines=shard.summary_lines,
         links=links,
         zone=zone,
+        said=said,
     )
 
 
@@ -268,6 +272,7 @@ def write_timeline(
     *,
     include_unverified: bool = False,
     near_miss_threshold: float | None = None,
+    said: WhoSaid | None = None,
 ) -> TimelineWrite:
     """Write the index and every shard, and remove the shards that emptied.
 
@@ -280,6 +285,10 @@ def write_timeline(
     shard holds and how a shown record is captioned. ``None`` means the project
     default, resolved here rather than left to two leaves to default
     independently. The zone is the archive's own, ``storage.zone``.
+
+    ``said`` is who said each record, computed by the caller for the units it
+    could attribute (feature 40); every event of those units gets its
+    ``said:`` line in its shard.
     """
     cut = DEFAULT_NEAR_MISS_THRESHOLD if near_miss_threshold is None else near_miss_threshold
     built = build_shards(
@@ -297,7 +306,9 @@ def write_timeline(
         written.append(
             storage.write_timeline_shard(
                 shard.filename,
-                render_shard(shard, kinds, links, near_miss_threshold=cut, zone=storage.zone),
+                render_shard(
+                    shard, kinds, links, near_miss_threshold=cut, zone=storage.zone, said=said
+                ),
             )
         )
     removed = storage.prune_timeline_shards({s.filename for s in built}, owns)

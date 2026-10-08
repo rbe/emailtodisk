@@ -17,14 +17,29 @@ the data, not of the characters in it.
 *A date is never invented.* Only a strict ISO 8601 date is read; anything else
 is reported as unread, with the model's own text shown, rather than being
 assigned a position in the chronology the model never claimed.
+
+*Who said it is worded here, never worked out here.* Under each record a
+``said:`` line names who said it, to whom and when
+([feature 40](../../../docs/features/40-who-said-it-and-when.md)). The caller
+computes it with the functions ``index`` uses (``attribution.unit_spans`` and
+``attribute``) and hands it in; without it, every renderer produces exactly
+what it did before the line existed.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import tzinfo
 
+from email_to_disk.analysis.attribution import (
+    LOCATION_AMBIGUOUS,
+    LOCATION_CITATION,
+    LOCATION_NO_SOURCE,
+    LOCATION_QUOTE,
+    LOCATION_UNLOCATED,
+    Attribution,
+)
 from email_to_disk.analysis.links import UnitLinks, encode_path as _encode_path
 from email_to_disk.analysis.schema import (
     NEAR_MISS_REASON,
@@ -34,6 +49,7 @@ from email_to_disk.analysis.schema import (
     EventKind,
     Participant,
     ParticipantSource,
+    SourceRef,
     VerificationGrade,
     grade_for,
     parse_date,
@@ -41,6 +57,7 @@ from email_to_disk.analysis.schema import (
 from email_to_disk.analysis.verify import PARTIAL_WORD_REASON
 from email_to_disk.archive import time_frame
 from email_to_disk.archive.annotations import Annotation
+from email_to_disk.archive.envelope import Evidence, Moment, Party, SpanKind
 from email_to_disk.settings import AnalysisSettings
 
 # Rendering is a pure function and callable without settings, so it carries the
@@ -241,6 +258,154 @@ def _source_line(ref, link: str | None) -> str:
     return f'\n  - source: {shown} — "{_truncate(ref.quote)}"'
 
 
+# ---------------------------------------------------------------------------
+# Who said it, to whom, and when
+# ---------------------------------------------------------------------------
+#
+# Every name here is a string from someone else's file - a display name, an
+# attribution line, a salutation, a closing - so it is escaped exactly like
+# model text. Nothing is resolved: render has no person model, and a name is
+# shown as the source states it.
+
+#: Why nobody can be named, by where the quote was (not) found.
+_UNKNOWN_BECAUSE = {
+    LOCATION_AMBIGUOUS: "ambiguous: the quote is in text by more than one author",
+    LOCATION_UNLOCATED: "unlocated: the quote is not found in any one author's text",
+    LOCATION_NO_SOURCE: "no-source: the cited file is missing or empty",
+}
+
+#: At most this many parties per role, the rest counted. A chat message with no
+#: reply target is addressed to everyone else in the conversation.
+SAID_PARTIES_SHOWN = 6
+
+_PARTY_LIMIT = 120
+_WRITTEN_LIMIT = 60
+_CLOCKS = {"second": "%Y-%m-%d %H:%M:%S", "minute": "%Y-%m-%d %H:%M"}
+
+
+class WhoSaid:
+    """Who said each record, for a document that holds records from many units.
+
+    A unit's attributions are kept with its analysis *object*, not its folder
+    name: two units can share a name (``links.build_unit_paths`` refuses to
+    link either), and an attribution is a fact about one unit's own files.
+    Within a unit, a record's attribution is a function of its citation - the
+    file and the quote - so that is the key there. A unit not added is
+    rendered without the line.
+    """
+
+    def __init__(
+        self, units: Iterable[tuple[EmailAnalysis, Mapping[SourceRef, Attribution]]] = ()
+    ) -> None:
+        self._units: dict[int, tuple[EmailAnalysis, Mapping[SourceRef, Attribution]]] = {}
+        for analysis, said in units:
+            self.add(analysis, said)
+
+    def add(self, analysis: EmailAnalysis, said: Mapping[SourceRef, Attribution]) -> None:
+        # Held beside its id, so the id cannot pass to another object while this lives.
+        self._units[id(analysis)] = (analysis, said)
+
+    def of(self, analysis: EmailAnalysis, source: SourceRef) -> Attribution | None:
+        held = self._units.get(id(analysis))
+        return None if held is None else held[1].get(source)
+
+
+def _how(evidence: str) -> str:
+    """`` (headers)``: how a claim was known, or nothing when nothing says."""
+    if not evidence or evidence == Evidence.UNKNOWN.value:
+        return ""
+    return f" ({_escaped(evidence)})"
+
+
+def _parties(parties: Iterable[Party | None], *, disputed: bool = False) -> str:
+    """``Anna <a@x> (headers), Bob (headers)``: each party as stated, with how it was known.
+
+    Each party carries its own bracket, so a "Nachname, Vorname" cannot be
+    read as two people.
+    """
+    stated = [party for party in parties if party is not None and _flatten(party.value)]
+    shown = []
+    for party in stated[:SAID_PARTIES_SHOWN]:
+        how = _how(party.evidence)
+        if disputed:
+            how = f"{how[:-1]}, disputed)" if how else " (disputed)"
+        shown.append(f"{_truncate(party.value, _PARTY_LIMIT)}{how}")
+    text = ", ".join(shown)
+    if len(stated) > SAID_PARTIES_SHOWN:
+        text += f" and {len(stated) - SAID_PARTIES_SHOWN} more"
+    return text
+
+
+def _clock(moment: Moment | None, zone: tzinfo | str) -> str:
+    """A stated time to the precision stated, by ``time_frame.shown``'s rule; "" when it does not read.
+
+    The declared zone's clock, and the source's own where it stated a
+    different offset. A day is only the day.
+    """
+    stamp = (moment.stamp or "").strip() if moment is not None else ""
+    if not stamp:
+        return ""
+    try:
+        stated = time_frame.parse(stamp, zone)
+        if stated is None:
+            return ""
+        filed = stated.astimezone(time_frame.zone_of(zone))
+        if moment.precision == "day":
+            return filed.strftime("%Y-%m-%d")
+        pattern = _CLOCKS.get(moment.precision, _CLOCKS["second"])
+        text = filed.strftime(pattern)
+        if time_frame.stated_offset_differs(stamp, zone):
+            text += f" (sent {stated.strftime(pattern)} {time_frame.offset_text(stated)})"
+        return text
+    except (ValueError, OverflowError):
+        return ""
+
+
+def _when(moment: Moment | None, zone: tzinfo | str) -> str:
+    """When it was said, with how that is known; unknown with what was written when it did not read."""
+    shown = _clock(moment, zone)
+    if shown:
+        return shown + _how(moment.evidence)
+    written = _flatten(moment.text or moment.stamp) if moment is not None else ""
+    return f'when unknown ("{_truncate(written, _WRITTEN_LIMIT)}")' if written else "when unknown"
+
+
+def _said_line(said: Attribution, zone: tzinfo | str) -> str:
+    """``said:`` under a record: by whom, to whom, when, and what kind of text it was read from."""
+    if said.location not in (LOCATION_QUOTE, LOCATION_CITATION):
+        reason = _UNKNOWN_BECAUSE.get(said.location) or _escaped(said.location) or "unlocated"
+        return f"\n  - said: unknown ({reason})"
+    envelope, span = said.envelope, said.span
+    by = _parties(envelope.authors, disputed="author" in envelope.disputed) or "unknown"
+    signer = _parties((envelope.signed_by,))
+    if signer:
+        by += f", signed by {signer},"
+    to = _parties(envelope.addressees, disputed="addressees" in envelope.disputed)
+    if not to:
+        to = "the public" if envelope.public else "unknown"
+    segments = [f"by {by} to {to}", _when(envelope.said_at, zone)]
+    passer = _parties((envelope.passed_on_by,))
+    if passer:
+        passed_at = _clock(envelope.passed_on_at, zone)
+        if passed_at:
+            passer += f" at {passed_at}{_how(envelope.passed_on_at.evidence)}"
+        segments.append(f"passed on by {passer}")
+    if said.location == LOCATION_CITATION:
+        # Its span is only the file's first statement, so says nothing of where the quote is.
+        segments.append("quote not in one passage; the whole file is theirs")
+    elif span is not None:
+        if span.kind == SpanKind.QUOTED.value:
+            segments.append("from quoted history")
+        elif span.kind == SpanKind.FORWARDED.value:
+            segments.append("forwarded")
+        if span.reference_only:
+            segments.append("from the previous burst")
+    other = sorted(envelope.disputed - {"author", "addressees"})
+    if other:
+        segments.append("disputed: " + ", ".join(_escaped(field) for field in other))
+    return "\n  - said: " + " · ".join(segments)
+
+
 def format_event(
     event: Event,
     *,
@@ -248,8 +413,14 @@ def format_event(
     near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
     source_link: str | None = None,
     annotations: Sequence[Annotation] = (),
+    said: Attribution | None = None,
+    zone: tzinfo | str = DEFAULT_ZONE,
 ) -> str:
-    """One event as a Markdown bullet."""
+    """One event as a Markdown bullet.
+
+    ``said`` adds the line saying who said it, to whom and when, its times on
+    the declared ``zone``'s clock. Without it the bullet is what it always was.
+    """
     label = event.kind.value
     if event.kind is EventKind.OTHER and event.subtype:
         label = f"other: {event.subtype}"
@@ -268,6 +439,8 @@ def format_event(
         if note.matches(event.source):
             line += _annotation_caption(note)
     line += _source_line(event.source, source_link)
+    if said is not None:
+        line += _said_line(said, zone)
     return line
 
 
@@ -288,13 +461,15 @@ def format_action_item(
     near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
     source_link: str | None = None,
     annotations: Sequence[Annotation] = (),
+    said: Attribution | None = None,
+    zone: tzinfo | str = DEFAULT_ZONE,
 ) -> str:
     """One action item as a Markdown bullet.
 
     The caveat is the same function events use, at the same cut that decided
     whether to show the row. A flat ``not verified`` caption would call a
     near-miss unverified - the A2 shape wave 30 closed for events and left
-    here.
+    here. ``said`` adds the line saying who said it, as on an event.
     """
     line = f"- {_escaped(item.description) or '(no description)'}"
     if item.owner:
@@ -309,6 +484,8 @@ def format_action_item(
         if note.matches(item.source):
             line += _annotation_caption(note)
     line += _source_line(item.source, source_link)
+    if said is not None:
+        line += _said_line(said, zone)
     return line
 
 
@@ -361,6 +538,7 @@ def render_email_summary(
     near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
     annotations: Sequence[Annotation] = (),
     zone: tzinfo | str = DEFAULT_ZONE,
+    said: Mapping[SourceRef, Attribution] | None = None,
 ) -> str:
     """The human-readable ``unit_summary.md`` for one unit.
 
@@ -376,6 +554,9 @@ def render_email_summary(
 
     ``Sent`` is the archive's declared ``zone``'s clock, with the sender's own
     where it differs (``time_frame.shown``).
+
+    ``said`` is this unit's attributions by citation; each record found in it
+    gets its ``said:`` line, and without it no record does.
     """
     if analysis.strategy == "prose":
         return analysis.gist
@@ -436,6 +617,8 @@ def render_email_summary(
                     near_miss_threshold=near_miss_threshold,
                     source_link=_beside(event.source.file),
                     annotations=annotations,
+                    said=said.get(event.source) if said else None,
+                    zone=zone,
                 )
             )
     else:
@@ -452,6 +635,8 @@ def render_email_summary(
                     near_miss_threshold=near_miss_threshold,
                     source_link=_beside(item.source.file),
                     annotations=annotations,
+                    said=said.get(item.source) if said else None,
+                    zone=zone,
                 )
             )
     else:
@@ -540,6 +725,7 @@ def render_timeline_document(
     summary_lines: Sequence[str] | None = None,
     links: UnitLinks | None = None,
     zone: tzinfo | str = DEFAULT_ZONE,
+    said: WhoSaid | None = None,
 ) -> str:
     """One timeline document over the entries it is handed.
 
@@ -561,6 +747,8 @@ def render_timeline_document(
     instant, not by the digits of each sender's clock - and each heading shows
     the declared ``zone``'s time, with the sender's own where it differs.
     Events keep their own dates, as the text states them.
+
+    ``said`` gives an event of a unit it holds its ``said:`` line.
     """
     wanted = _normalise_kinds(kinds)
     lines: list[str] = [f"# {title}", ""]
@@ -586,7 +774,12 @@ def render_timeline_document(
                 lines.append("")
             lines.append(
                 _timeline_entry(
-                    analysis, event, near_miss_threshold=near_miss_threshold, links=links
+                    analysis,
+                    event,
+                    near_miss_threshold=near_miss_threshold,
+                    links=links,
+                    said=said.of(analysis, event.source) if said is not None else None,
+                    zone=zone,
                 )
             )
         lines.append("")
@@ -602,7 +795,12 @@ def render_timeline_document(
         for analysis, event in undated:
             lines.append(
                 _timeline_entry(
-                    analysis, event, near_miss_threshold=near_miss_threshold, links=links
+                    analysis,
+                    event,
+                    near_miss_threshold=near_miss_threshold,
+                    links=links,
+                    said=said.of(analysis, event.source) if said is not None else None,
+                    zone=zone,
                 )
             )
         lines.append("")
@@ -640,6 +838,7 @@ def render_master_timeline(
     include_unverified: bool = False,
     near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
     zone: tzinfo | str = DEFAULT_ZONE,
+    said: WhoSaid | None = None,
 ) -> str:
     """``MASTER_TIMELINE.md`` as one document: every event, date-ordered.
 
@@ -653,6 +852,8 @@ def render_master_timeline(
     section rather than being wedged into an invented position in the
     chronology - but an unread date is still printed, so the user can see what
     the model wrote and judge it.
+
+    ``said`` adds each event's ``said:`` line for the units it holds.
     """
     dated, undated = collect_timeline_entries(
         analyses,
@@ -667,6 +868,7 @@ def render_master_timeline(
         kinds=kinds,
         near_miss_threshold=near_miss_threshold,
         zone=zone,
+        said=said,
     )
 
 
@@ -677,6 +879,8 @@ def _timeline_entry(
     show_date: bool = True,
     near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
     links: "UnitLinks | None" = None,
+    said: Attribution | None = None,
+    zone: tzinfo | str = DEFAULT_ZONE,
 ) -> str:
     source_link = (
         links.document(analysis.folder, event.source.file)
@@ -688,6 +892,8 @@ def _timeline_entry(
         show_date=show_date,
         near_miss_threshold=near_miss_threshold,
         source_link=source_link,
+        said=said,
+        zone=zone,
     )
     location = analysis.folder or analysis.subject or analysis.message_uid
     if location:

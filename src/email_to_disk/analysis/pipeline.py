@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 
@@ -36,16 +36,24 @@ from email_to_disk.analysis.analyzers.structured import (
     event_key,
     system_prompt_for,
 )
+from email_to_disk.analysis.attribution import (
+    Attribution,
+    _quiet_metadata,
+    attribute,
+    conversation_members,
+    unit_spans,
+)
 from email_to_disk.analysis.knowledge import is_knowledge_unit, knowledge_analysis
 from email_to_disk.analysis.progress import SHOW_OUTPUT_NOTICE
 from email_to_disk.analysis.prompts import prompt_id
-from email_to_disk.analysis.render import render_email_summary
+from email_to_disk.analysis.render import WhoSaid, render_email_summary
 from email_to_disk.analysis.shards import write_timeline
 from email_to_disk.analysis.schema import (
     MAX_ACTION_ITEMS,
     MAX_EVENTS,
     EmailAnalysis,
     EventKind,
+    SourceRef,
     VerificationGrade,
     grade_for,
 )
@@ -86,6 +94,7 @@ def _write_rendered(
     include_unverified: bool,
     near_miss_threshold: float,
     zone: tzinfo | str,
+    said: Mapping[SourceRef, Attribution] | None = None,
 ) -> None:
     """Write one ``unit_summary.md`` at the cut the settings ask for.
 
@@ -96,6 +105,9 @@ def _write_rendered(
     A1). A default here would let that come back silently. ``zone``, the
     archive's declared zone that ``Sent`` is shown in, is required for the
     same reason.
+
+    ``said`` is who said each record (`_said_in`); None writes the summary
+    without the ``said:`` lines, as for a unit whose files cannot be read.
     """
     ArchiveStorage.write_email_summary(
         unit_dir,
@@ -105,8 +117,55 @@ def _write_rendered(
             near_miss_threshold=near_miss_threshold,
             annotations=load_annotations(unit_dir),
             zone=zone,
+            said=said,
         ),
     )
+
+
+def _said_in(
+    unit: AnalysisUnit | None,
+    analysis: EmailAnalysis,
+    *,
+    members: Mapping[str, Sequence[str]] | None,
+    zone: tzinfo | str,
+) -> dict[SourceRef, Attribution] | None:
+    """Who said each of the unit's records, by the functions ``index`` uses (feature 40).
+
+    ``unit`` is the unit as verification read it (``load_unit``), so a span's
+    offsets are into the text each quote was checked against. ``members`` is
+    `conversation_members`, computed once per run. None when the unit has no
+    records, could not be read (``unit`` is None), or could not be cut: its
+    summary is then rendered without the lines, never not rendered.
+    """
+    records = (*analysis.events, *analysis.action_items)
+    if unit is None or not records:
+        return None
+    try:
+        spans = unit_spans(
+            unit_dir=unit.unit_dir,
+            sources=unit.source_documents(),
+            # Quietly: `load_unit` has already reported a broken file.
+            metadata=_quiet_metadata(unit.unit_dir),
+            analysis=analysis,
+            zone=zone,
+            members=members,
+        )
+        return {
+            record.source: attribute(record.source.quote, spans.get(record.source.file))
+            for record in records
+        }
+    except Exception:  # one odd unit must never stop a render; it renders as before
+        return None
+
+
+def _unit_quietly(
+    storage: ArchiveStorage, unit_dir: Path, languages: tuple[str, ...]
+) -> AnalysisUnit | None:
+    """The unit's text as verification read it, or None when it cannot be read."""
+    try:
+        return storage.load_unit(unit_dir, translation_languages=languages)
+    except Exception:  # an unreadable folder renders without the lines, as before
+        return None
 
 
 def _is_stale(analysis: EmailAnalysis, redo_before: str | None) -> bool:
@@ -389,6 +448,9 @@ def process_mailbox_timeline(
     _warn_if_schema_exceeds_token_budget(settings)
 
     llm = None
+    # Everyone in each chat conversation, for the summaries' `said:` lines:
+    # read once per run, the first time a unit is analysed.
+    members: dict[str, tuple[str, ...]] | None = None
     analyses: list[EmailAnalysis] = []
     # Which units this run has already spoken for. Everything else is topped up
     # from disk after the loop - see the comment on that loop for why.
@@ -494,11 +556,13 @@ def process_mailbox_timeline(
                     )
                     stopped_early = True
                     break
+            if members is None:
+                members = conversation_members(storage)
             print(
                 f"[{started:%H:%M:%S}] [{idx}/{len(unit_dirs)}] "
                 f"Analyzing: {ctx.unit_name[:60]}..."
             )
-            analysis = _analyze_one(ctx, llm, settings, analyzer)
+            analysis = _analyze_one(ctx, llm, settings, analyzer, members=members)
         elapsed = (datetime.now() - started).total_seconds()
         if analysis is None:
             print(f"   {elapsed:.1f}s")
@@ -603,8 +667,14 @@ def _analyze_one(
     llm,
     settings: PipelineSettings,
     analyzer,
+    *,
+    members: Mapping[str, Sequence[str]] | None = None,
 ) -> EmailAnalysis | None:
-    """Analyze, verify, and persist one email. Returns None if the model call failed."""
+    """Analyze, verify, and persist one email. Returns None if the model call failed.
+
+    ``members`` is `conversation_members` for the archive, computed once per
+    run, for the ``said:`` lines in the summary written here.
+    """
     try:
         analysis = analyzer.analyze(ctx, llm, settings)
     except Exception as e:
@@ -626,6 +696,7 @@ def _analyze_one(
         include_unverified=_include_unverified(settings),
         near_miss_threshold=settings.analysis.near_miss_threshold,
         zone=settings.time_zone,
+        said=_said_in(ctx, analysis, members=members, zone=settings.time_zone),
     )
     return analysis
 
@@ -715,25 +786,43 @@ def reverify_mailbox(settings: PipelineSettings) -> int:
 def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -> int:
     """Rebuild summaries and the master timeline from stored analyses. No LLM calls.
 
+    Every record is shown with who said it, to whom and when, worked out from
+    the unit's files by the functions ``index`` uses (feature 40). A unit whose
+    files cannot be read or cut is rendered without those lines, and counted.
+
     Returns the number of analyses rendered.
     """
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     include_unverified = _include_unverified(settings)
     near_miss_threshold = settings.analysis.near_miss_threshold
+    languages = _translation_languages(settings)
     unit_dirs = storage.list_unit_dirs()
+    # Everyone in each chat conversation, once: one burst does not hold them all.
+    members = conversation_members(storage)
 
     analyses: list[EmailAnalysis] = []
+    said_by = WhoSaid()
+    unattributed = 0
     for unit_dir in unit_dirs:
         analysis = store.load_quietly(unit_dir)
         if analysis is None:
             continue
         analyses.append(analysis)
+        said = None
+        if analysis.events or analysis.action_items:
+            unit = _unit_quietly(storage, unit_dir, languages)
+            said = _said_in(unit, analysis, members=members, zone=storage.zone)
+            if said is None:
+                unattributed += 1
+            else:
+                said_by.add(analysis, said)
         _write_rendered(
             unit_dir,
             analysis,
             include_unverified=include_unverified,
             near_miss_threshold=near_miss_threshold,
             zone=storage.zone,
+            said=said,
         )
 
     if not analyses:
@@ -750,12 +839,19 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
         kinds=wanted,
         include_unverified=include_unverified,
         near_miss_threshold=near_miss_threshold,
+        said=said_by,
     )
     removed = f", removed {len(written.removed)} empty" if written.removed else ""
+    unread = (
+        f" {unattributed} unit(s) are shown without who said each record:"
+        " their files could not be read or cut."
+        if unattributed
+        else ""
+    )
     print(
         f"Rendered {len(analyses)} email summary file(s), {len(written.shards)} timeline"
         f" shard(s){removed} and {written.index.name} from stored analyses,"
-        f" without calling the model."
+        f" without calling the model.{unread}"
     )
     return len(analyses)
 
