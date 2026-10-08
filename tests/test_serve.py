@@ -237,7 +237,17 @@ def test_two_absence_questions_are_refused(tmp_path):
 
 def _workshop_js(root):
     chunks = []
-    for name in ("util.js", "lookups.js", "people.js", "query.js", "import.js", "redo.js", "timeline.js", "app.js"):
+    for name in (
+        "util.js",
+        "lookups.js",
+        "people.js",
+        "who.js",
+        "query.js",
+        "import.js",
+        "redo.js",
+        "timeline.js",
+        "app.js",
+    ):
         response = dispatch(root, _req("GET", f"/static/{name}"))
         assert response.status == 200, name
         chunks.append(response.body.decode("utf-8"))

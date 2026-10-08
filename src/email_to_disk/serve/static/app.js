@@ -22,7 +22,9 @@ async function boot() {
     if (state.view === "query") {
       showView("query");
       await loadSaved();
-      const people = await getJson("/api/people");
+      // people.json only feeds the pickers. An archive without one (or with
+      // one the People view must report) still has a shelf to query.
+      const people = await getJson("/api/people").catch(() => ({ directory: [] }));
       state.list = people.directory || [];
       $("q-person-chosen").textContent = "No person selected.";
       renderPersonPicker();

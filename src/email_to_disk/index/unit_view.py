@@ -5,6 +5,15 @@ path. It reads the index when one exists (participants, thread mates, the
 columns already on ``units``) and ``analysis.json`` / the original body and the summary for
 what the index does not store. It never writes.
 
+Each event carries who said it, to whom, about whom and when (feature 40),
+which only the index knows. The index numbers a unit's events by their place
+in ``analysis.json``, so the join is the unit's path and the event's ordinal -
+but only while the index read the analysis that is on disk now. An event whose
+indexed row cites another file or quote, or is another kind, is left without
+roles and the payload says why (``roles_note``): a party read from someone
+else's record would be a wrong answer, not a missing one. No index, or no
+rows, leaves the fields empty.
+
 The excerpt is cut at ``EXCERPT_CAP`` characters so a page stays small, and
 a cut nobody can see is a lost paragraph. ``unit_detail`` therefore says
 whether it cut (``excerpt_truncated``), how long the whole text is
@@ -55,6 +64,7 @@ from email_to_disk.archive.units import LEGACY_EMAIL_SUMMARY_FILENAME, unit_regi
 from email_to_disk.index.build import _document_role
 from email_to_disk.index.query import open_index, thread_mates
 from email_to_disk.index.schema import index_zone
+from email_to_disk.index.timeline import record_statements, unstated
 
 EXCERPT_CAP = 8000
 FILE_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox"
@@ -142,12 +152,16 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
         "excerpt_path": f"{canonical}/{excerpt_file}" if excerpt_file else "",
         "thread_mates": [],
         "files": _unit_files(target, canonical, metadata),
+        "roles_note": "",
     }
 
     analysis = _load_analysis(target)
     if analysis is not None:
         payload["gist"] = analysis.gist or ""
-        payload["events"] = [event_to_dict(event) for event in analysis.events]
+        payload["events"] = [
+            {**event_to_dict(event), "ordinal": ordinal, **unstated()}
+            for ordinal, event in enumerate(analysis.events)
+        ]
         payload["participants"] = [
             {"name": person.name, "address": person.address, "role": person.role}
             for person in analysis.participants
@@ -190,9 +204,48 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
         indexed = _files_from_index(conn, int(row["id"]), canonical)
         if indexed:
             payload["files"] = indexed
+        payload["roles_note"] = _attach_statements(conn, int(row["id"]), payload["events"])
     finally:
         conn.close()
     return payload
+
+
+#: Why some records of a unit show nobody: the index read another analysis of it, or none.
+ROLES_STALE_NOTE = (
+    "The index was not built from this analysis of the unit, so a record it cannot "
+    "match is shown without who said it. Rebuild it with `corpus index`."
+)
+
+
+def _attach_statements(conn: sqlite3.Connection, unit_id: int, events: list[dict]) -> str:
+    """Fill each event from ``analysis.json`` with its roles, joined on its ordinal.
+
+    An event is joined only to the indexed row at its ordinal that cites the
+    same file and quote and is the same kind - what its attribution was
+    computed from. Returns `ROLES_STALE_NOTE` when the two disagree anywhere,
+    else "".
+    """
+    if not events:
+        return ""
+    indexed = {
+        int(ordinal): (int(event_id), (kind or "", source_file or "", quote or ""))
+        for event_id, ordinal, kind, source_file, quote in conn.execute(
+            "SELECT id, ordinal, kind, source_file, quote FROM events WHERE unit_id = ?",
+            (unit_id,),
+        )
+    }
+    joined: dict[int, dict] = {}
+    for event in events:
+        source = event.get("source") or {}
+        cites = (str(event["kind"]), str(source.get("file") or ""), str(source.get("quote") or ""))
+        found = indexed.get(int(event["ordinal"]))
+        if found is not None and found[1] == cites:
+            joined[found[0]] = event
+    for event_id, fields in record_statements(conn, joined).items():
+        joined[event_id].update(fields)
+    if len(joined) == len(events) == len(indexed):
+        return ""
+    return ROLES_STALE_NOTE
 
 
 def unit_file(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict:

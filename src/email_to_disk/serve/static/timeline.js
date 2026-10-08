@@ -1,5 +1,6 @@
 import { $, state, postJson, showError, escapeHtml, formatWhen, whileBusy } from "./util.js";
 import { openUnit } from "./query.js";
+import { whoLine } from "./who.js";
 
 export function bindTimeline() {
   const root = $("timeline-spine");
@@ -108,6 +109,7 @@ function renderRecord(record) {
     <p class="kind">${escapeHtml(label)}</p>
     <h3>${escapeHtml(mark + (record.description || "Record"))}</h3>
     ${when ? `<p class="stamp">${escapeHtml(when)}</p>` : ""}
+    ${whoLine(record, { links: Boolean(record.center) })}
     <p class="caption">${escapeHtml(record.subject || record.path || "")}</p>
     ${record.center ? `<button type="button" class="secondary" data-open-unit="${escapeHtml(record.path)}">Open the document</button>` : ""}
     ${notes ? `<div class="notes">${notes}</div>` : ""}

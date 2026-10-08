@@ -215,6 +215,43 @@
         <button type="button" id="q-person-clear" class="secondary" hidden>Clear person</button>
         <ul class="directory" id="q-person-list"></ul>
       </div>
+      <fieldset class="picker compact said-picker" id="q-said">
+        <legend>Records: who said it, to whom, about whom, when</legend>
+        <p class="caption">
+          Each record's own roles, not its message's. Several names narrow
+          the question: separate them with <code>;</code>. Said since and
+          until are when it was said, not the date it is about.
+        </p>
+        <label>
+          Said by
+          <input id="q-said-by" type="text" autocomplete="off" placeholder="name or address">
+        </label>
+        <ul class="directory suggest" id="q-said-by-list"></ul>
+        <label>
+          Said to
+          <input id="q-said-to" type="text" autocomplete="off" placeholder="name or address">
+        </label>
+        <ul class="directory suggest" id="q-said-to-list"></ul>
+        <label>
+          About
+          <input id="q-about" type="text" autocomplete="off" placeholder="name or address">
+        </label>
+        <ul class="directory suggest" id="q-about-list"></ul>
+        <div class="grid">
+          <label>
+            Said since
+            <input id="q-said-since" type="text" placeholder="2021-01" autocomplete="off">
+          </label>
+          <label>
+            Said until
+            <input id="q-said-until" type="text" placeholder="2024-12" autocomplete="off">
+          </label>
+        </div>
+        <div class="row tight">
+          <label><input type="checkbox" id="q-with-copies"> show quoted copies</label>
+          <span class="caption" id="q-copies-hidden"></span>
+        </div>
+      </fieldset>
       <details class="more-filters">
         <summary>Kind, source, register</summary>
         <p class="caption">Kind</p>
@@ -256,6 +293,7 @@
       </div>
       <div class="pane pane-detail">
       <p class="caption" id="query-meta">Loading the shelf…</p>
+      <ul class="caption coverage" id="query-coverage" hidden></ul>
       <div class="row tight" id="query-pager" hidden>
         <button type="button" id="q-prev" class="secondary">Previous page</button>
         <button type="button" id="q-next" class="secondary">Next page</button>

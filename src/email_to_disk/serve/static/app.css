@@ -339,6 +339,9 @@ label { display: grid; gap: 0.2rem; font-size: 0.95rem; color: var(--muted); }
 }
 .more-filters .caption { margin-top: 0.55rem; }
 .query-form { display: grid; gap: 0.55rem; }
+/* A text field's intrinsic width set the form's tracks wider than its pane,
+   which clipped the right edge of every field and caption. */
+.query-form input:not([type="checkbox"]) { width: 100%; min-width: 0; }
 #q-grain { margin: 0.35rem 0 0.2rem; }
 #q-grain button[aria-pressed="true"],
 #unit-detail button[aria-pressed="true"] {
@@ -390,6 +393,39 @@ label { display: grid; gap: 0.2rem; font-size: 0.95rem; color: var(--muted); }
   font-variant-numeric: tabular-nums;
 }
 .hit .caption { margin: 0.35rem 0 0; }
+/* Who said a record, to whom, about whom and when (feature 40). */
+.who {
+  margin: 0.3rem 0 0;
+  font-size: 0.9rem;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.who .party { font-weight: 600; }
+.who .evidence,
+.who .path { color: var(--muted); font-size: 0.85em; }
+.who .path { font-family: ui-monospace, Menlo, monospace; }
+.who .disputed {
+  color: var(--ignore);
+  border: 1px solid var(--ignore);
+  border-radius: 999px;
+  padding: 0 0.35rem;
+  font-size: 0.78em;
+}
+.who .copy { color: var(--merge); }
+.who .unit-link {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 0.8rem;
+  padding: 0.05rem 0.5rem;
+}
+.hit .quote { margin: 0.3rem 0 0; font-style: italic; color: var(--muted); }
+.hit-records { margin: 0.45rem 0 0; }
+.hit-records .kind { margin: 0 0.35rem 0 0; }
+.coverage { margin: 0 0 0.6rem; padding-inline-start: 1.1rem; }
+.said-picker { border: 0; min-width: 0; margin: 0.2rem 0 0; display: grid; gap: 0.4rem; }
+.said-picker legend { float: left; width: 100%; padding: 0; color: var(--ink); font-size: 0.95rem; }
+.said-picker .caption { margin: 0; }
+.said-picker .directory { margin: 0; max-height: 8rem; overflow: auto; }
+.said-picker .directory:empty { display: none; }
 #topic-actions { display: contents; }
 #picked-summary { font-weight: 600; color: var(--ink); }
 #unit-modal {

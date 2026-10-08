@@ -11,6 +11,7 @@ import {
   kindLabel,
   fileHref,
 } from "./util.js";
+import { isStated, roleCoverageLines, whoLine } from "./who.js";
 
 function checkedValues(name) {
   return [...document.querySelectorAll(`input[name="${name}"]:checked`)].map((el) => el.value);
@@ -19,6 +20,30 @@ function checkedValues(name) {
 function firstName(value) {
   if (Array.isArray(value)) return String(value[0] || "").trim();
   return String(value || "").trim();
+}
+
+// The record filters (feature 40): each field takes several names. They are
+// separated by ";", never ",": a display name is often "Schmidt, Anna", and
+// every name narrows the question, so a split name would match nothing.
+const NAME_FIELDS = { said_by: "q-said-by", said_to: "q-said-to", about: "q-about" };
+
+function namesIn(id) {
+  return String($(id).value || "")
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function listOf(value) {
+  if (Array.isArray(value)) return value.map((item) => String(item || "").trim()).filter(Boolean);
+  const text = String(value || "").trim();
+  return text ? [text] : [];
+}
+
+// A question asked of records' own roles or of when they were said: the
+// server answers it with these fields, so a loaded saved query is read the same way.
+function asksRecords(body) {
+  return Boolean(body && (body.role_coverage || body.said_at_unknown != null));
 }
 
 function grain() {
@@ -54,6 +79,15 @@ function queryPayload() {
   }
   if (since) payload.since = since;
   if (until) payload.until = until;
+  Object.entries(NAME_FIELDS).forEach(([key, id]) => {
+    const names = namesIn(id);
+    if (names.length) payload[key] = names;
+  });
+  const saidSince = $("q-said-since").value.trim();
+  const saidUntil = $("q-said-until").value.trim();
+  if (saidSince) payload.said_since = saidSince;
+  if (saidUntil) payload.said_until = saidUntil;
+  if ($("q-with-copies").checked) payload.with_quoted_copies = true;
   if (kinds.length) payload.kinds = kinds;
   if ($("q-unresolved").checked) payload.unresolved_people = true;
   if ($("q-unanswered").checked) payload.unanswered = true;
@@ -89,6 +123,13 @@ function fillQuery(spec) {
   if (!who) $("q-role-mentioned").checked = true;
   $("q-since").value = spec.since || "";
   $("q-until").value = spec.until || "";
+  Object.entries(NAME_FIELDS).forEach(([key, id]) => {
+    $(id).value = listOf(spec[key]).join("; ");
+    $(`${id}-list`).innerHTML = "";
+  });
+  $("q-said-since").value = spec.said_since || "";
+  $("q-said-until").value = spec.said_until || "";
+  $("q-with-copies").checked = Boolean(spec.with_quoted_copies);
   const kinds = new Set(Array.isArray(spec.kinds) ? spec.kinds : (spec.kinds ? [spec.kinds] : []));
   document.querySelectorAll('input[name="kind"]').forEach((el) => {
     el.checked = kinds.has(el.value);
@@ -147,6 +188,39 @@ export function renderPersonPicker() {
   });
 }
 
+// People from people.json whose name, alias or address holds the name being
+// typed (the part after the last ";"). Picking one replaces that part.
+function renderSuggestions(id) {
+  const box = $(`${id}-list`);
+  if (!box) return;
+  const parts = String($(id).value || "").split(";");
+  const needle = parts[parts.length - 1].trim().toLowerCase();
+  const rows = needle
+    ? (state.list || [])
+      .filter((row) => {
+        if (row.kind && row.kind !== "person" && row.kind !== "topic") return false;
+        const name = String(row.name || "");
+        const hay = `${name} ${(row.aliases || []).join(" ")} ${row.address || ""}`.toLowerCase();
+        return name && hay.includes(needle) && name.toLowerCase() !== needle;
+      })
+      .slice(0, 8)
+    : [];
+  box.innerHTML = rows
+    .map((row) => `<li data-name="${escapeHtml(row.name)}">
+        <span class="badge">${escapeHtml(row.status || "")}</span>
+        <span class="who-name">${escapeHtml(row.name)}</span>
+      </li>`)
+    .join("");
+  box.querySelectorAll("li[data-name]").forEach((li) => {
+    li.addEventListener("click", () => {
+      const kept = String($(id).value || "").split(";").slice(0, -1).map((part) => part.trim()).filter(Boolean);
+      $(id).value = [...kept, li.dataset.name].join("; ");
+      box.innerHTML = "";
+      $(id).focus();
+    });
+  });
+}
+
 function hitHeading(hit) {
   const kind = hit.source_kind || hit.source_type || "";
   const subject = String(hit.subject || "").trim();
@@ -191,7 +265,23 @@ function bindHit(el) {
   });
 }
 
-function renderUnitHits(hits) {
+function recordLabel(record) {
+  return record.subtype && record.kind === "other" ? record.subtype : (record.kind || "record");
+}
+
+// The records a question about records matched, under their unit, each with
+// who said it: the answer is on the page rather than one click away.
+function matchedRecords(hit) {
+  const items = (hit.records || [])
+    .map((record) => {
+      const mark = record.verified === false ? "~ " : "";
+      return `<li><span class="kind">${escapeHtml(recordLabel(record))}</span> ${escapeHtml(mark + (record.description || "Record"))}${whoLine(record)}</li>`;
+    })
+    .join("");
+  return items ? `<ul class="records hit-records">${items}</ul>` : "";
+}
+
+function renderUnitHits(hits, withRecords) {
   return hits
     .map((hit) => {
       const heading = hitHeading(hit);
@@ -203,12 +293,13 @@ function renderUnitHits(hits) {
         <h3>${escapeHtml(heading)}</h3>
         ${when ? `<p class="stamp">${escapeHtml(when)}</p>` : ""}
         ${blurb ? `<p class="caption">${escapeHtml(blurb)}</p>` : ""}
+        ${withRecords ? matchedRecords(hit) : ""}
       </article>`;
     })
     .join("") || "<p class=\"muted\">No hits.</p>";
 }
 
-function renderRecordHits(hits) {
+function renderRecordHits(hits, withQuote) {
   const rows = [];
   hits.forEach((hit) => {
     (hit.records || hit.events || []).forEach((record) => {
@@ -218,17 +309,34 @@ function renderRecordHits(hits) {
   return rows
     .map((row) => {
       const record = row.record;
-      const label = record.subtype && record.kind === "other" ? record.subtype : (record.kind || "record");
+      const label = recordLabel(record);
       const when = formatWhen(record.date);
       const mark = record.verified === false ? "~ " : "";
+      // Asked who said it, the reader is shown the words the answer rests on.
+      const quote = withQuote && record.quote && isStated(record)
+        ? `<p class="quote">“${escapeHtml(clipText(record.quote, 240))}”</p>`
+        : "";
       return `<article class="hit" data-unit="${escapeHtml(row.path || "")}" tabindex="0" role="button">
         <p class="kind">${escapeHtml(label)}</p>
         <h3>${escapeHtml(mark + (record.description || "Record"))}</h3>
         ${when ? `<p class="stamp">${escapeHtml(when)}</p>` : ""}
+        ${whoLine(record)}
+        ${quote}
         <p class="caption">${escapeHtml(row.subject)}</p>
       </article>`;
     })
     .join("") || "<p class=\"muted\">No records on this page.</p>";
+}
+
+// What a record filter could not see (role_coverage), and how many quoted
+// copies it left out; the notes say why, in the line above.
+function renderCoverage(body) {
+  const lines = roleCoverageLines(body);
+  const box = $("query-coverage");
+  box.hidden = !lines.length;
+  box.innerHTML = lines.map((line) => `<li>${escapeHtml(line)}</li>`).join("");
+  const hidden = Number(body.quoted_copies_hidden) || 0;
+  $("q-copies-hidden").textContent = hidden ? `${hidden} hidden` : "";
 }
 
 function renderResults(body) {
@@ -250,7 +358,10 @@ function renderResults(body) {
   if (notes) $("query-meta").textContent += ` — ${notes}`;
   const pager = $("query-pager");
   if (pager) pager.hidden = count <= 25 && offset === 0;
-  $("query-results").innerHTML = current === "records" ? renderRecordHits(hits) : renderUnitHits(hits);
+  renderCoverage(body);
+  $("query-results").innerHTML = current === "records"
+    ? renderRecordHits(hits, Boolean(body.role_coverage))
+    : renderUnitHits(hits, asksRecords(body));
   $("query-results").querySelectorAll("[data-unit]").forEach(bindHit);
 }
 
@@ -362,7 +473,7 @@ async function openUnit(path) {
     return true;
   });
   const events = (detail.events || [])
-    .map((row) => `<li><strong>${escapeHtml(row.kind || "")}</strong> ${escapeHtml(row.description || row.gist || "")}</li>`)
+    .map((row) => `<li><strong>${escapeHtml(row.kind || "")}</strong> ${escapeHtml(row.description || row.gist || "")}${whoLine(row, { links: true })}</li>`)
     .join("");
   const people = (detail.participants || [])
     .map((row) => `${row.name || ""} ${row.address || ""}`.trim())
@@ -410,6 +521,7 @@ async function openUnit(path) {
     <div data-tab="analysis" hidden>
       ${detail.gist ? `<p>${escapeHtml(detail.gist)}</p>` : ""}
       ${detail.summary ? `<pre class="excerpt">${escapeHtml(detail.summary)}</pre>` : ""}
+      ${detail.roles_note ? `<p class="caption">${escapeHtml(detail.roles_note)}</p>` : ""}
       ${events ? `<ul class="records">${events}</ul>` : "<p class=\"muted\">No typed records.</p>"}
       ${mates ? `<p class="caption">Associated messages</p><div class="row">${mates}</div>` : ""}
       <p class="muted path">${escapeHtml(detail.path || "")}</p>
@@ -433,6 +545,10 @@ async function openUnit(path) {
   });
   $("unit-detail").querySelectorAll("[data-unit]").forEach((button) => {
     button.addEventListener("click", () => openUnit(button.dataset.unit));
+  });
+  // A quoted copy names its original's unit; the who-line links to it.
+  $("unit-detail").querySelectorAll("[data-open-unit]").forEach((button) => {
+    button.addEventListener("click", () => openUnit(button.dataset.openUnit).catch((err) => showError(err.message)));
   });
   const byPath = Object.fromEntries(contents.map((row) => [row.path, row]));
   $("unit-detail").querySelectorAll(".file-pick button").forEach((btn) => {
@@ -526,7 +642,13 @@ export function bindQuery() {
   $("query-form").addEventListener("submit", (event) => {
     event.preventDefault();
     state.queryOffset = 0;
+    Object.values(NAME_FIELDS).forEach((id) => {
+      $(`${id}-list`).innerHTML = "";
+    });
     runQuery().catch((err) => showError(err.message));
+  });
+  Object.values(NAME_FIELDS).forEach((id) => {
+    $(id).addEventListener("input", () => renderSuggestions(id));
   });
   ["documents", "records", "knowledge"].forEach((name) => {
     const btn = $(`q-grain-${name}`);

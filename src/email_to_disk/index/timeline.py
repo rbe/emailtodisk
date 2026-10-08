@@ -6,21 +6,33 @@ the window are counts, and the open stretch carries the notes and one-hop
 edges the index already stores.
 
 Event ids change when the index is rebuilt. A record is ``(path, ordinal)``.
+
+Every record also says who said it, to whom, about whom and when
+([feature 40](../../../docs/features/40-who-said-it-and-when.md)), read from
+``statements`` and ``record_roles`` by event id. `record_statements` is that
+reader, and the unit view uses it too, so a record reads the same in a query
+hit, on the timeline and in its unit. An index whose tables hold nothing for a
+record leaves its fields empty, and the workshop then shows what it showed
+before records had roles.
 """
 
 from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Iterable
 from pathlib import Path
 
-from email_to_disk.index.query import open_index
+from email_to_disk.index.query import HIT_ROLES, open_index, said_at_shown
+from email_to_disk.index.schema import index_zone
 
 DEFAULT_BEFORE = 8
 DEFAULT_AFTER = 8
 MONTH_CAP = 80
 _MIN_WINDOW = 1
 _MAX_WINDOW = 40
+#: Event ids per ``IN (...)``: well under SQLite's bound on host parameters.
+_CHUNK = 500
 
 
 def timeline_window(
@@ -179,6 +191,7 @@ def _materialize(
         return []
     notes = _notes_for(conn, rows)
     edges = _edges_for(conn, rows)
+    stated = record_statements(conn, [int(row["id"]) for row in rows])
     records = []
     for row in rows:
         key = (row["path"], int(row["ordinal"]))
@@ -203,9 +216,136 @@ def _materialize(
                 "center": center,
                 "notes": notes.get((int(row["unit_id"]), row["source_file"] or "", row["quote"] or ""), []),
                 "edges": edges.get(int(row["id"]), []),
+                **stated[int(row["id"])],
             }
         )
     return records
+
+
+def unstated() -> dict:
+    """The fields of a record nothing in the index says anything about: all empty."""
+    return {
+        "roles": {role: [] for role in HIT_ROLES},
+        "said_at": "",
+        "said_at_shown": "",
+        "said_at_original": "",
+        "said_at_precision": "",
+        "said_at_evidence": "",
+        "passed_on_at": "",
+        "location": "",
+        "span_kind": "",
+        "quoted_from": "",
+        "quoted_copy": False,
+        "copy_of": "",
+    }
+
+
+_STATEMENTS = """
+    SELECT s.record_id, s.location, s.span_kind, s.said_at, s.said_at_original,
+           s.said_at_precision, s.said_at_evidence, s.passed_on_at, s.duplicate_of,
+           q.path, o.ordinal, ou.path
+    FROM statements s
+    LEFT JOIN units q ON q.id = s.quoted_from_unit
+    LEFT JOIN events o ON o.id = s.duplicate_of
+    LEFT JOIN units ou ON ou.id = o.unit_id
+    WHERE s.record_kind = 'event' AND s.record_id IN ({marks})
+"""
+
+_ROLES = """
+    SELECT r.record_id, r.role, r.value, r.name, r.address, r.person_id,
+           r.resolution, r.evidence, r.disputed, r.cue, p.display_name, p.address
+    FROM record_roles r LEFT JOIN people p ON p.id = r.person_id
+    WHERE r.record_kind = 'event' AND r.record_id IN ({marks})
+    ORDER BY r.id
+"""
+
+
+def record_statements(conn: sqlite3.Connection, event_ids: Iterable[int]) -> dict[int, dict]:
+    """Who said each event, to whom, about whom and when, by event id.
+
+    The fields and rules of a query hit's JSON (`query.render_json`): the five
+    roles a hit knows always present, any other under its own name; each party
+    as stated, and as the person it resolved to; the time at the precision its
+    source stated, in the frame the index filed it in (`said_at_shown`); and a
+    quoted copy's original as ``<unit path>#<ordinal>``. An event the tables
+    hold nothing for keeps `unstated`'s empty fields, as does every event of an
+    index without the tables.
+    """
+    found = {int(event_id): unstated() for event_id in event_ids}
+    if not found or not _has_statements(conn):
+        return found
+    zone = index_zone(conn)
+    ids = list(found)
+    for start in range(0, len(ids), _CHUNK):
+        chunk = ids[start : start + _CHUNK]
+        marks = ",".join("?" * len(chunk))
+        for (
+            record_id,
+            location,
+            span_kind,
+            said_at,
+            original,
+            precision,
+            evidence,
+            passed_on_at,
+            duplicate_of,
+            quoted_from,
+            copy_ordinal,
+            copy_path,
+        ) in conn.execute(_STATEMENTS.format(marks=marks), chunk):
+            record = found[int(record_id)]
+            record.update(
+                location=location or "",
+                span_kind=span_kind or "",
+                said_at=said_at or "",
+                said_at_shown=said_at_shown(said_at or "", original or "", precision or "", zone),
+                said_at_original=original or "",
+                said_at_precision=precision or "",
+                said_at_evidence=evidence or "",
+                passed_on_at=passed_on_at or "",
+                quoted_from=quoted_from or "",
+                quoted_copy=duplicate_of is not None,
+                copy_of=f"{copy_path}#{copy_ordinal}" if copy_path is not None else "",
+            )
+        for (
+            record_id,
+            role,
+            value,
+            name,
+            address,
+            person_id,
+            resolution,
+            evidence,
+            disputed,
+            cue,
+            display_name,
+            person_address,
+        ) in conn.execute(_ROLES.format(marks=marks), chunk):
+            resolved = person_id is not None
+            found[int(record_id)]["roles"].setdefault(role, []).append(
+                {
+                    "value": value or name or address or "",
+                    "person": (display_name or person_address or "") if resolved else "",
+                    "resolved": resolved,
+                    "evidence": evidence or "",
+                    "resolution": resolution or "",
+                    "disputed": bool(disputed),
+                    "cue": cue or "",
+                }
+            )
+    return found
+
+
+def _has_statements(conn: sqlite3.Connection) -> bool:
+    """Whether this index has feature 40's two tables; one `index` built always has."""
+    names = {
+        str(row[0])
+        for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name IN ('statements', 'record_roles')"
+        )
+    }
+    return names == {"statements", "record_roles"}
 
 
 def _notes_for(
