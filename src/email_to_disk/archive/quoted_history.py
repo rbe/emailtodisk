@@ -59,8 +59,9 @@ Outlook thread are 1, 2, 3 deep. A forward adds none. ``plain`` is the span with
 the markers its lines were read under removed, and "" when it had none.
 
 ``mail_spans`` never raises: it runs over every mail of a real archive inside
-``index``. A body it cannot cut comes back as one span of the sender's own text,
-which is how every mail was read before this existed.
+``index``. A body it cannot cut comes back as one ``other`` span with no
+envelope: it may hold quoted history, so it is nobody's text rather than the
+sender's.
 
 **Not handled**: quoting with anything but ``>`` at the very start of a line
 (``|``, indentation, `` >``); Lotus Notes headers; an exporter marker inside

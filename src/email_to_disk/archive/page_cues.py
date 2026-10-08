@@ -270,9 +270,8 @@ def _authors(found: _Metadata, nodes: list[dict], url: str) -> tuple[Party, ...]
 # --------------------------------------------------------------------------
 
 #: ISO 8601 as page metadata writes it, fractional seconds and ``Z`` included
-#: (``2018-06-07T08:00:00.000Z``). Read here and not by the archive's reader of
-#: written dates, which would keep the wall time and drop the ``Z`` after a
-#: fraction.
+#: (``2018-06-07T08:00:00.000Z``). Read here first, strictly; anything else goes
+#: to the archive's reader of written dates (``stated_moment``).
 _ISO = re.compile(
     r"(?P<date>\d{4}-\d{2}-\d{2})"
     r"(?:[T ](?P<hour>\d{2}):(?P<minute>\d{2})(?::(?P<second>\d{2})(?:[.,]\d+)?)?)?"

@@ -456,9 +456,9 @@ def _line(
     without knowing which line it answers, and that is the whole point of
     capturing the edge.
 
-    A forward reads ``Bob (forwarded from Carol): ...``: Bob is the speaker
-    (``speaker_of_quote`` returns him), because he is who said it in this
-    chat, and the reader still sees whose words they were.
+    A forward reads ``Bob (forwarded from Carol): ...``: the words are Carol's
+    and Bob passed them on. ``archive/chat_spans.py`` reads it that way (feature
+    40); ``speaker_of_quote``, which has no caller any more, still returns Bob.
 
     Every time is written on the declared ``zone``'s clock (``_wall``).
     """
