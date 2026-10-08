@@ -61,14 +61,15 @@ here.
 
 ## Next
 
-The work queue after [wave 94](waves/94-a-signature-is-not-a-gap.md): Phase 0 of
-[the 28 September review](AUDIT-2026-09-28.md), then the time frame, chat re-import identity and
-the four Phase-0-sized Highs ([waves 86–89](waves/README.md)), then the owner's run order
-(waves 90, 92 and 93). In order. Details live on the linked pages, and this list only says what comes next.
+The work queue after [wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md):
+Phase 0 of [the 28 September review](AUDIT-2026-09-28.md), then the time frame, chat re-import
+identity and the four Phase-0-sized Highs ([waves 86–89](waves/README.md)), then the owner's run
+order (waves 90, 92 and 93), then Phase 1's attribution (wave 95). In order. Details live on the
+linked pages, and this list only says what comes next.
 Open: #11; raised: #31.
 
 1. **Owner decisions.** #31 (feature 38's three choices) is not blocking yet.
-2. **The owner's archive after wave 93.** Only the owner runs these; an agent never points the
+2. **The owner's archive after wave 95.** Only the owner runs these; an agent never points the
    pipeline at real data. In this order: each step reads what the one before it wrote.
    - If the archive's day should not be Berlin's, set `time_zone` in `config.json` first.
    - `nest-mail --dry-run`, read the plan, then `nest-mail`. Since
@@ -92,42 +93,36 @@ Open: #11; raised: #31.
      wrote new, and every message whose only content was an attachment just made readable. Since
      [wave 90](waves/90-a-translation-made-its-unit-look-changed.md), a translation no longer
      counts as a changed source.
-   - `render` and `index`, last. The index rebuilds at version 10. It files send times in
-     `time_zone`, reads "Nachname, Vorname" senders as one person (RC9), and drops the units a
-     re-parse moved aside.
+   - `render` and `index`, last. `render` writes a `said:` line under each record of every
+     `unit_summary.md` and timeline shard. The index rebuilds at version 11. It files send times in
+     `time_zone`, reads "Nachname, Vorname" senders as one person (RC9), drops the units a
+     re-parse moved aside, and says who said each record, to whom, about whom and when
+     ([wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)).
+     Read the coverage block it prints: it is the first measurement of
+     [feature 40](features/40-who-said-it-and-when.md), and its HTML-only line is the number that
+     feature's decision 6 waits on.
    - Parts with no name that an earlier export dropped come back only with a re-export
      (`import-imap --full`). That is the owner's call, not a step here.
-3. **Review Phase 1: attribution** ([§6](AUDIT-2026-09-28.md#6-recommended-sequencing)); the time
-   frame it waited on is [wave 87](waves/87-a-day-belonged-to-whoever-ran-the-import.md). The
-   design, with seven decisions for the owner, is
-   [feature 40](features/40-who-said-it-and-when.md), the same for mail, chat, documents and web
-   pages:
-   - record-level `speaker`, `addressees`, `passed_on_by`, `said_at`, `quoted_from` and `about`,
-     each with its evidence;
-   - a document's author and addressee from the document itself, with the mail's sender as the
-     person who passed it on;
-   - mail quoted history as a context block ([RV4](AUDIT-2026-09-28.md#rv4));
-   - `query --said-by`, `--said-to`, `--about` and `--said-since/--said-until`, the dates on
-     `said_at` by its day in the declared zone, with roles, quote and ordinal in every hit
-     ([RQ1](AUDIT-2026-09-28.md#rq1)).
-4. **Review Phase 2: follow-through.**
+3. **Review Phase 2: follow-through.**
    - Fix [RQ2](AUDIT-2026-09-28.md#rq2), [RQ3](AUDIT-2026-09-28.md#rq3),
      [RQ4](AUDIT-2026-09-28.md#rq4), [RQ6](AUDIT-2026-09-28.md#rq6),
      [RQ8](AUDIT-2026-09-28.md#rq8) and [RW5](AUDIT-2026-09-28.md#rw5).
    - Unadjudicated candidates stop closing obligations.
    - An answer is `responded | fulfilled | refused`.
-5. **[Feature 38](features/38-the-same-person-saying-the-opposite-later.md)**, after Phase 1, in
-   its own order of work. The sibling view follows it.
-6. **The next prompt batch** (below), when an archive re-run is scheduled. Bench it first
-   (`bench-a-change`).
-7. **Review Phase 4: asking and handing over.**
+4. **[Feature 38](features/38-the-same-person-saying-the-opposite-later.md)**, on the attribution
+   [wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md) built,
+   in its own order of work. The sibling view follows it.
+5. **The next prompt batch** (below), when an archive re-run is scheduled. It holds the model's
+   half of review Phase 1: the quoted-history context block, RV2, `actors`, the document roles.
+   Bench it first (`bench-a-change`).
+6. **Review Phase 4: asking and handing over.**
    - A person timeline and an evidence export.
    - Natural-language questions, answered as a visible `QuerySpec`.
    - FTS prefix matching ([RQ12](AUDIT-2026-09-28.md#rq12)), and the honesty notes in the UI
      ([RW6](AUDIT-2026-09-28.md#rw6)).
    - The missing sources: Signal/SMS, `.msg`, mbox, audio. `convert` now counts the attachments
      of these kinds it cannot read ([wave 89](waves/89-the-model-read-its-own-translation.md)).
-8. **Fold both dated registers into [`docs/bugs/`](bugs/README.md)**, so that "Open" there means
+7. **Fold both dated registers into [`docs/bugs/`](bugs/README.md)**, so that "Open" there means
    what it says. This is a docs-agent job.
 
 ## Open
@@ -143,8 +138,10 @@ to a single table here — one archive re-run, not several.
 
 | item | what it changes |
 |---|---|
-| [Review RV2](AUDIT-2026-09-28.md#rv2) — the prompt's example contradicts the schema | `structured_system.md`'s `<output_format>` shows a flat `quote`, no `actors`, no `confidence` and `due_date`, and says "Output ONLY the keys shown", while the grammar requires `actors`, `confidence` and `source{file,quote}`. Make the example the schema's shape. The parser already accepts the flat shape ([wave 86](waves/86-a-one-letter-change-was-still-a-verified-quote.md)), so this is about what an unconstrained model is told, not about parsing |
-| Define `actors` | Nothing the model reads says what belongs in `actors`: the speaker, the person acted on, or anyone named. Say it, and keep it apart from the record-level speaker that attribution derives without the model ([review](AUDIT-2026-09-28.md) Phase 1) |
+| [Review RV4](AUDIT-2026-09-28.md#rv4), the model's half — quoted history as a context block | The index half is built ([wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)): a record read from quoted history is attributed to its own author, and a copy whose original is in the archive is hidden. What is not built is what the model reads: a reply's quoted history is still inside the extraction region. Make quoted history whose original is in the archive a context block the model is told not to extract from, as a chat's previous burst is ([wave 28](waves/28-the-budget-did-not-count-the-background.md)), and leave the only copy extractable ([feature 40](features/40-who-said-it-and-when.md), decision 2) |
+| [Review RV2](AUDIT-2026-09-28.md#rv2) — the prompt's example contradicts the schema | `structured_system.md`'s `<output_format>` shows a flat `quote`, no `actors`, no `confidence` and `due_date`, and says "Output ONLY the keys shown", while the grammar requires `actors`, `confidence` and `source{file,quote}`. Make the example the schema's shape, with `actors` as defined in the next row. The parser already accepts the flat shape ([wave 86](waves/86-a-one-letter-change-was-still-a-verified-quote.md)), so this is about what an unconstrained model is told, not about parsing |
+| Define `actors` as "about" | Nothing the model reads says what belongs in `actors`: the speaker, the person acted on, or anyone named. Say it is **the people the record is about**, never who said it: who said it is derived without the model (feature 40). Then `index` adds `actors` as a third source of `about`, with its own evidence value (decision 5 of feature 40). That index change is not built; it waits on this row |
+| The document roles, stated plainly | The prompt lists `sender`, `recipient` and `mentioned` for a document's participants and defines none. Say: **sender is whom the document is from, recipient is to whom it is addressed, mentioned is whom it is about**. Feature 40 reads the verified sender and recipient as a document's author and addressee, after the letter's own closing and salutation (decision 3), so a model that files a person a letter merely mentions as its sender writes the wrong author, shown as `named-in-text` evidence and as `disputed` where the letter's closing says otherwise |
 | [Feature 38](features/38-the-same-person-saying-the-opposite-later.md) tier b — `reported_speaker` | The person whose words a record reports ("Frau A. gab an, dass …"), so reported speech is never paired as that person's own statement. Only if the reversal fixtures confirm its value |
 
 ## Batched: a prompt change (complete)
@@ -179,7 +176,7 @@ These wait on a decision the owner has not made, or on a measurement. Feature 35
 | 17 | Should a chat display name anchor an identity? | **Yes, scoped to the conversation — and the reader exists.** [Wave 24](waves/24-the-export-already-knew-who-spoke.md) feeds `unit_metadata.json["participants"]` into the person model with `provenance=headers`. The 46% should be re-measured after `index`. Across conversations a display name still names nothing; `people.json` is the merge path |
 | 26 | [Remote models on request](features/35-remote-models-on-explicit-request.md) | **Done** as [wave 50](waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md). Five refusals; `--remote` is the only opener |
 | 30 | Was tightening tier 2 still right? | **Partly.** The chat cut is structural — "a shared resolved person" is true of every pair inside a conversation by construction — and survives regardless. The `appointment` cut rests only on the argument that a scheduled meeting is a thing arranged rather than a discharge; its supporting measurement is withdrawn, it is labelled a judgement in the code, and it is cheap to reverse |
-| 31 | [Reversals](features/38-the-same-person-saying-the-opposite-later.md): negation markers as data, grade floor, where reported speech is listed | **Markers as data** (de, en; they rank candidates, never decide). **Floor `verified`**, as for `--unanswered`. **Reported speech in its own labelled section** of the same output. Not blocking: the feature waits on attribution first |
+| 31 | [Reversals](features/38-the-same-person-saying-the-opposite-later.md): negation markers as data, grade floor, where reported speech is listed | **Markers as data** (de, en; they rank candidates, never decide). **Floor `verified`**, as for `--unanswered`. **Reported speech in its own labelled section** of the same output. Not blocking: the attribution it waited on is built ([wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)) |
 
 ## How to read the recommendations
 

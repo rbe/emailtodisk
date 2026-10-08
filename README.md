@@ -105,12 +105,12 @@ convert       extract attachments to Markdown (PDF/Office/ODF/.doc/.ics/ZIP/imag
 summarize     analyze units into analysis.json and build the timeline  [expensive]
 translate     translate Markdown exports                          [expensive]
 
-render        rebuild summaries and the timeline from analysis.json
+render        rebuild summaries and the timeline from analysis.json and each unit's files (who said what)
 report        coverage, verification and event mix over stored analyses
 reverify      re-check stored records against their sources, and repair them
 threads       reconstruct conversations from the threading headers
 index         build the derived SQLite index over the archive
-query         ask that index about people, facts, dates and text (--save / --load)
+query         ask that index about people, facts, dates, text and who said what (--save / --load)
 people        draft or revise people.json (counts, ignore-below; then index)
 serve         loopback people queue, list, query, import and redo (127.0.0.1 only)
 annotate      note an off-channel resolution against a quoted span (no LLM; writes annotations.json)
@@ -138,7 +138,7 @@ whichever one ran.
 `import-url` is an explicit GET (HTTPS only), never a crawl.
 `--knowledge` on `import-url` and `import-files` files the unit so `summarize`
 skips obligation extraction and does not call the model. Rebuild the index
-after (`INDEX_VERSION` 9). `query --register knowledge` filters those units.
+after. `query --register knowledge` filters those units.
 `corpus refile UNIT --register knowledge` files a unit that was imported
 without that flag (the workshop unit has **File as knowledge** /
 **File as correspondence**). Knowledge rewrites `analysis.json` without a
@@ -317,12 +317,13 @@ conversation it is; `--refresh` will also reconstruct that from the body when th
 field is still empty, and still refuses a different conversation under the same
 name.
 
-**Who said it, in a chat.** A forwarded Telegram message is the forwarder's, with the
-original author kept beside it (`[time] Bob (forwarded from Carol): …`). A voice
-note, photo or file never borrows the text of the message before it. When a record's
-quote belongs to exactly one speaker's message, continuation lines included, that
-speaker is its actor. When two speakers wrote the same words, the model's actor is
-kept rather than guessed over.
+**Who said it, in a chat.** A forwarded message (`[time] Bob (forwarded from Carol): …`)
+is Carol's text, passed on by Bob at that minute. When Carol wrote it, and to whom, are
+not stated, so both stay unknown. A voice note, photo or file never borrows the text of
+the message before it. When a record's quote belongs to exactly one speaker's message,
+continuation lines included, that speaker is its actor, and for a forward it is Carol.
+When two speakers wrote the same words, or a person and a system note did, the model's
+actor is kept rather than guessed over.
 
 **WhatsApp dates are read once per file.** A dotted or dashed date is day first. For
 slash dates the file itself decides: any day above 12 settles the order, and a
@@ -420,7 +421,7 @@ Two units sharing a folder name get no link rather than a guessed one.
 
 **Asking the archive questions.** `index` builds `.index.sqlite3` from the tree —
 units, documents, events, actors, participants, reply edges, off-channel notes,
-and FTS5 over
+who said each record, and FTS5 over
 subjects, gists, descriptions and quotes. It is *derived*: delete it and rebuild,
 and a schema mistake costs seconds rather than a re-run of local inference. It
 only ever reads the mailbox, which is asserted by a test rather than intended.
@@ -430,7 +431,49 @@ uv run corpus index
 uv run corpus query --from anna@example.test --text "Rechnung 4711"
 uv run corpus query --person "Andrea Müller" --kind payment --since 2021-01 --until 2021-12
 uv run corpus query --to bob@example.test --source-kind chat
+uv run corpus query --said-by anna@example.test --kind commitment --said-since 2018-06-01
 ```
+
+**Who said it, to whom, about whom, and when.** `--person`, `--from` and `--to` select whole
+*units*, so `--person Anna --kind commitment` also lists the owner's own commitment on a message
+to Anna. `--said-by`, `--said-to` and `--about` select *records*. `index` cuts every file a
+record cites into stretches with one writer, one set of addressees and one time (a mail's own
+text, each block of quoted history under its own author, a forwarded message, a chat message, a
+letter read by its salutation, closing and date line, a web page read by its metadata) and files
+the record under the stretch its quote lies in. No model is called and nothing is re-analysed.
+
+- A reply's quoted history is its original author's, never the replier's. When that original
+  message is in the archive, the quoted copy is hidden and counted; `--with-quoted-copies` shows it.
+- `--said-since` and `--said-until` filter on when the record was said, by its day in `time_zone`.
+  A record nothing dates cannot match, and is counted.
+- Every role filter says how many records in scope it could not judge, and why. Every hit says
+  how each party was known: `headers`, `forwarded`, `quoted-header`, `letter`, `page`,
+  `named-in-text`, `conversation` or `unknown`.
+- `index` prints a coverage block: how many records it located and how, how many speakers and
+  addressees are known and by what, how many `about` people it found, how many quoted copies it
+  hid, and how many records of mail with no plain-text part lie in quoted history. Counts only, no
+  name.
+- An index built before this is refused by `query` until `corpus index` rebuilds it
+  (`INDEX_VERSION` 11).
+
+**`render` and the workshop say it too.** Under each event and action item in `unit_summary.md`,
+and under each event in the timeline shards, a `said:` line gives the author (and the signer of
+an "i.A." letter), the addressees and when, each with how it was known, then who passed it on,
+"from quoted history", "forwarded", or `unknown` with the reason. A web page is "to the public".
+Names are as the source states them: `render` has no person model, so it resolves none. It works
+the line out from the unit's own files with the functions `index` uses, so it needs no index and
+no model, and a unit whose files cannot be read or cut is rendered without the line and counted.
+`summarize` writes the line into each `unit_summary.md` as it goes, but its end-of-run timeline
+does not carry it: `render`, the last step of the run order, gives the shards theirs.
+
+`corpus serve` shows the same from the index. Query has **Said by**, **Said to** and **About**
+(several names, separated by `;`), **Said since** and **Said until**, and **show quoted copies**.
+Each record carries one line saying who said it, to whom, about whom and when, each with how it
+was known, and the role denominators and the number of hidden quoted copies sit above the hits.
+The timeline's record cards and an open unit's events carry the line too. A quoted copy stays on
+the timeline, marked "quoted copy of …", so month counts and centering do not move. The timeline
+still orders by the date a record is about, not by when it was said, and the workshop does not
+show action items.
 
 `query` **opens no socket**. Most of what people ask a corpus is a structured join,
 not a search, so a command answers it without a server. `corpus serve` is the
@@ -645,7 +688,8 @@ Set `--strategy prose` to fall back to the original free-text summarizer.
 `schema_version` (currently 7) and a migration table, because re-extracting a large
 mailbox is hours of local inference. Older files migrate automatically; a schema 1 file's
 verification counts are marked `legacy` because that version discarded failing
-records, so its counts describe only the survivors. Rendering is a pure function over those files, so the
+records, so its counts describe only the survivors. Rendering is a deterministic function of those
+files and of the unit's own files (for the `said:` lines), so the
 timeline can be regenerated, re-sorted, or filtered by event kind at any time
 without touching the model:
 

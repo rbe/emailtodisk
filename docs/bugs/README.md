@@ -24,8 +24,8 @@ severity govern order, not the number.
 | area | file | Open | Partially fixed | Fixed | Closed | Total |
 |---|---|---|---|---|---|---|
 | Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 0 | 0 | 17 | 0 | **17** |
-| Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 9 | 0 | **9** |
-| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 1 | 19 | 2 | **22** |
+| Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 1 | 0 | 9 | 0 | **10** |
+| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 1 | 1 | 20 | 2 | **24** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 12 | 1 | **13** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 17 | 0 | **17** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 5 | 0 | **5** |
@@ -35,12 +35,12 @@ severity govern order, not the number.
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 0 | 0 | 0 | **0** |
+| **Open** | 0 | 0 | 2 | 0 | **2** |
 | **Partially fixed** | 0 | 0 | 1 | 0 | **1** |
-| **Fixed** | 10 | 31 | 35 | 9 | **85** |
+| **Fixed** | 10 | 31 | 36 | 9 | **86** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
-| **Total** | 10 | 31 | 39 | 9 | **89** |
+| **Total** | 10 | 31 | 42 | 9 | **92** |
 
 **This tracker is not the whole list.** Two dated registers hold findings not yet folded in:
 [the 22 August audit](../AUDIT-2026-08-22.md) (most closed in waves 20–26) and
@@ -58,6 +58,15 @@ edits moved a mail stream past the refusal meant to stop that. It closed as
 [wave 92](../waves/92-every-stream-gets-its-own-directory-from-the-start.md).
 [89](llm.md) came from an owner's report that `budget --model` never measured: the probe
 dropped the reason it failed and printed a guess.
+[90](extraction.md) and [91](analysis.md) were found while building
+[feature 40](../features/40-who-said-it-and-when.md)
+([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)) and are
+the only Open entries. Both pre-date that work and both are filed rather than fixed: the
+OpenDocument converter glues a note into the paragraph that anchors it and repeats it, and a
+verbatim quote that wraps across two `>` lines of quoted history verifies only as a near miss.
+[92](analysis.md) was found in the same work and fixed in it: `unit_summary.md` escaped a
+participant's address and wrote the brackets around it bare, so an address could open an HTML
+tag. It pre-dates the work by two months.
 
 [54](analysis.md) is now fixed: the extraction schema bounded how many records could come back
 and not how long any of them could be, so constrained decoding could not stop a model repeating
@@ -221,9 +230,9 @@ and [19](../features/19-absence-queries.md)), not fixes.
 
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
-against a table showing 39, which is what hand-counting buys. Current tally: **89** entries,
-**0** Open, **1** Partially fixed ([39](analysis.md)), **85** Fixed,
-**3** Closed, severity totals 10 Critical / 31 High / 39 Medium / 9 Low.
+against a table showing 39, which is what hand-counting buys. Current tally: **92** entries,
+**2** Open ([90](extraction.md), [91](analysis.md)), **1** Partially fixed ([39](analysis.md)),
+**86** Fixed, **3** Closed, severity totals 10 Critical / 31 High / 42 Medium / 9 Low.
 Bugs 63 and 64 are the last §7.4 cluster ([wave 40](../waves/40-a-recorded-no-hid-the-page-that-said-otherwise.md)):
 63 is the recurring "unknown written as a negative" shape in the *reader* (bug 53 was the
 writer); 64 is NFC-vs-NFD lookup at the filename boundary, now closed by normalising to NFC

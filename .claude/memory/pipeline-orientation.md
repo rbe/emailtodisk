@@ -105,11 +105,24 @@ Config and env cannot open the gate. Not a fallback.
 
 `index` builds a derived SQLite view of the archive (`.index.sqlite3`): units,
 documents, events, actors, participants, reply edges, human off-channel notes,
-FTS5. It reads and never
+who said each record, FTS5. It reads and never
 writes the mailbox (asserted). Disposable: delete it and rebuild. `INDEX_VERSION`
-is 11. `units.register` is correspondence or knowledge. `units.date` is the
+is 11, and `query` refuses an index of another version. `units.register` is
+correspondence or knowledge. `units.date` is the
 declared zone's wall clock, and `units.instant` (UTC) is what orders by send time.
 `serve` takes one process-wide lock for every writing POST.
+
+Who said each record is [feature 40](../../docs/features/40-who-said-it-and-when.md),
+derived at `index` time from the files and never stored in `analysis.json`: every
+cited file is cut into spans with one envelope (author, addressees, passed on by,
+when, each with its evidence) by `archive/{quoted_history,chat_spans,letter_cues,page_cues}.py`,
+and `analysis/attribution.py` finds the span a quote lies in. Two tables:
+`statements` (one row per record: where its quote lies, `said_at`, the quoted
+original and the record a hidden copy repeats) and `record_roles` (one row per
+party: speaker, addressee, passed_on_by, signer, about). `PersonResolver`
+(`index/people.py`) resolves them by the rule mentions use, without making them
+mentions. `index` prints a coverage block, the owner's first measurement. A
+quote from someone else's text is attributed to its own author or to nobody.
 
 `annotations.json` is human-authored per unit. `annotate` writes it (no model
 calls); `index` reads it; `query --unanswered` excludes a matching
@@ -131,6 +144,7 @@ person model refuses to do.
 ```bash
 uv run corpus index
 uv run corpus query --person "..." --kind payment --since 2021-01
+uv run corpus query --said-by anna@example.test --said-since 2018-06-01   # records, not units
 uv run corpus annotate UNIT --quote "..." --note "..."
 uv run corpus refile UNIT --register knowledge   # or --register correspondence
 uv run corpus query --unanswered
@@ -160,6 +174,25 @@ hidden — a search reports what is present. `query --unanswered` is an absence
 claim, so it defaults to verified records (`--grade` lowers that; `--as-of`
 marks overdue). A query through the person model prints how many mentions it
 cannot reach.
+
+`--person`, `--from` and `--to` select units. `--said-by` (speaker or signer),
+`--said-to` and `--about` select records through `record_roles`, and
+`--said-since` / `--said-until` compare `statements.said_at` by its day in the
+declared zone. Each role filter prints how many records in scope it could not
+judge. A record read from quoted history whose original is in the archive is a
+copy: hidden by default, `--unanswered` included, and shown by
+`--with-quoted-copies`. `query` lists events; action items have role rows but
+no query surface.
+
+`render` writes a `said:` line under each record of `unit_summary.md` and of
+the timeline shards, worked out from the unit's own files by the same
+`unit_spans` and `attribute` (no index, no person model: names are as stated).
+`summarize` writes it into each summary, but its end-of-run timeline lacks it;
+`render` adds it. The workshop shows the same from the index: Query takes Said
+by / Said to / About (names separated by `;`), Said since / until and "show
+quoted copies"; timeline cards and a unit's events carry the line; `who.js`
+escapes every value, since every name in it came from a stranger's file. The
+timeline still orders by event date, and the workshop shows no action items.
 
 `relate` is the one command that costs model calls without producing an
 analysis: it asks whether a candidate record answers an obligation, stores the

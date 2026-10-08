@@ -613,6 +613,22 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     "Not A Document" on a line of their own, so "No Extractor For Format"
     names only real gaps; inside a ZIP they are ignored and counted.
     `.p7m` stays a gap: it is the message's content.
+96. [`95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md`](95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)
+    — Wave 95: feature 40, review Phase 1. Every source is cut into spans
+    with one envelope (who wrote it, to whom, who passed it on, when, each
+    with how it was known) and a record takes its span's: `INDEX_VERSION` 11
+    adds `statements` and `record_roles`, derived at `index` time with no
+    model and no re-analysis. A reply's quoted history is its own author's
+    and a copy whose original is in the archive is hidden; a chat forward is
+    its author's, passed on by the forwarder; a letter's author, addressee
+    and date come from its closing, salutation and date line, a page's from
+    its metadata. `query --said-by`, `--said-to`, `--about`,
+    `--said-since/--said-until` select records, each with its denominator
+    (RQ1, RV4's index half, RQ9). `index` prints the first measurement.
+    `render` writes a `said:` line under each record of `unit_summary.md`
+    and the timeline shards, and the workshop shows it and asks by the
+    same roles. Bugs 90 and 91 filed, bug 92 found and fixed; the prompt
+    batch is not built.
 
 ## See also
 
@@ -621,6 +637,6 @@ code these waves produced, and
 [`docs/features/README.md`](../features/README.md) for design ideas.
 [`docs/REFACTORING.md`](../REFACTORING.md) remains the map of the
 package-layout pass ([wave 22](22-packages-at-the-top.md)). Open
-decisions (#11) and the work queue after wave 94 are in
+decisions (#11) and the work queue after wave 95 are in
 [`docs/DECISIONS.md`](../DECISIONS.md).
 

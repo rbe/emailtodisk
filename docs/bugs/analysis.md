@@ -6,9 +6,50 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 18 · Partially fixed: 1 · Closed: 2 · **Total: 21**
+**In this file:** Open: 1 · Partially fixed: 1 · Fixed: 20 · Closed: 2 · **Total: 24**
 
 ---
+
+## Open
+
+### Medium
+
+#### 91. A quote that runs across two `>`-quoted lines verifies only as a near miss, because the verifier reads the markers
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/analysis/verify.py` — `_check` (line 600) calls `match_quote` (lines 234-256), which decides with `occurs_normalised` (lines 259-272) — found while building [feature 40](../features/40-who-said-it-and-when.md)'s attribution, which finds the same quote through `Span.plain` ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md))
+
+**Mechanism.** `_check` gives `match_quote` the file as `load_unit` read it, `>` markers included. `normalise_for_matching` folds Unicode form, hyphenation, typographic punctuation, whitespace and capitalisation, and does not remove quote markers. A quote that runs across two quoted lines is therefore not a substring of the file: the file has `> ` between "juni" and "am". So `occurs_normalised` is False and `needle in haystack` is False. Then `_near_miss_contains` aligns by `\w+` words, and a `>` is not a word, so the same words in the same order, with identical digits and a character ratio of at least 0.92, is `near-miss`.
+
+Attribution has the marker-free reading. `Span.plain` is a span's text "without what a mail client added to it - the `>` markers of a quoted block - so a quote that runs across two quoted lines is still found" (`archive/envelope.py`), and `SpanIndex.holding` (`analysis/attribution.py`) searches it. The verifier does not use it.
+
+**Evidence.** Synthetic body, no archive involved:
+
+```
+match_quote("ich habe die Miete fuer Juni am 05.06.2018 ueberwiesen",
+            "Ok.\n\nAm 07.06.2018 um 10:00 schrieb Anna:\n> ich habe die Miete fuer Juni\n"
+            "> am 05.06.2018 ueberwiesen.\n")
+-> "near-miss"            (overlap 0.537, grade near_miss)
+```
+
+The same quote against the body with the markers removed, or with the sentence on one quoted line, returns `""`: verified. A shorter quote across the same two lines (`"Juni am 05.06"`, 13 characters) is under the near-miss floor of 24 characters, so it fails as plain `quote`, overlap 0.692, grade `unsupported`.
+
+**Effect.** A verbatim quote from quoted history that wraps is stored `verified: false` with reason `near-miss`, graded `near_miss` ("check the original"), or `unsupported` when short. It is not lost. It is dropped by `--verified-only` and by `query --unanswered`'s default floor (`--grade verified`), and shown marked `~` elsewhere. Plain-text mail wraps long lines, so every quoted sentence that wraps is affected. The index can say who said it (feature 40 locates the quote and names its author) while the verifier will not call it verbatim. The next prompt batch does not remove this: a quote whose original is not in the archive stays extractable (feature 40, decision 2), and that only copy fails to verify when it wraps.
+
+**Not a regression.** `verify.py` as of `f80dafa`, the commit before feature 40's first, loaded by path and called with the same arguments, returns `'near-miss'`. Feature 40's two changes to the file keep the rule: `e43fec2` factored `occurs_normalised` out of `match_quote`, and `d2b7787` made its word-boundary check a scan, which `test_the_boundary_scan_agrees_with_the_regex_rule_it_replaced` pins against the regex it replaced.
+
+**What it contradicts.** The verifier's own statement that a verbatim match on word boundaries verifies (`verify.py` module docstring, rule 1) is true of the text it is given and false of what a reader sees: the sentence is verbatim in the message. And [feature 40](../features/40-who-said-it-and-when.md) decision 2, which keeps the only copy of a quoted record shown and extractable.
+
+**Fix, as options.**
+
+- **Verify a mail body against its spans.** For a mail unit's `message_body.txt`, also try the `Span.searchable()` texts of `quoted_history.mail_spans` (each span's text and its `plain` form), the way `SpanIndex.holding` finds a quote. Each span is one author's text, so this cannot join a sentence of the replier's own to the first line of the history. Recommended: verification and attribution then ask one question of one reading.
+- **Strip a leading `>` run from every line before matching.** Smaller, does not reuse the cutter, and does join the last line of the replier's own text to the first quoted line into one "verbatim" quote. Not recommended.
+- Must not change: only a verbatim, word-boundary match verifies, and a near miss never does; the exporter keeps its `>` markers in `message_body.txt`, which the model reads and the cutter needs; `occurs_normalised` stays the one rule; the near-miss floor; `verify.py` stays language-neutral.
+
+**Acceptance check.** Tests in `tests/test_verify_strict.py` that assert, through `verify_analysis` over a mail unit with the body above: the event quoting `ich habe die Miete fuer Juni am 05.06.2018 ueberwiesen` is stored `verified=True, overlap=1.0`; the same quote with one character changed across the two lines stays unverified; and a quote that joins the last line of the replier's own text to the first quoted line does not verify. Run `uv run pytest -q tests/test_verify_strict.py tests/test_attribution.py`. An existing archive takes the fix with `corpus reverify`, then `render` and `index`: no model calls.
+
+**Pages to update when it is fixed.** This entry and the counts in [`README.md`](README.md); a wave. The root README's paragraph on how a quote verifies keeps its rules and gains one sentence on quoted lines. The prompt batch row for RV4 in [`DECISIONS.md`](../DECISIONS.md) needs nothing; fix this before that re-run.
+
+**Guardrail.** Reproduce with the call above and `make test`. Do not run `summarize` or `reverify` over a real archive for this.
 
 ## Partially fixed
 
@@ -708,6 +749,29 @@ still does. Pinned by `test_a_translation_written_after_the_analysis_is_not_a_ch
 `test_a_translation_from_before_the_record_is_not_a_changed_source`, and end to end by
 `test_redo_changed_sources_does_not_redo_a_unit_for_its_translation`. On the old code the last of
 these reports "1 redone because their sources changed".
+
+#### 92. `unit_summary.md` escaped a participant's address and wrote the brackets around it bare, so an address could open an HTML tag
+
+**Severity:** Medium · **Status:** Fixed ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md), `e8292fe`) · **Location, as filed:** `src/email_to_disk/analysis/render.py`, `render_email_summary`, the Participants loop: `address = f" <{_escaped(participant.address)}>" if participant.address else ""` — found by the render agent for [feature 40](../features/40-who-said-it-and-when.md) while it wrote the `said:` line, which escapes the same brackets
+
+**Mechanism.** `_escaped` makes the address's own characters safe. The f-string around it writes its own `<` and `>` bare. An address with no angle bracket of its own is therefore unchanged by `_escaped` and ends up between two bare ones. A document participant is model-authored (schema 7), so its address can be any text.
+
+**Evidence.** `render.py` as of `e8292fe^`, loaded by path and called on an analysis whose only participant is `Participant("Anna", "img src=x onerror=alert(1)", "mentioned")`:
+
+```
+before:  - Anna <img src=x onerror=alert(1)> — mentioned
+now:     - Anna \<img src=x onerror=alert(1)\> — mentioned
+```
+
+The first is an HTML tag in any Markdown viewer that renders HTML. An ordinary address was affected differently: bare brackets around `anna@example.test` are a CommonMark autolink, so the viewer made it a link; escaped, it is text.
+
+**Not a regression.** `git log -S'address = f" <{_escaped(participant.address)}>"'` finds the line first in `37bf6ac` ("v2", 2026-08-10), in this same file. Two later hits (`ebf61a1`, `9f2b137`) are a build-output copy of the file under `out/production/` added and removed again. `e8292fe` is the only change to the line.
+
+**What it contradicted.** [Bug 32](#32-model-authored-text-broke-the-markdown-structure-and-detached-a-record-from-its-provenance)'s fix: "every model-authored field through one of two escaping helpers before interpolation". It escaped the content and not the template's own brackets. `tests/test_analysis_render.py` had pinned the bare form (`- Anna <anna@example.test> — sender`), so the test encoded the hole.
+
+**Fix.** The brackets are escaped with the address: `\<…\>`, as the `said:` line writes the same brackets. Pinned by `test_a_participant_address_cannot_open_an_html_tag`, which asserts no unescaped `<img` in the output and the exact escaped line, and by the changed expectation in `test_a_participant_read_from_the_text_is_marked_as_such`. Run `uv run pytest -q tests/test_analysis_render.py`.
+
+**Existing archives.** A `unit_summary.md` written before the fix keeps the bare brackets until `corpus render` rewrites it from the stored analysis; no model call is involved.
 
 ### Low
 

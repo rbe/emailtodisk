@@ -4,9 +4,11 @@ One design idea proposed by the project owner, part of the set indexed in
 [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each
 other.
 
-**Status: PROPOSED.** Not built. Depends on the attribution layer
-([review Phase 1](../AUDIT-2026-09-28.md#6-recommended-sequencing)). The decision about time it
-also waited on ([audit L4](../AUDIT-2026-08-22.md#l4), DECISIONS #32) is settled and built as
+**Status: PROPOSED.** Not built. Its two prerequisites are built. The attribution layer
+([review Phase 1](../AUDIT-2026-09-28.md#6-recommended-sequencing), [feature 40](40-who-said-it-and-when.md),
+[wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)) gives every
+record a resolved speaker where one can be named, and a `said_at`. The decision about time it also
+waited on ([audit L4](../AUDIT-2026-08-22.md#l4), DECISIONS #32) is built as
 [wave 87](../waves/87-a-day-belonged-to-whoever-ran-the-import.md): statements order by the
 instant, and a day is the archive's `time_zone`'s. The owner ranked it first of the two divergence
 views; the sibling view, *two people's accounts of one occasion*, reuses almost all of it

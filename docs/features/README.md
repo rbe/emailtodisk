@@ -178,6 +178,7 @@ Open decision is #11 (input/output split inside unit folders).
 | **[29. Naming what this became](29-naming-what-this-became.md)** | [wave 49](../waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md) | `corpus` replaces `email-pipeline` as the console script (`email-pipeline` kept as alias); `import-imap` / `import-files` / `import-chat` replace `export` / `import` / `import-chat` (`export` and `import` kept as aliases); `--archive-dir` is the primary flag (`--dir` alias, `dest` unchanged); `unit_summary.md` replaces `email_summary.md` (old name kept in `ANALYSIS_OUTPUT_NAMES`, read never written). Python package `email_to_disk` and git history untouched. DECISIONS #1 closed: `unit_summary.md`. |
 | **[35. Remote models on explicit request](35-remote-models-on-explicit-request.md)** | [wave 50](../waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md) | `--remote PROVIDER` opens the gate for one invocation; config.json and env cannot. Loud, naming the host. No fallback. `OpenAIProvider` speaks chat-completions. Schema 6 already records where each analysis was computed. Tests stay hermetic. `CLAUDE.md` replaced in the same change. |
 | [39. `.doc`, `.ics` and `.zip`](39-reading-doc-ics-and-zip-attachments.md) | [wave 93](../waves/93-a-doc-is-whatever-the-sender-called-one.md) | Three of the formats the RC8 count named, stdlib only. `.doc`: the compound file and piece table by `struct`, table rows from paragraph properties, notes as Markdown footnotes; Word 6.0/95 in its fonts' code page; read by content, so RTF, HTML or a renamed `.docx` under the name is read too. `.ics`: times on the archive's clock, Windows zone names as written, a series described rather than expanded. `.zip`: members through the registry into one sidecar, nothing unpacked into the folder, bounded against bombs. Checked against Apache POI's 160 Word files. |
+| [40. Who said it, to whom, about whom, and when](40-who-said-it-and-when.md) | [wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md) | Every source is cut into spans with one envelope — who wrote it, to whom, who passed it on, when, each with how it was known — and a record takes its span's. Derived at `index` time (`INDEX_VERSION` 11: `statements` and `record_roles`), with no model and no re-analysis. A reply's quoted history is its own author's, and a copy whose original is in the archive is hidden; a chat forward is its author's, passed on by the forwarder; a letter's author, addressee and date come from its closing, salutation and date line, a page's from its metadata. `query --said-by`, `--said-to`, `--about`, `--said-since` and `--said-until` select records, each with its denominator, and `index` prints the coverage that is the owner's first measurement. `render` writes a `said:` line under each record of `unit_summary.md` and the timeline shards, and the workshop shows the same line and asks by the same roles. The model's half (RV4's context block, RV2, `actors` as "about", plain document roles) is not built. |
 
 Three are **partly delivered**. [Feature 17](17-query-and-navigation-ui.md) has its store, its
 person model, its query surface, all three relation tiers, and a loopback UI.
@@ -494,29 +495,35 @@ page because it made decisions of its own.
     that page left unanswerable. A `reversal` relation between two records by the **same resolved
     speaker**, keyed deterministically (same occasion, shared topic, shared rare terms), ranked by
     a polarity difference, shown as two verified quotes with `said_at` and sources, and never
-    called a lie. Optional local adjudication follows `relate`'s rules. Waits on record-level
-    attribution ([review](../AUDIT-2026-09-28.md) Phase 1) and the time frame (audit L4). The
-    sibling view — two people's accounts of one occasion — reuses it and comes second.
+    called a lie. Optional local adjudication follows `relate`'s rules. Its prerequisites,
+    record-level attribution ([feature 40](40-who-said-it-and-when.md)) and the time frame
+    (audit L4), are built. The sibling view — two people's accounts of one occasion — reuses it
+    and comes second.
 39. **[BUILT]** [Read `.doc`, `.ics` and `.zip` attachments without a new dependency](39-reading-doc-ics-and-zip-attachments.md)
     — the owner's three from the count [wave 89](../waves/89-the-model-read-its-own-translation.md)
     made visible: 38 invitations, 7 letters and 2 archives on the owner's archive. Each with the
     standard library, and each page section is the shortcut not taken: LibreOffice can fetch
     linked content while opening a file, and MarkItDown's ZIP converter drops what it cannot read
     without a word. **Shipped as stated** ([wave 93](../waves/93-a-doc-is-whatever-the-sender-called-one.md)).
-40. **[PROPOSED]** [Who said it, to whom, about whom, and when](40-who-said-it-and-when.md) —
+40. **[BUILT]** [Who said it, to whom, about whom, and when](40-who-said-it-and-when.md) —
     review Phase 1, for every source kind. Each source is cut into spans with one envelope:
     author, addressees, who passed it on, and when, each with its evidence. A record takes its
-    span's envelope and gains `speaker`, `addressees`, `passed_on_by`, `said_at`, `quoted_from`
-    and `about`, derived from the files with no model call. A document's author and addressee are
-    its own, read from its salutation, closing and date line and from the participants the model
-    already names with verified quotes; the mail's sender is who passed it on. `about` is the
-    exact names in the quote and a document's `mentioned` people. Then `query --said-by`,
-    `--said-to`, `--about` and `--said-since/--said-until`. Seven decisions for the owner, each
-    with a recommendation: where it lives (the index), quoted-history records (attributed, shown
-    once), a document's author and addressee (from the document), addressees nobody states (a
-    chat's members, else unknown), about whom (exact names plus named participants), HTML-only
-    mail (measure first), and times that state no zone (the declared zone). The model-side half
-    of RV4 joins the prompt batch.
+    span's envelope and gains a speaker, addressees, who passed it on, `said_at`, the unit its
+    quote was copied from and `about`, derived from the files with no model call. A document's
+    author and addressee are its own, read from its salutation, closing and date line and from the
+    participants the model already names with verified quotes; the mail's sender is who passed it
+    on. `about` is the exact names in the quote and a document's `mentioned` people. Then
+    `query --said-by`, `--said-to`, `--about` and `--said-since/--said-until`. The owner accepted
+    all seven recommendations (6 October): derived at `index` time, quoted-history records
+    attributed and shown once, a document's author and addressee from the document, addressees
+    nobody states (a chat's members, else unknown), about whom (exact names plus named
+    participants), HTML-only mail (measure first), and times that state no zone (the declared
+    zone). **Shipped** ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)):
+    steps 1–7 as decided, in `INDEX_VERSION` 11 with two tables where the page proposed one, and
+    eleven choices the decisions did not reach recorded on the page. `render` and the workshop
+    show who said each record, to whom and when. The model-side half — RV4's context block, RV2,
+    `actors` as "about", the document roles stated plainly — is not built; it is in the next
+    prompt batch.
 
 ## Suggested sequencing
 

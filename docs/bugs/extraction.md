@@ -6,9 +6,58 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 0 · Fixed: 9 · **Total: 9**
+**In this file:** Open: 1 · Fixed: 9 · **Total: 10**
 
 ---
+
+## Open
+
+### Medium
+
+#### 90. The OpenDocument converter glues a note into the paragraph that anchors it, then repeats it
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/convert/opendocument.py` — `_inline_text` (lines 56-76) and `_render` (lines 133-157) — found while building [feature 40](../features/40-who-said-it-and-when.md)'s letter cues against the `letter.fodt` fixture, and filed rather than fixed there ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md))
+
+**Mechanism.** Two functions each do the right thing for a paragraph and the wrong thing for a note:
+
+- `_inline_text` collects a paragraph's text by recursing into every child that is not a line break, a tab or a space run: `else: parts.append(_inline_text(child))`. A `text:note` (a footnote or endnote) is such a child, so its citation mark and its whole body become part of the paragraph that anchors it. So is an `office:annotation` (a comment): its author's name and its text.
+- `_render` walks `body.iter()` and renders every `text:p` that is not inside a list or a table. The paragraph inside `text:note-body`, and the one inside `office:annotation`, is such a `text:p`, so it is rendered again as a paragraph of its own.
+
+**Evidence.** On the repository's own fixture, `OpenDocumentConverter().to_markdown(Path("tests/fixtures/files/letter.fodt"), None).text` returns, among its blocks:
+
+```
+hiermit kündigen wir zum 30.06.2018 – fristgerecht1Gemäß § 573c BGB.. Die „Kaution“ von 1.500 € wird verrechnet.
+
+Gemäß § 573c BGB.
+...
+Siehe die Hinweise.A. PrüferBitte prüfen.
+
+Bitte prüfen.
+
+Mit freundlichen GrüßeniEndnote: Kopie an die Hausverwaltung.
+
+Endnote: Kopie an die Hausverwaltung.
+```
+
+The footnote, the comment and the endnote are each glued to their anchor and each printed a second time. The `.doc` reader renders the same letter, saved by LibreOffice, as `Mit freundlichen Grüßen[^e1]` with the text under an `## Endnotes` heading (`LETTER` in `tests/test_doc_converter.py`), so one letter reads two ways depending on the format it was saved in.
+
+**Effect.** The model reads each note twice, and the first time inside a sentence it is not part of. The letter's closing is not recognised: `archive.letter_cues._closing("Mit freundlichen GrüßeniEndnote: Kopie an die Hausverwaltung.")` returns `None`, because a closing formula may not run into a letter. So a name under it is not read as the author. Checked with `letter_cues` on both shapes, with an `Anna Schmidt` line added under the closing: the OpenDocument rendering reads `author=None`, the `.doc` rendering reads `Anna Schmidt`.
+
+**Not a regression.** `_inline_text` and `_render` are unchanged since [feature 32](../features/32-opendocument-extraction.md) introduced them. `git log -S"_inline_text" -- src` finds only `5c18e81`, `git log -S"note-body" -- src` finds nothing (the converter has never named a note), and the diff of the file between `5c18e81` and now is the `Extractor` to `Converter` rename and nothing else. The fixture that shows it arrived with [wave 93](../waves/93-a-doc-is-whatever-the-sender-called-one.md).
+
+**What it contradicts.** No rule: [feature 32](../features/32-opendocument-extraction.md) records none for notes, and no test pins the glued output. What it departs from is the `.doc` and RTF readers ([feature 39](../features/39-reading-doc-ics-and-zip-attachments.md): "footnotes, endnotes and comments (as Markdown footnotes, attached where they were referenced)"), which are the precedent in the tree.
+
+**Fix, as options.**
+
+- **Render notes as the `.doc` reader does**: a `[^n]` mark at the anchor, and the note's text under `## Footnotes`, `## Endnotes` and `## Comments` at the end, with `text:note` and `office:annotation` skipped by `_inline_text` and by the paragraph walk in `_render`. Precedent: `convert/word97.py` and `convert/rtf.py` (`_NOTE_HEADINGS`). This is the recommended one: the note text reaches the model once, where it was written about.
+- **Skip both subtrees.** Smaller, and it drops the note text, which is why it is the second choice: [feature 34](../features/34-pdf-comment-anchoring.md) exists because a comment without the sentence it is about is worth little, and the reverse is true of a note the model never sees.
+- Must not change: headings, lists, tables and the page count (`tests/test_opendocument.py`), and the expected text of the `.doc` reader (`tests/test_doc_converter.py`).
+
+**Acceptance check.** A test over `tests/fixtures/files/letter.fodt` that asserts `"Endnote: Kopie an die Hausverwaltung."`, `"Gemäß § 573c BGB."` and `"Bitte prüfen."` each occur exactly once in the output, that neither `GrüßeniEndnote` nor `fristgerecht1Gemäß` occurs, and that `letter_cues` reads the closing. `tests/test_letter_cues.py::test_a_letter_written_in_libreoffice_reads_as_its_salutation` pins `author=None` for all three renderings of that letter, which has no name under its closing, and stays green. Run `uv run pytest -q tests/test_opendocument.py tests/test_letter_cues.py tests/test_doc_converter.py`.
+
+**Pages to update when it is fixed.** This entry and the counts in [`README.md`](README.md); a wave. [Feature 32](../features/32-opendocument-extraction.md)'s *What shipped* only if the note rendering is a decision it should record. An archive already holding `.odt` sidecars keeps the glued text until `convert --force --only odt`, then `summarize --redo-changed-sources`, as bug 50's fix needed.
+
+**Guardrail.** Reproduce with the fixture and `make test`. Do not run `convert` over a real archive for this.
 
 ## Fixed
 
