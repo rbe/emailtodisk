@@ -1435,7 +1435,10 @@ def _who_line(hit: EventHit) -> str:
     said_by = f"by {_parties_text(hit.party('speaker')) or 'unknown' + reason}"
     if hit.party("signer"):
         said_by += f", signed {_parties_text(hit.party('signer'))}"
-    segments = [said_by, f"to {_parties_text(hit.party('addressee')) or 'unknown'}"]
+    # A web page is addressed to the public, which is not unknown; the
+    # workshop and render say the same.
+    nobody = "the public" if hit.span_kind == "page" else "unknown"
+    segments = [said_by, f"to {_parties_text(hit.party('addressee')) or nobody}"]
     if hit.said_at_shown:
         evidence = f" [{hit.said_at_evidence}]" if hit.said_at_evidence else ""
         segments.append(f"{hit.said_at_shown}{evidence}")

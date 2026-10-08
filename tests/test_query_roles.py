@@ -1271,3 +1271,23 @@ def test_index_then_query_lists_what_anna_said_and_hides_its_quoted_copy(tmp_pat
     assert [(unit.path, hit.quote) for unit in to_anna.units for hit in unit.events] == [
         (REPLY, PROMISE)
     ]
+
+
+def test_a_web_page_is_said_to_the_public_not_to_nobody_known(tmp_path):
+    """A page states no addressee because it addresses everyone; render and the workshop say so too."""
+    index = Index(tmp_path)
+    page = index.unit("2024-01-15_0930_page", source_kind="document")
+    event = index.event(page, quote="Die Gebühren steigen")
+    index.statement(event, span_kind="page")
+    index.role(event, "speaker", name="Beispiel Zeitung", evidence="page")
+    mail = index.unit("2024-01-16_0930_mail")
+    other = index.event(mail, quote="Hallo")
+    index.statement(other)
+    index.role(other, "speaker", name="Anna Beispiel")
+    index.done()
+
+    _, text, _ = run(tmp_path, said_by=("Beispiel Zeitung",))
+    assert "by Beispiel Zeitung [page, unresolved] · to the public" in text
+
+    _, text, _ = run(tmp_path, said_by=("Anna Beispiel",))
+    assert "to unknown" in text
