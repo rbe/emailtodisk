@@ -618,7 +618,12 @@ Three more are read with the standard library alone, nothing to install
 - **`.zip`**: each file inside goes to the converter for its type (a PDF inside gets the
   same OCR fallback), and their text becomes **one** sidecar for the ZIP. Nothing is
   unpacked into the message folder. A file inside that cannot be read is listed in the
-  sidecar under "Not read" and named on the console; bounded against ZIP bombs.
+  sidecar under "Not read" and named on the console; bounded against ZIP bombs. Its
+  console line says how many files inside needed OCR: `Converted (OCR in 2 of 5 files)`.
+
+`convert` prints a file's line when the file is done. One still being read after 20
+seconds says so (`Still reading: scan.pdf (40 s so far)`), and its line then ends with how
+long it took, so a long OCR is never mistaken for a hang on the file printed before it.
 
 An archive converted before these existed picks them up with a plain `convert` (they
 have no sidecar yet, so nothing else is re-extracted), then `summarize

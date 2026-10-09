@@ -224,10 +224,13 @@ class ZipConverter(Converter):
                 f" ⚠️  {display_path(path)}: {walk.not_read_count:,} of"
                 f" {_count(walk.file_count, 'file')} inside not read - {_listing(walk.not_read)}"
             )
+        scanned = sum(1 for member in walk.read if member.used_ocr)
         return ConversionResult.success(
             _render(path.name, walk),
             self.name,
-            used_ocr=any(member.used_ocr for member in walk.read),
+            used_ocr=scanned > 0,
+            # "OCR" alone read as if the archive itself had been OCR'd.
+            detail=f"OCR in {scanned:,} of {_count(walk.file_count, 'file')}" if scanned else "",
         )
 
     def _walk_archive(

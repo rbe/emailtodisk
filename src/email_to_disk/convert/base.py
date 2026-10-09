@@ -75,6 +75,10 @@ class ConversionResult:
     surface it to the user. ``page_count`` is only set when the extractor
     genuinely knows it (OCR counts rendered pages; MarkItDown does not report
     one, so it stays ``None``).
+
+    ``detail`` is what the progress line shows in place of a bare "OCR" or
+    "Direct" when the converter knows more: a ZIP says how many of its files
+    needed OCR. It is never written to a sidecar.
     """
 
     text: str = ""
@@ -83,6 +87,7 @@ class ConversionResult:
     used_ocr: bool = False
     page_count: int | None = None
     error_message: str | None = None
+    detail: str = ""
 
     @property
     def ok(self) -> bool:
@@ -96,6 +101,7 @@ class ConversionResult:
         *,
         used_ocr: bool = False,
         page_count: int | None = None,
+        detail: str = "",
     ) -> "ConversionResult":
         return cls(
             text=text,
@@ -103,6 +109,7 @@ class ConversionResult:
             status=STATUS_EXTRACTED,
             used_ocr=used_ocr,
             page_count=page_count,
+            detail=detail,
         )
 
     @classmethod

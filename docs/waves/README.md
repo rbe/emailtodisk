@@ -629,6 +629,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     and the timeline shards, and the workshop shows it and asks by the
     same roles. Bugs 90 and 91 filed, bug 92 found and fixed; the prompt
     batch is not built.
+97. [`96-a-line-printed-when-a-file-was-done-looked-like-a-hang-on-the-one-before.md`](96-a-line-printed-when-a-file-was-done-looked-like-a-hang-on-the-one-before.md)
+    — Wave 96: `convert` prints `Still reading: NAME (40 s so far)` for a
+    file still being read after 20 seconds, and that file's line ends with
+    how long it took; a ZIP's line says how many files inside needed OCR
+    (`OCR in 2 of 5 files`) instead of a bare "OCR" that read as if the
+    archive itself had been scanned.
 
 ## See also
 
