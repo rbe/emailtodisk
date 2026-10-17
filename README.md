@@ -31,7 +31,7 @@ former name of `unit_summary.md`. Both are still read and never written, so an o
 working. `export` / `import` / `--dir` are aliases kept for one release.)
 
 More commands make **no model calls at all**: `report`,
-`reverify`, `threads`, `index`, `query`, `annotate`, `refile` and `reorganize`. They
+`reverify`, `threads`, `index`, `query`, `annotate`, `correct`, `refile` and `reorganize`. They
 are free to run repeatedly. `reorganize` moves folders — `--dry-run` first.
 Only `import-imap`, `convert`, `summarize`, `relate` and `translate` cost network,
 disk or local inference. (`export` is an alias of `import-imap` and costs the same.)
@@ -112,8 +112,9 @@ threads       reconstruct conversations from the threading headers
 index         build the derived SQLite index over the archive
 query         ask that index about people, facts, dates, text and who said what (--save / --load)
 people        draft or revise people.json (counts, ignore-below; then index)
-serve         loopback people queue, list, query, import and redo (127.0.0.1 only)
+serve         loopback people queue, list, query, import, redo and corrections (127.0.0.1 only)
 annotate      note an off-channel resolution against a quoted span (no LLM; writes annotations.json)
+correct       correct, hide or add a record; list or withdraw corrections (no LLM; writes corrections.json)
 refile        file an existing unit as knowledge or correspondence (no LLM; then index)
 relate        ask the model whether a record answers an obligation   [expensive]
 stats         attachment extraction statistics
@@ -154,14 +155,16 @@ they skip completed work, but they still visit every folder. Combine with
 The six marked `[expensive]` hit IMAP, the network, the filesystem or a model, and
 `all` chains three of them. `import-* --process` is expensive in the same way.
 The rest make **no LLM calls**. `render`,
-`report`, `reverify`, `threads`, `index`, `query`, `people`, `annotate` and `refile` read what is
+`report`, `reverify`, `threads`, `index`, `query`, `people`, `annotate`, `correct` and `refile` read what is
 already on disk. Of those, `render` rewrites summaries and the timeline, `index`
 writes a database of its own (never the mailbox), `people --draft` writes `people.json`
 stubs to revise, `serve` writes `people.json` / `queries.json` / `reanalyze.json`
 from the workshop (Import, and Convert / Summarize on Redo, cost the same as those commands;
-File as knowledge rewrites `unit_metadata.json` and rebuilds the index),
+File as knowledge rewrites `unit_metadata.json` and rebuilds the index; Correct, Hide and
+Restore write `corrections.json` and rebuild the index),
 `query --save` writes `queries.json`, `annotate` writes
-`annotations.json` into the unit, and `refile` writes `register` on that unit. `reorganize` and `nest-mail` also make no LLM
+`annotations.json` into the unit, `correct` writes `corrections.json` into the unit, and
+`refile` writes `register` on that unit. `reorganize` and `nest-mail` also make no LLM
 calls, but they move unit folders and rebuild derived state — `--dry-run` first.
 Every IMAP stream lives at `<account>/<folder>/` from its first export, named
 after the account's `label`, or its username when there is none. Adding or
@@ -387,6 +390,44 @@ uv run corpus serve                          # loopback people queue, list, quer
 uv run corpus query --kind payment --save payments
 uv run corpus query --load payments
 uv run corpus query --list
+```
+
+**Correcting what the model got wrong.** A record is corrected beside `analysis.json`, in the
+unit's `corrections.json`, never in it: every re-summarise rewrites `analysis.json`, and a
+correction it erased would be worse than none. `render`, `index`, the workshop and `report` show
+the corrections; nothing that writes `analysis.json` reads them. A record is named by what it
+cites, the file and the quote:
+
+```bash
+uv run corpus correct UNIT --file report.pdf.md --quote "zahlbar bis 15.03.2026" \
+    --set date=2026-03-15 --reason "OCR read 03 as 05"
+uv run corpus correct UNIT --file message_body.txt --quote "..." --hide --reason "not a request"
+uv run corpus correct UNIT --file message_body.txt --quote "..." --set said_by="Clara Klein"
+uv run corpus correct UNIT --record gist --set gist="What the message is actually about."
+uv run corpus correct UNIT --add --file report.pdf.md --quote "..." \
+    --set kind=deadline --set description="..." --set date=2026-04-01
+uv run corpus correct UNIT --list          # each correction and what became of it
+uv run corpus correct UNIT --withdraw 2    # stays in the file, stamped; stops applying
+uv run corpus render && uv run corpus index
+uv run corpus query --include-hidden ...   # hidden records are left out by default
+uv run corpus query --corrections          # applied, agrees, changed, ambiguous, dangling
+```
+
+When two records cite one sentence, `--pick N` chooses. A correction stays applied when a
+re-analysis moves its record (`index` lists it to re-check), and is reported when nothing matches
+any more. A correction never makes an unsupported record verified, and an added record's quote
+must be in the file word for word. The workshop (`corpus serve`) has Correct, Hide and Restore on
+each record card.
+
+**Converted text** is corrected in your editor, in the sidecar itself (`report.pdf.md`).
+`convert` records a digest of what it wrote and keeps a sidecar whose bytes no longer match, even
+under `--force` and the workshop's Redo, and says so. Then `summarize --unit UNIT
+--redo-changed-sources` re-analyses the unit from your text. A received text (`message_body.txt`,
+a chat, an attachment) is never edited: correct its records instead.
+
+```bash
+uv run corpus convert --mark-edited Inbox/2026-03-01_.../report.pdf.md   # edited before digests existed
+uv run corpus convert --discard-edits     # replace edited sidecars; yours is kept as a hidden copy
 ```
 
 `query --unanswered` answers the question the typed records exist for: **which

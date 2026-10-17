@@ -635,6 +635,18 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     how long it took; a ZIP's line says how many files inside needed OCR
     (`OCR in 2 of 5 files`) instead of a bare "OCR" that read as if the
     archive itself had been scanned.
+98. [`97-a-correction-lives-beside-the-analysis-it-corrects.md`](97-a-correction-lives-beside-the-analysis-it-corrects.md)
+    — Wave 97: feature 41, all seven recommendations as the owner accepted
+    them. `convert` records a digest of each sidecar it writes and keeps a
+    hand-edited one under `--force` and Redo (`--discard-edits` sets it
+    aside, `--mark-edited` protects an older one). Records are corrected in
+    a per-unit `corrections.json` (`corpus correct`, and Correct / Hide /
+    Restore in the workshop) that every view applies and no writer of
+    `analysis.json` reads; `store.save` refuses a reviewed analysis.
+    `INDEX_VERSION` 12 keeps hidden records behind views, counts each
+    correction's state and lists the ones to re-check; `query
+    --include-hidden` and `--corrections`. `said_by` / `said_to` overrides
+    carry the evidence `review`; `add` checks its quote as the model's are.
 
 ## See also
 

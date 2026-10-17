@@ -179,6 +179,7 @@ Open decision is #11 (input/output split inside unit folders).
 | **[35. Remote models on explicit request](35-remote-models-on-explicit-request.md)** | [wave 50](../waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md) | `--remote PROVIDER` opens the gate for one invocation; config.json and env cannot. Loud, naming the host. No fallback. `OpenAIProvider` speaks chat-completions. Schema 6 already records where each analysis was computed. Tests stay hermetic. `CLAUDE.md` replaced in the same change. |
 | [39. `.doc`, `.ics` and `.zip`](39-reading-doc-ics-and-zip-attachments.md) | [wave 93](../waves/93-a-doc-is-whatever-the-sender-called-one.md) | Three of the formats the RC8 count named, stdlib only. `.doc`: the compound file and piece table by `struct`, table rows from paragraph properties, notes as Markdown footnotes; Word 6.0/95 in its fonts' code page; read by content, so RTF, HTML or a renamed `.docx` under the name is read too. `.ics`: times on the archive's clock, Windows zone names as written, a series described rather than expanded. `.zip`: members through the registry into one sidecar, nothing unpacked into the folder, bounded against bombs. Checked against Apache POI's 160 Word files. |
 | [40. Who said it, to whom, about whom, and when](40-who-said-it-and-when.md) | [wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md) | Every source is cut into spans with one envelope — who wrote it, to whom, who passed it on, when, each with how it was known — and a record takes its span's. Derived at `index` time (`INDEX_VERSION` 11: `statements` and `record_roles`), with no model and no re-analysis. A reply's quoted history is its own author's, and a copy whose original is in the archive is hidden; a chat forward is its author's, passed on by the forwarder; a letter's author, addressee and date come from its closing, salutation and date line, a page's from its metadata. `query --said-by`, `--said-to`, `--about`, `--said-since` and `--said-until` select records, each with its denominator, and `index` prints the coverage that is the owner's first measurement. `render` writes a `said:` line under each record of `unit_summary.md` and the timeline shards, and the workshop shows the same line and asks by the same roles. The model's half (RV4's context block, RV2, `actors` as "about", plain document roles) is not built. |
+| [41. A correction a re-run cannot erase](41-a-correction-a-re-run-cannot-erase.md) | [wave 97](../waves/97-a-correction-lives-beside-the-analysis-it-corrects.md) | A hand-corrected sidecar is kept by `convert --force` and by Redo, protected by a digest in `.sidecars.json`; `--discard-edits` replaces it after setting it aside, `--mark-edited` protects one edited before digests existed. Records are corrected in a per-unit `corrections.json` (`corpus correct`, or Correct, Hide and Restore in the workshop), never in `analysis.json`, which `store.save` now refuses to write with a correction in it. Everything that shows records applies the corrections; nothing that writes `analysis.json` reads them, and a test lists each reader. `INDEX_VERSION` 12 keeps hidden records flagged behind views, counts each correction's state and names the ones to re-check; `query --include-hidden` and `--corrections`. `said_by` / `said_to` overrides carry the evidence `review`; an added record's quote is checked as the model's are. |
 
 Three are **partly delivered**. [Feature 17](17-query-and-navigation-ui.md) has its store, its
 person model, its query surface, all three relation tiers, and a loopback UI.
@@ -524,7 +525,7 @@ page because it made decisions of its own.
     show who said each record, to whom and when. The model-side half — RV4's context block, RV2,
     `actors` as "about", the document roles stated plainly — is not built; it is in the next
     prompt batch.
-41. **[PROPOSED]** [A correction a re-run cannot erase](41-a-correction-a-re-run-cannot-erase.md) —
+41. **[BUILT]** [A correction a re-run cannot erase](41-a-correction-a-re-run-cannot-erase.md) —
     the owner asked whether they can fix what they see wrong in the workshop. People, off-channel
     notes and the register already have durable homes; converted text, records and the gist do
     not. A hand-corrected sidecar is overwritten by `convert --force` and by Redo → convert, and
@@ -536,8 +537,11 @@ page because it made decisions of its own.
       `analysis.json`.
 
     A correction never makes a record verified, never deletes one, and is reported when a
-    re-analysis leaves it with nothing to match. Received text is never edited. Seven decisions
-    for the owner, DECISIONS #34.
+    re-analysis leaves it with nothing to match. Received text is never edited. The owner
+    accepted all seven recommendations (17 October). **Shipped**
+    ([wave 97](../waves/97-a-correction-lives-beside-the-analysis-it-corrects.md)): all six steps,
+    with `INDEX_VERSION` 12 keeping hidden records behind views, and the places the build differs
+    recorded on the page.
 
 ## Suggested sequencing
 

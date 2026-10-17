@@ -107,7 +107,7 @@ Config and env cannot open the gate. Not a fallback.
 documents, events, actors, participants, reply edges, human off-channel notes,
 who said each record, FTS5. It reads and never
 writes the mailbox (asserted). Disposable: delete it and rebuild. `INDEX_VERSION`
-is 11, and `query` refuses an index of another version. `units.register` is
+is 12, and `query` refuses an index of another version. `units.register` is
 correspondence or knowledge. `units.date` is the
 declared zone's wall clock, and `units.instant` (UTC) is what orders by send time.
 `serve` takes one process-wide lock for every writing POST.
@@ -130,6 +130,17 @@ calls); `index` reads it; `query --unanswered` excludes a matching
 closed that way instead of listing them. A stale index after `annotate` is
 visible: rebuild with `index`.
 
+`corrections.json` is its sibling for records ([feature 41](../../docs/features/41-a-correction-a-re-run-cannot-erase.md)):
+`corpus correct` and the workshop write it, `analysis/review.py` applies it.
+**What writes `analysis.json` reads it raw; what shows records reads it
+reviewed** — `tests/test_review.py` lists every reader, and `store.save`
+refuses an analysis carrying a review mark. A new reader of `analysis.json`
+picks a side there. In the index, records live in `all_events` /
+`all_action_items` / `all_participants`; the usual names are views without
+hidden records, so a new query leaves them out by default. A sidecar whose
+bytes no longer match its `.sidecars.json` digest was edited by hand, and
+`convert` keeps it even under `--force`.
+
 People: an address is an anchor; a chat display name is an anchor inside its
 conversation, fed from the export's speaker list (`unit_metadata.json`) not
 from the model; a name otherwise resolves only on a unique exact match;
@@ -146,6 +157,8 @@ uv run corpus index
 uv run corpus query --person "..." --kind payment --since 2021-01
 uv run corpus query --said-by anna@example.test --said-since 2018-06-01   # records, not units
 uv run corpus annotate UNIT --quote "..." --note "..."
+uv run corpus correct UNIT --file F --quote "..." --set date=2026-03-15   # or --hide, --add, --list, --withdraw N
+uv run corpus query --corrections         # each correction's state; --include-hidden shows hidden records
 uv run corpus refile UNIT --register knowledge   # or --register correspondence
 uv run corpus query --unanswered
 uv run corpus query --says-attached       # claims_attachment=1 AND attachment_count=0

@@ -66,10 +66,11 @@ Phase 0 of [the 28 September review](AUDIT-2026-09-28.md), then the time frame, 
 identity and the four Phase-0-sized Highs ([waves 86–89](waves/README.md)), then the owner's run
 order (waves 90, 92 and 93), then Phase 1's attribution (wave 95). In order. Details live on the
 linked pages, and this list only says what comes next.
-Open: #11; raised: #31, #34.
+Open: #11; raised: #31. #34 (feature 41's seven) was settled on 17 October, all as recommended,
+and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot-erase.md#what-shipped)
+([wave 97](waves/97-a-correction-lives-beside-the-analysis-it-corrects.md)).
 
-1. **Owner decisions.** #31 (feature 38's three choices) is not blocking yet. #34 (feature 41's
-   seven) blocks feature 41 and nothing else.
+1. **Owner decisions.** #31 (feature 38's three choices) is not blocking yet.
 2. **The owner's archive after wave 95.** Only the owner runs these; an agent never points the
    pipeline at real data. In this order: each step reads what the one before it wrote.
    - If the archive's day should not be Berlin's, set `time_zone` in `config.json` first.
@@ -81,6 +82,11 @@ Open: #11; raised: #31, #34.
      account's directory should not be its address.
    - `reverify`, and report how the unverified count moved. It is the first real-data
      measurement of the stricter verifier, so it is taken before anything is re-analysed.
+   - If you corrected any sidecar by hand before
+     [wave 97](waves/97-a-correction-lives-beside-the-analysis-it-corrects.md), run
+     `convert --mark-edited PATH` for each one **first**. A sidecar `convert` has no digest for is
+     not known to be edited, and the `--force` below would replace it. From wave 97 on, `convert`
+     records a digest and keeps an edited sidecar by itself.
    - `convert --force --only pdf`, then a plain `convert`. `convert` and `stats` now count the
      attachments no extractor reads (RC8). Since
      [wave 93](waves/93-a-doc-is-whatever-the-sender-called-one.md), `.doc`, `.ics` and `.zip`
@@ -95,7 +101,7 @@ Open: #11; raised: #31, #34.
      [wave 90](waves/90-a-translation-made-its-unit-look-changed.md), a translation no longer
      counts as a changed source.
    - `render` and `index`, last. `render` writes a `said:` line under each record of every
-     `unit_summary.md` and timeline shard. The index rebuilds at version 11. It files send times in
+     `unit_summary.md` and timeline shard. The index rebuilds at version 12. It files send times in
      `time_zone`, reads "Nachname, Vorname" senders as one person (RC9), drops the units a
      re-parse moved aside, and says who said each record, to whom, about whom and when
      ([wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)).
@@ -178,7 +184,6 @@ These wait on a decision the owner has not made, or on a measurement. Feature 35
 | 26 | [Remote models on request](features/35-remote-models-on-explicit-request.md) | **Done** as [wave 50](waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md). Five refusals; `--remote` is the only opener |
 | 30 | Was tightening tier 2 still right? | **Partly.** The chat cut is structural — "a shared resolved person" is true of every pair inside a conversation by construction — and survives regardless. The `appointment` cut rests only on the argument that a scheduled meeting is a thing arranged rather than a discharge; its supporting measurement is withdrawn, it is labelled a judgement in the code, and it is cheap to reverse |
 | 31 | [Reversals](features/38-the-same-person-saying-the-opposite-later.md): negation markers as data, grade floor, where reported speech is listed | **Markers as data** (de, en; they rank candidates, never decide). **Floor `verified`**, as for `--unanswered`. **Reported speech in its own labelled section** of the same output. Not blocking: the attribution it waited on is built ([wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)) |
-| 34 | [Corrections](features/41-a-correction-a-re-run-cannot-erase.md): where they live, a record a re-analysis moved, hidden records, adding a missed record, how converted text is corrected, sidecars with no digest, editing in the workshop | **Per-unit `corrections.json`.** **The human's values win** when a re-analysis moves the record, listed for re-check. **Hidden, not removed.** **`add` last**, with a mechanically checked quote. **Sidecars edited in place**, protected by a digest. **Baseline on first sight**, plus `--mark-edited`. **Records in the browser, text in an editor** |
 
 ## How to read the recommendations
 

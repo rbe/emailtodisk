@@ -4,9 +4,9 @@ One design idea proposed by the project owner, part of the set indexed in
 [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each
 other.
 
-**Status: PROPOSED.** Not built. Written for a decision: the seven questions in
-[Decisions for the owner](#decisions-for-the-owner) each carry a recommendation, and nothing is
-built until they are answered.
+**Status: BUILT** ([wave 97](../waves/97-a-correction-lives-beside-the-analysis-it-corrects.md)).
+The owner accepted all seven recommendations (17 October); the proposal below is kept as it was
+written, and [What shipped](#what-shipped) records what was built and where it differs.
 
 ---
 
@@ -345,3 +345,86 @@ Each step brings its own docs:
 - The sidecar row's *derived?* column: an edited sidecar is no longer rebuildable by
   `convert --force`.
 - The README's commands.
+
+## What shipped
+
+All six steps are built ([wave 97](../waves/97-a-correction-lives-beside-the-analysis-it-corrects.md)).
+
+**Decided** (17 October): the owner accepted every recommendation.
+
+1. Corrections live in a per-unit `corrections.json`.
+2. When a re-analysis moves a record, the human's values still win, and `index` lists the record
+   for re-check.
+3. Hidden records stay in the index, flagged.
+4. `add` is built, last, with a quote checked mechanically.
+5. Sidecars are edited in place and protected by a digest.
+6. A sidecar with no digest gets a baseline on first sight, and `--mark-edited` exists.
+7. Records are corrected in the browser; converted text in the owner's editor.
+
+No model call, no prompt change, and no change to the stored shape of `analysis.json`:
+`schema_version` stays 7, `prompt_id` does not move, and no stored analysis is stale. An existing
+archive rebuilds its index once (`corpus index`), because `INDEX_VERSION` is now 12 and `query`
+refuses an older one.
+
+| module | what it is |
+|---|---|
+| `archive/provenance.py` | `SidecarRecord.sha256` and `hand_edited`; `sidecar_digest`, `is_hand_edited`, `hand_edited_sidecars` |
+| `convert/sidecar.py`, `convert/driver.py` | the edited check before extraction, `kept_edited`, `--discard-edits` with its hidden copy, `--mark-edited` |
+| `archive/corrections.py` | the file: read, write, append, withdraw. Nothing about what a correction means |
+| `analysis/review.py` | `apply(analysis, corrections) -> Review`: the five states, the review marks, `with_said` |
+| `analysis/correct.py` | `build_correction`, which the CLI and the workshop share; `corpus correct` |
+| `analysis/store.py` | `save` refuses an analysis carrying a review mark (`ReviewedAnalysisError`) |
+| `analysis/render.py`, `pipeline.py`, `report.py`, `conversations.py` | the reviewed readers |
+| `index/schema.py`, `index/build.py`, `index/query.py`, `index/corrections_view.py`, `index/timeline.py`, `index/unit_view.py` | `INDEX_VERSION` 12, the `corrections` table, `documents.edited`, `--include-hidden`, `--corrections` |
+| `serve/corrections.py`, `serve/http.py` | `POST /api/correct`: correct, hide, or withdraw, by a record's position |
+| `serve/static/corrections.js`, `query.js`, `timeline.js`, `redo.js` | Correct, Hide, Restore, Undo and Withdraw on the record cards, the badges, the Corrections list, and what Redo → convert kept |
+
+The tests are `tests/test_sidecar_edits.py` (step 1), `tests/test_review.py` (steps 2–6) and
+`tests/test_serve_corrections_ui.py` (the page's module, run under node). The
+latter includes the test that lists every reader of `analysis.json` and which side of the split it
+is on: a reader added later fails it until it is listed.
+
+### Where the build differs from the page
+
+- **A reviewed record carries its marks on the record itself.** `Event`, `ActionItem` and
+  `Participant` gained `review`, `review_was` and `review_said`; `EmailAnalysis` gained
+  `gist_review` and `gist_was`. None of these is stored: the storage schema leaves them out, and
+  `store.save` refuses an analysis that carries any of them. Serialising one would have dropped the
+  marks and kept the corrected values, storing a human's date as the model's.
+- **Hidden records stay in place in the reviewed analysis.** The index numbers a unit's records by
+  position (`relations.json` keys `<unit>#<ordinal>`), so dropping one would hand its verdicts to
+  its neighbour. Every view filters with `review.is_hidden`.
+- **In the index, hidden records are left out by views, not by each query.** The records live in
+  `all_events`, `all_action_items` and `all_participants`. `events`, `action_items` and
+  `participants` are views without the hidden ones, so every existing query leaves them out
+  without being rewritten. `query --include-hidden` puts them back for one connection by creating
+  TEMP views of the same names, which SQLite resolves before `main`'s. A hidden record gets its row
+  and nothing else: no actor mentions, no full-text rows, no roles. No person or text query can
+  reach it by another route, and `--include-hidden` shows it without who said it.
+- **`was` is filled by `corpus correct` and the workshop, not typed.** It holds the values being
+  replaced. When two records cite one sentence, it is widened (kind, date, amount, description …)
+  until it tells them apart. `--pick N` chooses between them on the command line; the workshop
+  names a record by position. `review_was` lists only fields whose value changed: a date set
+  together with the precision it already had replaced the date, not the precision.
+- **`said_by` / `said_to` are keyed by the sentence, not the record.** Who said a sentence is one
+  answer for every record citing it, so an override applies to each of them. It replaces the
+  parties the text gave, never merges with them. They carry the new evidence value `review`,
+  listed first in `Evidence` because it is applied over everything else. The index resolves them
+  through the person model like any other party. Where the quote lies (`location`) is not changed,
+  but `render` shows a corrected `said:` line even where the quote could not be placed.
+- **An added record is `verified`.** Its quote passed the matcher `verify.py` uses, when it was
+  written and again at `render`, `index` and `report`, where the unit's text is read. That is all *verified*
+  has ever meant. "A correction never makes a record verified" holds for `amend`: an unsupported
+  record stays unsupported however it is corrected. An added record whose quote has left the text
+  is `dangling` and appears nowhere. The workshop does not offer `add`, because the page cannot
+  check a quote as it is typed; it is `corpus correct --add`.
+- **`report` keeps every model figure raw** and prints a separate *Review* block: corrections by
+  state, withdrawn ones, and records amended, hidden and added. A hidden record still counts
+  against the verification rate, because that rate measures the model.
+- **`--discard-edits` works without `--force`.** Alone it re-extracts only the hand-edited
+  sidecars; with `--force`, everything. If the fresh extraction fails, the human's copy is moved
+  back and the run says so. A failed re-extraction keeps the old digest. `--mark-edited` converts
+  nothing and is refused beside any option that would.
+- **A gist on a `prose` analysis cannot be corrected.** There the gist is the whole report.
+- **Received text stays read-only, and a participant read off the envelope is not correctable.**
+  It was never an extraction; a wrong name is `people.json`'s.
