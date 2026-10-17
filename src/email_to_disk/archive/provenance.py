@@ -52,6 +52,7 @@ that needs it.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -116,6 +117,15 @@ class SidecarRecord:
     reason survives in the folder it happened in rather than in one file at the
     archive root. That is a record of an attempt and not a claim that the name
     is ours: ``written_sidecars`` is what turns a record into such a claim.
+
+    ``sha256`` is the digest of the bytes `convert` left in the sidecar, and is
+    how a hand-corrected sidecar is told from `convert`'s own output
+    ([feature 41](../../../docs/features/41-a-correction-a-re-run-cannot-erase.md)).
+    Empty means no digest was ever taken - a row written before the field
+    existed - which is *not* a claim that the file was edited: the first
+    `convert` to see it records the bytes it finds as the baseline.
+    ``hand_edited`` is the owner's own word for a file corrected before that
+    baseline existed (`convert --mark-edited`).
     """
 
     source_file: str
@@ -125,15 +135,18 @@ class SidecarRecord:
     status: str = ""
     error_message: str = ""
     page_count: int | None = None
+    sha256: str = ""
+    hand_edited: bool = False
 
 
 def render_manifest(records: dict[str, SidecarRecord]) -> str:
     """Serialise a directory's records. Sorted, so a rewrite is a real diff.
 
     ``manifest_version`` is unchanged by the three fields added for
-    [bug 52](../../../docs/bugs/extraction.md): extra keys are what every
-    reader here already tolerates, and ``read_manifest`` has never gated on the
-    version - bumping it would only invite one to start.
+    [bug 52](../../../docs/bugs/extraction.md), or by ``sha256`` and
+    ``hand_edited`` from feature 41: extra keys are what every reader here
+    already tolerates, and ``read_manifest`` has never gated on the version -
+    bumping it would only invite one to start.
     """
     return json.dumps(
         {
@@ -148,6 +161,8 @@ def render_manifest(records: dict[str, SidecarRecord]) -> str:
                     "status": record.status,
                     "error_message": record.error_message,
                     "page_count": record.page_count,
+                    "sha256": record.sha256,
+                    "hand_edited": record.hand_edited,
                 }
                 for name, record in sorted(records.items())
             },
@@ -196,8 +211,24 @@ def read_manifest(directory: Path) -> dict[str, SidecarRecord]:
             # A page count is a measurement or it is absent; a bool is neither,
             # and `isinstance(True, int)` would otherwise let one through.
             page_count=pages if isinstance(pages, int) and not isinstance(pages, bool) else None,
+            sha256=_digest_field(entry.get("sha256")),
+            # Only a literal true marks a file: anything else read as "edited"
+            # would make `convert --force` refuse a file nobody touched.
+            hand_edited=entry.get("hand_edited") is True,
         )
     return records
+
+
+def _digest_field(value: object) -> str:
+    """A recorded digest, or "" for anything that cannot be one.
+
+    A value that is not a hex SHA-256 would never match a file, so keeping it
+    would declare every such sidecar edited; reading it as absent makes it a
+    legacy row instead, which the next `convert` baselines.
+    """
+    if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value.lower()):
+        return value.lower()
+    return ""
 
 
 def written_sidecars(directory: Path) -> dict[str, SidecarRecord]:
@@ -250,3 +281,47 @@ def merged_manifest(
 def recorded_sidecar(directory: Path, name: str) -> SidecarRecord | None:
     """This directory's record for one Markdown file, if it has one."""
     return read_manifest(directory).get(normalise_filename(name))
+
+
+def sidecar_digest(path: Path) -> str:
+    """SHA-256 hex of the file's bytes, or "" when it cannot be read.
+
+    The bytes on disk rather than the text `convert` meant to write: that is
+    what a later reading compares against, whatever the platform did to line
+    endings on the way out.
+    """
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
+def is_hand_edited(record: SidecarRecord | None, path: Path) -> bool:
+    """Whether a human changed this sidecar after `convert` wrote it.
+
+    True when the owner said so (``hand_edited``), or when a digest was
+    recorded and the file no longer has it. A record with no digest is **not**
+    edited: it predates the digest, and treating it as edited would make
+    `convert --force` refuse the whole of an older archive (feature 41,
+    decision 6). Whether the file exists is the caller's question: a missing
+    or unreadable one has no digest, so a recorded one reads as changed.
+    """
+    if record is None:
+        return False
+    if record.hand_edited:
+        return True
+    return bool(record.sha256) and sidecar_digest(path) != record.sha256
+
+
+def hand_edited_sidecars(directory: Path) -> set[str]:
+    """The sidecar names this directory's manifest records that are edited now.
+
+    Only files that exist: a row for a file since deleted describes nothing a
+    reader could show. Names are NFC, as ``read_manifest`` returns them.
+    """
+    directory = Path(directory)
+    return {
+        name
+        for name, record in read_manifest(directory).items()
+        if (directory / name).is_file() and is_hand_edited(record, directory / name)
+    }

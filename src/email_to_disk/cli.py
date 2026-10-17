@@ -14,6 +14,7 @@ from email_to_disk.serve import run_serve
 from email_to_disk.acquire.mail_exporter import export_emails
 from email_to_disk.acquire.process import process_new_units
 from email_to_disk.convert import print_stats_summary, run_extraction
+from email_to_disk.convert.driver import add_edit_options, edit_option_refusal, mark_hand_edited
 from email_to_disk.secrets import KeychainSecretProvider, SERVICE_NAME, migrate_plaintext_password
 from email_to_disk.settings import (
     DEFAULT_CONFIG_FILE,
@@ -208,7 +209,26 @@ def run_convert(settings: PipelineSettings, args: argparse.Namespace | None = No
     # suffixes: both must match when both are set.
     only = list(getattr(args, "only", None) or []) if args is not None else []
     only_units = tuple(getattr(args, "only_units", None) or ()) if args is not None else ()
-    run_extraction(settings, only=only or None, only_units=only_units)
+    # Per-run actions on hand-edited sidecars (feature 41), like --only: not
+    # settings. Absent on `all`, which forwards its own args here.
+    discard_edits = bool(getattr(args, "discard_edits", False)) if args is not None else False
+    mark_edited = tuple(getattr(args, "mark_edited", None) or ()) if args is not None else ()
+    refusal = edit_option_refusal(
+        settings,
+        only=only,
+        only_units=only_units,
+        discard_edits=discard_edits,
+        mark_edited=mark_edited,
+    )
+    if refusal:
+        print(refusal)
+        return
+    if mark_edited:
+        mark_hand_edited(settings, mark_edited)
+        return
+    run_extraction(
+        settings, only=only or None, only_units=only_units, discard_edits=discard_edits
+    )
 
 
 def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -1016,7 +1036,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     _add_extraction_options(sub["convert"])
     _add_unit_restriction(sub["convert"])
-    _add_force(sub["convert"], "sidecars (re-extract attachments already converted)")
+    _add_force(
+        sub["convert"],
+        "sidecars (re-extract attachments already converted; a hand-edited "
+        "sidecar is kept unless --discard-edits)",
+    )
+    add_edit_options(sub["convert"])
 
     _add_llm_options(sub["summarize"])
     _add_analysis_options(sub["summarize"])

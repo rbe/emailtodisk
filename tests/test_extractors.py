@@ -905,7 +905,19 @@ def test_run_extraction_force_reconverts(tmp_path, box):
     path = box / "report.pdf"
     path.write_bytes(make_text_pdf())
     run_extraction(make_settings(tmp_path))
+    # Stale as an older extractor would have left it: its digest is on record.
+    # A file that does not match its digest is a human's correction, which
+    # --force keeps (feature 41; tests/test_sidecar_edits.py).
     (box / "report.pdf.md").write_text("stale", encoding="utf-8")
+    from dataclasses import replace
+
+    records = read_manifest(box)
+    records["report.pdf.md"] = replace(
+        records["report.pdf.md"], sha256=provenance.sidecar_digest(box / "report.pdf.md")
+    )
+    (box / provenance.SIDECAR_MANIFEST_NAME).write_text(
+        provenance.render_manifest(records), encoding="utf-8"
+    )
 
     history = run_extraction(make_settings(tmp_path, force=True))
     assert history.converted == 1

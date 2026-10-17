@@ -7,10 +7,16 @@ history, and manifests live in ``driver.py``.
 Sidecar naming: ``report.pdf`` → ``report.pdf.md``. A legacy ``report.md``
 from before that rule is honoured as already-converted so upgrading does not
 re-OCR existing archives. See ``ArchiveStorage.existing_sidecar_for``.
+
+A sidecar a human corrected is never overwritten without being asked
+([feature 41](../../../docs/features/41-a-correction-a-re-run-cannot-erase.md)):
+``--force`` keeps it, and only ``discard_edits`` replaces it, after setting
+the human's version aside as a hidden sibling.
 """
 
 from __future__ import annotations
 
+from datetime import datetime
 import os
 import threading
 import time
@@ -18,12 +24,24 @@ from pathlib import Path
 
 from email_to_disk.convert.base import ConversionResult, emit
 from email_to_disk.convert.registry import ConverterRegistry, default_registry
+from email_to_disk.archive.provenance import is_hand_edited, recorded_sidecar
 from email_to_disk.archive.storage import (
     ArchiveStorage,
     atomic_write_text,
     is_broken_symlink,
 )
 from email_to_disk.settings import PipelineSettings
+
+#: A sidecar left as it was because a human edited it. Not a failure and not a
+#: skip: the run was free to replace it and did not. Never written to a
+#: manifest - the folder's row is carried forward unchanged, digest included,
+#: because re-recording an edited file's digest would erase its protection.
+STATUS_KEPT_EDITED = "kept_edited"
+
+# Two attachments can share one legacy sidecar (``report.pdf`` and
+# ``report.docx`` both fall back to ``report.md``), so two workers may try to
+# set the same file aside at once.
+_SET_ASIDE_LOCK = threading.Lock()
 
 # Documents past this size get a printed heads-up that the analysis stage will
 # chunk them. Nothing is truncated - this is purely informational.
@@ -41,12 +59,21 @@ def convert_file(
         settings: PipelineSettings,
         registry: ConverterRegistry | None = None,
         overwrite: bool = False,
+        *,
+        discard_edits: bool = False,
 ) -> tuple[str, Path, ConversionResult]:
     """Convert one attachment. Returns (record status, sidecar path, result).
 
-    Record status is one of ``converted`` / ``skipped`` / ``failed``. This
-    never raises: an extractor that blows up despite the fail-soft contract is
-    caught here and recorded as a failure so the batch continues.
+    Record status is one of ``converted`` / ``skipped`` / ``failed`` /
+    ``kept_edited``. This never raises: an extractor that blows up despite the
+    fail-soft contract is caught here and recorded as a failure so the batch
+    continues.
+
+    A hand-edited sidecar comes back ``kept_edited`` with its own path, with
+    or without ``overwrite``. ``discard_edits`` is the one way past that: the
+    human's version is moved to ``.<name>.edited-<stamp>`` and the attachment
+    is extracted again, whether or not ``overwrite`` is set - so that flag
+    alone re-extracts exactly the edited sidecars and nothing else.
     """
     registry = registry or default_registry()
     sidecar_path = ArchiveStorage.sidecar_path_for(path)
@@ -99,6 +126,38 @@ def convert_file(
         )
 
     existing = ArchiveStorage.existing_sidecar_for(path)
+    # Before extraction, for the same reason as the check above: a long OCR
+    # whose result is then not written is the same outcome minus the minutes.
+    set_aside: tuple[Path, Path] | None = None
+    if existing is not None and edited_by_hand(existing):
+        if not discard_edits:
+            if overwrite:
+                emit(
+                    f" Kept hand-edited: {existing.name}"
+                    f" (pass --discard-edits to replace it)"
+                )
+            return (
+                STATUS_KEPT_EDITED,
+                existing,
+                ConversionResult.skipped(extractor.name, "Hand-edited sidecar kept"),
+            )
+        try:
+            hidden = _set_aside(existing)
+        except OSError as e:
+            return (
+                "failed",
+                sidecar_path,
+                ConversionResult.failure(
+                    extractor.name,
+                    f"Could not set the hand-edited {existing.name} aside, so it was"
+                    f" not replaced: {e}",
+                ),
+            )
+        if hidden is not None:
+            emit(f" Set aside hand-edited: {existing.name} -> {hidden.name}")
+            set_aside = (existing, hidden)
+        existing = None
+
     if existing is not None and not overwrite:
         if existing != sidecar_path:
             emit(f" Keeping legacy sidecar: {path.name} -> {existing.name}")
@@ -113,6 +172,7 @@ def convert_file(
     if not result.ok:
         msg = result.error_message or "Extraction produced no text"
         emit(f"❌ Error converting [{path}]: {msg}{took}")
+        _restore(set_aside)
         return "failed", sidecar_path, result
 
     # An extractor improvement usually changes a handful of documents, not all
@@ -129,6 +189,7 @@ def convert_file(
         atomic_write_text(sidecar_path, result.text)
     except OSError as e:
         emit(f"❌ Error writing sidecar for [{path}]: {e}")
+        _restore(set_aside)
         return "failed", sidecar_path, ConversionResult.failure(extractor.name, f"Write failed: {e}")
 
     how = result.detail or ("OCR" if result.used_ocr else "Direct")
@@ -178,6 +239,64 @@ def _duration(seconds: float) -> str:
         return f"{minutes} min {secs} s"
     hours, minutes = divmod(minutes, 60)
     return f"{hours} h {minutes} min"
+
+
+def edited_by_hand(sidecar: Path) -> bool:
+    """Whether the folder's manifest says this sidecar no longer holds what convert wrote."""
+    return is_hand_edited(recorded_sidecar(sidecar.parent, sidecar.name), sidecar)
+
+
+def edited_copy_name(sidecar_name: str, moment: datetime | None = None) -> str:
+    """``.report.pdf.md.edited-20261017-101200``: hidden, so never read as input.
+
+    The leading dot is what ``is_pipeline_output`` and the index's role rules
+    already treat as the pipeline's own, and the name does not end in ``.md``,
+    so no Markdown glob and no sidecar-name rule can take it for a document.
+    """
+    stamp = (moment or datetime.now()).strftime("%Y%m%d-%H%M%S")
+    return f".{sidecar_name}.edited-{stamp}"
+
+
+def _set_aside(sidecar: Path) -> Path | None:
+    """Move a hand-edited sidecar to a hidden sibling. Never overwrites a copy.
+
+    Returns the copy's path, or None when the file is already gone - another
+    worker set aside the same legacy sidecar first, and there is nothing left
+    here to protect.
+    """
+    with _SET_ASIDE_LOCK:
+        if not sidecar.exists():
+            return None
+        base = edited_copy_name(sidecar.name)
+        target = sidecar.with_name(base)
+        counter = 2
+        while target.exists() or target.is_symlink():
+            target = sidecar.with_name(f"{base}-{counter}")
+            counter += 1
+        sidecar.rename(target)
+        return target
+
+
+def _restore(set_aside: tuple[Path, Path] | None) -> None:
+    """Put a set-aside human version back when nothing replaced it.
+
+    ``--discard-edits`` asks for the fresh extraction *instead of* the human's
+    text, not for no text at all: a failed extraction would otherwise leave the
+    unit without this document until someone found the hidden copy.
+    """
+    if set_aside is None:
+        return
+    original, hidden = set_aside
+    with _SET_ASIDE_LOCK:
+        if original.exists() or original.is_symlink():
+            emit(f"⚠️  Kept {hidden.name}: {original.name} exists again, so it was not put back")
+            return
+        try:
+            hidden.rename(original)
+        except OSError as e:
+            emit(f"⚠️  Could not put {hidden.name} back as {original.name}: {e}")
+            return
+    emit(f" Restored hand-edited: {original.name} (nothing replaced it)")
 
 
 def _unchanged_on_disk(sidecar_path: Path, text: str) -> bool:

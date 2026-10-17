@@ -15,18 +15,24 @@ notice so the user is not surprised later.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 
 from email_to_disk.archive import control
 from email_to_disk.archive.annotations import AnnotationError, resolve_unit_dirs
+from email_to_disk.archive.email_tools import normalise_filename
 from email_to_disk.convert.base import ConversionResult, emit
 from email_to_disk.convert.registry import ConverterRegistry, default_registry
 from email_to_disk.archive.provenance import (
     SIDECAR_MANIFEST_NAME,
+    STATUS_FAILED,
     SidecarRecord,
     merged_manifest,
+    read_manifest,
     render_manifest,
+    sidecar_digest,
     sidecar_shows_ocr,
 )
 from email_to_disk.settings import PipelineSettings, build_overrides, resolve_or_exit
@@ -36,10 +42,13 @@ from email_to_disk.archive.storage import (
     ConversionRecord,
     ArchiveStorage,
     atomic_write_text,
+    is_pipeline_output,
 )
 from email_to_disk.convert.sidecar import (
     LARGE_DOCUMENT_NOTICE_CHARS,
+    STATUS_KEPT_EDITED,
     convert_file,
+    edited_by_hand,
 )
 
 
@@ -62,12 +71,17 @@ def run_extraction(
         registry: ConverterRegistry | None = None,
         only: tuple[str, ...] | list[str] | None = None,
         only_units: tuple[str, ...] = (),
+        discard_edits: bool = False,
 ) -> ConversionHistory:
     """Convert every convertible attachment under ``settings.output_dir``.
 
     ``only_units`` is a restriction like ``--only``, not a fifth staleness
     axis: it names which folders may be touched. A missing folder is a
     refusal; the rest of the archive is not walked.
+
+    A hand-edited sidecar is kept, ``force`` or not, and counted apart
+    (``kept_hand_edited``). ``discard_edits`` re-extracts exactly those, after
+    setting each human version aside; with ``force`` it re-extracts everything.
     """
     registry = registry or default_registry()
     overwrite = settings.force
@@ -141,23 +155,45 @@ def run_extraction(
     converted, skipped, failed = 0, 0, 0
     workers = max(1, settings.extraction.workers)
 
-    def process(path: Path) -> tuple[str, Path, ConversionResult]:
+    def process(path: Path) -> tuple[str, Path, ConversionResult, str]:
+        """One file's outcome, plus the digest of the sidecar it wrote ("" otherwise)."""
         if path in target_set or overwrite:
-            return convert_file(
+            status, sidecar, result = convert_file(
                 path,
                 settings,
                 registry=registry,
                 overwrite=(overwrite or retry_failed_only),
+                discard_edits=discard_edits,
             )
+            # Taken here, in the worker, straight after the write: read at the
+            # end of a long run instead, it could record an edit made meanwhile
+            # as convert's own text, and that file would never be protected.
+            digest = sidecar_digest(sidecar) if status == "converted" else ""
+            return status, sidecar, result, digest
         existing = storage.existing_sidecar_for(path)
         extractor = registry.for_path(path)
         name = extractor.name if extractor is not None else "none"
         if existing is not None:
-            return "skipped", existing, ConversionResult.skipped(name, "Sidecar already exists")
+            # --retry-failed passes over every file that has a sidecar, so a
+            # hand-edited one is never overwritten here; it is still counted.
+            if edited_by_hand(existing):
+                return (
+                    STATUS_KEPT_EDITED,
+                    existing,
+                    ConversionResult.skipped(name, "Hand-edited sidecar kept"),
+                    "",
+                )
+            return (
+                "skipped",
+                existing,
+                ConversionResult.skipped(name, "Sidecar already exists"),
+                "",
+            )
         return (
             "failed",
             ArchiveStorage.sidecar_path_for(path),
             ConversionResult.failure(name, "No valid Markdown sidecar found"),
+            "",
         )
 
     stopped_early = False
@@ -175,7 +211,7 @@ def run_extraction(
         state = control.wait_while_paused(settings.output_dir)
         if state.is_stopping:
             stopped_early = True
-            return ("skipped", ArchiveStorage.sidecar_path_for(path), None)
+            return ("skipped", ArchiveStorage.sidecar_path_for(path), None, "")
         return process(path)
 
     if workers > 1:
@@ -205,9 +241,18 @@ def run_extraction(
     # inside `process`: the workers run concurrently and would race each other
     # over one shared file per folder.
     manifest_records: dict[Path, dict[str, SidecarRecord]] = {}
+    # Each folder's rows as they stood before this run's merge: what a skip
+    # carries forward, and what tells a legacy row (no digest) from one that
+    # has its baseline already.
+    previous: dict[Path, dict[str, SidecarRecord]] = {}
+
+    def previous_row(sidecar: Path) -> SidecarRecord | None:
+        if sidecar.parent not in previous:
+            previous[sidecar.parent] = read_manifest(sidecar.parent)
+        return previous[sidecar.parent].get(normalise_filename(sidecar.name))
 
     for path in all_files:
-        status, sidecar, result = outcomes[path]
+        status, sidecar, result, digest = outcomes[path]
         if result is None:
             # Left untouched by a stop; nothing to record, and the next run
             # picks it up exactly as it would have without this one.
@@ -247,6 +292,17 @@ def run_extraction(
             used_ocr = (
                 sidecar_shows_ocr(sidecar) if status == "skipped" else result.used_ocr
             )
+            if status == "converted":
+                sha256, hand_edited = digest, False
+            else:
+                # A skip wrote nothing, so a digest already recorded is still
+                # the one of convert's own text and is carried as it is.
+                # Taking the bytes found now would re-baseline a file edited
+                # since, and erase its protection. Only a row with no digest
+                # gets one: the legacy baseline (feature 41, decision 6).
+                old = previous_row(sidecar)
+                sha256 = old.sha256 if old is not None and old.sha256 else sidecar_digest(sidecar)
+                hand_edited = old.hand_edited if old is not None else False
             manifest_records.setdefault(sidecar.parent, {})[sidecar.name] = SidecarRecord(
                 source_file=path.name,
                 extractor=result.extractor or "",
@@ -254,7 +310,13 @@ def run_extraction(
                 generated_at=timestamps.now(),
                 status=status,
                 page_count=result.page_count,
+                sha256=sha256,
+                hand_edited=hand_edited,
             )
+        elif status == STATUS_KEPT_EDITED:
+            # Nothing recorded: the folder's row stays exactly as it was, and
+            # its digest is what keeps the file protected on the next run.
+            pass
         elif status == "failed":
             # Keyed by the sidecar this attempt *meant* to write, which is where
             # the reason now lives: the archive-wide history that used to hold it
@@ -268,6 +330,10 @@ def run_extraction(
             # `--force` drop their document as a superseded sidecar.
             intended = ArchiveStorage.sidecar_path_for(path)
             if intended.name not in ArchiveStorage.recorded_input_names(intended.parent):
+                # A failed re-extraction leaves the old sidecar on disk, so its
+                # digest still describes that file. Dropping it would let the
+                # next plain run baseline whatever the file holds by then.
+                old = previous_row(intended) if intended.is_file() else None
                 manifest_records.setdefault(intended.parent, {})[intended.name] = SidecarRecord(
                     source_file=path.name,
                     extractor=result.extractor or "",
@@ -275,6 +341,8 @@ def run_extraction(
                     status=status,
                     error_message=result.error_message or "",
                     page_count=result.page_count,
+                    sha256=old.sha256 if old is not None else "",
+                    hand_edited=old.hand_edited if old is not None else False,
                 )
 
         if status == "converted":
@@ -283,6 +351,8 @@ def run_extraction(
             skipped += 1
         elif status == "failed":
             failed += 1
+        # STATUS_KEPT_EDITED is in neither count; `kept_hand_edited` reads it
+        # back from the records.
 
     _write_manifests(manifest_records)
 
@@ -310,6 +380,123 @@ def _write_manifests(by_directory: dict[Path, dict[str, SidecarRecord]]) -> None
             emit(f"⚠️  Could not record sidecar provenance in {directory.name}: {e}")
 
 
+def kept_hand_edited(history: ConversionHistory) -> list[str]:
+    """The sidecars a run left alone because a human edited them, archive-relative.
+
+    Read from the records rather than kept as a count beside them, so a caller
+    holding only the history - the workshop's Redo - can name them too.
+    """
+    return [r.sidecar_path for r in history.records if r.status == STATUS_KEPT_EDITED]
+
+
+def mark_hand_edited(settings: PipelineSettings, paths: Iterable[str]) -> list[Path]:
+    """Record that the owner corrected these sidecars by hand (``--mark-edited``).
+
+    For a file edited before digests existed: the first `convert` to see it
+    recorded the edited bytes as its baseline, so nothing else can tell. Each
+    name is an absolute path, a path inside the archive, or one relative to
+    the current directory, tried in that order. Every name is checked before
+    any is marked, and one refusal marks none. Converts nothing.
+    """
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
+    marked: dict[Path, SidecarRecord] = {}
+    refusals: list[str] = []
+    for token in paths:
+        sidecar, problem = _markable_sidecar(storage, str(token))
+        if problem:
+            refusals.append(f"Refused {token}: {problem}")
+        else:
+            assert sidecar is not None
+            marked[sidecar] = _marked_record(sidecar)
+    if refusals:
+        for line in refusals:
+            print(line)
+        print("Nothing was marked.")
+        return []
+
+    by_directory: dict[Path, dict[str, SidecarRecord]] = {}
+    for sidecar, record in marked.items():
+        by_directory.setdefault(sidecar.parent, {})[sidecar.name] = record
+    done: list[Path] = []
+    for directory, records in by_directory.items():
+        try:
+            atomic_write_text(
+                directory / SIDECAR_MANIFEST_NAME,
+                render_manifest(merged_manifest(directory, records)),
+            )
+        except OSError as e:
+            print(f"Could not record the mark in {storage.relative_to_root(directory)}: {e}")
+            continue
+        done.extend(directory / name for name in records)
+    for sidecar in done:
+        print(f"Marked hand-edited: {storage.relative_to_root(sidecar)}")
+    if done:
+        print(
+            "convert, --force and the workshop's Redo now keep them;"
+            " convert --discard-edits replaces them."
+        )
+    return done
+
+
+def _markable_sidecar(storage: ArchiveStorage, token: str) -> tuple[Path | None, str]:
+    """The sidecar ``token`` names, or why it cannot be marked."""
+    given = Path(token).expanduser()
+    candidates = [given] if given.is_absolute() else [storage.base_path / given, Path.cwd() / given]
+    found = next((p for p in candidates if p.is_file()), None)
+    if found is None:
+        return None, "no such file, inside the archive or relative to here"
+    sidecar = found.resolve()
+    try:
+        relative = sidecar.relative_to(storage.base_path)
+    except ValueError:
+        return None, f"not inside the archive at {storage.base_path}"
+    if any(part.startswith(".") for part in relative.parts):
+        return None, "a hidden file is the pipeline's own, never a sidecar"
+    if sidecar.suffix.lower() != ".md":
+        return None, "a sidecar is the .md file convert writes beside an attachment"
+    if sidecar.name in ArchiveStorage.recorded_input_names(sidecar.parent):
+        return None, (
+            "acquisition recorded it as a document of this unit: it is what was"
+            " received, and convert never writes it"
+        )
+    row = read_manifest(sidecar.parent).get(normalise_filename(sidecar.name))
+    if (row is None or row.status == STATUS_FAILED) and _attachment_of(sidecar) is None:
+        return None, "no attachment in its folder converts to it, so convert never writes it"
+    return sidecar, ""
+
+
+def _attachment_of(sidecar: Path) -> Path | None:
+    """The attachment beside ``sidecar`` that convert reads into it, if any."""
+    registry = default_registry()
+    for sibling in sorted(sidecar.parent.iterdir()):
+        if (
+            sibling.is_file()
+            and not is_pipeline_output(sibling)
+            and registry.for_path(sibling) is not None
+            and ArchiveStorage.existing_sidecar_for(sibling) == sidecar
+        ):
+            return sibling
+    return None
+
+
+def _marked_record(sidecar: Path) -> SidecarRecord:
+    """The folder's row with ``hand_edited`` set, or a new row naming its attachment.
+
+    A new row takes no digest: the bytes on disk are the owner's, and the digest
+    means what convert wrote. A failed row is no claim, so it is replaced too.
+    """
+    row = read_manifest(sidecar.parent).get(normalise_filename(sidecar.name))
+    if row is not None and row.status != STATUS_FAILED:
+        return replace(row, hand_edited=True)
+    source = _attachment_of(sidecar)
+    return SidecarRecord(
+        source_file=source.name if source is not None else "",
+        used_ocr=sidecar_shows_ocr(sidecar),
+        generated_at=timestamps.now(),
+        hand_edited=True,
+    )
+
+
 def print_stats_summary(
         history: ConversionHistory,
         storage: ArchiveStorage | None = None,
@@ -329,6 +516,11 @@ def print_stats_summary(
     print(f" Total Attachments Found  : {history.total_found}")
     print(f" Successfully Converted   : {history.converted}")
     print(f" Skipped (Already Exists) : {history.skipped}")
+    # Only a run produces this line: `stats` reconstructs from the manifests
+    # and does not compare digests, so a 0 there would be a claim never checked.
+    kept = kept_hand_edited(history)
+    if kept:
+        print(f" {'Kept (Hand-Edited)':<25}: {len(kept)}")
     print(f" Failed / Empty Output    : {history.failed}")
     # Neither line is part of the total above: those were offered to an
     # extractor, these have none. Kept on disk and never guessed at (review
@@ -370,6 +562,11 @@ def print_stats_summary(
                 print(f"  ❌ {full_path}{err}")
         else:
             print("\n No failed or empty conversions recorded.")
+        if kept:
+            print("\nHAND-EDITED SIDECARS KEPT (convert --discard-edits replaces them):")
+            for name in kept:
+                full_path = storage.resolve_full_path(name) if storage else Path(name).resolve()
+                print(f"  ✎ {full_path}")
         if history.unreadable:
             print("\nATTACHMENTS NO EXTRACTOR READS (kept, not converted):")
             for name in history.unreadable:
@@ -417,10 +614,105 @@ def main() -> None:
             "A missing folder is a refusal; the rest of the archive is not walked"
         ),
     )
+    add_edit_options(parser)
     args = parser.parse_args()
 
     settings = resolve_or_exit(overrides=build_overrides(args))
-    run_extraction(settings, only=args.only, only_units=tuple(args.only_units or ()))
+    only_units = tuple(args.only_units or ())
+    mark_edited = tuple(args.mark_edited or ())
+    refusal = edit_option_refusal(
+        settings,
+        only=args.only,
+        only_units=only_units,
+        discard_edits=args.discard_edits,
+        mark_edited=mark_edited,
+    )
+    if refusal:
+        print(refusal)
+        return
+    if mark_edited:
+        mark_hand_edited(settings, mark_edited)
+        return
+    run_extraction(
+        settings, only=args.only, only_units=only_units, discard_edits=args.discard_edits
+    )
+
+
+#: What ``--discard-edits`` and ``--mark-edited`` say, shared by ``corpus
+#: convert`` and the ``convert-pdfs`` entry point so the two cannot drift.
+DISCARD_EDITS_HELP = (
+    "Replace hand-edited sidecars with a fresh extraction. Each edited file is "
+    "first moved to a hidden .<name>.edited-<YYYYMMDD-HHMMSS> beside it, and put "
+    "back if the extraction fails. Without --force only the edited sidecars are "
+    "re-extracted; with --force, everything is. Without this flag a sidecar whose "
+    "bytes no longer match what convert wrote is kept, even by --force"
+)
+MARK_EDITED_HELP = (
+    "Record that you corrected this sidecar by hand, for a file edited before "
+    "convert recorded digests. PATH is absolute, inside the archive (relative to "
+    "--archive-dir), or relative to the current directory, tried in that order. "
+    "Repeatable. Converts nothing, and is refused with any option that would. "
+    "There is no unmark: --discard-edits is the way back"
+)
+
+
+def add_edit_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--discard-edits",
+        dest="discard_edits",
+        action="store_true",
+        default=False,
+        help=DISCARD_EDITS_HELP,
+    )
+    parser.add_argument(
+        "--mark-edited",
+        dest="mark_edited",
+        action="append",
+        default=None,
+        metavar="PATH",
+        help=MARK_EDITED_HELP,
+    )
+
+
+def edit_option_refusal(
+        settings: PipelineSettings,
+        *,
+        only: Iterable[str] | None = None,
+        only_units: tuple[str, ...] = (),
+        discard_edits: bool = False,
+        mark_edited: tuple[str, ...] = (),
+) -> str:
+    """Why this combination of the two edit options must not run, or "".
+
+    ``--mark-edited`` converts nothing, so an option that changes what a
+    conversion does would parse and be ignored - the defect `--only` once was.
+    ``--retry-failed`` only touches attachments without a sidecar, and a
+    hand-edited sidecar is never one, so ``--discard-edits`` would do nothing
+    beside it.
+    """
+    if mark_edited:
+        given = [
+            flag
+            for flag, on in (
+                ("--force", settings.force),
+                ("--retry-failed", settings.retry_failed),
+                ("--discard-edits", discard_edits),
+                ("--only", bool(only)),
+                ("--unit", bool(only_units)),
+            )
+            if on
+        ]
+        if given:
+            return (
+                f"--mark-edited converts nothing, so {', '.join(given)} would be"
+                " ignored. Mark first, then convert."
+            )
+    elif discard_edits and settings.retry_failed:
+        return (
+            "--discard-edits does nothing with --retry-failed, which only touches"
+            " attachments with no sidecar. Run it without --retry-failed."
+        )
+    return ""
 
 
 if __name__ == "__main__":

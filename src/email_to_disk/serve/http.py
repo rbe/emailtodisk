@@ -568,14 +568,29 @@ def _handle_reanalyze_job(
         return _json_error(404, str(exc))
     job = replace(settings, output_dir=Path(root), force=True)
     if action == "convert":
-        from email_to_disk.convert.driver import run_extraction
+        import shlex
+
+        from email_to_disk.convert.driver import kept_hand_edited, run_extraction
 
         history = run_extraction(job, only_units=(normalised,))
+        # Redo runs with force, which keeps a hand-edited sidecar (feature 41);
+        # the browser is told so rather than left to assume it was replaced.
+        kept = kept_hand_edited(history)
+        message = ""
+        if kept:
+            files = "file" if len(kept) == 1 else "files"
+            message = (
+                f"Kept {len(kept)} hand-edited {files}; use convert --discard-edits"
+                f" --unit {shlex.quote(normalised)} to replace"
+                f" {'it' if len(kept) == 1 else 'them'}."
+            )
         return _json_ok(
             {
                 "path": normalised,
                 "action": "convert",
                 "found": history.total_found,
+                "kept_hand_edited": kept,
+                "message": message,
             }
         )
     from email_to_disk.analysis.pipeline import process_mailbox_timeline
