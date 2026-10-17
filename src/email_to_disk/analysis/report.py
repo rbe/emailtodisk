@@ -30,8 +30,9 @@ import re
 import statistics
 from typing import Any
 
-from email_to_disk.analysis import store
+from email_to_disk.analysis import review, store
 from email_to_disk.analysis.analyzers.structured import action_key, event_key
+from email_to_disk.archive import corrections
 from email_to_disk.archive.body_outcome import (
     ALARMING,
     BodyOutcome,
@@ -145,6 +146,14 @@ class ReportData:
     # report can show it, because every duplicate verifies.
     records_duplicated: int = 0
     messages_with_duplicates: int = 0
+
+    # Human corrections (feature 41), counted apart. Every figure above is the
+    # model's own output read raw, so a hidden record still counts against its
+    # verification rate and an amended one keeps its model values there: the
+    # rate measures the model, and a correction must not flatter it.
+    review_states: Counter = field(default_factory=Counter)
+    review_records: Counter = field(default_factory=Counter)
+    corrections_withdrawn: int = 0
 
 
 def _classify_date(date: str | None) -> str:
@@ -289,8 +298,25 @@ def build_report(
             continue
         data.messages_with_analysis += 1
         _fold_analysis(data, analysis, near_miss_threshold, _ocr_derived_sources(unit_dir))
+        _fold_review(data, unit_dir, analysis)
 
     return data
+
+
+def _fold_review(data: ReportData, unit_dir: Path, analysis: EmailAnalysis) -> None:
+    written = corrections.load(unit_dir)
+    if not written:
+        return
+    data.corrections_withdrawn += sum(1 for item in written if not item.active)
+    result = review.apply(analysis, written)
+    for outcome in result.outcomes:
+        data.review_states[outcome.state] += 1
+    shown = result.analysis
+    for record in (*shown.events, *shown.action_items, *shown.participants):
+        if record.review:
+            data.review_records[record.review] += 1
+    if shown.gist_review:
+        data.review_records[shown.gist_review] += 1
 
 
 
@@ -659,6 +685,19 @@ def render_text(data: ReportData) -> str:
     for host, count in data.inference_hosts.most_common(_SUBTYPES_SHOWN):
         lines.append(f"    via {host:<34}{count:>4}")
 
+    corrections_total = sum(data.review_states.values())
+    if corrections_total or data.corrections_withdrawn:
+        lines += ["", "Review (human corrections, counted apart from the figures above)", "-" * 60]
+        lines.append(f"  {'corrections':<24}{corrections_total:>6}")
+        for state in review.STATES:
+            count = data.review_states.get(state, 0)
+            if count:
+                lines.append(f"    {state:<22}{count:>6}")
+        if data.corrections_withdrawn:
+            lines.append(f"  {'withdrawn':<24}{data.corrections_withdrawn:>6}")
+        for mark in (review.REVIEW_AMENDED, review.REVIEW_HIDDEN, review.REVIEW_ADDED):
+            lines.append(f"  {'records ' + mark:<24}{data.review_records.get(mark, 0):>6}")
+
     return "\n".join(lines)
 
 
@@ -735,6 +774,14 @@ def render_json(data: ReportData) -> dict[str, Any]:
                 "remote": data.inference_remote,
                 "unknown": data.inference_unknown,
                 "hosts": dict(data.inference_hosts),
+            },
+        },
+        "review": {
+            "corrections": {state: data.review_states.get(state, 0) for state in review.STATES},
+            "withdrawn": data.corrections_withdrawn,
+            "records": {
+                mark: data.review_records.get(mark, 0)
+                for mark in (review.REVIEW_AMENDED, review.REVIEW_HIDDEN, review.REVIEW_ADDED)
             },
         },
     }

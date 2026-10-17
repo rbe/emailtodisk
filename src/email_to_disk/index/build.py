@@ -19,11 +19,15 @@ import argparse
 import json
 import os
 import sqlite3
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
 from pathlib import Path
 
-from email_to_disk.analysis import store
+from email_to_disk.analysis import review, store
+from email_to_disk.analysis.review import STATE_CHANGED, STATE_DANGLING, Outcome, is_hidden
+from email_to_disk.archive import corrections as correction_file
+from email_to_disk.archive.corrections import ACTION_ADD, Correction
 from email_to_disk.analysis.attribution import (
     LOCATION_QUOTE,
     Attribution,
@@ -50,7 +54,11 @@ from email_to_disk.index.schema import (
     create_schema,
     index_path,
 )
-from email_to_disk.archive.provenance import SIDECAR_MANIFEST_NAME, written_sidecars
+from email_to_disk.archive.provenance import (
+    SIDECAR_MANIFEST_NAME,
+    hand_edited_sidecars,
+    written_sidecars,
+)
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.archive.annotations import load as load_annotations
 from email_to_disk.archive.storage import (
@@ -128,6 +136,33 @@ class IndexStats:
     unanalysed: int = 0
     unreadable: int = 0
     by_source: dict[str, int] = field(default_factory=dict)
+    #: Feature 41. Records a correction hid (in the index, flagged, and in no
+    #: count above); corrections by state, withdrawn ones not counted; the
+    #: ``changed`` ones, which a human should look at again; hand-edited sidecars.
+    hidden: int = 0
+    corrections: Counter = field(default_factory=Counter)
+    recheck: list[str] = field(default_factory=list)
+    edited_documents: int = 0
+
+
+def _sources_for_additions(
+    storage: ArchiveStorage,
+    unit_dir: Path,
+    written: list[Correction],
+    translation_languages: tuple[str, ...],
+) -> dict[str, str] | None:
+    """The unit's texts when a correction adds a record, so its quote is checked again.
+
+    Read only then: every other correction names a record the model made, and
+    reading every unit's files twice to check nothing would double a build.
+    """
+    if not any(item.active and item.action == ACTION_ADD for item in written):
+        return None
+    try:
+        unit = storage.load_unit(unit_dir, translation_languages=translation_languages)
+    except Exception:  # an unreadable unit checks nothing; the add then dangles
+        return {}
+    return unit.source_documents() if unit is not None else {}
 
 
 def _load_read_only(unit_dir: Path) -> tuple[EmailAnalysis | None, bool]:
@@ -322,6 +357,7 @@ def _insert_documents(
     """
     manifest = written_sidecars(unit_dir)
     recorded = frozenset(manifest)
+    edited = hand_edited_sidecars(unit_dir)
     declared = frozenset(str(n) for n in (metadata or {}).get("documents", []) or [])
     names = sorted(p.name for p in unit_dir.iterdir() if p.is_file())
 
@@ -338,8 +374,8 @@ def _insert_documents(
         record = manifest.get(name)
         cursor = conn.execute(
             """
-            INSERT INTO documents (unit_id, filename, role, extractor, source_file, used_ocr)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO documents (unit_id, filename, role, extractor, source_file, used_ocr, edited)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 unit_id,
@@ -351,6 +387,7 @@ def _insert_documents(
                 # existed: `report` can still derive it from the OCR markers,
                 # and a stored 0 would look like a recorded negative.
                 (1 if record.used_ocr else 0) if record else None,
+                int(name in edited),
             ),
         )
         ids[name] = int(cursor.lastrowid)
@@ -370,24 +407,32 @@ def _insert_analysis(
     spans: dict[str, SpanIndex],
     zone: tzinfo | str,
     failed: set[int],
-) -> None:
+) -> dict[tuple[str, int], int]:
     """The unit's records, its participants, and who said each record (feature 40).
 
     ``spans`` is every cited file, cut (`unit_spans`); a file missing from it
     leaves its records ``no-source``. Their ``statements`` and ``record_roles``
     rows are computed for the whole unit before any is written, so a unit that
     cannot be attributed is counted in ``failed`` and indexed without them.
+
+    ``analysis`` is the reviewed one (feature 41). A hidden record gets its row,
+    flagged, and nothing else: no actors, no full-text rows, no roles, so no
+    person or text query can reach it through a side door. Returns the row id
+    of each record by ``(record, position)``, for the corrections table.
     """
+    ids: dict[tuple[str, int], int] = {}
     located: list[record_roles.Located] = []
     for ordinal, event in enumerate(analysis.events):
-        attribution = attribute(event.source.quote, spans.get(event.source.file))
+        attribution = review.with_said(
+            attribute(event.source.quote, spans.get(event.source.file)), event
+        )
         cursor = conn.execute(
             """
-            INSERT INTO events (
+            INSERT INTO all_events (
                 unit_id, ordinal, date, date_precision, kind, subtype, description,
                 amount, currency, confidence, verified, verification_reason,
-                overlap, source_file, document_id, quote
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                overlap, source_file, document_id, quote, review, review_was
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 unit_id,
@@ -406,9 +451,15 @@ def _insert_analysis(
                 event.source.file,
                 document_ids.get(event.source.file),
                 event.source.quote,
+                event.review,
+                event.review_was,
             ),
         )
         event_id = int(cursor.lastrowid)
+        ids[("event", ordinal)] = event_id
+        if is_hidden(event):
+            stats.hidden += 1
+            continue
         stats.events += 1
         for actor in _actors_for(event, kind=kind, attribution=attribution):
             conn.execute(
@@ -421,29 +472,42 @@ def _insert_analysis(
             stats.fts_rows += _index_text(conn, unit_id, event_id, "quote", event.source.quote)
         located.append(record_roles.Located("event", event_id, event.source.file, attribution))
 
-    _insert_participants(
+    participant_ids = _insert_participants(
         conn, unit_id, _participants_for_index(analysis, metadata), stats
     )
+    for position, participant in enumerate(analysis.participants):
+        if id(participant) in participant_ids:
+            ids[("participant", position)] = participant_ids[id(participant)]
 
-    for item in analysis.action_items:
+    for position, item in enumerate(analysis.action_items):
         cursor = conn.execute(
             """
-            INSERT INTO action_items (
-                unit_id, description, owner, due, verified, source_file, quote
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO all_action_items (
+                unit_id, ordinal, description, owner, due, verified, source_file, quote,
+                review, review_was
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 unit_id,
+                position,
                 item.description,
                 item.owner,
                 item.due,
                 int(item.verified),
                 item.source.file,
                 item.source.quote,
+                item.review,
+                item.review_was,
             ),
         )
+        ids[("action_item", position)] = int(cursor.lastrowid)
+        if is_hidden(item):
+            stats.hidden += 1
+            continue
         stats.action_items += 1
-        attribution = attribute(item.source.quote, spans.get(item.source.file))
+        attribution = review.with_said(
+            attribute(item.source.quote, spans.get(item.source.file)), item
+        )
         located.append(
             record_roles.Located("action_item", int(cursor.lastrowid), item.source.file, attribution)
         )
@@ -465,6 +529,7 @@ def _insert_analysis(
         failed.add(unit_id)
         rows = record_roles.unattributed(unit_id=unit_id, records=located, unit_kind=kind)
     record_roles.write(conn, rows, stats.attribution)
+    return ids
 
 
 def _participant_key(participant: Participant) -> tuple[str, str, str]:
@@ -497,14 +562,17 @@ def _insert_participants(
     unit_id: int,
     participants: tuple[Participant, ...],
     stats: IndexStats,
-) -> None:
+) -> dict[int, int]:
+    """Returns each inserted participant's row id, keyed by the object's ``id()``."""
+    ids: dict[int, int] = {}
     for participant in participants:
         ref = participant.source
-        conn.execute(
+        cursor = conn.execute(
             """
-            INSERT INTO participants (
-                unit_id, name, address, role, provenance, verified, source_file, quote
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO all_participants (
+                unit_id, name, address, role, provenance, verified, source_file, quote,
+                review, review_was
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 unit_id,
@@ -515,9 +583,73 @@ def _insert_participants(
                 int(participant.verified),
                 ref.file if ref else "",
                 ref.quote if ref else "",
+                participant.review,
+                participant.review_was,
             ),
         )
+        ids[id(participant)] = int(cursor.lastrowid)
+        if is_hidden(participant):
+            stats.hidden += 1
+            continue
         stats.participants += 1
+    return ids
+
+
+def _insert_corrections(
+    conn: sqlite3.Connection,
+    unit_id: int,
+    relative: str,
+    written: list[Correction],
+    outcomes: tuple[Outcome, ...],
+    record_ids: dict[tuple[str, int], int],
+    stats: IndexStats,
+) -> None:
+    """One row per entry in ``corrections.json``, with what became of it.
+
+    A unit with no analysis has corrections nothing can be found for: each is
+    ``dangling``, which is true and is what the coverage line should say.
+    """
+    by_number = {outcome.number: outcome for outcome in outcomes}
+    for number, item in enumerate(written, start=1):
+        outcome = by_number.get(number)
+        if not item.active:
+            state, record_id = "withdrawn", None
+        elif outcome is None:
+            state, record_id = STATE_DANGLING, None
+        else:
+            state = outcome.state
+            record_id = (
+                record_ids.get((item.record, outcome.index))
+                if outcome.index is not None
+                else None
+            )
+        conn.execute(
+            """
+            INSERT INTO corrections (
+                unit_id, number, record, action, source_file, quote, set_values, was,
+                reason, created_at, withdrawn_at, state, record_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                unit_id,
+                number,
+                item.record,
+                item.action,
+                item.source_file,
+                item.quote,
+                json.dumps(dict(item.values), ensure_ascii=False, sort_keys=True),
+                json.dumps(dict(item.was), ensure_ascii=False, sort_keys=True),
+                item.reason,
+                item.created_at,
+                item.withdrawn_at,
+                state,
+                record_id,
+            ),
+        )
+        if state != "withdrawn":
+            stats.corrections[state] += 1
+        if state == STATE_CHANGED:
+            stats.recheck.append(f"{relative} #{number}")
 
 
 def _cited_pairs(analysis: EmailAnalysis | None) -> set[tuple[str, str]]:
@@ -752,6 +884,19 @@ def build_index(
         for unit_dir in storage.list_unit_dirs():
             metadata = ArchiveStorage.load_unit_metadata(unit_dir)
             analysis, readable = _load_read_only(unit_dir)
+            # Everything below reads the reviewed analysis (feature 41); the
+            # raw one never leaves this block.
+            written = correction_file.load(unit_dir)
+            outcomes: tuple[Outcome, ...] = ()
+            if analysis is not None and written:
+                result = review.apply(
+                    analysis,
+                    written,
+                    sources=_sources_for_additions(
+                        storage, unit_dir, written, translation_languages
+                    ),
+                )
+                analysis, outcomes = result.analysis, result.outcomes
             if not readable:
                 state = STATE_UNREADABLE
                 stats.unreadable += 1
@@ -780,6 +925,7 @@ def build_index(
                 conn, unit_dir, unit_id, metadata, translation_languages
             )
             stats.documents += len(document_ids)
+            record_ids: dict[tuple[str, int], int] = {}
             if analysis is not None:
                 spans = _spans_for(
                     storage,
@@ -791,7 +937,7 @@ def build_index(
                 )
                 if spans is None:
                     failed.add(unit_id)
-                _insert_analysis(
+                record_ids = _insert_analysis(
                     conn,
                     unit_id,
                     analysis,
@@ -809,6 +955,10 @@ def build_index(
                     conn, unit_id, recorded_header_participants(metadata), stats
                 )
             _insert_annotations(conn, unit_dir, unit_id, analysis, stats)
+            if written:
+                _insert_corrections(
+                    conn, unit_id, relative, written, outcomes, record_ids, stats
+                )
             if unit_register(metadata) == REGISTER_KNOWLEDGE and stats.fts_available:
                 stats.fts_rows += _index_knowledge_sources(
                     conn,
@@ -848,12 +998,49 @@ def build_index(
                 ("fts", "yes" if stats.fts_available else "no"),
             ],
         )
+        stats.edited_documents = int(
+            conn.execute("SELECT count(*) FROM documents WHERE edited = 1").fetchone()[0]
+        )
         conn.commit()
     finally:
         conn.close()
 
     os.replace(building, destination)
     return stats
+
+
+#: At most this many corrections are named for re-check; the rest are counted.
+RECHECK_SHOWN = 10
+
+
+def _review_lines(stats: IndexStats) -> list[str]:
+    """Feature 41's coverage: what the corrections did, and what to look at again."""
+    lines: list[str] = []
+    total = sum(stats.corrections.values())
+    if total:
+        states = ", ".join(
+            f"{stats.corrections[state]} {state}"
+            for state in review.STATES
+            if stats.corrections.get(state)
+        )
+        lines.append(f"  review: {total} correction(s) — {states}")
+    if stats.hidden:
+        lines.append(
+            f"    hidden       {stats.hidden:>6}  (kept and flagged; in no count above, "
+            "query --include-hidden shows them)"
+        )
+    if stats.recheck:
+        shown = ", ".join(stats.recheck[:RECHECK_SHOWN])
+        more = len(stats.recheck) - RECHECK_SHOWN
+        lines.append(
+            f"    re-check: {shown}{f' and {more} more' if more > 0 else ''}"
+            " (a re-analysis moved the record; the correction still applies)"
+        )
+    if stats.corrections.get(STATE_DANGLING) or stats.corrections.get(review.STATE_AMBIGUOUS):
+        lines.append("    query --corrections lists every correction and its state")
+    if stats.edited_documents:
+        lines.append(f"  hand-edited files{stats.edited_documents:>6}  (convert --force keeps them)")
+    return lines
 
 
 def format_stats(stats: IndexStats, destination: Path) -> str:
@@ -871,6 +1058,7 @@ def format_stats(stats: IndexStats, destination: Path) -> str:
         f"  participants     {stats.participants:>6}",
         f"  action items     {stats.action_items:>6}",
         f"  annotations      {stats.annotations:>6}",
+        *_review_lines(stats),
         f"  reply edges      {stats.reply_edges:>6}  (of {stats.thread_rows} unit(s))",
         *(
             [f"    dangling       {stats.dangling_edges:>6}  (a stated reply whose parent is not here)"]

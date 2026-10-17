@@ -78,9 +78,13 @@ TIMELINE_FIELDS = (
     "center",
     "notes",
     "edges",
+    # Feature 41: what a correction did, and whether the text was corrected by hand.
+    "review",
+    "review_was",
+    "from_edited_text",
 )
 
-ROLES = ("speaker", "signer", "addressee", "passed_on_by", "about")
+ROLES =("speaker", "signer", "addressee", "passed_on_by", "about")
 
 
 def thread(root: Path, *, index: bool = True) -> Path:

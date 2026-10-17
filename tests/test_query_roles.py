@@ -133,8 +133,8 @@ class Index:
         self.ordinals[unit_id] = ordinal + 1
         cursor = self.conn.execute(
             """
-            INSERT INTO events (unit_id, ordinal, date, kind, description, verified,
-                                source_file, quote)
+            INSERT INTO all_events (unit_id, ordinal, date, kind, description, verified,
+                                    source_file, quote)
             VALUES (?, ?, ?, ?, ?, ?, 'message_body.txt', ?)
             """,
             (unit_id, ordinal, date, kind, description, int(verified), quote),

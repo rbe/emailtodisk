@@ -34,7 +34,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from email_to_disk.analysis import store
+from email_to_disk.analysis import review, store
 from email_to_disk.archive import time_frame
 from email_to_disk.analysis.schema import (
     ActionItem,
@@ -151,7 +151,7 @@ def build_conversations(
     for unit_dir in storage.list_unit_dirs():
         analysis = store.load_quietly(unit_dir)
         if analysis is not None:
-            by_key[storage.relative_dir(unit_dir)] = analysis
+            by_key[storage.relative_dir(unit_dir)] = review.reviewed(unit_dir, analysis)
 
     conversations = []
     for thread in graph.threads:
@@ -204,7 +204,8 @@ def unanswered_obligations(
                 continue
             message = graph.messages.get(message_key)
             for event in analysis.events:
-                if event.kind not in wanted:
+                # A hidden record says there was never an obligation.
+                if event.kind not in wanted or review.is_hidden(event):
                     continue
                 grade = _grade(event, near_miss_threshold)
                 if not _meets(grade, minimum_grade):

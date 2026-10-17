@@ -38,6 +38,7 @@ from email_to_disk.analysis.pipeline import (
     render_mailbox,
     reverify_mailbox,
 )
+from email_to_disk.analysis.correct import add_arguments as add_correct_arguments, run_correct
 from email_to_disk.analysis.explain import MAX_EXPLAIN, explain_mailbox
 from email_to_disk.diag import report_diag
 from email_to_disk.llm.budget import report_budget
@@ -940,8 +941,9 @@ COMMANDS: tuple[Command, ...] = (
     Command("index", "Build the derived SQLite query index from the archive (no LLM calls, changes nothing in the archive)", run_index),
     Command("query", "Ask the index about people, facts, dates and text (no LLM calls; --save writes queries.json)", run_query),
     Command("people", "Draft or revise people.json from unresolved mentions (no LLM calls; then index)", run_people),
-    Command("serve", "Loopback UI: people queue, list, query, import and redo (writes people.json / queries.json / reanalyze.json; import and convert/summarize on a listed unit cost those commands)", run_serve),
+    Command("serve", "Loopback UI: people queue, list, query, import, redo and record corrections (writes people.json / queries.json / reanalyze.json / corrections.json; import and convert/summarize on a listed unit cost those commands)", run_serve),
     Command("annotate", "Note an off-channel resolution against a quoted span (no LLM calls; writes annotations.json)", run_annotate),
+    Command("correct", "Correct, hide or add a record, or list and withdraw corrections (no LLM calls; writes corrections.json, never analysis.json)", run_correct),
     Command("refile", "File an existing unit as knowledge or correspondence (no LLM calls; writes unit_metadata.json, then index)", run_refile),
     Command("relate", "Ask the model whether a candidate record answers an obligation (LLM calls; resumable)", run_relate),
     Command("reverify", "Re-check stored records against their sources (no LLM calls)", run_reverify),
@@ -987,6 +989,7 @@ def build_parser() -> argparse.ArgumentParser:
             "or local inference. --remote PROVIDER sends correspondence off this\n"
             "machine for that run only; it is not a default and will not stick.\n"
             "annotate writes annotations.json with no model calls.\n"
+            "correct writes corrections.json with no model calls; render and index show them.\n"
             "refile UNIT --register knowledge files a unit that was imported as a letter.\n"
             "render, report, reverify, threads, index, query, people, serve, refile, dedupe, reorganize,\n"
             "nest-mail, control, stats and config read what is already there and make no model\n"
@@ -1291,6 +1294,25 @@ def build_parser() -> argparse.ArgumentParser:
             "original is listed where it was said"
         ),
     )
+    sub["query"].add_argument(
+        "--include-hidden",
+        dest="include_hidden",
+        action="store_true",
+        default=False,
+        help=(
+            "Also list records a correction hid (corpus correct --hide), marked. "
+            "Left out by default, and counted"
+        ),
+    )
+    sub["query"].add_argument(
+        "--corrections",
+        action="store_true",
+        default=False,
+        help=(
+            "List every correction in the archive and what became of it at the last "
+            "index: applied, agrees, changed, ambiguous, dangling or withdrawn"
+        ),
+    )
     _add_llm_options(sub["relate"])
     sub["relate"].add_argument(
         "--limit",
@@ -1473,6 +1495,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="knowledge (handbook; summarize without a model) or correspondence (letter; queued on Redo)",
     )
+
+    add_correct_arguments(sub["correct"])
 
     sub["annotate"].add_argument(
         "unit",

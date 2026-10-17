@@ -41,6 +41,7 @@ would otherwise be counted once per reply.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -54,7 +55,7 @@ from email_to_disk.analysis.schema import (
 from email_to_disk.archive import time_frame
 from email_to_disk.index.people import normalise
 from email_to_disk.index.relations import OBLIGATION_KINDS
-from email_to_disk.index.schema import index_zone
+from email_to_disk.index.schema import index_zone, show_hidden
 
 
 @dataclass(frozen=True)
@@ -94,6 +95,9 @@ class QuerySpec:
     #: Skip this many matched units before filling ``limit``. Paging, not a
     #: filter: ``matched_units`` is still the full count. Empty means 0.
     offset: int = 0
+    #: Also the records a human correction hid (feature 41). Like
+    #: ``verified_only``, it widens or narrows a question and is not one alone.
+    include_hidden: bool = False
 
     @property
     def uses_mentions(self) -> bool:
@@ -209,6 +213,11 @@ class EventHit:
     #: that original as ``<unit path>#<ordinal>``.
     quoted_copy: bool = False
     copy_of: str = ""
+    #: Feature 41: '' | amended | added | hidden, the values a correction
+    #: replaced, and whether the quote is in a sidecar corrected by hand.
+    review: str = ""
+    review_was: dict = field(default_factory=dict)
+    from_edited_text: bool = False
 
     def party(self, role: str) -> list[PartyHit]:
         return self.roles.get(role, [])
@@ -311,6 +320,9 @@ class QueryResult:
     said_at_unknown: int = 0
     #: Records this query matched but did not list, as quoted copies.
     quoted_copies_hidden: int = 0
+    #: Records in the matched units a human correction hid, left out because
+    #: ``include_hidden`` was not asked for (feature 41).
+    hidden_left_out: int = 0
 
 
 def _people_for(conn: sqlite3.Connection, value: str) -> list[int]:
@@ -1174,6 +1186,31 @@ def _attach_statements(
             )
 
 
+def _column(row: sqlite3.Row, name: str, default: object = "") -> object:
+    """A column an older index may not have: one built before feature 41 still answers."""
+    try:
+        value = row[name]
+    except (IndexError, KeyError):
+        return default
+    return default if value is None else value
+
+
+def _json_object(text: object) -> dict:
+    try:
+        parsed = json.loads(str(text or "")) if text else {}
+    except ValueError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _edited_documents(conn: sqlite3.Connection) -> set[int]:
+    """Ids of the sidecars corrected by hand (feature 41); empty on an older index."""
+    try:
+        return {int(row[0]) for row in conn.execute("SELECT id FROM documents WHERE edited = 1")}
+    except sqlite3.OperationalError:
+        return set()
+
+
 def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     """Every unit matching every filter, with the events that matched inside it.
 
@@ -1183,8 +1220,11 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     concatenation is the thing that goes subtly wrong in a year.
     """
     conn.row_factory = sqlite3.Row
+    if spec.include_hidden:
+        show_hidden(conn)
     result = QueryResult(coverage=coverage(conn))
     statements = _has_record_roles(conn)
+    edited_documents = _edited_documents(conn)
 
     # Unit-level filters, kept apart from the record-level ones: what they
     # select is the scope every record denominator below is counted in.
@@ -1335,6 +1375,9 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
                 overdue=spec.unanswered and _is_overdue(e["date"] or "", spec.as_of),
                 ordinal=int(e["ordinal"]),
                 quote=e["quote"] or "",
+                review=_column(e, "review"),
+                review_was=_json_object(_column(e, "review_was")),
+                from_edited_text=_column(e, "document_id", None) in edited_documents,
             )
             if hit.uncertain_because:
                 result.uncertain += 1
@@ -1368,7 +1411,30 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
                 )
             )
     result.shown_units = len(result.units)
+    if not spec.include_hidden:
+        result.hidden_left_out = _count_hidden(conn, matched)
+        if result.hidden_left_out:
+            result.notes.append(
+                f"{result.hidden_left_out} record(s) in these units were hidden by a "
+                "correction and are left out. --include-hidden shows them."
+            )
     return result
+
+
+def _count_hidden(conn: sqlite3.Connection, unit_ids: set[int]) -> int:
+    """Events a correction hid in these units; 0 on an index without the table."""
+    if not unit_ids:
+        return 0
+    try:
+        return int(
+            conn.execute(
+                f"SELECT count(*) FROM main.all_events WHERE review = 'hidden' "
+                f"AND unit_id IN ({','.join('?' * len(unit_ids))})",
+                sorted(unit_ids),
+            ).fetchone()[0]
+        )
+    except sqlite3.OperationalError:
+        return 0
 
 
 def _sent_as(original: str, zone: str) -> str:
@@ -1527,6 +1593,9 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
                 lines.append(f"             \"{quote[:width - 28]}\"")
             if spec.unanswered and hit.uncertain_because:
                 lines.append(f"             {hit.uncertain_because}")
+            marks = _review_marks(hit)
+            if marks:
+                lines.append(f"             {marks[:width - 13]}")
         lines.append("")
 
     summary = f"{result.matched_units} unit(s) matched"
@@ -1568,6 +1637,24 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
     for note in result.notes:
         lines.append(f"note: {note}")
     return "\n".join(lines).rstrip()
+
+
+def _review_marks(hit: EventHit) -> str:
+    """What a human did to this record, and whether its text was corrected by hand."""
+    marks: list[str] = []
+    if hit.review == "hidden":
+        marks.append("hidden by review")
+    elif hit.review == "added":
+        marks.append("added by review")
+    elif hit.review == "amended":
+        was = "; ".join(
+            f"{name} {', '.join(map(str, value)) if isinstance(value, list) else value}"
+            for name, value in sorted(hit.review_was.items())
+        )
+        marks.append(f"amended by review (was: {was})" if was else "amended by review")
+    if hit.from_edited_text:
+        marks.append("from hand-corrected text")
+    return " · ".join(marks)
 
 
 def _roles_json(hit: EventHit) -> dict[str, list[dict]]:
@@ -1654,6 +1741,9 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
                         "quoted_from": hit.quoted_from,
                         "quoted_copy": hit.quoted_copy,
                         "copy_of": hit.copy_of,
+                        "review": hit.review,
+                        "review_was": dict(hit.review_was),
+                        "from_hand_corrected_text": hit.from_edited_text,
                     }
                     for hit in unit.events
                 ],
@@ -1662,6 +1752,8 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
         ],
         "with_quoted_copies": spec.with_quoted_copies,
         "quoted_copies_hidden": result.quoted_copies_hidden,
+        "include_hidden": spec.include_hidden,
+        "hidden_left_out": result.hidden_left_out,
     }
     if spec.uses_roles:
         payload["role_coverage"] = {
@@ -1861,6 +1953,7 @@ def spec_from_args(args, *, near_miss_threshold: float = 0.8) -> QuerySpec:
         near_miss_threshold=float(near_miss_threshold),
         limit=int(getattr(args, "limit", 25) or 25),
         offset=max(0, int(getattr(args, "offset", 0) or 0)),
+        include_hidden=bool(getattr(args, "include_hidden", False)),
     )
 
 
@@ -2011,7 +2104,17 @@ def run_query(settings, args=None) -> None:
 
     as_json = bool(getattr(args, "json", False))
     try:
-        if spec.unresolved_people:
+        if bool(getattr(args, "corrections", False)):
+            from email_to_disk.index.corrections_view import (
+                corrections_listing,
+                render_corrections_json,
+                render_corrections_text,
+            )
+
+            rows = corrections_listing(conn)
+            payload = render_corrections_json(rows) if as_json else None
+            printed = None if as_json else render_corrections_text(rows)
+        elif spec.unresolved_people:
             listing = unresolved_people(conn, spec)
             payload = render_unresolved_json(listing) if as_json else None
             printed = None if as_json else render_unresolved_text(listing, spec)

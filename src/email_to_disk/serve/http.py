@@ -2,9 +2,11 @@
 
 The handler never logs a path or a body: names in the archive must not
 become a second copy in a server log. Mutations write ``people.json`` /
-``queries.json`` / ``reanalyze.json`` / ``unit_metadata.json``; they do
-not rebuild the index unless the caller asks, except ``/api/refile``,
-which rebuilds because Query filters on ``register``. Convert and
+``queries.json`` / ``reanalyze.json`` / ``unit_metadata.json`` /
+``annotations.json`` / ``corrections.json``; they do not rebuild the index
+unless the caller asks, except ``/api/refile``, which rebuilds because Query
+filters on ``register``, and ``/api/annotate`` and ``/api/correct``, whose
+writes the index is the only view of until the next ``render``. Convert and
 summarise on a listed unit are the same restrictions as ``--unit``. Every
 writing request holds one lock for its whole duration (``_WRITE_LOCK``);
 reads do not wait for it.
@@ -35,6 +37,7 @@ from email_to_disk.archive.annotations import (
     resolve_unit_dirs,
 )
 from email_to_disk.archive.refile import RefileError, refile_unit
+from email_to_disk.serve.corrections import correct as correct_record
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index
 from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
@@ -725,6 +728,15 @@ def _handle_refile_post(root: Path, payload: dict, settings) -> ServeResponse:
     )
 
 
+def _handle_correct_post(root: Path, payload: dict, settings=None) -> ServeResponse:
+    """Correct, Hide, Restore or Undo one record (feature 41); rebuilds the index, as annotate does."""
+    status, body = correct_record(_archive(root, settings), payload)
+    if status != 200:
+        return _json_error(status, str(body.get("error") or "Could not correct the record."))
+    _rebuild_index(root, settings)
+    return _json_ok(body)
+
+
 def _static(name: str) -> ServeResponse:
     raw = (name or "").strip()
     if not raw or "/" in raw or "\\" in raw or raw in {".", ".."} or ".." in raw:
@@ -874,12 +886,18 @@ def _route(
             return err
         assert payload is not None
         return _handle_refile_post(root, payload, settings)
+    if method == "POST" and path == "/api/correct":
+        payload, err = _read_json(request)
+        if err is not None:
+            return err
+        assert payload is not None
+        return _handle_correct_post(root, payload, settings)
 
     return _json_error(404, "Not found.")
 
 
 def run_serve(settings, args=None) -> None:
-    """``corpus serve``. Loopback HTTP; writes people.json / queries.json / reanalyze.json / unit_metadata.json; import writes units."""
+    """``corpus serve``. Loopback HTTP; writes people.json / queries.json / reanalyze.json / unit_metadata.json / annotations.json / corrections.json; import writes units."""
     import http.server
     import socket
     import socketserver

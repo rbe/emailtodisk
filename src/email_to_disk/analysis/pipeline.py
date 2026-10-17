@@ -29,7 +29,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 
-from email_to_disk.analysis import store
+from email_to_disk.analysis import review, store
 from email_to_disk.analysis.analyzers import get_analyzer
 from email_to_disk.analysis.analyzers.structured import (
     action_key,
@@ -67,6 +67,7 @@ from email_to_disk.archive.annotations import (
     load as load_annotations,
     resolve_unit_dirs,
 )
+from email_to_disk.archive.corrections import corrections_path
 from email_to_disk.archive.storage import (
     BODY_FILENAME,
     AnalysisUnit,
@@ -150,8 +151,11 @@ def _said_in(
             zone=zone,
             members=members,
         )
+        # A correction's said_by / said_to replaces what the text gave (feature 41).
         return {
-            record.source: attribute(record.source.quote, spans.get(record.source.file))
+            record.source: review.with_said(
+                attribute(record.source.quote, spans.get(record.source.file)), record
+            )
             for record in records
         }
     except Exception:  # one odd unit must never stop a render; it renders as before
@@ -490,7 +494,7 @@ def process_mailbox_timeline(
         # instead of reused, the timeline would be rewritten missing them.
         if only_kinds and not _holds_kind(existing, only_kinds):
             if existing is not None:
-                analyses.append(existing)
+                analyses.append(review.reviewed(unit_dir, existing))
                 included.add(unit_dir)
                 reused += 1
             restricted += 1
@@ -498,7 +502,7 @@ def process_mailbox_timeline(
 
         if only_repair and not _is_repair_target(existing):
             if existing is not None:
-                analyses.append(existing)
+                analyses.append(review.reviewed(unit_dir, existing))
                 included.add(unit_dir)
                 reused += 1
             restricted += 1
@@ -533,7 +537,7 @@ def process_mailbox_timeline(
         if existing is not None and not settings.force:
             if only_repair:
                 repair_waiting += 1
-            analyses.append(existing)
+            analyses.append(review.reviewed(unit_dir, existing))
             included.add(unit_dir)
             reused += 1
             continue
@@ -602,7 +606,7 @@ def process_mailbox_timeline(
             continue
         leftover = store.load_quietly(unit_dir)
         if leftover is not None:
-            analyses.append(leftover)
+            analyses.append(review.reviewed(unit_dir, leftover))
 
     # Written even when stopped early, so the artifact matches what is on disk
     # rather than describing a run that was interrupted before it could say so.
@@ -649,17 +653,18 @@ def process_mailbox_timeline(
 
 
 def _analyze_knowledge(ctx: AnalysisUnit, settings: PipelineSettings) -> EmailAnalysis:
-    """Persist a knowledge analysis with no model call."""
+    """Persist a knowledge analysis with no model call. Returns it reviewed, for the timeline."""
     analysis = knowledge_analysis(ctx)
     store.save(ctx.unit_dir, analysis)
+    shown = review.reviewed(ctx.unit_dir, analysis)
     _write_rendered(
         ctx.unit_dir,
-        analysis,
+        shown,
         include_unverified=_include_unverified(settings),
         near_miss_threshold=settings.analysis.near_miss_threshold,
         zone=settings.time_zone,
     )
-    return analysis
+    return shown
 
 
 def _analyze_one(
@@ -688,17 +693,19 @@ def _analyze_one(
         fuzzy_threshold=settings.analysis.fuzzy_threshold,
     )
     # Persist before rendering: analysis.json is the artifact that makes a
-    # re-run cheap, and it must exist even if rendering somehow fails.
+    # re-run cheap, and it must exist even if rendering somehow fails. Stored
+    # raw; shown, and returned for the timeline, with the unit's corrections.
     store.save(ctx.unit_dir, analysis)
+    shown = review.review_unit(ctx.unit_dir, analysis, sources=ctx.source_documents()).analysis
     _write_rendered(
         ctx.unit_dir,
-        analysis,
+        shown,
         include_unverified=_include_unverified(settings),
         near_miss_threshold=settings.analysis.near_miss_threshold,
         zone=settings.time_zone,
-        said=_said_in(ctx, analysis, members=members, zone=settings.time_zone),
+        said=_said_in(ctx, shown, members=members, zone=settings.time_zone),
     )
-    return analysis
+    return shown
 
 
 def reverify_mailbox(settings: PipelineSettings) -> int:
@@ -804,13 +811,18 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
     said_by = WhoSaid()
     unattributed = 0
     for unit_dir in unit_dirs:
-        analysis = store.load_quietly(unit_dir)
-        if analysis is None:
+        stored = store.load_quietly(unit_dir)
+        if stored is None:
             continue
+        unit = None
+        if stored.events or stored.action_items or corrections_path(unit_dir).exists():
+            unit = _unit_quietly(storage, unit_dir, languages)
+        analysis = review.review_unit(
+            unit_dir, stored, sources=unit.source_documents() if unit is not None else None
+        ).analysis
         analyses.append(analysis)
         said = None
         if analysis.events or analysis.action_items:
-            unit = _unit_quietly(storage, unit_dir, languages)
             said = _said_in(unit, analysis, members=members, zone=storage.zone)
             if said is None:
                 unattributed += 1

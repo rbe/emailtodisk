@@ -490,6 +490,13 @@ class Event:
     # Fraction of the quote found contiguously in the cited source; see
     # UNMEASURED_OVERLAP above. Only meaningful when `verified` is False.
     overlap: float = UNMEASURED_OVERLAP
+    # Set only by `review.apply`, never stored: "" | amended | added | hidden,
+    # the replaced values as JSON, and who a human said said it, to whom, as
+    # JSON. `store.save` refuses a record carrying any, so a correction can
+    # never become model output (feature 41).
+    review: str = ""
+    review_was: str = ""
+    review_said: str = ""
 
 
 @dataclass(frozen=True)
@@ -506,6 +513,9 @@ class Participant:
     verified: bool = True
     verification_reason: str = ""
     overlap: float = UNMEASURED_OVERLAP
+    #: As on ``Event``: set by `review.apply`, never stored.
+    review: str = ""
+    review_was: str = ""
 
 
 @dataclass(frozen=True)
@@ -517,6 +527,10 @@ class ActionItem:
     verified: bool = True
     verification_reason: str = ""
     overlap: float = UNMEASURED_OVERLAP
+    #: As on ``Event``: set by `review.apply`, never stored.
+    review: str = ""
+    review_was: str = ""
+    review_said: str = ""
 
 
 @dataclass(frozen=True)
@@ -586,6 +600,10 @@ class EmailAnalysis:
     # without the renderer needing filesystem access.
     folder: str = ""
     verification: VerificationSummary = field(default_factory=VerificationSummary)
+    # The gist's review mark and the gist it replaced, as on ``Event.review``:
+    # set by `review.apply`, never stored.
+    gist_review: str = ""
+    gist_was: str = ""
 
 
 # ---------------------------------------------------------------------------

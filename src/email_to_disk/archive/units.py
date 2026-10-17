@@ -43,6 +43,9 @@ ANALYSIS_FILENAME = "analysis.json"
 #: beside ``analysis.json`` so a re-analysis cannot destroy it, and is *not*
 #: an analysis output: the model never writes this file.
 ANNOTATIONS_FILENAME = "annotations.json"
+#: Human corrections to the unit's records (feature 41). Its sibling: beside
+#: ``analysis.json``, never inside it, and never written by the model.
+CORRECTIONS_FILENAME = "corrections.json"
 #: The per-unit summary a human reads. Named for the unit, to pair with
 #: ``unit_metadata.json``: a WhatsApp burst and a folder of scanned invoices
 #: are both summarised here, and neither is mail
@@ -107,6 +110,7 @@ PIPELINE_OUTPUT_NAMES = frozenset(
         HISTORY_FILENAME,
         LEGACY_HISTORY_FILENAME,
         ANNOTATIONS_FILENAME,
+        CORRECTIONS_FILENAME,
         *ANALYSIS_OUTPUT_NAMES,
     }
 )

@@ -54,6 +54,12 @@ from email_to_disk.analysis.schema import (
     grade_for,
     parse_date,
 )
+from email_to_disk.analysis.review import (
+    REVIEW_ADDED,
+    REVIEW_AMENDED,
+    is_hidden,
+    was_values,
+)
 from email_to_disk.analysis.verify import PARTIAL_WORD_REASON
 from email_to_disk.archive import time_frame
 from email_to_disk.archive.annotations import Annotation
@@ -250,6 +256,32 @@ def _grade_caveat(
     return " — ⚠️ unverified"
 
 
+def _review_caption(record: object) -> str:
+    """The mark on a record a human corrected (feature 41), if any.
+
+    Labelled like an off-channel note so it cannot be read as the model's
+    claim, and it names what was replaced so the reader can judge both.
+    """
+    review = getattr(record, "review", "")
+    if review == REVIEW_ADDED:
+        return " — *added by review*"
+    if review != REVIEW_AMENDED:
+        return ""
+    was = was_values(record)
+    if not was:
+        return " — *amended by review*"
+    shown = "; ".join(f"{name} {_review_value(value)}" for name, value in sorted(was.items()))
+    return f" — *amended by review* (was: {shown})"
+
+
+def _review_value(value: object) -> str:
+    if value in (None, "", []):
+        return "(none)"
+    if isinstance(value, list):
+        return _code_span(", ".join(str(part) for part in value))
+    return _code_span(str(value))
+
+
 def _source_line(ref, link: str | None) -> str:
     """The citation, as a link when one could be resolved and as code when not."""
     shown = _code_span(ref.file)
@@ -371,8 +403,16 @@ def _when(moment: Moment | None, zone: tzinfo | str) -> str:
 
 
 def _said_line(said: Attribution, zone: tzinfo | str) -> str:
-    """``said:`` under a record: by whom, to whom, when, and what kind of text it was read from."""
-    if said.location not in (LOCATION_QUOTE, LOCATION_CITATION):
+    """``said:`` under a record: by whom, to whom, when, and what kind of text it was read from.
+
+    A correction naming who said it (evidence ``review``) is shown even where
+    the quote could not be placed: the human read the text the cues could not.
+    """
+    reviewed_by = any(
+        party.evidence == Evidence.REVIEW.value
+        for party in (*said.envelope.authors, *said.envelope.addressees)
+    )
+    if said.location not in (LOCATION_QUOTE, LOCATION_CITATION) and not reviewed_by:
         reason = _UNKNOWN_BECAUSE.get(said.location) or _escaped(said.location) or "unlocated"
         return f"\n  - said: unknown ({reason})"
     envelope, span = said.envelope, said.span
@@ -435,6 +475,7 @@ def format_event(
     line += _grade_caveat(
         event.verified, event.overlap, near_miss_threshold, event.verification_reason
     )
+    line += _review_caption(event)
     for note in annotations:
         if note.matches(event.source):
             line += _annotation_caption(note)
@@ -480,6 +521,7 @@ def format_action_item(
     line += _grade_caveat(
         item.verified, item.overlap, near_miss_threshold, item.verification_reason
     )
+    line += _review_caption(item)
     for note in annotations:
         if note.matches(item.source):
             line += _annotation_caption(note)
@@ -575,9 +617,16 @@ def render_email_summary(
     lines.append("## Gist")
     lines.append("")
     lines.append(_escaped(analysis.gist) or "_No summary produced._")
+    if analysis.gist_review == REVIEW_AMENDED:
+        lines.append("")
+        lines.append(f"_Amended by review; the model wrote:_ {_escaped(analysis.gist_was)}")
     lines.append("")
 
     def shown(record) -> bool:
+        # Hidden by a human correction: never shown, at any cut. Still in
+        # analysis.json and in the index, flagged.
+        if is_hidden(record):
+            return False
         if include_unverified:
             return True
         # A near-miss is grounded enough to show, marked. Only unsupported
@@ -700,6 +749,8 @@ def collect_timeline_entries(
     undated: list[TimelineEntry] = []
     for analysis in analyses:
         for event in analysis.events:
+            if is_hidden(event):
+                continue
             if not include_unverified and grade_for(
                 event.verified,
                 event.overlap,

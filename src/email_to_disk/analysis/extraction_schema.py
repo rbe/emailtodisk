@@ -459,6 +459,13 @@ def validate_against_schema(instance: Any, schema: dict[str, Any], path: str = "
 # ---------------------------------------------------------------------------
 
 
+#: Dataclass fields that ``review.apply`` sets on the way to a reader and
+#: ``store.save`` refuses to write (feature 41). They are not part of the
+#: stored shape, so the storage schemas leave them out; named here so that
+#: any other unlisted field is still drift.
+_REVIEW_ONLY_FIELDS = frozenset({"review", "review_was", "review_said", "gist_review", "gist_was"})
+
+
 def _field_names(cls: type) -> set[str]:
     assert is_dataclass(cls)
     return {f.name for f in fields(cls)}
@@ -485,7 +492,7 @@ def _assert_schemas_in_sync() -> None:
         (ActionItem, ANALYSIS_JSON_SCHEMA["properties"]["action_items"]["items"]),
     ]
     for cls, schema in storage_pairs:
-        expected = _field_names(cls)
+        expected = _field_names(cls) - _REVIEW_ONLY_FIELDS
         actual = _schema_property_names(schema)
         if expected != actual:
             raise AssertionError(

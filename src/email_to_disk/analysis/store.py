@@ -258,12 +258,33 @@ def analysis_path(unit_dir: Path) -> Path:
     return Path(unit_dir) / ANALYSIS_FILENAME
 
 
+class ReviewedAnalysisError(ValueError):
+    """An analysis with human corrections applied was about to be stored as model output."""
+
+
 def save(unit_dir: Path, analysis: EmailAnalysis) -> Path:
-    """Write ``analysis.json`` atomically, so an interrupt cannot truncate it."""
+    """Write ``analysis.json`` atomically, so an interrupt cannot truncate it.
+
+    Refuses an analysis that ``review.apply`` has touched. Serialising it would
+    drop the marks and keep the corrected values, and a human's date would be
+    stored as the model's, unmarked and past withdrawing (feature 41).
+    """
+    if _carries_review(analysis):
+        raise ReviewedAnalysisError(
+            f"Refusing to write a reviewed analysis to {analysis_path(unit_dir)}: "
+            "corrections are applied on the way to a reader, never stored in analysis.json."
+        )
     target = analysis_path(unit_dir)
     payload = analysis_to_dict(analysis)
     payload["schema_version"] = SCHEMA_VERSION
     return atomic_write_text(target, json.dumps(payload, indent=2, ensure_ascii=False))
+
+
+def _carries_review(analysis: EmailAnalysis) -> bool:
+    if analysis.gist_review:
+        return True
+    records = (*analysis.events, *analysis.action_items, *analysis.participants)
+    return any(record.review for record in records)
 
 
 def load(unit_dir: Path, *, upgrade_in_place: bool = True) -> EmailAnalysis | None:

@@ -83,6 +83,7 @@ def _window(
             """
             SELECT e.id, e.ordinal, e.date, e.kind, e.subtype, e.description,
                    e.verified, e.source_file, e.quote, e.unit_id,
+                   e.review, e.review_was, e.document_id,
                    u.path, u.subject, u.source_kind
             FROM events e
             JOIN units u ON u.id = e.unit_id
@@ -96,6 +97,7 @@ def _window(
             """
             SELECT e.id, e.ordinal, e.date, e.kind, e.subtype, e.description,
                    e.verified, e.source_file, e.quote, e.unit_id,
+                   e.review, e.review_was, e.document_id,
                    u.path, u.subject, u.source_kind
             FROM events e
             JOIN units u ON u.id = e.unit_id
@@ -192,6 +194,9 @@ def _materialize(
     notes = _notes_for(conn, rows)
     edges = _edges_for(conn, rows)
     stated = record_statements(conn, [int(row["id"]) for row in rows])
+    edited = {
+        int(found[0]) for found in conn.execute("SELECT id FROM documents WHERE edited = 1")
+    }
     records = []
     for row in rows:
         key = (row["path"], int(row["ordinal"]))
@@ -216,10 +221,23 @@ def _materialize(
                 "center": center,
                 "notes": notes.get((int(row["unit_id"]), row["source_file"] or "", row["quote"] or ""), []),
                 "edges": edges.get(int(row["id"]), []),
+                # Feature 41: what a correction did to it, and whether its
+                # quote is in a sidecar corrected by hand.
+                "review": row["review"] or "",
+                "review_was": _json_object(row["review_was"]),
+                "from_edited_text": row["document_id"] in edited,
                 **stated[int(row["id"])],
             }
         )
     return records
+
+
+def _json_object(text: str | None) -> dict:
+    try:
+        parsed = json.loads(text) if text else {}
+    except ValueError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
 
 
 def unstated() -> dict:

@@ -47,7 +47,7 @@ from email_to_disk.archive.time_frame import DEFAULT_TIME_ZONE
 #: Bumped when the DDL below changes. A database built under an older version is
 #: rebuilt rather than migrated: it is derived, so migration would be work done
 #: to preserve something that costs seconds to recreate.
-INDEX_VERSION = 11
+INDEX_VERSION = 12
 
 #: A dotfile, for the same reason `.sidecars.json` is one: `is_pipeline_output`
 #: excludes every name starting with a dot, so the index cannot be mistaken for
@@ -118,11 +118,22 @@ CREATE TABLE documents (
     extractor   TEXT NOT NULL DEFAULT '',
     source_file TEXT NOT NULL DEFAULT '',    -- a sidecar's own input
     used_ocr    INTEGER,                     -- NULL = nothing recorded
+    -- A sidecar whose bytes no longer match what convert wrote: corrected by
+    -- hand (feature 41). A record quoting it is verified against the human's
+    -- reading of the original, not the extractor's.
+    edited      INTEGER NOT NULL DEFAULT 0,
     UNIQUE (unit_id, filename)
 );
 CREATE INDEX documents_role ON documents (role);
 
-CREATE TABLE events (
+-- Records live in `all_*` tables; `events`, `action_items` and `participants`
+-- are views of them without the records a human correction hid (feature 41).
+-- Every query reads the views, so a hidden record is left out without each
+-- one having to remember to; `show_hidden` puts them back for one connection.
+-- Hidden rows stay because `--include-hidden` and Restore need them, and
+-- because `ordinal` must keep naming the same record. `review` is '' |
+-- amended | added | hidden; `review_was` the replaced values as JSON.
+CREATE TABLE all_events (
     id                  INTEGER PRIMARY KEY,
     unit_id             INTEGER NOT NULL REFERENCES units (id),
     ordinal             INTEGER NOT NULL,    -- position in analysis.json
@@ -139,22 +150,25 @@ CREATE TABLE events (
     overlap             REAL NOT NULL DEFAULT 0,
     source_file         TEXT NOT NULL DEFAULT '',
     document_id         INTEGER REFERENCES documents (id),
-    quote               TEXT NOT NULL DEFAULT ''
+    quote               TEXT NOT NULL DEFAULT '',
+    review              TEXT NOT NULL DEFAULT '',
+    review_was          TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX events_kind ON events (kind);
-CREATE INDEX events_date ON events (date);
-CREATE INDEX events_unit ON events (unit_id);
+CREATE INDEX events_kind ON all_events (kind);
+CREATE INDEX events_date ON all_events (date);
+CREATE INDEX events_unit ON all_events (unit_id);
+CREATE VIEW events AS SELECT * FROM all_events WHERE review <> 'hidden';
 
 -- One row per actor string, not a JSON blob on the event: these strings are
 -- what feature 17's entity resolution has to resolve, and a person query is a
 -- join over them. Model-authored free text, deliberately not rewritten.
 CREATE TABLE event_actors (
-    event_id INTEGER NOT NULL REFERENCES events (id),
+    event_id INTEGER NOT NULL REFERENCES all_events (id),
     actor    TEXT NOT NULL
 );
 CREATE INDEX event_actors_actor ON event_actors (actor);
 
-CREATE TABLE participants (
+CREATE TABLE all_participants (
     id          INTEGER PRIMARY KEY,
     unit_id     INTEGER NOT NULL REFERENCES units (id),
     name        TEXT NOT NULL DEFAULT '',
@@ -163,21 +177,54 @@ CREATE TABLE participants (
     provenance  TEXT NOT NULL DEFAULT '',    -- headers | document | unrecorded
     verified    INTEGER NOT NULL DEFAULT 1,
     source_file TEXT NOT NULL DEFAULT '',
-    quote       TEXT NOT NULL DEFAULT ''
+    quote       TEXT NOT NULL DEFAULT '',
+    review      TEXT NOT NULL DEFAULT '',
+    review_was  TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX participants_address ON participants (address);
-CREATE INDEX participants_name ON participants (name);
+CREATE INDEX participants_address ON all_participants (address);
+CREATE INDEX participants_name ON all_participants (name);
+CREATE VIEW participants AS SELECT * FROM all_participants WHERE review <> 'hidden';
 
-CREATE TABLE action_items (
+CREATE TABLE all_action_items (
     id          INTEGER PRIMARY KEY,
     unit_id     INTEGER NOT NULL REFERENCES units (id),
+    -- Position in analysis.json, as on events: what a correction from the
+    -- workshop names the item by.
+    ordinal     INTEGER NOT NULL DEFAULT 0,
     description TEXT NOT NULL DEFAULT '',
     owner       TEXT NOT NULL DEFAULT '',
     due         TEXT,
     verified    INTEGER NOT NULL DEFAULT 1,
     source_file TEXT NOT NULL DEFAULT '',
-    quote       TEXT NOT NULL DEFAULT ''
+    quote       TEXT NOT NULL DEFAULT '',
+    review      TEXT NOT NULL DEFAULT '',
+    review_was  TEXT NOT NULL DEFAULT ''
 );
+CREATE VIEW action_items AS SELECT * FROM all_action_items WHERE review <> 'hidden';
+
+-- One row per entry in a unit's corrections.json, withdrawn ones included, and
+-- what became of it against the analysis this build read: applied | agrees |
+-- changed | ambiguous | dangling | withdrawn. `number` is the entry's place in
+-- the file, what `corpus correct --withdraw` takes. `record_id` is the
+-- all_events / all_action_items / all_participants row it landed on.
+CREATE TABLE corrections (
+    id          INTEGER PRIMARY KEY,
+    unit_id     INTEGER NOT NULL REFERENCES units (id),
+    number      INTEGER NOT NULL,
+    record      TEXT NOT NULL,               -- event | action_item | participant | gist
+    action      TEXT NOT NULL,               -- amend | hide | add
+    source_file TEXT NOT NULL DEFAULT '',
+    quote       TEXT NOT NULL DEFAULT '',
+    set_values  TEXT NOT NULL DEFAULT '{}',  -- JSON, the file's `set`
+    was         TEXT NOT NULL DEFAULT '{}',  -- JSON
+    reason      TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL DEFAULT '',
+    withdrawn_at TEXT NOT NULL DEFAULT '',
+    state       TEXT NOT NULL,
+    record_id   INTEGER
+);
+CREATE INDEX corrections_unit ON corrections (unit_id);
+CREATE INDEX corrections_state ON corrections (state);
 
 -- Human off-channel notes, keyed on (source_file, quote). Never events.
 -- dangling=1 when analysis is missing or no event/action_item cites that span.
@@ -256,8 +303,8 @@ CREATE TABLE shared_names (
 CREATE TABLE mentions (
     id             INTEGER PRIMARY KEY,
     unit_id        INTEGER NOT NULL REFERENCES units (id),
-    event_id       INTEGER REFERENCES events (id),
-    participant_id INTEGER REFERENCES participants (id),
+    event_id       INTEGER REFERENCES all_events (id),
+    participant_id INTEGER REFERENCES all_participants (id),
     value          TEXT NOT NULL,
     normalised     TEXT NOT NULL,
     origin         TEXT NOT NULL,        -- participant | actor
@@ -273,8 +320,8 @@ CREATE INDEX mentions_normalised ON mentions (normalised);
 -- re-running the guessing can replace its own rows without touching the others.
 CREATE TABLE relations (
     id         INTEGER PRIMARY KEY,
-    from_event INTEGER NOT NULL REFERENCES events (id),
-    to_event   INTEGER NOT NULL REFERENCES events (id),
+    from_event INTEGER NOT NULL REFERENCES all_events (id),
+    to_event   INTEGER NOT NULL REFERENCES all_events (id),
     type       TEXT NOT NULL,        -- response | fulfilment | action-after
     derivation TEXT NOT NULL,        -- reply-edge | heuristic
     detail     TEXT NOT NULL DEFAULT '',
@@ -401,6 +448,18 @@ def index_zone(conn: sqlite3.Connection) -> str:
     except sqlite3.OperationalError:
         row = None
     return str(row[0]) if row and row[0] else DEFAULT_TIME_ZONE
+
+
+def show_hidden(conn: sqlite3.Connection) -> None:
+    """Make ``events``, ``action_items`` and ``participants`` include hidden records.
+
+    For this connection only: a TEMP view is found before a ``main`` one of
+    the same name, so every query this connection runs afterwards reads the
+    full tables without being rewritten. Nothing in the database file changes,
+    and a read-only connection can do it.
+    """
+    for view in ("events", "action_items", "participants"):
+        conn.execute(f"CREATE TEMP VIEW IF NOT EXISTS {view} AS SELECT * FROM main.all_{view}")
 
 
 def create_schema(conn: sqlite3.Connection) -> bool:

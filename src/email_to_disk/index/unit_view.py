@@ -48,10 +48,11 @@ import sqlite3
 from pathlib import Path
 from urllib.parse import quote
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.serde import event_to_dict
+from email_to_disk.analysis import review, store
+from email_to_disk.analysis.serde import action_item_to_dict, event_to_dict
+from email_to_disk.archive import corrections
 from email_to_disk.archive import time_frame
-from email_to_disk.archive.provenance import written_sidecars
+from email_to_disk.archive.provenance import hand_edited_sidecars, written_sidecars
 from email_to_disk.archive.storage import (
     BODY_FILENAME,
     EMAIL_SUMMARY_FILENAME,
@@ -90,7 +91,28 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
     Returns an ``error`` string (and ``status`` 400 or 404) when the path
     escapes the archive or names nothing. Callers map that onto HTTP; this
     function opens no socket.
+
+    Each file says whether it is a sidecar corrected by hand (feature 41),
+    read from the folder rather than the index: the edit is made in an editor,
+    and no index is rebuilt when it is saved.
     """
+    payload = _unit_detail(storage_or_root, path)
+    if "error" in payload:
+        return payload
+    root = (
+        storage_or_root.base_path
+        if isinstance(storage_or_root, ArchiveStorage)
+        else Path(storage_or_root)
+    ).resolve()
+    edited = hand_edited_sidecars(root / payload["path"])
+    for item in payload["files"]:
+        item["edited"] = item["filename"] in edited
+    for event in payload["events"]:
+        event["from_edited_text"] = (event.get("source") or {}).get("file") in edited
+    return payload
+
+
+def _unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict:
     root = (
         storage_or_root.base_path
         if isinstance(storage_or_root, ArchiveStorage)
@@ -142,6 +164,8 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
         "register": unit_register(metadata),
         "gist": "",
         "events": [],
+        "action_items": [],
+        "corrections": [],
         "participants": [],
         "body": body,
         "summary": summary,
@@ -155,17 +179,39 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
         "roles_note": "",
     }
 
-    analysis = _load_analysis(target)
-    if analysis is not None:
+    reviewed = _load_reviewed(target)
+    if reviewed is not None:
+        analysis = reviewed.analysis
         payload["gist"] = analysis.gist or ""
+        payload["gist_review"] = analysis.gist_review
+        payload["gist_was"] = analysis.gist_was
+        payload["strategy"] = analysis.strategy
+        # Hidden records stay in the lists, flagged, so the page can offer Restore.
         payload["events"] = [
-            {**event_to_dict(event), "ordinal": ordinal, **unstated()}
+            {
+                **event_to_dict(event),
+                "ordinal": ordinal,
+                "review": event.review,
+                "review_was": review.was_values(event),
+                **unstated(),
+            }
             for ordinal, event in enumerate(analysis.events)
+        ]
+        payload["action_items"] = [
+            {
+                **action_item_to_dict(item),
+                "ordinal": ordinal,
+                "review": item.review,
+                "review_was": review.was_values(item),
+            }
+            for ordinal, item in enumerate(analysis.action_items)
         ]
         payload["participants"] = [
             {"name": person.name, "address": person.address, "role": person.role}
             for person in analysis.participants
+            if not review.is_hidden(person)
         ]
+        payload["corrections"] = _corrections_payload(target, reviewed.outcomes)
 
     conn = open_index(root, quiet=True)
     if conn is None:
@@ -227,10 +273,13 @@ def _attach_statements(conn: sqlite3.Connection, unit_id: int, events: list[dict
     """
     if not events:
         return ""
+    # Every row, hidden ones too: the page lists a hidden event (to offer
+    # Restore), and leaving its row out would read as an index built from
+    # another analysis.
     indexed = {
         int(ordinal): (int(event_id), (kind or "", source_file or "", quote or ""))
         for event_id, ordinal, kind, source_file, quote in conn.execute(
-            "SELECT id, ordinal, kind, source_file, quote FROM events WHERE unit_id = ?",
+            "SELECT id, ordinal, kind, source_file, quote FROM all_events WHERE unit_id = ?",
             (unit_id,),
         )
     }
@@ -432,8 +481,40 @@ def _read_excerpt(path: Path) -> tuple[str, int]:
     return text[:EXCERPT_CAP], len(text)
 
 
-def _load_analysis(unit_dir: Path):
+def _load_reviewed(unit_dir: Path) -> review.Review | None:
+    """The unit's analysis as a reader sees it, with its corrections applied."""
     try:
-        return store.load(unit_dir, upgrade_in_place=False)
+        analysis = store.load(unit_dir, upgrade_in_place=False)
     except store.AnalysisStoreError:
         return None
+    return review.review_unit(unit_dir, analysis) if analysis is not None else None
+
+
+def _corrections_payload(unit_dir: Path, outcomes: tuple[review.Outcome, ...]) -> list[dict]:
+    """Every entry in ``corrections.json`` with its state now, and the record it landed on.
+
+    ``index`` is the record's ordinal in ``events`` / ``action_items`` (None
+    for a gist, or when nothing matched), which is how the page finds the
+    correction to withdraw when a record's Restore or Undo is pressed.
+    """
+    by_number = {outcome.number: outcome for outcome in outcomes}
+    listed: list[dict] = []
+    for number, item in enumerate(corrections.load(unit_dir), start=1):
+        outcome = by_number.get(number)
+        listed.append(
+            {
+                "number": number,
+                "record": item.record,
+                "action": item.action,
+                "source_file": item.source_file,
+                "quote": item.quote,
+                "set": dict(item.values),
+                "was": dict(item.was),
+                "reason": item.reason,
+                "created_at": item.created_at,
+                "withdrawn_at": item.withdrawn_at,
+                "state": "withdrawn" if not item.active else (outcome.state if outcome else "dangling"),
+                "index": outcome.index if outcome is not None else None,
+            }
+        )
+    return listed

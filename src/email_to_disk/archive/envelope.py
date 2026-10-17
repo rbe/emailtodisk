@@ -27,6 +27,9 @@ from enum import Enum
 class Evidence(str, Enum):
     """How a field was known. Declared strongest first, and kept per field."""
 
+    # A human correction (feature 41): `corpus correct --set said_by=...`. First,
+    # because it is applied over whatever the text gave, never merged with it.
+    REVIEW = "review"
     HEADERS = "headers"  # a mail envelope or a chat export: ground truth
     FORWARDED = "forwarded"  # the exporter's forward markers and the headers they carry
     QUOTED_HEADER = "quoted-header"  # an attribution line or header block a mail client wrote

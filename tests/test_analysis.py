@@ -121,11 +121,14 @@ def test_schema_and_dataclasses_cannot_drift():
     # Runs at import time too; asserting it here makes the guarantee explicit.
     _assert_schemas_in_sync()
 
+    # The review marks (feature 41) are set on the way to a reader and never
+    # stored, so the stored shape is every field except exactly those.
+    review_only = {"review", "review_was", "review_said", "gist_review", "gist_was"}
     schema_props = set(ANALYSIS_JSON_SCHEMA["properties"])
-    assert schema_props == {f.name for f in fields(EmailAnalysis)}
+    assert schema_props == {f.name for f in fields(EmailAnalysis)} - review_only
 
     event_schema = ANALYSIS_JSON_SCHEMA["properties"]["events"]["items"]
-    assert set(event_schema["properties"]) == {f.name for f in fields(Event)}
+    assert set(event_schema["properties"]) == {f.name for f in fields(Event)} - review_only
 
 
 def test_extraction_schema_is_a_strict_subset_of_the_storage_schema():
