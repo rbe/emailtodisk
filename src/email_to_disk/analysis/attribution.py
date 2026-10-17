@@ -66,6 +66,7 @@ import json
 from pathlib import Path
 import re
 
+from email_to_disk.analysis.review import is_hidden
 from email_to_disk.analysis.schema import EmailAnalysis, ParticipantSource
 from email_to_disk.analysis.verify import (
     normalise_for_matching,
@@ -449,7 +450,7 @@ def named_in(analysis: EmailAnalysis, file: str, *, role: str = "") -> tuple[Nam
 
     Schema 7's document participants: ``sender``, ``recipient`` and
     ``mentioned``. A header participant is not read here, and neither is one
-    whose quote did not verify.
+    whose quote did not verify, nor one a correction hid (feature 41).
     """
     document = ParticipantSource.DOCUMENT.value
     return tuple(
@@ -462,6 +463,7 @@ def named_in(analysis: EmailAnalysis, file: str, *, role: str = "") -> tuple[Nam
         for participant in analysis.participants
         if participant.provenance == document
         and participant.verified
+        and not is_hidden(participant)
         and participant.source is not None
         and participant.source.file == file
         and (not role or participant.role == role)

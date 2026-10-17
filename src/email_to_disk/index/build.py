@@ -76,7 +76,7 @@ from email_to_disk.archive.storage import (
     recorded_header_participants,
     unit_register,
 )
-from email_to_disk.archive.units import REGISTER_KNOWLEDGE
+from email_to_disk.archive.units import CORRECTIONS_FILENAME, REGISTER_KNOWLEDGE
 from email_to_disk.analysis.conversations import gap_reason
 from email_to_disk.analysis.threads import build_thread_graph, load_thread_messages
 from email_to_disk.archive import time_frame, timestamps
@@ -89,6 +89,7 @@ _BOOKKEEPING = frozenset(
         LEGACY_UNIT_METADATA_FILENAME,
         SIDECAR_MANIFEST_NAME,
         ANNOTATIONS_FILENAME,
+        CORRECTIONS_FILENAME,
     }
 )
 

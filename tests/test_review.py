@@ -263,6 +263,30 @@ def test_a_gist_and_an_action_item_and_a_document_participant():
     assert review.is_hidden(shown.participants[0])
 
 
+def test_corrections_json_is_bookkeeping_in_the_index_and_the_workshop(tmp_path):
+    unit_dir = unit(tmp_path, UNIT, events=[event()])
+    corrections.add(unit_dir, hide())
+    _stats, conn = _indexed(tmp_path)
+    assert conn.execute(
+        "SELECT role FROM documents WHERE filename = ?", (CORRECTIONS_FILENAME,)
+    ).fetchall() == [("generated",)]
+    roles = {f["filename"]: f["role"] for f in unit_detail(tmp_path, UNIT)["files"]}
+    assert roles[CORRECTIONS_FILENAME] == "generated"
+
+
+def test_a_hidden_document_participant_names_nobody_in_attribution():
+    from email_to_disk.analysis.attribution import named_in
+
+    named = Participant(
+        "Wrong Person", "", "sender",
+        provenance=ParticipantSource.DOCUMENT.value, source=SourceRef(BODY, QUOTE),
+    )
+    analysis = analysis_with(participants=[named])
+    assert [n.name for n in named_in(analysis, BODY)] == ["Wrong Person"]
+    shown = review.apply(analysis, [hide(record="participant")]).analysis
+    assert named_in(shown, BODY) == ()
+
+
 def test_an_added_record_is_dropped_when_its_quote_has_left_the_text():
     analysis = analysis_with()
     added = Correction("event", BODY, QUOTE, "add", {"kind": "deadline", "description": "Due"})

@@ -107,8 +107,8 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
     edited = hand_edited_sidecars(root / payload["path"])
     for item in payload["files"]:
         item["edited"] = item["filename"] in edited
-    for event in payload["events"]:
-        event["from_edited_text"] = (event.get("source") or {}).get("file") in edited
+    for record in (*payload["events"], *payload["action_items"]):
+        record["from_edited_text"] = (record.get("source") or {}).get("file") in edited
     return payload
 
 

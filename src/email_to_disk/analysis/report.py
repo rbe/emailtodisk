@@ -298,17 +298,29 @@ def build_report(
             continue
         data.messages_with_analysis += 1
         _fold_analysis(data, analysis, near_miss_threshold, _ocr_derived_sources(unit_dir))
-        _fold_review(data, unit_dir, analysis)
+        _fold_review(data, unit_dir, analysis, tuple(translation_languages))
 
     return data
 
 
-def _fold_review(data: ReportData, unit_dir: Path, analysis: EmailAnalysis) -> None:
+def _fold_review(
+    data: ReportData,
+    unit_dir: Path,
+    analysis: EmailAnalysis,
+    translation_languages: tuple[str, ...],
+) -> None:
     written = corrections.load(unit_dir)
     if not written:
         return
     data.corrections_withdrawn += sum(1 for item in written if not item.active)
-    result = review.apply(analysis, written)
+    # An added record's quote is checked against the text again, as index and
+    # render check it, so the three agree on whether it still applies.
+    sources = None
+    if any(item.active and item.action == corrections.ACTION_ADD for item in written):
+        # zone=None: the handle only reads this unit's text, and files no date.
+        unit = ArchiveStorage(unit_dir.parent, zone=None).load_unit(unit_dir, translation_languages)
+        sources = unit.source_documents() if unit is not None else {}
+    result = review.apply(analysis, written, sources=sources)
     for outcome in result.outcomes:
         data.review_states[outcome.state] += 1
     shown = result.analysis

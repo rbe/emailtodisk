@@ -158,7 +158,12 @@ def build_correction(
     if action == ACTION_AMEND:
         fields = {name: value for name, value in clean.items() if name in review.AMENDABLE[record]}
         if fields and review.holds(current, fields) and fields.keys() == clean.keys():
-            raise CorrectionError("The record already says that.")
+            # Compared with the model's record, not the corrected one: setting a
+            # value back to the model's is withdrawing the correction that changed it.
+            raise CorrectionError(
+                "The model's record already says that. To undo a correction, withdraw it "
+                "(Undo in the workshop, corpus correct UNIT --withdraw N)."
+            )
         wanted = [name for name in fields]
     else:
         wanted = list(_HIDE_WAS.get(record, ()))
@@ -313,11 +318,13 @@ def run_correct(settings: PipelineSettings, args: argparse.Namespace | None = No
         print(str(e))
         return
     relative = storage.relative_dir(unit_dir)
+    # Listing and withdrawing do not need the analysis; an unreadable one only
+    # means the states cannot be worked out, and writing a new one is refused below.
+    unreadable = ""
     try:
         analysis = store.load(unit_dir, upgrade_in_place=False)
     except store.AnalysisStoreError as e:
-        print(f"Cannot read the analysis of {relative}: {e}")
-        return
+        analysis, unreadable = None, str(e)
 
     if getattr(args, "list", False):
         lines = describe_outcomes(unit_dir, analysis)
@@ -337,6 +344,9 @@ def run_correct(settings: PipelineSettings, args: argparse.Namespace | None = No
         print(_UPDATE_HINT)
         return
 
+    if unreadable:
+        print(f"Cannot read the analysis of {relative}: {unreadable}")
+        return
     if analysis is None:
         print(f"{relative} has no analysis.json yet; summarize it first.")
         return
