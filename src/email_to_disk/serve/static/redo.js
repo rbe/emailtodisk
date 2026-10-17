@@ -44,8 +44,14 @@ async function redoAction(action, path) {
     return;
   }
   status.textContent = action === "convert" ? "Converting…" : "Summarizing…";
-  await postJson(`/api/reanalyze/${action}`, { path });
-  status.textContent = action === "convert" ? "Convert finished." : "Summarize finished.";
+  const body = await postJson(`/api/reanalyze/${action}`, { path });
+  if (action === "convert") {
+    // A hand-edited sidecar is kept, not replaced (feature 41); the server says which.
+    const message = String((body && body.message) || "").trim();
+    status.textContent = message ? `Convert finished. ${message}` : "Convert finished.";
+  } else {
+    status.textContent = "Summarize finished.";
+  }
 }
 
 export async function loadRedo() {

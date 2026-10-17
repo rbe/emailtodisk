@@ -1,12 +1,74 @@
 import { $, state, postJson, showError, escapeHtml, formatWhen, whileBusy } from "./util.js";
 import { openUnit } from "./query.js";
 import { whoLine } from "./who.js";
+import {
+  cardAttrs,
+  correctionFields,
+  reviewActions,
+  reviewBadges,
+  reviewClick,
+  reviewSubmit,
+  writtenNote,
+} from "./corrections.js";
+
+function timelineRecord(path, ordinal) {
+  const body = state.timeline || {};
+  const months = [...(body.months || []), body.undated].filter(Boolean);
+  for (const month of months) {
+    const found = (month.records || []).find(
+      (record) => record.path === path && Number(record.ordinal) === Number(ordinal)
+    );
+    if (found) return found;
+  }
+  return null;
+}
+
+// The month a record sits in, as the server keys it (index/timeline.py _month_key).
+function monthOf(date) {
+  const text = String(date || "");
+  return text.length >= 7 && text[4] === "-" ? text.slice(0, 7) : "undated";
+}
+
+// After a correction (feature 41). A hidden record is gone from the payload,
+// so a hidden centre gives way to its month; a corrected one is centred, so
+// the reader sees what they changed, wherever its date now puts it.
+async function afterReview(body, where, write) {
+  const record = timelineRecord(where.path, where.ordinal);
+  const focus = state.timelineFocus;
+  const centred = Boolean(focus && focus.path === where.path && Number(focus.ordinal) === where.ordinal);
+  if (write.kind === "hide" && centred) {
+    state.timelineFocus = null;
+    state.timelineMonth = monthOf(record && record.date);
+  } else if (write.kind === "amend") {
+    const set = write.payload.set || {};
+    const date = "date" in set ? set.date : record && record.date;
+    if (date) {
+      state.timelineMonth = "";
+      state.timelineFocus = { path: where.path, ordinal: where.ordinal };
+    }
+  }
+  await loadTimeline();
+  const status = $("status");
+  status.hidden = false;
+  status.textContent = writtenNote(body);
+}
+
+const reviewCtx = {
+  lookup: (where) => timelineRecord(where.path, where.ordinal),
+  fields: () => correctionFields("event", {
+    kinds: (state.lookups.event_kinds || []).map((row) => row.value).filter(Boolean),
+    compact: true,
+  }),
+  done: afterReview,
+};
 
 export function bindTimeline() {
   const root = $("timeline-spine");
   if (!root || root.dataset.bound) return;
   root.dataset.bound = "1";
+  root.addEventListener("submit", (event) => reviewSubmit(event, reviewCtx));
   root.addEventListener("click", (event) => {
+    if (reviewClick(event, reviewCtx)) return;
     const save = event.target.closest("[data-save-note]");
     if (save) {
       event.preventDefault();
@@ -105,17 +167,25 @@ function renderRecord(record) {
   const when = formatWhen(record.date);
   const notes = record.center ? (record.notes || []).map(renderNote).join("") : "";
   const edges = record.center ? (record.edges || []).map(renderEdge).join("") : "";
-  return `<article class="record${record.center ? " center" : ""}"${record.center ? "" : ` role="button"`} data-record-path="${escapeHtml(record.path)}" data-record-ordinal="${record.ordinal}" tabindex="0">
+  // Correct and Hide sit beside a card that is itself a button, not in it:
+  // a control inside one is unreachable. The centre card is not a button.
+  const review = `${reviewActions(record, "event")}<div data-review-slot></div>`;
+  return `<div class="record-item" ${cardAttrs(record.path, "event", record.ordinal)}>
+  <article class="record${record.center ? " center" : ""}"${record.center ? "" : ` role="button"`} data-record-path="${escapeHtml(record.path)}" data-record-ordinal="${escapeHtml(record.ordinal)}" tabindex="0">
     <p class="kind">${escapeHtml(label)}</p>
     <h3>${escapeHtml(mark + (record.description || "Record"))}</h3>
     ${when ? `<p class="stamp">${escapeHtml(when)}</p>` : ""}
     ${whoLine(record, { links: Boolean(record.center) })}
+    ${reviewBadges(record)}
     <p class="caption">${escapeHtml(record.subject || record.path || "")}</p>
     ${record.center ? `<button type="button" class="secondary" data-open-unit="${escapeHtml(record.path)}">Open the document</button>` : ""}
+    ${record.center ? review : ""}
     ${notes ? `<div class="notes">${notes}</div>` : ""}
     ${edges ? `<div class="edges">${edges}</div>` : ""}
     ${record.center ? renderNoteForm(record) : ""}
-  </article>`;
+  </article>
+  ${record.center ? "" : review}
+  </div>`;
 }
 
 function renderNoteForm(record) {

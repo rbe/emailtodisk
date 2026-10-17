@@ -381,6 +381,11 @@
           other off-channel remark already filed against a quote. A link is
           one relation already stored: a reply, or a guess.
         </p>
+        <p class="caption">
+          Correct and Hide write the unit's <code>corrections.json</code>,
+          never its analysis. A hidden record leaves the timeline; Restore,
+          Undo and Withdraw are in the unit, under Open the document.
+        </p>
       </div>
     </section>
 
@@ -424,6 +429,7 @@
   </div>
   <dialog id="unit-modal" aria-labelledby="unit-heading">
     <form method="dialog" class="unit-bar">
+      <p class="unit-status" id="unit-status" role="status" hidden></p>
       <button type="submit" id="unit-close" class="secondary">Close</button>
     </form>
     <article class="unit-sheet" id="unit-detail"></article>

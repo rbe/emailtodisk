@@ -12,6 +12,16 @@ import {
   fileHref,
 } from "./util.js";
 import { isStated, roleCoverageLines, whoLine } from "./who.js";
+import {
+  cardAttrs,
+  correctionFields,
+  correctionsList,
+  reviewActions,
+  reviewBadges,
+  reviewClick,
+  reviewSubmit,
+  writtenNote,
+} from "./corrections.js";
 
 function checkedValues(name) {
   return [...document.querySelectorAll(`input[name="${name}"]:checked`)].map((el) => el.value);
@@ -460,9 +470,120 @@ function showFile(row) {
     });
 }
 
-async function openUnit(path) {
+function eventKinds() {
+  return (state.lookups.event_kinds || []).map((row) => row.value).filter(Boolean);
+}
+
+function eventBody(row) {
+  const when = formatWhen(row.date);
+  const amount = row.amount != null && row.amount !== ""
+    ? ` · ${row.amount}${row.currency ? ` ${row.currency}` : ""}`
+    : "";
+  const dated = when ? `<span class="record-when">${escapeHtml(when)}</span> ` : "";
+  return `<strong>${escapeHtml(row.kind || "")}</strong> ${dated}${escapeHtml((row.description || row.gist || "") + amount)}${whoLine(row, { links: true })}`;
+}
+
+function actionItemBody(row) {
+  const due = formatWhen(row.due);
+  const parts = [row.owner ? `owner ${row.owner}` : "", due ? `due ${due}` : ""].filter(Boolean).join(" · ");
+  return `<strong>to do</strong> ${escapeHtml(row.description || "")}${parts ? ` <span class="muted">${escapeHtml(parts)}</span>` : ""}`;
+}
+
+// A record in the unit view (feature 41), with what review did to it and the
+// buttons that correct it.
+function reviewItem(row, kind, path, entries, body) {
+  const hidden = row.review === "hidden";
+  return `<li class="review-card${hidden ? " is-hidden" : ""}" ${cardAttrs(path, kind, row.ordinal)}>
+    <div class="review-body">${body(row)}</div>
+    ${reviewBadges(row)}
+    ${reviewActions(row, kind, entries)}
+    <div data-review-slot></div>
+  </li>`;
+}
+
+// A hidden record is listed apart, collapsed and labelled, never among the
+// records a reader takes as extracted; Restore is on its card.
+function reviewedList(rows, kind, path, entries, body, empty) {
+  const item = (row) => reviewItem(row, kind, path, entries, body);
+  const shown = rows.filter((row) => row.review !== "hidden");
+  const hidden = rows.filter((row) => row.review === "hidden");
+  const list = shown.length
+    ? `<ul class="records">${shown.map(item).join("")}</ul>`
+    : (empty ? `<p class="muted">${escapeHtml(empty)}</p>` : "");
+  const tucked = hidden.length
+    ? `<details class="review-hidden-group"><summary>${hidden.length} hidden by review</summary><ul class="records">${hidden.map(item).join("")}</ul></details>`
+    : "";
+  return list + tucked;
+}
+
+// The gist, correctable unless the unit was summarised as prose (its gist is
+// then the whole report). An amended gist shows the model's text it replaced.
+function gistBlock(detail, path, entries) {
+  const gist = String(detail.gist || "");
+  if (!gist && !detail.gist_review) return "";
+  const amended = detail.gist_review === "amended";
+  const record = { review: amended ? "amended" : "", ordinal: null };
+  const actions = detail.strategy === "prose"
+    ? `<p class="caption">Summarised as prose: the gist is the whole report. Correct the records instead.</p>`
+    : reviewActions(record, "gist", entries);
+  return `<div class="review-card review-gist" ${cardAttrs(path, "gist", null)}>
+    <p>${escapeHtml(gist)}</p>
+    ${reviewBadges(record, { gistWas: amended ? String(detail.gist_was || "") : "" })}
+    ${actions}
+    <div data-review-slot></div>
+  </div>`;
+}
+
+function editedHint(names) {
+  if (!names.length) return "";
+  const verb = names.length === 1 ? "was" : "were";
+  return `<p class="caption review-hint">${escapeHtml(names.join(", "))} ${verb} corrected by hand in an editor. Redo → Summarize re-analyses the unit from the corrected text; Re-analyze puts the unit on the Redo list.</p>`;
+}
+
+function showUnitStatus(text) {
+  const status = $("unit-status");
+  if (!status) return;
+  status.hidden = !text;
+  status.textContent = text || "";
+}
+
+// After a correction is written: the unit again, on the Analysis tab, where
+// the reader was, with what the server said in the bar above it.
+function bindCorrections(detail, path) {
+  const pane = $("unit-detail").querySelector('[data-tab="analysis"]');
+  if (!pane) return;
+  const ctx = {
+    lookup(where) {
+      if (where.record === "gist") return { gist: detail.gist || "" };
+      const rows = where.record === "action_item" ? detail.action_items : detail.events;
+      return (rows || []).find((row) => Number(row.ordinal) === where.ordinal) || null;
+    },
+    fields: (kind) => correctionFields(kind, { kinds: eventKinds() }),
+    done(body) {
+      const scrollTop = $("unit-detail").scrollTop;
+      return openUnit(path, { tab: "analysis", note: writtenNote(body), scrollTop });
+    },
+  };
+  pane.addEventListener("click", (event) => reviewClick(event, ctx));
+  pane.addEventListener("submit", (event) => reviewSubmit(event, ctx));
+}
+
+async function openUnit(path, { tab = "", note = "", scrollTop = null } = {}) {
   showError("");
   const detail = await getJson(`/api/unit?path=${encodeURIComponent(path)}`);
+  showUnitStatus(note);
+  const unitPath = detail.path || path;
+  const entries = detail.corrections || [];
+  // A sidecar corrected by hand, and every record quoting it. The payload
+  // marks events; an action item is marked by the same rule, from the files.
+  const editedNames = (detail.files || []).filter((row) => row.edited).map((row) => row.filename);
+  const editedSet = new Set(editedNames);
+  const actionItems = (detail.action_items || []).map((row) => ({
+    ...row,
+    from_edited_text: row.from_edited_text != null
+      ? Boolean(row.from_edited_text)
+      : editedSet.has(((row.source || {}).file) || ""),
+  }));
   const files = viewerFiles(detail.files);
   const bodyText = String(detail.body || "").trim();
   const htmlFile = files.find((row) => row.kind === "html");
@@ -472,9 +593,10 @@ async function openUnit(path) {
     if (row.kind === "html") return false;
     return true;
   });
-  const events = (detail.events || [])
-    .map((row) => `<li><strong>${escapeHtml(row.kind || "")}</strong> ${escapeHtml(row.description || row.gist || "")}${whoLine(row, { links: true })}</li>`)
-    .join("");
+  const events = reviewedList(detail.events || [], "event", unitPath, entries, eventBody, "No typed records.");
+  const items = actionItems.length
+    ? `<p class="caption review-heading">Action items</p>${reviewedList(actionItems, "action_item", unitPath, entries, actionItemBody, "")}`
+    : "";
   const people = (detail.participants || [])
     .map((row) => `${row.name || ""} ${row.address || ""}`.trim())
     .filter(Boolean)
@@ -488,8 +610,8 @@ async function openUnit(path) {
   const filed = detail.register === "knowledge" ? "knowledge" : "correspondence";
   const picks = contents
     .map((row) => {
-      const label = row.filename || row.path || "";
-      return `<button type="button" class="secondary" data-path="${escapeHtml(row.path || "")}" aria-pressed="false">${escapeHtml(label)}</button>`;
+      const label = `${row.filename || row.path || ""}${row.edited ? " · edited by hand" : ""}`;
+      return `<button type="button" class="secondary${row.edited ? " edited" : ""}" data-path="${escapeHtml(row.path || "")}" aria-pressed="false">${escapeHtml(label)}</button>`;
     })
     .join("");
   const htmlFrame = htmlFile && !bodyText
@@ -516,14 +638,17 @@ async function openUnit(path) {
       ${original}
     </div>
     <div data-tab="contents" hidden>
-      ${picks ? `<div class="file-pick">${picks}</div><div id="viewer-stage"></div>` : "<p class=\"muted\">No attachments or extracted files.</p>"}
+      ${picks ? `<div class="file-pick">${picks}</div>${editedHint(editedNames)}<div id="viewer-stage"></div>` : "<p class=\"muted\">No attachments or extracted files.</p>"}
     </div>
     <div data-tab="analysis" hidden>
-      ${detail.gist ? `<p>${escapeHtml(detail.gist)}</p>` : ""}
+      ${gistBlock(detail, unitPath, entries)}
       ${detail.summary ? `<pre class="excerpt">${escapeHtml(detail.summary)}</pre>` : ""}
       ${detail.roles_note ? `<p class="caption">${escapeHtml(detail.roles_note)}</p>` : ""}
-      ${events ? `<ul class="records">${events}</ul>` : "<p class=\"muted\">No typed records.</p>"}
+      ${events}
+      ${items}
+      ${correctionsList(entries, unitPath)}
       ${mates ? `<p class="caption">Associated messages</p><div class="row">${mates}</div>` : ""}
+      ${editedHint(editedNames)}
       <p class="muted path">${escapeHtml(detail.path || "")}</p>
       <div class="row">
         <button type="button" class="secondary" id="unit-refile-knowledge" aria-pressed="${filed === "knowledge"}">File as knowledge</button>
@@ -538,8 +663,9 @@ async function openUnit(path) {
       () => fetchText(detail.excerpt_path, "the full text").then((text) => text.trim()),
     );
   }
-  const start = bodyText || htmlFile ? "message" : (contents.length ? "contents" : "analysis");
+  const start = tab || (bodyText || htmlFile ? "message" : (contents.length ? "contents" : "analysis"));
   showUnitTab(start);
+  bindCorrections(detail, path);
   $("unit-detail").querySelectorAll("[data-tab-btn]").forEach((btn) => {
     btn.addEventListener("click", () => showUnitTab(btn.dataset.tabBtn));
   });
@@ -582,6 +708,7 @@ async function openUnit(path) {
   }
   const modal = $("unit-modal");
   if (modal && !modal.open) modal.showModal();
+  if (scrollTop != null) $("unit-detail").scrollTop = scrollTop;
 }
 
 export async function loadSaved() {
