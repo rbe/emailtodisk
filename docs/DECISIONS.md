@@ -66,9 +66,10 @@ Phase 0 of [the 28 September review](AUDIT-2026-09-28.md), then the time frame, 
 identity and the four Phase-0-sized Highs ([waves 86–89](waves/README.md)), then the owner's run
 order (waves 90, 92 and 93), then Phase 1's attribution (wave 95). In order. Details live on the
 linked pages, and this list only says what comes next.
-Open: #11; raised: #31.
+Open: #11; raised: #31, #34.
 
-1. **Owner decisions.** #31 (feature 38's three choices) is not blocking yet.
+1. **Owner decisions.** #31 (feature 38's three choices) is not blocking yet. #34 (feature 41's
+   seven) blocks feature 41 and nothing else.
 2. **The owner's archive after wave 95.** Only the owner runs these; an agent never points the
    pipeline at real data. In this order: each step reads what the one before it wrote.
    - If the archive's day should not be Berlin's, set `time_zone` in `config.json` first.
@@ -177,6 +178,7 @@ These wait on a decision the owner has not made, or on a measurement. Feature 35
 | 26 | [Remote models on request](features/35-remote-models-on-explicit-request.md) | **Done** as [wave 50](waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md). Five refusals; `--remote` is the only opener |
 | 30 | Was tightening tier 2 still right? | **Partly.** The chat cut is structural — "a shared resolved person" is true of every pair inside a conversation by construction — and survives regardless. The `appointment` cut rests only on the argument that a scheduled meeting is a thing arranged rather than a discharge; its supporting measurement is withdrawn, it is labelled a judgement in the code, and it is cheap to reverse |
 | 31 | [Reversals](features/38-the-same-person-saying-the-opposite-later.md): negation markers as data, grade floor, where reported speech is listed | **Markers as data** (de, en; they rank candidates, never decide). **Floor `verified`**, as for `--unanswered`. **Reported speech in its own labelled section** of the same output. Not blocking: the attribution it waited on is built ([wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)) |
+| 34 | [Corrections](features/41-a-correction-a-re-run-cannot-erase.md): where they live, a record a re-analysis moved, hidden records, adding a missed record, how converted text is corrected, sidecars with no digest, editing in the workshop | **Per-unit `corrections.json`.** **The human's values win** when a re-analysis moves the record, listed for re-check. **Hidden, not removed.** **`add` last**, with a mechanically checked quote. **Sidecars edited in place**, protected by a digest. **Baseline on first sight**, plus `--mark-edited`. **Records in the browser, text in an editor** |
 
 ## How to read the recommendations
 

@@ -524,6 +524,20 @@ page because it made decisions of its own.
     show who said each record, to whom and when. The model-side half — RV4's context block, RV2,
     `actors` as "about", the document roles stated plainly — is not built; it is in the next
     prompt batch.
+41. **[PROPOSED]** [A correction a re-run cannot erase](41-a-correction-a-re-run-cannot-erase.md) —
+    the owner asked whether they can fix what they see wrong in the workshop. People, off-channel
+    notes and the register already have durable homes; converted text, records and the gist do
+    not. A hand-corrected sidecar is overwritten by `convert --force` and by Redo → convert, and
+    an edit to `analysis.json` by any re-summarise. Two fixes, split by what the text is:
+    - a *reading* (a sidecar) is edited in place, and `convert` keeps it, protected by a digest
+      in `.sidecars.json`;
+    - a *record* is corrected by a per-unit `corrections.json` overlay, keyed like annotations on
+      `(file, quote)`, applied by everything that shows records and by nothing that writes
+      `analysis.json`.
+
+    A correction never makes a record verified, never deletes one, and is reported when a
+    re-analysis leaves it with nothing to match. Received text is never edited. Seven decisions
+    for the owner, DECISIONS #34.
 
 ## Suggested sequencing
 
