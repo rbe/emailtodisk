@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from email_to_disk.convert.base import Converter, ConversionResult, display_path
+from email_to_disk.convert.base import Converter, ConversionResult, announce_ocr
 from email_to_disk.convert.orientation import page_marker, read_page
 from PIL import Image
 
@@ -27,7 +27,7 @@ class ImageConverter(Converter):
         lang = settings.extraction.ocr_lang
 
         try:
-            print(f" 🔍 Running OCR on image: {display_path(path)}...")
+            announce_ocr(path, settings, "image")
             pages, frame_count = self._ocr_frames(
                 path, lang, settings.extraction.ocr_auto_rotate
             )

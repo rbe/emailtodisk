@@ -448,7 +448,7 @@ def test_ocrd_pages_follow_the_text_layer_in_page_order(tmp_path, mock_pdf_ocr, 
 
     mock_pdf_ocr(["", "Scanned MARKER-0002", "", "Scanned MARKER-0004"])
     rasterised = _spy_on_rasterising(monkeypatch)
-    monkeypatch.setattr(pdf_mod, "_annotation_texts", lambda _path: ["[page 3] a comment"])
+    monkeypatch.setattr(pdf_mod, "_annotation_texts", lambda _path, _shown: ["[page 3] a comment"])
 
     path = tmp_path / "bundle.pdf"
     path.write_bytes(make_mixed_pdf(["Text MARKER-0001", None, "Text MARKER-0003", None]))
@@ -551,7 +551,9 @@ def test_a_text_only_pdf_is_unchanged_and_its_blank_page_not_ocrd(tmp_path, monk
 
     path = tmp_path / "report.pdf"
     path.write_bytes(make_pdf(["First MARKER-0001", "Second MARKER-0002", ""]))
-    before = pdf_mod._with_comments(markitdown_engine().convert(str(path)).text_content, path)
+    before = pdf_mod._with_comments(
+        markitdown_engine().convert(str(path)).text_content, path, path.name
+    )
 
     def fail(*_args, **_kwargs):
         raise AssertionError("OCR must not run on a page with nothing drawn on it")
@@ -1047,7 +1049,7 @@ def test_pdf_comments_are_recovered_and_labelled(tmp_path):
     pdf = tmp_path / "reviewed.pdf"
     pdf.write_bytes(_pdf_with_annotation("Body text of the letter.", "Frist beachten!"))
 
-    found = _annotation_texts(pdf)
+    found = _annotation_texts(pdf, pdf.name)
 
     assert any("Frist beachten!" in t for t in found), found
     assert any("Reviewer" in t for t in found)
@@ -1090,7 +1092,7 @@ def test_a_truncated_utf16_annotation_does_not_cost_the_others(tmp_path):
     pdf = tmp_path / "reviewed.pdf"
     pdf.write_bytes(_pdf_with_two_annotations(truncated, intact))
 
-    found = _annotation_texts(pdf)
+    found = _annotation_texts(pdf, pdf.name)
 
     assert any("Zweiter Hinweis" in t for t in found), found
     # The damaged one keeps its readable part rather than being discarded.
@@ -1122,7 +1124,7 @@ def test_a_pdf_without_annotations_is_unchanged(tmp_path):
     pdf = tmp_path / "plain.pdf"
     pdf.write_bytes(make_text_pdf("Just body text."))
 
-    assert _with_comments("Just body text.", pdf) == "Just body text."
+    assert _with_comments("Just body text.", pdf, pdf.name) == "Just body text."
 
 
 def test_unreadable_annotations_never_break_extraction(tmp_path):
@@ -1132,7 +1134,7 @@ def test_unreadable_annotations_never_break_extraction(tmp_path):
     broken.write_bytes(b"%PDF-1.4\ntruncated")
 
     # The page text still matters even when the annotations cannot be read.
-    assert _with_comments("recovered page text", broken) == "recovered page text"
+    assert _with_comments("recovered page text", broken, broken.name) == "recovered page text"
 
 
 def _attach_annots(base: bytes, annots: list[bytes]) -> bytes:
@@ -1195,7 +1197,7 @@ def test_a_highlight_quotes_the_marked_text_not_the_other_end_of_the_page(tmp_pa
     pdf = tmp_path / "reviewed.pdf"
     pdf.write_bytes(_attach_annots(_top_and_bottom_page(), [top, bottom]))
 
-    found = _annotation_texts(pdf)
+    found = _annotation_texts(pdf, pdf.name)
     top_line = next(t for t in found if "top comment" in t)
     bottom_line = next(t for t in found if "bottom comment" in t)
 
@@ -1206,7 +1208,7 @@ def test_a_highlight_quotes_the_marked_text_not_the_other_end_of_the_page(tmp_pa
 
     from email_to_disk.convert.pdf import COMMENTS_HEADING, _with_comments
 
-    sidecar = _with_comments("Body of the letter.", pdf)
+    sidecar = _with_comments("Body of the letter.", pdf, pdf.name)
     assert COMMENTS_HEADING in sidecar
     assert '> "HEADLINE"' in sidecar
     assert '> "FOOTNOTE"' in sidecar
@@ -1220,7 +1222,7 @@ def test_a_sticky_note_is_not_given_the_nearest_paragraph(tmp_path):
     pdf = tmp_path / "reviewed.pdf"
     pdf.write_bytes(_pdf_with_annotation("HEADLINE payment due", "Frist beachten!"))
 
-    found = _annotation_texts(pdf)
+    found = _annotation_texts(pdf, pdf.name)
     assert found and "Frist beachten!" in found[0]
     assert "HEADLINE" not in found[0]
     assert not found[0].startswith(">")
@@ -1233,7 +1235,7 @@ def test_an_underline_quotes_the_marked_text_too(tmp_path):
     pdf = tmp_path / "reviewed.pdf"
     pdf.write_bytes(_attach_annots(_top_and_bottom_page(), [annot]))
 
-    found = _annotation_texts(pdf)
+    found = _annotation_texts(pdf, pdf.name)
     assert found and "unterstrichen" in found[0]
     assert "HEADLINE" in found[0]
     assert "FOOTNOTE" not in found[0]
@@ -1248,7 +1250,7 @@ def test_a_highlight_on_a_scan_has_a_page_and_no_quoted_anchor(tmp_path):
     pdf = tmp_path / "scanned.pdf"
     pdf.write_bytes(_attach_annots(make_scanned_pdf("SECRET scanned words"), [annot]))
 
-    found = _annotation_texts(pdf)
+    found = _annotation_texts(pdf, pdf.name)
     assert found and "scan comment" in found[0]
     assert "SECRET" not in found[0]
     assert not found[0].startswith(">")
@@ -1780,17 +1782,22 @@ def test_a_recorded_document_is_not_read_as_the_legacy_sidecar_of_an_attachment(
     assert recorded["report.pdf.md"].source_file == "report.pdf"
 
 
-def test_the_ocr_line_names_the_unit_as_well_as_the_file():
-    """Bug-adjacent, and the owner's own observation: OCR is the slowest thing
-    here, and `Scan.pdf` does not say which of three messages is being scanned.
+def test_a_progress_line_names_a_file_by_its_path_in_the_archive(tmp_path):
+    """The owner's rule: a file inside the archive is named relative to
+    --archive-dir, whole. `Scan.pdf` does not say which of three messages is
+    being scanned, `<unit>/Scan.pdf` does not say which account or day, and an
+    absolute path puts the home directory into every pasted log."""
+    from email_to_disk.convert.base import display_path, shown_as
 
-    The parent folder identifies the unit without needing the archive root in
-    the extractor, and without putting the user's home directory into output
-    that gets pasted into a terminal log.
-    """
-    from email_to_disk.convert.base import display_path
+    settings = make_settings(tmp_path)
+    scan = tmp_path / "work" / "INBOX" / "2021-08-11" / "2021-08-11_1258_Auftrag_11" / "Scan.pdf"
+    outside = Path("/elsewhere/Scan.pdf")
 
-    assert display_path(Path("/x/2021-08-11_1258_Auftrag_11/Scan.pdf")) == (
-        "2021-08-11_1258_Auftrag_11/Scan.pdf"
+    assert display_path(scan, settings) == (
+        "work/INBOX/2021-08-11/2021-08-11_1258_Auftrag_11/Scan.pdf"
     )
-    assert display_path(Path("Scan.pdf")) == "Scan.pdf"
+    assert display_path(outside, settings) == "/elsewhere/Scan.pdf"
+    # A temporary copy is named as its container says, and only while it says so.
+    with shown_as(outside, "work/INBOX/x/Unterlagen.zip/Scan.pdf"):
+        assert display_path(outside, settings) == "work/INBOX/x/Unterlagen.zip/Scan.pdf"
+    assert display_path(outside, settings) == "/elsewhere/Scan.pdf"

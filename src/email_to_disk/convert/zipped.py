@@ -33,9 +33,12 @@ is listed as not read; it does not fail the archive.
 **A member's name is display text, never a path.** `../../x.txt` and `/etc/x.txt`
 are names someone chose. The file in the temporary directory is
 `<n>/<ZIP name>/<member basename>`, both sanitised and the suffix kept for
-dispatch, which also makes `display_path` in an OCR progress line read
-`Unterlagen.zip/Scan.pdf`. A name without the UTF-8 flag is read as UTF-8 when it
-decodes as such (macOS tools write UTF-8 without setting the flag), else as cp437.
+dispatch. That copy lies outside the archive, so while a member is read the ZIP
+names it for progress lines (`base.shown_as`) by the ZIP's own place in the
+archive plus the member's name as the sidecar heads it:
+`work/INBOX/2021-08-11/2021-08-11_1258_Auftrag_11/Unterlagen.zip/Scan.pdf`. A name
+without the UTF-8 flag is read as UTF-8 when it decodes as such (macOS tools write
+UTF-8 without setting the flag), else as cp437.
 
 **File-system noise is skipped and counted, not listed:** folder entries, anything
 under `__MACOSX/`, dotfiles such as `.DS_Store`, `Thumbs.db` and `desktop.ini`. So
@@ -43,7 +46,8 @@ is what is no document at all (`NOT_DOCUMENT_SUFFIXES`: a signature, an icon), a
 it is in the archive itself: a "Not read" line is for a gap.
 
 **It never raises and holds no state.** The driver calls one instance from several
-worker threads at once; everything a call accumulates lives in that call.
+worker threads at once; everything a call accumulates lives in that call. The name
+a member is shown under is kept per thread by `shown_as`, for that member's read.
 """
 
 from __future__ import annotations
@@ -60,7 +64,13 @@ import zipfile
 
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive.units import NOT_DOCUMENT_SUFFIXES
-from email_to_disk.convert.base import Converter, ConversionResult, display_path, emit
+from email_to_disk.convert.base import (
+    Converter,
+    ConversionResult,
+    display_path,
+    emit,
+    shown_as,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     # registry.py imports the converters, so importing it here at runtime
@@ -139,6 +149,8 @@ class _Walk:
 
     settings: "PipelineSettings"
     scratch: Path
+    #: The ZIP as progress lines name it; each member is shown under it.
+    shown: str
     members: int = 0
     total_bytes: int = 0
     archives: int = 0
@@ -204,7 +216,7 @@ class ZipConverter(Converter):
         except Exception as e:
             return ConversionResult.failure(self.name, f"Not a readable ZIP archive: {e}")
 
-        walk = _Walk(settings=settings, scratch=scratch)
+        walk = _Walk(settings=settings, scratch=scratch, shown=display_path(path, settings))
         with archive:
             files = self._walk_archive(archive, path.name, "", 1, walk)
 
@@ -221,7 +233,7 @@ class ZipConverter(Converter):
             # Inside a ZIP that now has an extractor, these files no longer show
             # in convert's "No Extractor For Format" count, so they are named here.
             emit(
-                f" ⚠️  {display_path(path)}: {walk.not_read_count:,} of"
+                f" ⚠️  {walk.shown}: {walk.not_read_count:,} of"
                 f" {_count(walk.file_count, 'file')} inside not read - {_listing(walk.not_read)}"
             )
         scanned = sum(1 for member in walk.read if member.used_ocr)
@@ -342,7 +354,8 @@ class ZipConverter(Converter):
         self, converter: Converter, target: Path, label: str, walk: _Walk
     ) -> None:
         try:
-            result = converter.to_markdown(target, walk.settings)
+            with shown_as(target, f"{walk.shown}/{label}"):
+                result = converter.to_markdown(target, walk.settings)
         except Exception as e:
             reason = walk.tidy(f"Unhandled extractor error: {e}", label, target)
             walk.not_read.append(_NotRead(label, reason))

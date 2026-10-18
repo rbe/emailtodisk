@@ -16,11 +16,15 @@ extractor that relies on that is buggy.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 import sys
 import threading
 from typing import TYPE_CHECKING
+
+from email_to_disk.archive.display import shown_path
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from email_to_disk.settings import PipelineSettings
@@ -34,22 +38,67 @@ STATUS_FAILED = "failed"
 
 _OUTPUT_LOCK = threading.Lock()
 
+# Per worker thread, so no lock: a worker converts one attachment at a time,
+# and a ZIP converts its members inside its own call, on the same thread.
+_this_thread = threading.local()
 
-def display_path(path) -> str:
-    """A file named with the folder holding it: ``<unit>/<file>``.
 
-    OCR on a scanned page is the slowest thing this pipeline does, and the
-    progress line named the file alone - which does not say *which message* the
-    scan belongs to when three attachments across the archive are called
-    `Scan.pdf`. The parent folder is the unit, and it identifies the message
-    without needing the archive root here or putting an absolute path (and the
-    user's home directory) into output that gets pasted into a terminal log.
+def display_path(path: str | Path, settings: "PipelineSettings") -> str:
+    """``path`` as every line ``convert`` prints names it: relative to the archive.
+
+    ``shown_path`` against ``settings.output_dir``, with one exception: a ZIP
+    member is read from a temporary copy, which ``shown_path`` cannot place in
+    the archive, so the ZIP names that copy with ``shown_as`` for as long as it
+    is being read.
     """
-    from pathlib import Path as _Path
+    shown = getattr(_this_thread, "shown_as", {}).get(Path(path))
+    return shown if shown is not None else shown_path(path, settings.output_dir)
 
-    path = _Path(path)
-    parent = path.parent.name
-    return f"{parent}/{path.name}" if parent else path.name
+
+@contextmanager
+def shown_as(path: Path, name: str) -> Iterator[None]:
+    """Within the block, ``display_path`` on this thread names ``path`` as ``name``."""
+    names = getattr(_this_thread, "shown_as", None)
+    if names is None:
+        names = _this_thread.shown_as = {}
+    names[Path(path)] = name
+    try:
+        yield
+    finally:
+        names.pop(Path(path), None)
+
+
+def announce_ocr(path: Path, settings: "PipelineSettings", what: str) -> None:
+    """Print ``🔍 Running OCR on {what}: <path>...`` before an OCR starts, and note it.
+
+    OCR is the slow step, so it is announced before it begins, and the file's
+    result is then printed as a continuation under the header rather than as a
+    second line naming the same long path (``sidecar.convert_file``). That
+    needs to know a header was printed *for this file*, which ``used_ocr``
+    cannot say: a ZIP sets it when one member was scanned under the member's
+    own header, and a PDF whose text-less pages OCR then reads nothing has
+    printed one with ``used_ocr`` False.
+    """
+    emit(f"🔍 Running OCR on {what}: {display_path(path, settings)}...")
+    announced = getattr(_this_thread, "announced", None)
+    if announced is not None:
+        announced.add(Path(path))
+
+
+@contextmanager
+def recording_ocr_headers() -> Iterator[set[Path]]:
+    """Collect the paths ``announce_ocr`` prints a header for within the block.
+
+    Outside such a block nothing is kept, so a converter called on its own
+    (a test, a ZIP's member) leaves nothing behind on the thread.
+    """
+    outer = getattr(_this_thread, "announced", None)
+    announced: set[Path] = set()
+    _this_thread.announced = announced
+    try:
+        yield announced
+    finally:
+        _this_thread.announced = outer
 
 
 def emit(message: str) -> None:

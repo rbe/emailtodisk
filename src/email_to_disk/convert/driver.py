@@ -22,6 +22,7 @@ from pathlib import Path
 
 from email_to_disk.archive import control
 from email_to_disk.archive.annotations import AnnotationError, resolve_unit_dirs
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import normalise_filename
 from email_to_disk.convert.base import ConversionResult, emit
 from email_to_disk.convert.registry import ConverterRegistry, default_registry
@@ -354,7 +355,7 @@ def run_extraction(
         # STATUS_KEPT_EDITED is in neither count; `kept_hand_edited` reads it
         # back from the records.
 
-    _write_manifests(manifest_records)
+    _write_manifests(manifest_records, settings.output_dir)
 
     history.converted = converted
     history.skipped = skipped
@@ -364,7 +365,9 @@ def run_extraction(
     return history
 
 
-def _write_manifests(by_directory: dict[Path, dict[str, SidecarRecord]]) -> None:
+def _write_manifests(
+        by_directory: dict[Path, dict[str, SidecarRecord]], archive_root: Path
+) -> None:
     """Merge this run's records into each directory's manifest, one write each.
 
     A failure to write one is reported and does not stop the run: the manifest
@@ -377,7 +380,10 @@ def _write_manifests(by_directory: dict[Path, dict[str, SidecarRecord]]) -> None
         try:
             atomic_write_text(directory / SIDECAR_MANIFEST_NAME, render_manifest(merged))
         except OSError as e:
-            emit(f"⚠️  Could not record sidecar provenance in {directory.name}: {e}")
+            emit(
+                f"⚠️  Could not record sidecar provenance in"
+                f" {shown_path(directory, archive_root)}: {e}"
+            )
 
 
 def kept_hand_edited(history: ConversionHistory) -> list[str]:
@@ -506,8 +512,8 @@ def print_stats_summary(
 
     ``run_extraction`` passes what it just did; `stats` passes
     ``ArchiveStorage.load_history``'s reconstruction of the whole archive. Both
-    name their files inside the archive, so ``resolve_full_path`` is what turns
-    a record back into something a human can open.
+    name their files inside the archive, and the verbose lists print them so:
+    an absolute path put the owner's home directory into every pasted log.
     """
     print("\n" + "=" * 45)
     print("    ATTACHMENT EXTRACTION STATISTICS HISTORY  ")
@@ -551,28 +557,33 @@ def print_stats_summary(
     if verbose:
         failed_records = [r for r in history.records if r.status == "failed"]
         if failed_records:
-            print("\nFAILED / UNCONVERTED ATTACHMENT FULL PATHS:")
+            print("\nFAILED / UNCONVERTED ATTACHMENTS:")
             for rec in failed_records:
-                full_path = (
-                    storage.resolve_full_path(rec.source_path)
-                    if storage
-                    else Path(rec.source_path).resolve()
-                )
                 err = f"\n     Reason: {rec.error_message}" if rec.error_message else ""
-                print(f"  ❌ {full_path}{err}")
+                print(f"  ❌ {_shown_record(rec.source_path, storage)}{err}")
         else:
             print("\n No failed or empty conversions recorded.")
         if kept:
             print("\nHAND-EDITED SIDECARS KEPT (convert --discard-edits replaces them):")
             for name in kept:
-                full_path = storage.resolve_full_path(name) if storage else Path(name).resolve()
-                print(f"  ✎ {full_path}")
+                print(f"  ✎ {_shown_record(name, storage)}")
         if history.unreadable:
             print("\nATTACHMENTS NO EXTRACTOR READS (kept, not converted):")
             for name in history.unreadable:
-                full_path = storage.resolve_full_path(name) if storage else Path(name).resolve()
-                print(f"  ∅ {full_path}")
+                print(f"  ∅ {_shown_record(name, storage)}")
     print()
+
+
+def _shown_record(name: str, storage: ArchiveStorage | None) -> str:
+    """A recorded name as a line shows it: relative to the archive.
+
+    Records are archive-relative already. Joined to the root first, so one an
+    older version wrote as an absolute path inside the archive reads the same,
+    while an absolute one outside it is still shown in full.
+    """
+    if storage is None:
+        return name
+    return shown_path(storage.base_path / name, storage.base_path)
 
 
 def main() -> None:

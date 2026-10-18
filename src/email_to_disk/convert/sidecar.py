@@ -22,7 +22,12 @@ import threading
 import time
 from pathlib import Path
 
-from email_to_disk.convert.base import ConversionResult, emit
+from email_to_disk.convert.base import (
+    ConversionResult,
+    display_path,
+    emit,
+    recording_ocr_headers,
+)
 from email_to_disk.convert.registry import ConverterRegistry, default_registry
 from email_to_disk.archive.provenance import is_hand_edited, recorded_sidecar
 from email_to_disk.archive.storage import (
@@ -133,7 +138,7 @@ def convert_file(
         if not discard_edits:
             if overwrite:
                 emit(
-                    f" Kept hand-edited: {existing.name}"
+                    f" Kept hand-edited: {display_path(existing, settings)}"
                     f" (pass --discard-edits to replace it)"
                 )
             return (
@@ -154,25 +159,33 @@ def convert_file(
                 ),
             )
         if hidden is not None:
-            emit(f" Set aside hand-edited: {existing.name} -> {hidden.name}")
+            emit(
+                f" Set aside hand-edited: {display_path(existing, settings)} -> {hidden.name}"
+            )
             set_aside = (existing, hidden)
         existing = None
 
     if existing is not None and not overwrite:
         if existing != sidecar_path:
-            emit(f" Keeping legacy sidecar: {path.name} -> {existing.name}")
+            emit(
+                f" Keeping legacy sidecar: {display_path(path, settings)} -> {existing.name}"
+            )
         return (
             "skipped",
             existing,
             ConversionResult.skipped(extractor.name, "Sidecar already exists"),
         )
 
-    result, took = _extract(extractor, path, settings)
+    result, took, headed = _extract(extractor, path, settings)
+    shown = display_path(path, settings)
 
     if not result.ok:
         msg = result.error_message or "Extraction produced no text"
-        emit(f"❌ Error converting [{path}]: {msg}{took}")
-        _restore(set_aside)
+        if headed:
+            emit(f"   ❌ {_own_name(path, settings)}{msg}{took}")
+        else:
+            emit(f"❌ Error converting [{shown}]: {msg}{took}")
+        _restore(set_aside, settings)
         return "failed", sidecar_path, result
 
     # An extractor improvement usually changes a handful of documents, not all
@@ -182,42 +195,69 @@ def convert_file(
     # --redo-changed-sources` uses to re-analyse the affected messages and
     # nothing else. So an unchanged result is left alone on disk.
     if _unchanged_on_disk(sidecar_path, result.text):
-        emit(f" Unchanged: {path.name} (re-extracted, same text){took}")
+        if headed:
+            emit(f"   👍 Unchanged: {sidecar_path.name} (re-extracted, same text){took}")
+        else:
+            emit(f" Unchanged: {shown} (re-extracted, same text){took}")
         return "converted", sidecar_path, result
 
     try:
         atomic_write_text(sidecar_path, result.text)
     except OSError as e:
-        emit(f"❌ Error writing sidecar for [{path}]: {e}")
-        _restore(set_aside)
+        if headed:
+            emit(f"   ❌ Could not write {sidecar_path.name}: {e}")
+        else:
+            emit(f"❌ Error writing sidecar for [{shown}]: {e}")
+        _restore(set_aside, settings)
         return "failed", sidecar_path, ConversionResult.failure(extractor.name, f"Write failed: {e}")
 
     how = result.detail or ("OCR" if result.used_ocr else "Direct")
-    emit(f" Converted ({how}): {path.name} -> {sidecar_path.name}{took}")
-    _note_if_large(path, result.text)
+    if headed:
+        emit(f"   👍 Converted ({how}) to {sidecar_path.name}{took}")
+    else:
+        emit(f" Converted ({how}): {shown} -> {sidecar_path.name}{took}")
+    _note_if_large(shown, result.text)
     return "converted", sidecar_path, result
 
 
-def _extract(extractor, path: Path, settings: PipelineSettings) -> tuple[ConversionResult, str]:
-    """Run one extractor, saying so while it is slow. Returns the result and its duration note.
+def _own_name(path: Path, settings: PipelineSettings) -> str:
+    """``"video.jpg: "`` when several workers run, else "".
 
-    The note is "" for a file read within ``SLOW_NOTICE_SECONDS`` - nearly
-    all of them, whose lines stay as they were - and " in 2 min 10 s" for one
-    that took longer. The watcher only waits and prints, so it costs nothing
-    when the file is quick, and it is stopped before this returns.
+    A continuation sits under its own header only when one file is converted
+    at a time; with several workers another file's lines can come between, so
+    a failure, the one continuation naming no file, names its own. The other
+    continuations already name the sidecar.
+    """
+    return f"{path.name}: " if settings.extraction.workers > 1 else ""
+
+
+def _extract(
+        extractor, path: Path, settings: PipelineSettings
+) -> tuple[ConversionResult, str, bool]:
+    """Run one extractor, saying so while it is slow.
+
+    Returns the result, its duration note, and whether an OCR header was
+    printed for ``path`` itself - which decides whether the result line is a
+    continuation under it. The note is "" for a file read within
+    ``SLOW_NOTICE_SECONDS`` - nearly all of them, whose lines stay as they
+    were - and " in 2 min 10 s" for one that took longer. The watcher only
+    waits and prints, so it costs nothing when the file is quick, and it is
+    stopped before this returns.
     """
     interval = SLOW_NOTICE_SECONDS
     started = time.monotonic()
     done = threading.Event()
+    shown = display_path(path, settings)
 
     def watch() -> None:
         while not done.wait(interval):
-            emit(f" Still reading: {path.name} ({_duration(time.monotonic() - started)} so far)")
+            emit(f" Still reading: {shown} ({_duration(time.monotonic() - started)} so far)")
 
     watcher = threading.Thread(target=watch, name=f"slow notice: {path.name}", daemon=True)
     watcher.start()
     try:
-        result = extractor.to_markdown(path, settings)
+        with recording_ocr_headers() as announced:
+            result = extractor.to_markdown(path, settings)
     except Exception as e:
         # The Converter contract forbids this; belt and braces so one bad file
         # can never take down the run.
@@ -226,7 +266,8 @@ def _extract(extractor, path: Path, settings: PipelineSettings) -> tuple[Convers
         done.set()
         watcher.join()
     elapsed = time.monotonic() - started
-    return result, (f" in {_duration(elapsed)}" if elapsed >= interval else "")
+    took = f" in {_duration(elapsed)}" if elapsed >= interval else ""
+    return result, took, Path(path) in announced
 
 
 def _duration(seconds: float) -> str:
@@ -277,7 +318,7 @@ def _set_aside(sidecar: Path) -> Path | None:
         return target
 
 
-def _restore(set_aside: tuple[Path, Path] | None) -> None:
+def _restore(set_aside: tuple[Path, Path] | None, settings: PipelineSettings) -> None:
     """Put a set-aside human version back when nothing replaced it.
 
     ``--discard-edits`` asks for the fresh extraction *instead of* the human's
@@ -289,14 +330,20 @@ def _restore(set_aside: tuple[Path, Path] | None) -> None:
     original, hidden = set_aside
     with _SET_ASIDE_LOCK:
         if original.exists() or original.is_symlink():
-            emit(f"⚠️  Kept {hidden.name}: {original.name} exists again, so it was not put back")
+            emit(
+                f"⚠️  Kept {display_path(hidden, settings)}: {original.name} exists again,"
+                f" so it was not put back"
+            )
             return
         try:
             hidden.rename(original)
         except OSError as e:
-            emit(f"⚠️  Could not put {hidden.name} back as {original.name}: {e}")
+            emit(
+                f"⚠️  Could not put {display_path(hidden, settings)} back as"
+                f" {original.name}: {e}"
+            )
             return
-    emit(f" Restored hand-edited: {original.name} (nothing replaced it)")
+    emit(f" Restored hand-edited: {display_path(original, settings)} (nothing replaced it)")
 
 
 def _unchanged_on_disk(sidecar_path: Path, text: str) -> bool:
@@ -309,11 +356,11 @@ def _unchanged_on_disk(sidecar_path: Path, text: str) -> bool:
         return False
 
 
-def _note_if_large(path: Path, text: str) -> None:
+def _note_if_large(shown: str, text: str) -> None:
     if len(text) < LARGE_DOCUMENT_NOTICE_CHARS:
         return
     emit(
-        f" ℹ️ Large document: {path.name} produced {len(text):,} characters"
+        f" ℹ️ Large document: {shown} produced {len(text):,} characters"
         f" ({len(text) / 1024:.0f} KiB) of Markdown. It is written in full;"
         f" the analysis stage will split it into chunks."
     )

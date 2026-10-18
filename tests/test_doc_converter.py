@@ -376,7 +376,7 @@ def test_an_empty_file_is_refused(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_a_doc_inside_a_zip_is_read_by_the_same_reader(tmp_path):
+def test_a_doc_inside_a_zip_is_read_by_the_same_reader(tmp_path, settings_for):
     import zipfile
 
     path = tmp_path / "Unterlagen.zip"
@@ -384,7 +384,8 @@ def test_a_doc_inside_a_zip_is_read_by_the_same_reader(tmp_path):
         archive.writestr("Kündigung.doc", (FILES / "letter.doc").read_bytes())
     registry = build_default_registry()
 
-    result = registry.for_path(path).to_markdown(path, None)
+    # The ZIP names its members in progress lines by its own place in the archive.
+    result = registry.for_path(path).to_markdown(path, settings_for(tmp_path))
 
     assert result.status == STATUS_EXTRACTED, result.error_message
     assert "## Kündigung.doc\n\nKündigung des Mietvertrags" in result.text

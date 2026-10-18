@@ -34,6 +34,7 @@ from email_to_disk.convert.plain import PlainTextConverter
 from email_to_disk.convert.registry import ConverterRegistry, build_default_registry
 from email_to_disk.convert.sidecar import convert_file
 from email_to_disk.convert.zipped import ZipConverter
+from email_to_disk.settings import PipelineSettings
 from tests.fixtures.documents import make_docx, make_text_pdf
 
 
@@ -64,7 +65,7 @@ class ScanFake(Converter):
         self.seen: list[tuple[Path, str]] = []
 
     def to_markdown(self, path, settings):
-        self.seen.append((path, display_path(path)))
+        self.seen.append((path, display_path(path, settings)))
         content = path.read_text(encoding="utf-8")
         return ConversionResult.success(
             f"<!-- Page 1 (OCR) -->\n{content}", self.name, used_ocr=True, page_count=1
@@ -100,8 +101,14 @@ def make_registry(*extra: Converter) -> ConverterRegistry:
     return registry
 
 
+def settings_at(root: Path) -> PipelineSettings:
+    """Settings whose archive is ``root``, isolated from config.json and the environment."""
+    return PipelineSettings.resolve(config_file=None, env={}, overrides={"output_dir": str(root)})
+
+
 def convert(path: Path, *extra: Converter) -> ConversionResult:
-    return make_registry(*extra).get("zip").to_markdown(path, None)
+    # `unit` sits directly under the archive root.
+    return make_registry(*extra).get("zip").to_markdown(path, settings_at(path.parent.parent))
 
 
 def zip_bytes(members, compression: int = zipfile.ZIP_DEFLATED) -> bytes:
@@ -221,8 +228,8 @@ def test_ocr_in_any_member_marks_the_sidecar_and_its_markers_survive(unit):
     assert result.used_ocr is True
     assert "## Scan.pdf\n\n<!-- Page 1 (OCR) -->\ngescannt" in result.text
     assert OCR_MARKER.search(result.text)
-    # The temporary copy is named so an OCR progress line still says where it is from.
-    assert [shown for _, shown in scan.seen] == ["Unterlagen.zip/Scan.pdf"]
+    # The temporary copy is named by where it sits in the archive, not in scratch.
+    assert [shown for _, shown in scan.seen] == [f"{unit.name}/Unterlagen.zip/Scan.pdf"]
 
 
 # ---------------------------------------------------------------------------
@@ -242,7 +249,10 @@ def test_a_nested_zip_is_read_under_its_own_path(unit):
     assert "## docs/inner.zip/Foto.pdf\n\n<!-- Page 1 (OCR) -->\nBildtext" in result.text
     assert "## docs/inner.zip/b.txt\n\ninnen" in result.text
     assert result.used_ocr is True
-    assert [shown for _, shown in scan.seen] == ["inner.zip/Foto.pdf"]
+    # The chain of ZIPs, each by its name inside the one holding it, as headed above.
+    assert [shown for _, shown in scan.seen] == [
+        f"{unit.name}/Unterlagen.zip/docs/inner.zip/Foto.pdf"
+    ]
 
 
 def test_nesting_stops_at_max_depth(unit):
@@ -486,9 +496,10 @@ def test_member_names_never_become_paths(unit, scratch, tmp_path):
     for name in names:
         assert f"## {name}\n\n<!-- Page 1 (OCR) -->\nfrom {name}" in result.text
     assert len(scan.seen) == len(names)
-    for handed, shown in scan.seen:
+    for (handed, shown), name in zip(scan.seen, names):
         assert handed.resolve().is_relative_to(scratch.resolve())
-        assert shown == "Unterlagen.zip/escape.pdf"
+        # Display text, the same the sidecar heads it with; nothing resolves it.
+        assert shown == f"{unit.name}/Unterlagen.zip/{name}"
     assert list(tmp_path.rglob("escape*")) == []
     assert not Path("/abs/escape.pdf").exists()
     assert list(scratch.iterdir()) == []
@@ -753,11 +764,13 @@ def test_one_instance_serves_concurrent_calls(tmp_path):
         members = [(f"{n}-{m}.txt", f"Datei {n}.{m}") for m in range(3)] + [("x.bin", b"\x00")]
         paths.append(make_zip(folder / "Unterlagen.zip", members))
     converter = make_registry().get("zip")
-    expected = [converter.to_markdown(path, None).text for path in paths]
+    settings = settings_at(tmp_path)
+    expected = [converter.to_markdown(path, settings).text for path in paths]
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(pool.map(lambda path: converter.to_markdown(path, None), paths))
+        results = list(pool.map(lambda path: converter.to_markdown(path, settings), paths))
 
+    assert all(text.startswith("# ZIP archive: Unterlagen.zip\n") for text in expected)
     assert [result.text for result in results] == expected
 
 

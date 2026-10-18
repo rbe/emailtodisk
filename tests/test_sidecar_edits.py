@@ -188,7 +188,7 @@ def test_an_unchanged_reextraction_records_the_digest(tmp_path, settings_for, ca
 
     run_extraction(settings_for(tmp_path, force=True))
 
-    assert "Unchanged: scan.txt (re-extracted, same text)" in capsys.readouterr().out
+    assert f" Unchanged: {UNIT}/scan.txt (re-extracted, same text)\n" in capsys.readouterr().out
     assert (folder / "scan.txt.md").stat().st_mtime_ns == before
     assert row(folder).sha256 == sha(ORIGINAL)
 
@@ -245,7 +245,7 @@ def test_a_hand_edited_sidecar_survives_force_and_the_run_names_it(
 
     out = capsys.readouterr().out
     assert (folder / "scan.txt.md").read_bytes() == human
-    assert " Kept hand-edited: scan.txt.md (pass --discard-edits to replace it)\n" in out
+    assert f" Kept hand-edited: {UNIT}/scan.txt.md (pass --discard-edits to replace it)\n" in out
     assert " Kept (Hand-Edited)       : 1\n" in out
     assert [r.status for r in history.records] == [STATUS_KEPT_EDITED]
     assert kept_hand_edited(history) == [f"{UNIT}/scan.txt.md"]
@@ -264,7 +264,7 @@ def test_verbose_lists_each_kept_sidecar_by_path(tmp_path, settings_for, capsys)
 
     out = capsys.readouterr().out
     assert "HAND-EDITED SIDECARS KEPT (convert --discard-edits replaces them):" in out
-    assert f"  ✎ {(folder / 'scan.txt.md').resolve()}" in out
+    assert f"  ✎ {UNIT}/scan.txt.md\n" in out
 
 
 def test_stats_prints_no_kept_line_it_never_checked(tmp_path, settings_for, capsys):
@@ -379,7 +379,7 @@ def test_the_workshop_redo_convert_keeps_an_edited_sidecar_and_says_so(
         f"Kept 1 hand-edited file; use convert --discard-edits --unit {UNIT} to replace it."
     )
     assert (folder / "scan.txt.md").read_bytes() == human
-    assert "Kept hand-edited: scan.txt.md" in capsys.readouterr().out
+    assert f"Kept hand-edited: {UNIT}/scan.txt.md" in capsys.readouterr().out
     assert row(folder).sha256 == sha(ORIGINAL)
 
 
@@ -400,7 +400,7 @@ def test_discard_edits_sets_the_human_version_aside_and_writes_fresh_text(
     assert copy.read_bytes() == human
     assert copy.name.startswith(".scan.txt.md.edited-")
     assert len(copy.name) == len(".scan.txt.md.edited-") + len("20261017-101200")
-    assert f" Set aside hand-edited: scan.txt.md -> {copy.name}\n" in out
+    assert f" Set aside hand-edited: {UNIT}/scan.txt.md -> {copy.name}\n" in out
     assert (folder / "scan.txt.md").read_text(encoding="utf-8") == ORIGINAL
     assert [r.status for r in history.records] == ["converted"]
     fresh = row(folder)
@@ -480,7 +480,7 @@ def test_a_failed_reextraction_puts_the_human_version_back(tmp_path, settings_fo
     assert [r.status for r in history.records] == ["failed"]
     assert (folder / "scan.txt.md").read_bytes() == human
     assert hidden_copies(folder) == []
-    assert " Restored hand-edited: scan.txt.md (nothing replaced it)\n" in out
+    assert f" Restored hand-edited: {UNIT}/scan.txt.md (nothing replaced it)\n" in out
     # The failed row keeps the digest, so the file is still protected.
     assert row(folder).status == "failed"
     assert row(folder).sha256 == sha(ORIGINAL)

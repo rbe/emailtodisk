@@ -44,7 +44,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from email_to_disk.convert.orientation import page_marker, read_page
-from email_to_disk.convert.base import Converter, ConversionResult, display_path, emit
+from email_to_disk.convert.base import (
+    Converter,
+    ConversionResult,
+    announce_ocr,
+    display_path,
+    emit,
+)
 from email_to_disk.convert.engine import markitdown_engine
 from pdf2image import convert_from_path, pdfinfo_from_path
 from pdf2image.exceptions import PopplerNotInstalledError
@@ -165,8 +171,10 @@ def _format_comment(who: str, index: int, body: str, anchor: str) -> str:
     return f'> "{anchor}"\n{labelled}'
 
 
-def _annotation_texts(pdf_path: Path) -> list[str]:
+def _annotation_texts(pdf_path: Path, shown: str) -> list[str]:
     """Text of every annotation carrying content, in page order.
+
+    ``shown`` is how a warning names the file (``base.display_path``).
 
     Uses pdfplumber, already present transitively via markitdown[pdf], but
     reads the *raw* annotation dictionaries rather than ``page.annots``.
@@ -195,20 +203,20 @@ def _annotation_texts(pdf_path: Path) -> list[str]:
     try:
         with pdfplumber.open(str(pdf_path)) as pdf:
             for index, page in enumerate(pdf.pages, 1):
-                texts.extend(_page_annotations(page, index, resolve1, pdf_path))
+                texts.extend(_page_annotations(page, index, resolve1, shown))
     except Exception as e:
-        emit(f"⚠️ Could not read annotations from {pdf_path.name}: {e}")
+        emit(f"⚠️ Could not read annotations from {shown}: {e}")
         return []
     return texts
 
 
-def _page_annotations(page, index: int, resolve1, pdf_path: Path) -> list[str]:
+def _page_annotations(page, index: int, resolve1, shown: str) -> list[str]:
     """Annotations on one page. A bad page costs its own annotations, no more."""
     found: list[str] = []
     try:
         raw = resolve1(page.page_obj.annots) or []
     except Exception as e:
-        emit(f"⚠️ Could not read annotations on page {index} of {pdf_path.name}: {e}")
+        emit(f"⚠️ Could not read annotations on page {index} of {shown}: {e}")
         return found
 
     words = _page_words(page)
@@ -231,16 +239,16 @@ def _page_annotations(page, index: int, resolve1, pdf_path: Path) -> list[str]:
                     anchor = _anchor_from_words(words, boxes, height)
             found.append(_format_comment(who, index, body, anchor))
         except Exception as e:
-            emit(f"⚠️ Skipping one annotation on page {index} of {pdf_path.name}: {e}")
+            emit(f"⚠️ Skipping one annotation on page {index} of {shown}: {e}")
     return found
 
 
-def _with_comments(text: str, pdf_path: Path) -> str:
+def _with_comments(text: str, pdf_path: Path, shown: str) -> str:
     """Append annotation text under a heading, so its provenance stays legible."""
-    comments = _annotation_texts(pdf_path)
+    comments = _annotation_texts(pdf_path, shown)
     if not comments:
         return text
-    emit(f"    + {len(comments)} PDF comment(s) recovered from {pdf_path.name}")
+    emit(f"    + {len(comments)} PDF comment(s) recovered from {shown}")
     return f"{text.rstrip()}\n\n{COMMENTS_HEADING}\n" + "\n".join(comments)
 
 
@@ -392,7 +400,7 @@ def _unread_page_marker(index: int) -> str:
 
 
 def _ocr_listed_pages(
-    pdf_path: Path, pages: list[int], lang: str, auto_rotate: bool
+    pdf_path: Path, pages: list[int], lang: str, auto_rotate: bool, shown: str
 ) -> tuple[list[str], bool]:
     """OCR only ``pages``, in order: ``(sections, whether any holds OCR text)``.
 
@@ -427,7 +435,7 @@ def _ocr_listed_pages(
     if unread:
         which = f"page {unread[0]}" if len(unread) == 1 else f"pages {', '.join(map(str, unread))}"
         emit(
-            f"⚠️ Could not OCR {which} of {pdf_path.name} ({first_error}). No text"
+            f"⚠️ Could not OCR {which} of {shown} ({first_error}). No text"
             " layer there either: marked as not read in the sidecar."
         )
     return sections, read_any
@@ -439,6 +447,7 @@ class PdfConverter(Converter):
 
     def to_markdown(self, path: Path, settings: "PipelineSettings") -> ConversionResult:
         ocr_lang = settings.extraction.ocr_lang
+        shown = display_path(path, settings)
 
         # Attempt 1: Fast direct text extraction via MarkItDown
         text_layer = ""
@@ -447,18 +456,18 @@ class PdfConverter(Converter):
             text_layer = (result.text_content or "") if result else ""
         except Exception as e:
             emit(
-                f"⚠️ Direct extraction failed for {path.name} ({e}). Triggering"
+                f"⚠️ Direct extraction failed for {shown} ({e}). Triggering"
                 " OCR fallback..."
             )
         # Outside the try: a failure while completing a text layer must not be
         # reported as MarkItDown failing, nor throw the text layer away for a
         # whole-document OCR.
         if text_layer.strip():
-            return self._text_layer_result(text_layer, path, settings)
+            return self._text_layer_result(text_layer, path, settings, shown)
 
         # Attempt 2: OCR Fallback for scanned/image PDFs
         try:
-            emit(f" 🔍 Running OCR on scanned PDF: {display_path(path)}...")
+            announce_ocr(path, settings, "scanned PDF")
             pages, page_count = _ocr_pdf_pages(
                 path, lang=ocr_lang, auto_rotate=settings.extraction.ocr_auto_rotate
             )
@@ -466,7 +475,7 @@ class PdfConverter(Converter):
 
             if ocr_text.strip():
                 return ConversionResult.success(
-                    _with_comments(ocr_text, path), self.name,
+                    _with_comments(ocr_text, path, shown), self.name,
                     used_ocr=True, page_count=page_count,
                 )
             return ConversionResult.failure(
@@ -478,7 +487,7 @@ class PdfConverter(Converter):
             return ConversionResult.failure(self.name, f"OCR Error: {ocr_err}", used_ocr=True)
 
     def _text_layer_result(
-        self, text_layer: str, path: Path, settings: "PipelineSettings"
+        self, text_layer: str, path: Path, settings: "PipelineSettings", shown: str
     ) -> ConversionResult:
         """The text layer, plus OCR of the pages that have none.
 
@@ -493,19 +502,20 @@ class PdfConverter(Converter):
             # returning. What cannot be known is whether pages are missing
             # from it, and that is said rather than assumed.
             emit(
-                f"⚠️ Could not check {path.name} for pages without a text layer"
+                f"⚠️ Could not check {shown} for pages without a text layer"
                 f" ({e}); keeping the text layer as it is."
             )
-            return ConversionResult.success(_with_comments(text_layer, path), self.name)
+            return ConversionResult.success(_with_comments(text_layer, path, shown), self.name)
         if not missing:
-            return ConversionResult.success(_with_comments(text_layer, path), self.name)
+            return ConversionResult.success(_with_comments(text_layer, path, shown), self.name)
 
-        emit(
-            f" 🔍 Running OCR on {len(missing)} page(s) with no text layer:"
-            f" {display_path(path)}..."
-        )
+        announce_ocr(path, settings, f"{len(missing)} page(s) with no text layer")
         sections, read_any = _ocr_listed_pages(
-            path, missing, settings.extraction.ocr_lang, settings.extraction.ocr_auto_rotate
+            path,
+            missing,
+            settings.extraction.ocr_lang,
+            settings.extraction.ocr_auto_rotate,
+            shown,
         )
         # Appended after the text layer, in page order, rather than
         # interleaved where each page sits. Two reasons:
@@ -527,5 +537,5 @@ class PdfConverter(Converter):
         if sections:
             combined = f"{text_layer.rstrip()}\n\n" + "\n\n".join(sections)
         return ConversionResult.success(
-            _with_comments(combined, path), self.name, used_ocr=read_any, page_count=total
+            _with_comments(combined, path, shown), self.name, used_ocr=read_any, page_count=total
         )
