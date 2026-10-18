@@ -25,6 +25,7 @@ from pathlib import Path
 import re
 from typing import TYPE_CHECKING
 
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.settings import PipelineSettings
 
@@ -55,6 +56,8 @@ class ReorganizePlan:
 
 @dataclass
 class ReorganizeStats:
+    #: What a line naming a store is relative to.
+    archive_root: Path
     plan: ReorganizePlan = field(default_factory=ReorganizePlan)
     moved: list[Move] = field(default_factory=list)
     #: Destinations that already existed. Nothing is overwritten and nothing is
@@ -71,7 +74,7 @@ class ReorganizeStats:
 # ── Planning ───────────────────────────────────────────────────────────────
 
 
-def day_folder_for(unit_dir: Path) -> str | None:
+def day_folder_for(unit_dir: Path, archive_root: str | Path | None = None) -> str | None:
     """Which ``YYYY-MM-DD`` this unit belongs under, or None if nothing says.
 
     The folder name is asked first and the metadata second, which is the
@@ -84,7 +87,7 @@ def day_folder_for(unit_dir: Path) -> str | None:
     head = unit_dir.name[:10]
     if _DAY.fullmatch(head):
         return head
-    metadata = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+    metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root) or {}
     recorded = str(metadata.get("date") or "")[:10]
     return recorded if _DAY.fullmatch(recorded) else None
 
@@ -101,7 +104,7 @@ def plan_moves(storage: ArchiveStorage) -> ReorganizePlan:
     for unit_dir in sorted(storage.list_unit_dirs()):
         relative = storage.relative_dir(unit_dir)
         parts = Path(relative).parts
-        day = day_folder_for(unit_dir)
+        day = day_folder_for(unit_dir, storage.archive_root)
         if day is None:
             plan.left_in_place.append((relative, "no readable date"))
             continue
@@ -137,14 +140,17 @@ def apply_moves(storage: ArchiveStorage, plan: ReorganizePlan) -> tuple[list[Mov
         if not source.is_dir():
             continue
         if destination.exists():
-            print(f"⚠️  {move.new} already exists; leaving {move.old} where it is.")
+            print(
+                f"⚠️  {shown_path(destination, storage.archive_root)} already exists; "
+                f"leaving {shown_path(source, storage.archive_root)} where it is."
+            )
             collisions.append(move)
             continue
         destination.parent.mkdir(parents=True, exist_ok=True)
         try:
             source.rename(destination)
         except OSError as e:
-            print(f"⚠️  Could not move {move.old}: {e}")
+            print(f"⚠️  Could not move {shown_path(source, storage.archive_root)}: {e}")
             collisions.append(move)
             continue
         moved.append(move)
@@ -245,14 +251,15 @@ def rebuild_acquisition_stores(settings: PipelineSettings) -> list[Path]:
     """Rederive each stream's store from the units in that stream's tree."""
     written: list[Path] = []
     for root in stream_roots(settings):
-        storage = ArchiveStorage(root, zone=settings.time_zone)
+        storage = ArchiveStorage(root, zone=settings.time_zone, archive_root=settings.output_dir)
         store = storage.acquisition_store()
         try:
             state = store.rebuild_from_tree(storage)
         finally:
             store.close()
         print(
-            f"  {storage.acquisition_file}: {len(state.messages)} message(s), "
+            f"  {shown_path(storage.acquisition_file, settings.output_dir)}: "
+            f"{len(state.messages)} message(s), "
             f"{len(state.identities)} identity/identities, "
             f"highest UID {state.highest_uid_seen}"
         )
@@ -289,7 +296,9 @@ def reorganize_archive(
         _refuse_until_nested(pending)
 
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
-    stats = ReorganizeStats(plan=plan_moves(storage), nest_first=bool(pending))
+    stats = ReorganizeStats(
+        archive_root=storage.archive_root, plan=plan_moves(storage), nest_first=bool(pending)
+    )
 
     if dry_run:
         return stats
@@ -359,7 +368,7 @@ def format_stats(stats: ReorganizeStats, *, dry_run: bool, keep_layout: bool) ->
     if stats.relations_rewritten:
         lines.append(f"  relations.json keys rewritten {stats.relations_rewritten}")
     for path in stats.stores:
-        lines.append(f"  acquisition state rebuilt at {path}")
+        lines.append(f"  acquisition state rebuilt at {shown_path(path, stats.archive_root)}")
     if not dry_run and not stats.stores:
         lines.append("  no acquisition state rebuilt: no configured stream has a directory yet")
     if stats.indexed:

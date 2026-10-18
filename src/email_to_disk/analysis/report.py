@@ -231,7 +231,11 @@ def body_outcome_for(unit_dir: Path, metadata: dict | None) -> tuple[BodyOutcome
     )
 
 
-def has_analysable_text(unit_dir: Path, translation_languages: Iterable[str] = ()) -> bool:
+def has_analysable_text(
+    unit_dir: Path,
+    translation_languages: Iterable[str] = (),
+    archive_root: str | Path | None = None,
+) -> bool:
     """Whether any stage would find text here - the same test `load_unit` makes.
 
     Names, and no more of a file than its head: this runs over every folder in
@@ -249,7 +253,9 @@ def has_analysable_text(unit_dir: Path, translation_languages: Iterable[str] = (
     except OSError:
         return False
     recorded = written_sidecars(unit_dir)
-    brought_in = _recorded_input_names(ArchiveStorage.load_unit_metadata(unit_dir))
+    brought_in = _recorded_input_names(
+        ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root)
+    )
     return any(
         name.lower().endswith(".md")
         and not is_generated_markdown(name, names, translation_languages, recorded, brought_in)
@@ -263,8 +269,12 @@ def build_report(
     *,
     near_miss_threshold: float = AnalysisSettings().near_miss_threshold,
     translation_languages: Iterable[str] = (),
+    archive_root: str | Path | None = None,
 ) -> ReportData:
     """Fold every message folder's stored analysis into aggregate counts.
+
+    ``archive_root`` is only what a warning about an unreadable file is
+    relative to.
 
     Existence and readability are checked directly via ``store.analysis_path``
     / ``store.load_quietly`` rather than ``store.load_all`` so a corrupt or
@@ -275,7 +285,7 @@ def build_report(
     data = ReportData(messages_found=len(unit_dirs))
 
     for unit_dir in unit_dirs:
-        metadata = ArchiveStorage.load_unit_metadata(unit_dir)
+        metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root)
         if _read_unit_kind(metadata) is UnitKind.MAIL:
             outcome, recorded = body_outcome_for(unit_dir, metadata)
             data.body_outcomes[outcome.value] += 1
@@ -285,20 +295,20 @@ def build_report(
                 data.body_outcomes_derived += 1
         else:
             data.units_without_a_body += 1
-        if not has_analysable_text(unit_dir, translation_languages):
+        if not has_analysable_text(unit_dir, translation_languages, archive_root):
             data.messages_no_analysable_text += 1
 
         path = store.analysis_path(unit_dir)
         if not path.exists():
             data.messages_no_analysis += 1
             continue
-        analysis = store.load_quietly(unit_dir)
+        analysis = store.load_quietly(unit_dir, archive_root=archive_root)
         if analysis is None:
             data.messages_unreadable += 1
             continue
         data.messages_with_analysis += 1
         _fold_analysis(data, analysis, near_miss_threshold, _ocr_derived_sources(unit_dir))
-        _fold_review(data, unit_dir, analysis, tuple(translation_languages))
+        _fold_review(data, unit_dir, analysis, tuple(translation_languages), archive_root)
 
     return data
 
@@ -308,8 +318,9 @@ def _fold_review(
     unit_dir: Path,
     analysis: EmailAnalysis,
     translation_languages: tuple[str, ...],
+    archive_root: str | Path | None = None,
 ) -> None:
-    written = corrections.load(unit_dir)
+    written = corrections.load(unit_dir, archive_root=archive_root)
     if not written:
         return
     data.corrections_withdrawn += sum(1 for item in written if not item.active)
@@ -318,7 +329,9 @@ def _fold_review(
     sources = None
     if any(item.active and item.action == corrections.ACTION_ADD for item in written):
         # zone=None: the handle only reads this unit's text, and files no date.
-        unit = ArchiveStorage(unit_dir.parent, zone=None).load_unit(unit_dir, translation_languages)
+        unit = ArchiveStorage(unit_dir.parent, zone=None, archive_root=archive_root).load_unit(
+            unit_dir, translation_languages
+        )
         sources = unit.source_documents() if unit is not None else {}
     result = review.apply(analysis, written, sources=sources)
     for outcome in result.outcomes:
@@ -815,6 +828,7 @@ def run_report(settings: PipelineSettings, args: argparse.Namespace | None = Non
         # its source sidecar has since been deleted - the same allowance
         # `load_unit` makes, with the same setting behind it.
         translation_languages=(settings.translation.target_language,),
+        archive_root=storage.archive_root,
     )
 
     as_json = bool(getattr(args, "json", False)) if args is not None else False

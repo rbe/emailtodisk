@@ -594,7 +594,10 @@ def test_unreadable_metadata_falls_back_instead_of_crashing(tmp_path: Path, caps
     ctx = ArchiveStorage(root).load_unit(unit_dir)
 
     assert ctx.subject == "Betreff"
-    assert f"failed to parse {UNIT_METADATA_FILENAME}" in capsys.readouterr().out
+    assert (
+        f"failed to parse 2024-01/2024-01-15_0930_Betreff_1001/{UNIT_METADATA_FILENAME}"
+        in capsys.readouterr().out
+    )
 
 
 def test_generated_files_are_never_read_back_as_input(tmp_path: Path):

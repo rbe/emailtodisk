@@ -179,9 +179,11 @@ def with_said(attribution, record: object):
     )
 
 
-def reviewed(unit_dir: Path, analysis: EmailAnalysis) -> EmailAnalysis:
+def reviewed(
+    unit_dir: Path, analysis: EmailAnalysis, *, archive_root: str | Path | None = None
+) -> EmailAnalysis:
     """The unit's analysis with its ``corrections.json`` applied."""
-    return review_unit(unit_dir, analysis).analysis
+    return review_unit(unit_dir, analysis, archive_root=archive_root).analysis
 
 
 def review_unit(
@@ -189,9 +191,16 @@ def review_unit(
     analysis: EmailAnalysis,
     *,
     sources: Mapping[str, str] | None = None,
+    archive_root: str | Path | None = None,
 ) -> Review:
-    """``apply`` with the unit's own corrections, read quietly."""
-    return apply(analysis, correction_file.load(unit_dir), sources=sources)
+    """``apply`` with the unit's own corrections, read quietly.
+
+    ``archive_root`` is only what a warning about an unreadable corrections
+    file is relative to.
+    """
+    return apply(
+        analysis, correction_file.load(unit_dir, archive_root=archive_root), sources=sources
+    )
 
 
 def field_values(record_type: str, record: object) -> dict[str, Any]:

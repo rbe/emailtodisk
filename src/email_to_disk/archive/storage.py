@@ -14,6 +14,7 @@ import sqlite3
 from pathlib import Path
 
 from email_to_disk.archive import time_frame
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive.provenance import (
     STATUS_CONVERTED,
@@ -121,16 +122,30 @@ def iter_unit_dirs(base_path: str | Path) -> Iterator[Path]:
 
 class ArchiveStorage:
 
-    def __init__(self, base_dir: str | Path, *, zone: str | tzinfo | None = None):
+    def __init__(
+        self,
+        base_dir: str | Path,
+        *,
+        zone: str | tzinfo | None = None,
+        archive_root: str | Path | None = None,
+    ):
         """``zone`` is the archive's declared zone (``settings.time_zone``).
 
         Every stage that files or orders by time reads it from here. It
         defaults to ``DEFAULT_TIME_ZONE`` for a caller holding no settings (a
         test); every production caller passes the setting, which
         ``tests/test_time_frame.py`` checks by reading the source.
+
+        ``archive_root`` is what a line on screen is relative to. It is
+        ``base_dir`` unless this handle is for one stream inside the archive
+        (``<archive>/<account>/<folder>``), which passes ``settings.output_dir``
+        so a warning names ``work/INBOX/...`` and not a path from the stream.
         """
         self.zone: tzinfo = time_frame.zone_of(zone or time_frame.DEFAULT_TIME_ZONE)
         self.base_path = Path(base_dir).resolve()
+        self.archive_root = (
+            Path(archive_root).expanduser().resolve() if archive_root is not None else self.base_path
+        )
         self.base_path.mkdir(parents=True, exist_ok=True)
         self.export_state_file = self.base_path / "export_state.json"
         self.acquisition_file = acquisition_path(self.base_path)
@@ -166,7 +181,9 @@ class ArchiveStorage:
             try:
                 return self.acquisition_store().snapshot()
             except sqlite3.Error as e:
-                print(f"Warning: failed to read {ACQUISITION_FILENAME}: {e}")
+                print(
+                    f"Warning: failed to read {shown_path(self.acquisition_file, self.archive_root)}: {e}"
+                )
                 self.close_acquisition_store()
         return self._load_export_state_json()
 
@@ -177,7 +194,9 @@ class ArchiveStorage:
         try:
             data = json.loads(self.export_state_file.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as e:
-            print(f"Warning: failed to parse {self.export_state_file.name}: {e}")
+            print(
+                f"Warning: failed to parse {shown_path(self.export_state_file, self.archive_root)}: {e}"
+            )
             return ExportState()
         if not isinstance(data, dict):
             return ExportState()
@@ -337,12 +356,15 @@ class ArchiveStorage:
             try:
                 source.rename(destination)
             except OSError as e:
-                print(f"Warning: could not move {relative} aside: {e}")
+                print(f"Warning: could not move {shown_path(source, self.archive_root)} aside: {e}")
                 continue
             moved += 1
         if not moved:
             return None
-        print(f"Moved {moved} superseded message folder(s) into {holding.name}/.")
+        print(
+            f"Moved {moved} superseded message folder(s) into "
+            f"{shown_path(holding, self.archive_root)}/."
+        )
         return holding
 
     def _is_hidden(self, path: Path) -> bool:
@@ -404,7 +426,7 @@ class ArchiveStorage:
 
         sibling_names = {p.name for p in unit_dir.iterdir()}
         recorded = written_sidecars(unit_dir)
-        metadata = self.load_unit_metadata(unit_dir)
+        metadata = self.load_unit_metadata(unit_dir, archive_root=self.archive_root)
         brought_in = _recorded_input_names(metadata)
         documents = {}
         for md_file in sorted(unit_dir.glob("*.md")):
@@ -422,7 +444,7 @@ class ArchiveStorage:
 
         folder_name = unit_dir.name
         uid, subject, sent_at, date_str = _identify_message(folder_name, metadata)
-        sender, recipients = _read_addresses(unit_dir / "email.eml")
+        sender, recipients = _read_addresses(unit_dir / "email.eml", self.archive_root)
         message_id, in_reply_to, references = _read_threading(metadata)
         kind = _read_unit_kind(metadata)
         recorded_participants = _read_recorded_participants(metadata)
@@ -460,14 +482,26 @@ class ArchiveStorage:
         return legacy if legacy.exists() else current
 
     @staticmethod
-    def load_unit_metadata(unit_dir: Path) -> dict | None:
+    def load_unit_metadata(
+        unit_dir: Path, *, archive_root: str | Path | None = None
+    ) -> dict | None:
+        """The unit's metadata, or None. ``archive_root`` is what a warning is relative to.
+
+        A static method cannot know the archive; a caller that does passes it.
+        Without it the warning names the file and its folder as it always did.
+        """
         path = ArchiveStorage.unit_metadata_path(unit_dir)
         if not path.exists():
             return None
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as e:
-            print(f"Warning: failed to parse {path.name} in {unit_dir.name}: {e}")
+            where = (
+                shown_path(path, archive_root)
+                if archive_root is not None
+                else f"{path.name} in {unit_dir.name}"
+            )
+            print(f"Warning: failed to parse {where}: {e}")
             return None
         return data if isinstance(data, dict) else None
 

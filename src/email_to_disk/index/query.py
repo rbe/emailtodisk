@@ -53,6 +53,7 @@ from email_to_disk.analysis.schema import (
     parse_date,
 )
 from email_to_disk.archive import time_frame
+from email_to_disk.archive.display import shown_path
 from email_to_disk.index.people import normalise
 from email_to_disk.index.relations import OBLIGATION_KINDS
 from email_to_disk.index.schema import index_zone, show_hidden
@@ -1971,7 +1972,7 @@ def open_index(archive_root, *, quiet: bool = False) -> sqlite3.Connection | Non
     path = index_path(archive_root)
     if not path.exists():
         if not quiet:
-            print(f"No index at {path}.\nBuild one first:  corpus index")
+            print(f"No index at {shown_path(path, archive_root)}.\nBuild one first:  corpus index")
         return None
     conn = sqlite3.connect(path)
     version = conn.execute("PRAGMA user_version").fetchone()[0]
@@ -1979,7 +1980,7 @@ def open_index(archive_root, *, quiet: bool = False) -> sqlite3.Connection | Non
         conn.close()
         if not quiet:
             print(
-                f"The index at {path} was built by index version {version}, "
+                f"The index at {shown_path(path, archive_root)} was built by index version {version}, "
                 f"this is version {INDEX_VERSION}.\nRebuild it:  corpus index"
             )
         return None
@@ -2024,7 +2025,7 @@ def run_query(settings, args=None) -> None:
             return
         names = sorted(str(name) for name in (document.get("queries") or {}))
         if not names:
-            print(f"No saved queries in {path}.")
+            print(f"No saved queries in {shown_path(path, storage.archive_root)}.")
             return
         print("\n".join(names))
         return
@@ -2096,7 +2097,7 @@ def run_query(settings, args=None) -> None:
             )
             return
         write_queries_document(path, put_query(document, key, spec))
-        print(f"Saved {key!r} to {path}.")
+        print(f"Saved {key!r} to {shown_path(path, storage.archive_root)}.")
 
     conn = open_index(storage.base_path)
     if conn is None:

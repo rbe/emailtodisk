@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from email_to_disk.archive import timestamps
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.storage import atomic_write_text
 
 #: User-visible, hand-editable, and read back by every later `index`. Not a
@@ -388,7 +389,7 @@ def adjudicate(
     return stats
 
 
-def format_stats(stats: AdjudicationStats, path: Path | None) -> str:
+def format_stats(stats: AdjudicationStats, path: Path | str | None) -> str:
     lines = [
         f"  candidates       {stats.considered:>6}",
         f"    already decided{stats.reused:>5}",
@@ -464,4 +465,4 @@ def run_relate(settings, args=None) -> None:
     finally:
         conn.close()
 
-    print(format_stats(stats, relations_path(storage.base_path)))
+    print(format_stats(stats, shown_path(relations_path(storage.base_path), storage.archive_root)))

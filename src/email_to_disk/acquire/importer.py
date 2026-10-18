@@ -47,6 +47,7 @@ import json
 import shutil
 from pathlib import Path
 
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive.identity import digest_file, identity_for_documents
 from email_to_disk.archive.provenance import SIDECAR_MANIFEST_NAME, written_sidecars
@@ -206,7 +207,9 @@ def existing_identities(storage: ArchiveStorage) -> dict[str, str]:
     """
     found: dict[str, str] = {}
     for unit_dir in storage.list_unit_dirs():
-        metadata = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+        metadata = ArchiveStorage.load_unit_metadata(
+            unit_dir, archive_root=storage.archive_root
+        ) or {}
         identity = str(metadata.get("message_identity", "") or "")
         if identity:
             found.setdefault(identity, storage.relative_dir(unit_dir))
@@ -391,9 +394,8 @@ def run_import(
             print(f"  Already imported: {unit.title}")
         else:
             imported += 1
-            relative = storage.relative_dir(unit_dir)
-            plan.created.append(relative)
-            print(f"  Imported {unit.title} -> {relative}")
+            plan.created.append(storage.relative_dir(unit_dir))
+            print(f"  Imported {unit.title} -> {shown_path(unit_dir, storage.archive_root)}")
 
     print(
         f"\nFinished. Imported {imported}, skipped {already} already present, "

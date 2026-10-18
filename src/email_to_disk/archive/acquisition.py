@@ -301,7 +301,7 @@ def state_from_tree(storage: "ArchiveStorage") -> ExportState:
     highest = 0
 
     for unit_dir in storage.list_unit_dirs():
-        metadata = ArchiveStorage.load_unit_metadata(unit_dir)
+        metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=storage.archive_root)
         if not metadata:
             continue
         relative = storage.relative_dir(unit_dir)

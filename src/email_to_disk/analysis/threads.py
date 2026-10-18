@@ -34,6 +34,7 @@ from email.parser import BytesParser
 from pathlib import Path
 
 from email_to_disk.archive import time_frame
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.acquire.mail_exporter import MESSAGE_POLICY, extract_threading_headers
 from email_to_disk.archive.storage import ArchiveStorage
@@ -142,7 +143,7 @@ class ThreadGraph:
 # ---------------------------------------------------------------------------
 
 
-def _parse_headers(eml_path: Path):
+def _parse_headers(eml_path: Path, archive_root: Path):
     """Parse one stored message's headers, once. None when unreadable.
 
     Headers only - the bodies in a real archive are the bulk of it, and a
@@ -154,7 +155,10 @@ def _parse_headers(eml_path: Path):
         with eml_path.open("rb") as handle:
             return BytesParser(policy=MESSAGE_POLICY).parse(handle, headersonly=True)
     except (OSError, ValueError) as e:
-        print(f"Warning: failed to read headers from {eml_path.name}: {e}")
+        print(
+            f"Warning: failed to read headers from {shown_path(eml_path, archive_root)}: "
+            f"{getattr(e, 'strerror', None) or e}"
+        )
         return None
 
 
@@ -191,14 +195,16 @@ def load_thread_messages(storage: ArchiveStorage) -> list[ThreadMessage]:
     """
     messages = []
     for unit_dir in storage.list_unit_dirs():
-        metadata = storage.load_unit_metadata(unit_dir)
+        metadata = storage.load_unit_metadata(unit_dir, archive_root=storage.archive_root)
         message_id, in_reply_to, references = _read_threading_from_metadata(metadata)
         subject = str((metadata or {}).get("subject") or "")
         sent_at = str((metadata or {}).get("date") or "")
 
         # One parse, and only when something is actually missing.
         needs_headers = not (message_id or in_reply_to or references) or not subject or not sent_at
-        msg = _parse_headers(unit_dir / "email.eml") if needs_headers else None
+        msg = (
+            _parse_headers(unit_dir / "email.eml", storage.archive_root) if needs_headers else None
+        )
         sender = ""
         if msg is not None:
             if not (message_id or in_reply_to or references):

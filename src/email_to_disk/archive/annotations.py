@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from email_to_disk.archive import timestamps
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.archive.units import ANNOTATIONS_FILENAME, atomic_write_text
 
@@ -58,13 +59,14 @@ def annotations_path(unit_dir: Path) -> Path:
     return Path(unit_dir) / ANNOTATIONS_FILENAME
 
 
-def load(unit_dir: Path) -> list[Annotation]:
+def load(unit_dir: Path, *, archive_root: str | Path | None = None) -> list[Annotation]:
     """Read ``annotations.json``, or an empty list when there is nothing usable.
 
     Missing is silence. Unreadable, not JSON, or the wrong shape warn and
     return empty so index and render never crash on a hand-edited file.
     ``add`` / ``save`` must not use this path: they refuse to overwrite
-    corruption rather than clobber a human note.
+    corruption rather than clobber a human note. ``archive_root`` is what the
+    warning names the file relative to; without it, the bare file name.
     """
     path = annotations_path(unit_dir)
     if not path.exists():
@@ -72,7 +74,8 @@ def load(unit_dir: Path) -> list[Annotation]:
     try:
         return _read_strict(path)
     except AnnotationError as e:
-        print(f"⚠️  Ignoring {ANNOTATIONS_FILENAME}: {e}")
+        where = shown_path(path, archive_root) if archive_root is not None else ANNOTATIONS_FILENAME
+        print(f"⚠️  Ignoring {where}: {e}")
         return []
 
 
@@ -233,7 +236,7 @@ def _read_strict(path: Path) -> list[Annotation]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except OSError as e:
-        raise AnnotationError(f"could not read {path}: {e}") from e
+        raise AnnotationError(f"could not read it: {e.strerror or e}") from e
     except json.JSONDecodeError as e:
         raise AnnotationError(f"not JSON ({e})") from e
     if not isinstance(data, dict):

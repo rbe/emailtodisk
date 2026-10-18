@@ -45,6 +45,7 @@ from email_to_disk.analysis.progress import SHOW_OUTPUT_NOTICE, output_block
 from email_to_disk.analysis.prompts import extraction_schema_id, prompt_id, prompt_path
 from email_to_disk.analysis.pipeline import _translation_languages, select_unit_dirs
 from email_to_disk.archive import timestamps
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.storage import (
     ANALYSIS_FILENAME,
     EXPLAIN_FILENAME,
@@ -200,7 +201,10 @@ def explain_mailbox(
             continue
 
         started = datetime.now()
-        print(f"[{started:%H:%M:%S}] [{idx}/{len(unit_dirs)}] Explaining: {ctx.unit_name[:60]}...")
+        print(
+            f"[{started:%H:%M:%S}] [{idx}/{len(unit_dirs)}] "
+            f"Explaining: {shown_path(unit_dir, storage.archive_root)}..."
+        )
 
         try:
             trace = _explain_one(ctx, llm, settings, stamp)
@@ -211,7 +215,7 @@ def explain_mailbox(
             print(f"❌ {e}")
             return 1
         except Exception as e:
-            print(f"❌ Error explaining {ctx.unit_name}: {e}")
+            print(f"❌ Error explaining {shown_path(unit_dir, storage.archive_root)}: {e}")
             failed += 1
             continue
 
@@ -228,7 +232,7 @@ def explain_mailbox(
     atomic_write_text(destination, render_run_markdown(traces, failed=failed))
     print(
         f"\nFinished. {len(traces)} traced, {failed} failed. "
-        f"Written beside each unit and to {destination}."
+        f"Written beside each unit and to {shown_path(destination, storage.archive_root)}."
     )
     return 0
 
@@ -256,12 +260,15 @@ def _explain_one(ctx, llm, settings: PipelineSettings, stamp: _PromptStamp) -> E
     planned = sum(len(prompts) for _, prompts in plan)
     for filename, prompts in plan:
         for part_no, prompt in enumerate(prompts, 1):
-            label = filename if len(prompts) == 1 else f"{filename} (part {part_no} of {len(prompts)})"
+            part = "" if len(prompts) == 1 else f" (part {part_no} of {len(prompts)})"
+            label = f"{filename}{part}"
             # Printed BEFORE the call, not after. A single chunk can hold the
             # terminal for ten minutes, and a command that prints nothing for
-            # ten minutes is indistinguishable from a hung one.
+            # ten minutes is indistinguishable from a hung one. The trace keeps
+            # the unit-relative ``label``; the screen names the file in the archive.
             chunk_started = datetime.now()
-            print(f"   [{chunk_started:%H:%M:%S}] asking about {label}...", flush=True)
+            source = shown_path(ctx.unit_dir / filename, settings.output_dir)
+            print(f"   [{chunk_started:%H:%M:%S}] asking about {source}{part}...", flush=True)
             completion = llm.generate_explained(prompt, system_prompt=stamp.text)
             elapsed = (datetime.now() - chunk_started).total_seconds()
             print(

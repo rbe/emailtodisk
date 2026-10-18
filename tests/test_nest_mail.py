@@ -476,8 +476,9 @@ def test_a_label_added_moves_the_tree_its_username_named(tmp_path):
     with pytest.raises(RelocationRefused) as refused:
         refuse_relocating_existing_mail(settings)
     assert refused.value.code == 1
-    assert str(old) in refused.value.message
-    assert str(new) in refused.value.message
+    assert f"Exported mail lives in: {STREAM}\n" in refused.value.message
+    assert f"Its stream's directory is: job/{FOLDER_SLUG}\n" in refused.value.message
+    assert str(tmp_path) not in refused.value.message
 
     stats = nest_mail_archive(settings)
 
@@ -502,7 +503,9 @@ def test_a_label_changed_to_another_is_named_not_moved(tmp_path):
 
     with pytest.raises(RelocationRefused) as refused:
         refuse_relocating_existing_mail(settings)
-    assert str(old) in refused.value.message
+    assert f"    tree:   work/{FOLDER_SLUG}\n" in refused.value.message
+    assert f"    stream: job/{FOLDER_SLUG}\n" in refused.value.message
+    assert str(tmp_path) not in refused.value.message
     assert "its directory name as label again" in refused.value.message
 
     stats = nest_mail_archive(settings)
@@ -607,7 +610,8 @@ def test_two_trees_that_fit_one_stream_are_named_and_neither_moves(tmp_path):
     with pytest.raises(RelocationRefused) as refused:
         refuse_relocating_existing_mail(settings)
     for old in ("work", "office"):
-        assert str(tmp_path / old / FOLDER_SLUG) in refused.value.message
+        assert f"    tree:   {old}/{FOLDER_SLUG}\n" in refused.value.message
+    assert str(tmp_path) not in refused.value.message
 
     stats = nest_mail_archive(settings)
 
@@ -622,7 +626,8 @@ def test_two_trees_that_fit_one_stream_are_named_and_neither_moves(tmp_path):
         assert (tmp_path / old / FOLDER_SLUG / MAIL_REL / "email.eml").is_file()
     assert not (tmp_path / "job").exists()
     report = format_stats(stats, dry_run=False)
-    assert str(tmp_path / "office" / FOLDER_SLUG) in report
+    assert f"    tree:   office/{FOLDER_SLUG}\n" in report
+    assert str(tmp_path) not in report
     assert "will not choose" in report
     assert "import-imap refuses" in report
 

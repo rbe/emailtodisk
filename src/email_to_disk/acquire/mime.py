@@ -24,6 +24,7 @@ from email_to_disk.acquire.attachments import (
     write_attachment,
 )
 from email_to_disk.archive.body_outcome import BodyOutcome, classify_body
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive.html_text import html_to_text
 from email_to_disk.archive.storage import BODY_FILENAME
@@ -311,7 +312,13 @@ def readable_body_text(msg: Message) -> str:
     return from_html if prefer_html_rendering(plain, from_html) else plain
 
 
-def extract_body_and_attachments(msg: Message, target_dir: Path) -> MimeBody:
+def extract_body_and_attachments(
+    msg: Message, target_dir: Path, archive_root: str | Path | None = None
+) -> MimeBody:
+    """Write the body and attachments into ``target_dir``.
+
+    ``archive_root`` is only what the one warning below is relative to.
+    """
     plain, html = collect_body(msg)
     if not html.strip():
         html = ""
@@ -329,9 +336,10 @@ def extract_body_and_attachments(msg: Message, target_dir: Path) -> MimeBody:
     if body:
         (target_dir / "message_body.txt").write_text(body, encoding="utf-8")
     elif result.has_html_body:
+        where = shown_path(target_dir, archive_root) if archive_root is not None else target_dir.name
         print(
             "WARNING: message has an HTML body but no readable text could be "
-            f"extracted from it - no {BODY_FILENAME} written in {target_dir.name}."
+            f"extracted from it - no {BODY_FILENAME} written in {where}."
         )
     if result.has_html_body:
         # Keep the original markup so nothing is lost by the text conversion.

@@ -60,6 +60,7 @@ from email_to_disk.analysis.schema import (
 from email_to_disk.analysis.schema import worst_case_response_tokens
 from email_to_disk.analysis.verify import summary_line, verify_analysis
 from email_to_disk.archive import control
+from email_to_disk.archive.display import shown_path
 from email_to_disk.llm import create_provider
 from email_to_disk.settings import PipelineSettings, build_overrides, resolve_or_exit
 from email_to_disk.archive.annotations import (
@@ -96,6 +97,7 @@ def _write_rendered(
     near_miss_threshold: float,
     zone: tzinfo | str,
     said: Mapping[SourceRef, Attribution] | None = None,
+    archive_root: str | Path | None = None,
 ) -> None:
     """Write one ``unit_summary.md`` at the cut the settings ask for.
 
@@ -109,6 +111,8 @@ def _write_rendered(
 
     ``said`` is who said each record (`_said_in`); None writes the summary
     without the ``said:`` lines, as for a unit whose files cannot be read.
+    ``archive_root`` is what a warning about an unreadable annotations file is
+    relative to.
     """
     ArchiveStorage.write_email_summary(
         unit_dir,
@@ -116,7 +120,7 @@ def _write_rendered(
             analysis,
             include_unverified=include_unverified,
             near_miss_threshold=near_miss_threshold,
-            annotations=load_annotations(unit_dir),
+            annotations=load_annotations(unit_dir, archive_root=archive_root),
             zone=zone,
             said=said,
         ),
@@ -433,6 +437,7 @@ def process_mailbox_timeline(
     run does not touch still reach the timeline from disk.
     """
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
+    root = storage.archive_root
     unit_dirs = select_unit_dirs(storage, only_units)
     if unit_dirs is None:
         return
@@ -478,9 +483,12 @@ def process_mailbox_timeline(
         # Checked even under --force: the user asked for a re-analysis, not for
         # an unreadable artifact to be destroyed. An analysis.json that exists
         # but cannot be read is left exactly where it is.
-        existing, writable = store.load_for_update(unit_dir)
+        existing, writable = store.load_for_update(unit_dir, archive_root=root)
         if not writable:
-            print(f"⏭️  Leaving {ctx.unit_name[:60]} untouched: its analysis.json could not be read.")
+            print(
+                f"⏭️  Leaving {shown_path(unit_dir, root)} untouched: "
+                "its analysis.json could not be read."
+            )
             skipped += 1
             # Claimed so the top-up does not read the same broken file a second
             # time and print the same complaint again; it would fail identically.
@@ -494,7 +502,7 @@ def process_mailbox_timeline(
         # instead of reused, the timeline would be rewritten missing them.
         if only_kinds and not _holds_kind(existing, only_kinds):
             if existing is not None:
-                analyses.append(review.reviewed(unit_dir, existing))
+                analyses.append(review.reviewed(unit_dir, existing, archive_root=root))
                 included.add(unit_dir)
                 reused += 1
             restricted += 1
@@ -502,7 +510,7 @@ def process_mailbox_timeline(
 
         if only_repair and not _is_repair_target(existing):
             if existing is not None:
-                analyses.append(review.reviewed(unit_dir, existing))
+                analyses.append(review.reviewed(unit_dir, existing, archive_root=root))
                 included.add(unit_dir)
                 reused += 1
             restricted += 1
@@ -537,16 +545,16 @@ def process_mailbox_timeline(
         if existing is not None and not settings.force:
             if only_repair:
                 repair_waiting += 1
-            analyses.append(review.reviewed(unit_dir, existing))
+            analyses.append(review.reviewed(unit_dir, existing, archive_root=root))
             included.add(unit_dir)
             reused += 1
             continue
 
         started = datetime.now()
-        if is_knowledge_unit(unit_dir):
+        if is_knowledge_unit(unit_dir, root):
             print(
                 f"[{started:%H:%M:%S}] [{idx}/{len(unit_dirs)}] "
-                f"Filing knowledge: {ctx.unit_name[:60]}..."
+                f"Filing knowledge: {shown_path(unit_dir, root)}..."
             )
             analysis = _analyze_knowledge(ctx, settings)
         else:
@@ -564,7 +572,7 @@ def process_mailbox_timeline(
                 members = conversation_members(storage)
             print(
                 f"[{started:%H:%M:%S}] [{idx}/{len(unit_dirs)}] "
-                f"Analyzing: {ctx.unit_name[:60]}..."
+                f"Analyzing: {shown_path(unit_dir, root)}..."
             )
             analysis = _analyze_one(ctx, llm, settings, analyzer, members=members)
         elapsed = (datetime.now() - started).total_seconds()
@@ -604,9 +612,9 @@ def process_mailbox_timeline(
     for unit_dir in leftover_dirs:
         if unit_dir in included:
             continue
-        leftover = store.load_quietly(unit_dir)
+        leftover = store.load_quietly(unit_dir, archive_root=root)
         if leftover is not None:
-            analyses.append(review.reviewed(unit_dir, leftover))
+            analyses.append(review.reviewed(unit_dir, leftover, archive_root=root))
 
     # Written even when stopped early, so the artifact matches what is on disk
     # rather than describing a run that was interrupted before it could say so.
@@ -656,13 +664,14 @@ def _analyze_knowledge(ctx: AnalysisUnit, settings: PipelineSettings) -> EmailAn
     """Persist a knowledge analysis with no model call. Returns it reviewed, for the timeline."""
     analysis = knowledge_analysis(ctx)
     store.save(ctx.unit_dir, analysis)
-    shown = review.reviewed(ctx.unit_dir, analysis)
+    shown = review.reviewed(ctx.unit_dir, analysis, archive_root=settings.output_dir)
     _write_rendered(
         ctx.unit_dir,
         shown,
         include_unverified=_include_unverified(settings),
         near_miss_threshold=settings.analysis.near_miss_threshold,
         zone=settings.time_zone,
+        archive_root=settings.output_dir,
     )
     return shown
 
@@ -683,7 +692,7 @@ def _analyze_one(
     try:
         analysis = analyzer.analyze(ctx, llm, settings)
     except Exception as e:
-        print(f"❌ Error processing {ctx.unit_name}: {e}")
+        print(f"❌ Error processing {shown_path(ctx.unit_dir, settings.output_dir)}: {e}")
         return None
 
     analysis = verify_analysis(
@@ -696,7 +705,12 @@ def _analyze_one(
     # re-run cheap, and it must exist even if rendering somehow fails. Stored
     # raw; shown, and returned for the timeline, with the unit's corrections.
     store.save(ctx.unit_dir, analysis)
-    shown = review.review_unit(ctx.unit_dir, analysis, sources=ctx.source_documents()).analysis
+    shown = review.review_unit(
+        ctx.unit_dir,
+        analysis,
+        sources=ctx.source_documents(),
+        archive_root=settings.output_dir,
+    ).analysis
     _write_rendered(
         ctx.unit_dir,
         shown,
@@ -704,6 +718,7 @@ def _analyze_one(
         near_miss_threshold=settings.analysis.near_miss_threshold,
         zone=settings.time_zone,
         said=_said_in(ctx, shown, members=members, zone=settings.time_zone),
+        archive_root=settings.output_dir,
     )
     return shown
 
@@ -737,12 +752,15 @@ def reverify_mailbox(settings: PipelineSettings) -> int:
     after: Counter[str] = Counter()
 
     for unit_dir in storage.list_unit_dirs():
-        analysis = store.load_quietly(unit_dir)
+        analysis = store.load_quietly(unit_dir, archive_root=storage.archive_root)
         if analysis is None:
             continue
         ctx = storage.load_unit(unit_dir, translation_languages=languages)
         if ctx is None:
-            print(f"   skipping {unit_dir.name[:50]}: its source documents are gone")
+            print(
+                f"   skipping {shown_path(unit_dir, storage.archive_root)}: "
+                "its source documents are gone"
+            )
             skipped += 1
             continue
 
@@ -811,14 +829,17 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
     said_by = WhoSaid()
     unattributed = 0
     for unit_dir in unit_dirs:
-        stored = store.load_quietly(unit_dir)
+        stored = store.load_quietly(unit_dir, archive_root=storage.archive_root)
         if stored is None:
             continue
         unit = None
         if stored.events or stored.action_items or corrections_path(unit_dir).exists():
             unit = _unit_quietly(storage, unit_dir, languages)
         analysis = review.review_unit(
-            unit_dir, stored, sources=unit.source_documents() if unit is not None else None
+            unit_dir,
+            stored,
+            sources=unit.source_documents() if unit is not None else None,
+            archive_root=storage.archive_root,
         ).analysis
         analyses.append(analysis)
         said = None
@@ -835,6 +856,7 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
             near_miss_threshold=near_miss_threshold,
             zone=storage.zone,
             said=said,
+            archive_root=storage.archive_root,
         )
 
     if not analyses:

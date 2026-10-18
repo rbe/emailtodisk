@@ -85,8 +85,9 @@ def test_reorganize_refuses_until_nest_mail_has_run(tmp_path, capsys, keep_layou
     assert refused.value.code == 1
     out = capsys.readouterr().out
     assert "corpus nest-mail --dry-run" in out
-    assert f"Exported mail lives in: {tmp_path.resolve()}\n" in out
-    assert str(tmp_path / STREAM) in out
+    assert "Exported mail lives in: .\n" in out
+    assert f"Its stream's directory is: {STREAM}\n" in out
+    assert str(tmp_path) not in out
     assert listing(tmp_path) == before, "refused before writing anything"
 
 
@@ -117,6 +118,9 @@ def test_after_nest_mail_reorganize_re_shards_and_rebuilds_inside_the_stream(tmp
     assert stats.stores == [stream / ACQUISITION_FILENAME]
     assert ArchiveStorage(stream).load_export_state().messages == {"7": DAY_REL}
     assert not (tmp_path / ACQUISITION_FILENAME).exists()
+    text = format_stats(stats, dry_run=False, keep_layout=False)
+    assert f"acquisition state rebuilt at {STREAM}/{ACQUISITION_FILENAME}" in text
+    assert str(tmp_path) not in text
 
 
 def test_a_lost_store_on_an_old_archive_is_nested_then_rebuilt_in_its_stream(tmp_path):

@@ -21,6 +21,7 @@ import json
 import sqlite3
 from pathlib import Path
 
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.storage import atomic_write_text
 from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME, is_address, normalise
 from email_to_disk.index.query import QuerySpec, UnresolvedPeople, open_index, unresolved_people
@@ -425,7 +426,8 @@ def run_people(settings, args=None) -> None:
         path, json.dumps(document, indent=2, ensure_ascii=False) + "\n"
     )
     print(
-        f"Wrote {len(document['people'])} people stub(s) to {path} "
+        f"Wrote {len(document['people'])} people stub(s) to "
+        f"{shown_path(path, storage.archive_root)} "
         f"({added} new, {review_n} in review, {len(document['ignore'])} ignored)."
     )
     print(

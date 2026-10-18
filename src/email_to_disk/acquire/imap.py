@@ -47,6 +47,7 @@ from email_to_disk.acquire.mime import (
     readable_body_text,
 )
 from email_to_disk.archive.body_outcome import ALARMING, BodyOutcome, parse_outcome
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.secrets import get_imap_password
 from email_to_disk.settings import (
@@ -465,7 +466,7 @@ def _folder_holding(
     folder = storage.existing_unit_dir(relative)
     if folder is None:
         return None
-    stored = ArchiveStorage.load_unit_metadata(folder) or {}
+    stored = ArchiveStorage.load_unit_metadata(folder, archive_root=storage.archive_root) or {}
     if not same_message(
         identity,
         digest,
@@ -473,7 +474,7 @@ def _folder_holding(
         str(stored.get("content_digest", "") or ""),
     ):
         print(
-            f"⚠️  {relative} claims the same identity but different content. "
+            f"⚠️  {shown_path(folder, storage.archive_root)} claims the same identity but different content. "
             f"Keeping both: a Message-ID can be reused or forged."
         )
         return None
@@ -495,7 +496,7 @@ def backfill_identities(storage: ArchiveStorage, state: ExportState) -> int:
         folder = storage.existing_unit_dir(relative)
         if folder is None:
             continue
-        stored = ArchiveStorage.load_unit_metadata(folder) or {}
+        stored = ArchiveStorage.load_unit_metadata(folder, archive_root=storage.archive_root) or {}
         identity = str(stored.get("message_identity", "") or "")
         if not identity:
             eml = folder / "email.eml"
@@ -521,14 +522,16 @@ def backfill_identities(storage: ArchiveStorage, state: ExportState) -> int:
     return added
 
 
-def recorded_synthesised_date(unit_dir: Path | None, zone: tzinfo | str) -> datetime | None:
+def recorded_synthesised_date(
+    unit_dir: Path | None, zone: tzinfo | str, archive_root: str | Path | None = None
+) -> datetime | None:
     """The invented timestamp a previous export of this message settled on, aware.
 
     A stamp written before DECISIONS #32 is naive, and is read in ``zone``.
     """
     if unit_dir is None:
         return None
-    metadata = ArchiveStorage.load_unit_metadata(unit_dir)
+    metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root)
     if not metadata or not metadata.get("date_synthesised"):
         return None
     return time_frame.parse(metadata.get("date"), zone)
@@ -583,7 +586,7 @@ def process_single_email(
             if reused is not None:
                 print(
                     f"UID {uid} is a message already exported as "
-                    f"{storage.relative_dir(reused)}; writing back into it."
+                    f"{shown_path(reused, storage.archive_root)}; writing back into it."
                 )
 
         header_date = EmailTools.parse_header_date(msg, storage.zone)
@@ -594,7 +597,8 @@ def process_single_email(
             else EmailTools.parse_email_date(
                 msg,
                 storage.zone,
-                default=date_default or recorded_synthesised_date(reused, storage.zone),
+                default=date_default
+                or recorded_synthesised_date(reused, storage.zone, storage.archive_root),
             )
         )
         subject = EmailTools.decode_header_str(
@@ -609,7 +613,7 @@ def process_single_email(
         created_here = reused is None and not any(unit_dir.iterdir())
         (unit_dir / "email.eml").write_bytes(raw_email)
 
-        result = extract_body_and_attachments(msg, unit_dir)
+        result = extract_body_and_attachments(msg, unit_dir, storage.archive_root)
         write_export_metadata(
             unit_dir,
             uid=uid,
@@ -626,12 +630,12 @@ def process_single_email(
             server=server,
         )
     except Exception as error:
-        outcome = _discard_half_written(unit_dir, created_here)
+        outcome = _discard_half_written(unit_dir, created_here, storage.archive_root)
         print(f"Failed UID {uid}: {_one_line(error)} - {outcome}; retried on the next run.")
         return None
 
     suffix = "  (date synthesised - no usable Date header)" if date_synthesised else ""
-    print(f"Processed UID {uid}: {unit_dir.parent.name}/{unit_dir.name}{suffix}")
+    print(f"Processed UID {uid}: {shown_path(unit_dir, storage.archive_root)}{suffix}")
     return unit_dir
 
 
@@ -651,7 +655,9 @@ def _one_line(error: Exception, limit: int = 200) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
-def _discard_half_written(unit_dir: Path | None, created_here: bool) -> str:
+def _discard_half_written(
+    unit_dir: Path | None, created_here: bool, archive_root: str | Path
+) -> str:
     """Remove what a failed write left behind, when all of it is this call's; say what was done.
 
     ``created_here`` means this call started with an empty folder, so every file
@@ -659,11 +665,12 @@ def _discard_half_written(unit_dir: Path | None, created_here: bool) -> str:
     folder that existed before the call - the message's own from an earlier
     export (``--full``, a UID re-fetched into it) or one that already held
     files - may be a complete earlier export and is never touched. Returns the
-    phrase for the one-line failure report.
+    phrase for the one-line failure report, naming the folder from
+    ``archive_root``.
     """
     if unit_dir is None:
         return "nothing had been written"
-    label = f"{unit_dir.parent.name}/{unit_dir.name}"
+    label = shown_path(unit_dir, archive_root)
     if not created_here:
         return f"left {label} in place, it existed before this call"
     try:
@@ -774,7 +781,7 @@ def summarise_body_outcomes(
 
 def mail_lives_at_single_stream_root(output_dir: Path) -> bool:
     """Whether a single-stream mail export already occupies ``output_dir`` itself."""
-    return mail_lives_at(output_dir)
+    return mail_lives_at(output_dir, output_dir)
 
 
 class RelocationRefused(SystemExit):
@@ -855,7 +862,11 @@ def export_emails(settings: PipelineSettings) -> list[str]:
 
 
 def export_one_stream(settings: PipelineSettings, account, folder: str) -> list[str]:
-    storage = ArchiveStorage(settings.tree_for(account, folder), zone=settings.time_zone)
+    storage = ArchiveStorage(
+        settings.tree_for(account, folder),
+        zone=settings.time_zone,
+        archive_root=settings.output_dir,
+    )
     account_name = account.name
 
     mail = connect_and_select_folder(settings, account, folder)
@@ -907,7 +918,10 @@ def export_one_stream(settings: PipelineSettings, account, folder: str) -> list[
 
     if start_uid is not None:
         print(f"Resuming from UID {start_uid} (highest previously seen: {state.highest_uid_seen}).")
-    print(f"Found {len(uids)} message(s) to export into '{storage.base_path}'.")
+    print(
+        f"Found {len(uids)} message(s) to export into "
+        f"'{shown_path(storage.base_path, storage.archive_root)}'."
+    )
     if len(uids) > 1:
         # Ascending UIDs are what makes resuming safe (highest_uid_seen is
         # the cursor), and the server numbers mail by when it entered the
@@ -967,7 +981,9 @@ def export_one_stream(settings: PipelineSettings, account, folder: str) -> list[
                 failed += 1
             else:
                 relative = storage.relative_dir(unit_dir)
-                stored = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+                stored = ArchiveStorage.load_unit_metadata(
+                    unit_dir, archive_root=storage.archive_root
+                ) or {}
                 identity = str(stored.get("message_identity", "") or "")
                 state.record_success(uid, relative)
                 state.record_identity(identity, relative)
@@ -1038,7 +1054,7 @@ def backfill_threading_headers(storage: ArchiveStorage) -> BackfillStats:
         try:
             metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as e:
-            print(f"Warning: failed to parse {metadata_path}: {e}")
+            print(f"Warning: failed to parse {shown_path(metadata_path, storage.archive_root)}: {e}")
             stats.unreadable += 1
             continue
         if not isinstance(metadata, dict):
@@ -1057,7 +1073,7 @@ def backfill_threading_headers(storage: ArchiveStorage) -> BackfillStats:
         try:
             raw = eml_path.read_bytes()
         except OSError as e:
-            print(f"Warning: failed to read {eml_path}: {e}")
+            print(f"Warning: failed to read {shown_path(eml_path, storage.archive_root)}: {e}")
             stats.unreadable += 1
             continue
 

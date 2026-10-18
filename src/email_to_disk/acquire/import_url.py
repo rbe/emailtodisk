@@ -31,6 +31,7 @@ from urllib.parse import unquote, urljoin, urlparse, urlunparse
 import urllib.request
 
 from email_to_disk.acquire.importer import existing_identities
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive.identity import identity_for_documents
 from email_to_disk.archive.storage import (
@@ -342,7 +343,8 @@ def run_url_import(
 
     known = existing_identities(storage)
     if identity and identity in known:
-        print(f"  Already imported: {title} ({known[identity]})")
+        held = shown_path(storage.base_path / known[identity], storage.archive_root)
+        print(f"  Already imported: {title} ({held})")
         return None
 
     when = _when(page)
@@ -373,8 +375,10 @@ def run_url_import(
     (unit_dir / UNIT_METADATA_FILENAME).write_text(
         json.dumps(metadata, indent=2), encoding="utf-8"
     )
-    relative = storage.relative_dir(unit_dir)
-    print(f"  Imported {title} -> {relative}  ({len(copied)} file(s), {register})")
+    print(
+        f"  Imported {title} -> {shown_path(unit_dir, storage.archive_root)}  "
+        f"({len(copied)} file(s), {register})"
+    )
     print(
         "Next: 'convert' then 'summarize' (walks the archive), "
         "or pass --process on this import for only these new units."

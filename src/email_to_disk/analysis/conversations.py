@@ -149,9 +149,11 @@ def build_conversations(
     """
     by_key: dict[str, EmailAnalysis] = {}
     for unit_dir in storage.list_unit_dirs():
-        analysis = store.load_quietly(unit_dir)
+        analysis = store.load_quietly(unit_dir, archive_root=storage.archive_root)
         if analysis is not None:
-            by_key[storage.relative_dir(unit_dir)] = review.reviewed(unit_dir, analysis)
+            by_key[storage.relative_dir(unit_dir)] = review.reviewed(
+                unit_dir, analysis, archive_root=storage.archive_root
+            )
 
     conversations = []
     for thread in graph.threads:

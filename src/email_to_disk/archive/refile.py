@@ -45,7 +45,9 @@ class RefileResult:
     note: str = ""
 
 
-def write_register(unit_dir: Path, register: str) -> str:
+def write_register(
+    unit_dir: Path, register: str, archive_root: str | Path | None = None
+) -> str:
     """Set ``register`` on this unit's metadata. Returns the previous value."""
     wanted = str(register or "").strip()
     if wanted not in REGISTERS:
@@ -53,7 +55,7 @@ def write_register(unit_dir: Path, register: str) -> str:
             "register is knowledge or correspondence.",
             status=400,
         )
-    metadata = ArchiveStorage.load_unit_metadata(unit_dir)
+    metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root)
     if metadata is None:
         raise RefileError("No unit_metadata.json in that folder.", status=400)
     previous = unit_register(metadata)
@@ -86,7 +88,7 @@ def refile_unit(settings: PipelineSettings, token: str, register: str) -> Refile
         message = str(exc)
         status = 404 if message.startswith("No unit") else 400
         raise RefileError(message, status=status) from exc
-    previous = write_register(unit_dir, wanted)
+    previous = write_register(unit_dir, wanted, storage.archive_root)
     relative = storage.relative_dir(unit_dir)
     summarized = False
     queued_redo = False

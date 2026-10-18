@@ -15,6 +15,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.storage import iter_unit_dirs
 from email_to_disk.diag import backend_log, machine
 from email_to_disk.diag.redact import redact
@@ -158,6 +159,9 @@ def report_diag(settings: PipelineSettings, log_path: str | None = None, echo: b
     else:
         print(text.split("## Backend log")[0].rstrip())
         print()
-    print(f"Wrote {path} ({len(text.splitlines())} lines, {len(text)} characters).")
+    print(
+        f"Wrote {shown_path(path, settings.output_dir)} "
+        f"({len(text.splitlines())} lines, {len(text)} characters)."
+    )
     print("Read it before sharing it.")
     return path

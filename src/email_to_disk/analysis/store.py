@@ -27,6 +27,7 @@ from email_to_disk.analysis.schema import (
     EmailAnalysis,
 )
 from email_to_disk.analysis.serde import analysis_from_dict, analysis_to_dict
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.storage import atomic_write_text
 
 ANALYSIS_FILENAME = "analysis.json"
@@ -287,35 +288,45 @@ def _carries_review(analysis: EmailAnalysis) -> bool:
     return any(record.review for record in records)
 
 
-def load(unit_dir: Path, *, upgrade_in_place: bool = True) -> EmailAnalysis | None:
+def load(
+    unit_dir: Path,
+    *,
+    upgrade_in_place: bool = True,
+    archive_root: str | Path | None = None,
+) -> EmailAnalysis | None:
     """Load ``analysis.json``, upgrading an older file on the way.
 
     Returns None when there is no file. Raises ``AnalysisReadError`` when there
     is one but it cannot be read — including a typed field that cannot become
     the dataclass — and ``FutureSchemaVersionError`` when it was written by a
     newer pipeline than this one.
+
+    ``archive_root`` is what the file is named relative to in those errors, which
+    a run prints as they are; without it they carry the path as given.
     """
     target = analysis_path(unit_dir)
     if not target.exists():
         return None
+    where = shown_path(target, archive_root) if archive_root is not None else target
 
     try:
         raw = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as e:
-        raise AnalysisReadError(f"Could not read {target}: {e}") from e
+        # An OSError's own text repeats the absolute path just named.
+        raise AnalysisReadError(f"Could not read {where}: {getattr(e, 'strerror', None) or e}") from e
 
     if not isinstance(raw, dict):
-        raise AnalysisReadError(f"Could not read {target}: expected a JSON object")
+        raise AnalysisReadError(f"Could not read {where}: expected a JSON object")
 
     version = raw.get("schema_version", 0)
     if not isinstance(version, int) or isinstance(version, bool):
         raise AnalysisReadError(
-            f"Could not read {target}: schema_version is {version!r}, expected an integer"
+            f"Could not read {where}: schema_version is {version!r}, expected an integer"
         )
 
     if version > SCHEMA_VERSION:
         raise FutureSchemaVersionError(
-            f"{target} has schema_version {version}, but this build of email_to_disk "
+            f"{where} has schema_version {version}, but this build of email_to_disk "
             f"only understands up to {SCHEMA_VERSION}. Refusing to read it rather than "
             f"risk misinterpreting it - upgrade email_to_disk, or move the file aside."
         )
@@ -325,14 +336,14 @@ def load(unit_dir: Path, *, upgrade_in_place: bool = True) -> EmailAnalysis | No
         migration = MIGRATIONS.get(version)
         if migration is None:
             raise AnalysisReadError(
-                f"{target} has schema_version {version}, but no migration from that "
+                f"{where} has schema_version {version}, but no migration from that "
                 f"version is registered (need one for every step up to {SCHEMA_VERSION})."
             )
         raw = migration(raw)
         new_version = raw.get("schema_version")
         if not isinstance(new_version, int) or new_version <= version:
             raise AnalysisReadError(
-                f"Migration from schema_version {version} of {target} did not advance "
+                f"Migration from schema_version {version} of {where} did not advance "
                 f"the version (got {new_version!r})."
             )
         version = new_version
@@ -344,13 +355,15 @@ def load(unit_dir: Path, *, upgrade_in_place: bool = True) -> EmailAnalysis | No
         # (participant overlap as a list, verification.total as a string).
         # Raising here is what lets load_quietly skip instead of killing
         # the batch — audit A4.
-        raise AnalysisReadError(f"Could not read {target}: {e}") from e
+        raise AnalysisReadError(f"Could not read {where}: {e}") from e
     if migrated and upgrade_in_place:
         save(unit_dir, analysis)
     return analysis
 
 
-def load_quietly(unit_dir: Path) -> EmailAnalysis | None:
+def load_quietly(
+    unit_dir: Path, *, archive_root: str | Path | None = None
+) -> EmailAnalysis | None:
     """``load`` that reports a problem and returns None instead of raising.
 
     Read-only callers use this: one corrupt file must not take down a run over
@@ -359,13 +372,15 @@ def load_quietly(unit_dir: Path) -> EmailAnalysis | None:
     which is not the same as "nothing is there".
     """
     try:
-        return load(unit_dir)
+        return load(unit_dir, archive_root=archive_root)
     except AnalysisStoreError as e:
         print(f"⚠️  Skipping stored analysis: {e}")
         return None
 
 
-def load_for_update(unit_dir: Path) -> tuple[EmailAnalysis | None, bool]:
+def load_for_update(
+    unit_dir: Path, *, archive_root: str | Path | None = None
+) -> tuple[EmailAnalysis | None, bool]:
     """Load a stored analysis, and say whether overwriting it is safe.
 
     Returns ``(analysis, writable)``. ``writable`` is False when a file exists
@@ -380,17 +395,19 @@ def load_for_update(unit_dir: Path) -> tuple[EmailAnalysis | None, bool]:
     calls "a versioned artifact, not a cache" was replaced by a downgraded one.
     """
     try:
-        return load(unit_dir), True
+        return load(unit_dir, archive_root=archive_root), True
     except AnalysisStoreError as e:
         print(f"⚠️  {e}")
         return None, False
 
 
-def load_all(unit_dirs: list[Path]) -> list[EmailAnalysis]:
+def load_all(
+    unit_dirs: list[Path], *, archive_root: str | Path | None = None
+) -> list[EmailAnalysis]:
     """Every readable stored analysis, in the order the directories were given."""
     found = []
     for unit_dir in unit_dirs:
-        analysis = load_quietly(unit_dir)
+        analysis = load_quietly(unit_dir, archive_root=archive_root)
         if analysis is not None:
             found.append(analysis)
     return found

@@ -95,6 +95,7 @@ from email_to_disk.acquire.chat import telegram, whatsapp
 from email_to_disk.acquire.chat.messages import ChatMessage, ChatConversation
 from email_to_disk.acquire.chat.segmentation import Segment, adaptive_threshold, segment
 from email_to_disk.archive.chat_spans import CHAT_LINE as _CHAT_LINE
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.identity import digest_text, identity_for_documents
 from email_to_disk.archive import time_frame, timestamps
 from email_to_disk.analysis.context_block import CONTEXT_BEGIN, CONTEXT_END
@@ -712,6 +713,7 @@ def _copy_media(part: Segment, source_root: Path, unit_dir: Path, report: Import
 def _metadata_needs_update(
     unit_dir: Path, unit_id: str, parents: list[str], edges: list[dict[str, str]],
     *, fingerprint: str = "", segment: int | None = None, total: int | None = None,
+    archive_root: Path | None = None,
 ) -> bool:
     """Would rewriting this unit's metadata actually say anything new?
 
@@ -721,7 +723,7 @@ def _metadata_needs_update(
     them without touching an earlier burst's messages, and they are free to
     correct because `unit_metadata.json` is not an analysis source.
     """
-    stored = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+    stored = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root) or {}
     if fingerprint and str(stored.get("conversation_fingerprint") or "") != fingerprint:
         return True
     if segment is not None and stored.get("segment") != segment:
@@ -750,6 +752,7 @@ def _write_metadata(
     documents: list[str] | None,
     zone: tzinfo | str,
     source_zone: tzinfo | str,
+    archive_root: Path | None = None,
 ) -> None:
     """Write `unit_metadata.json`, keeping the document list when not restating it.
 
@@ -762,7 +765,7 @@ def _write_metadata(
     are written in; ``source_zone`` is the one the export's own clock was read
     in, recorded because nothing else in the unit says so.
     """
-    stored = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+    stored = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root) or {}
     if documents is None:
         documents = [str(d) for d in (stored.get("documents") or [BODY_FILENAME])]
     metadata = {
@@ -861,13 +864,14 @@ def import_segment(
         if not refresh or not _metadata_needs_update(
             stored.unit_dir, unit_id, parents, edges,
             fingerprint=conversation_fingerprint(conversation.messages, zone),
-            segment=index, total=total,
+            segment=index, total=total, archive_root=storage.archive_root,
         ):
             return "already_present", stored.unit_dir
         # The identity stays the one of the body on disk, which is not rewritten.
         kept = str(stored.metadata.get("message_identity") or identity)
         _write_metadata(stored.unit_dir, conversation, part, index, total, source_root, kept,
-                        unit_id, parents, edges, documents=None, **stamps)
+                        unit_id, parents, edges, documents=None,
+                        archive_root=storage.archive_root, **stamps)
         return "metadata_refreshed", stored.unit_dir
 
     if stored is None and identity in known:
@@ -891,7 +895,8 @@ def import_segment(
 
     _write_metadata(
         unit_dir, conversation, part, index, total, source_root, identity,
-        unit_id, parents, edges, documents=[BODY_FILENAME, *media], **stamps,
+        unit_id, parents, edges, documents=[BODY_FILENAME, *media],
+        archive_root=storage.archive_root, **stamps,
     )
     known[identity] = storage.relative_dir(unit_dir)
     return status, unit_dir
@@ -905,7 +910,9 @@ def import_segment(
 def existing_identities(storage: ArchiveStorage) -> dict[str, str]:
     found: dict[str, str] = {}
     for unit_dir in storage.list_unit_dirs():
-        metadata = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+        metadata = ArchiveStorage.load_unit_metadata(
+            unit_dir, archive_root=storage.archive_root
+        ) or {}
         identity = str(metadata.get("message_identity", "") or "")
         if identity:
             found.setdefault(identity, storage.relative_dir(unit_dir))
@@ -948,7 +955,9 @@ def stored_bursts(storage: ArchiveStorage, conversation: str) -> list[StoredBurs
     """
     found: list[StoredBurst] = []
     for unit_dir in sorted(storage.list_unit_dirs()):
-        metadata = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+        metadata = ArchiveStorage.load_unit_metadata(
+            unit_dir, archive_root=storage.archive_root
+        ) or {}
         if metadata.get("kind") != UnitKind.CHAT.value:
             continue
         if str(metadata.get("conversation") or "") != conversation:
@@ -1123,7 +1132,7 @@ def print_reparse_plan(
         beyond = bool(burst.anchor) and not first <= burst.anchor <= last
         outside += beyond
         print(
-            f"  moved aside: {storage.relative_dir(burst.unit_dir)} "
+            f"  moved aside: {shown_path(burst.unit_dir, storage.archive_root)} "
             f"({burst.messages} message(s){analysed}"
             f"{', outside this export' if beyond else ''})"
         )
@@ -1472,7 +1481,9 @@ def _group_chat_units(storage: ArchiveStorage) -> tuple[dict[str, dict[int, Path
     groups: dict[str, dict[int, Path]] = {}
     counts: dict[str, int] = {}
     for unit_dir in storage.list_unit_dirs():
-        metadata = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+        metadata = ArchiveStorage.load_unit_metadata(
+            unit_dir, archive_root=storage.archive_root
+        ) or {}
         if metadata.get("kind") != UnitKind.CHAT.value:
             continue
         name = str(metadata.get("conversation") or "")
@@ -1525,7 +1536,9 @@ def run_fingerprint_backfill(settings, *, dry_run: bool = False) -> BackfillRepo
 
         stored_fps = set()
         for unit_dir in dirs.values():
-            metadata = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+            metadata = ArchiveStorage.load_unit_metadata(
+                unit_dir, archive_root=storage.archive_root
+            ) or {}
             stored_fps.add(str(metadata.get("conversation_fingerprint") or ""))
 
         non_empty_stored = {f for f in stored_fps if f}
@@ -1538,8 +1551,10 @@ def run_fingerprint_backfill(settings, *, dry_run: bool = False) -> BackfillRepo
 
         units_to_stamp: list[Path] = []
         for unit_dir in dirs.values():
-            metadata = ArchiveStorage.load_unit_metadata(unit_dir) or {}
-            existing_fp = str(metadata.get("conversation_fingerprint") or "")
+            metadata = ArchiveStorage.load_unit_metadata(
+                unit_dir, archive_root=storage.archive_root
+            ) or {}
+            existing_fp =str(metadata.get("conversation_fingerprint") or "")
             if existing_fp == fp:
                 report.already_had += 1
             else:
@@ -1553,7 +1568,9 @@ def run_fingerprint_backfill(settings, *, dry_run: bool = False) -> BackfillRepo
             continue
 
         for unit_dir in units_to_stamp:
-            metadata = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+            metadata = ArchiveStorage.load_unit_metadata(
+                unit_dir, archive_root=storage.archive_root
+            ) or {}
             metadata["conversation_fingerprint"] = fp
             (unit_dir / UNIT_METADATA_FILENAME).write_text(
                 json.dumps(metadata, indent=2), encoding="utf-8"

@@ -377,11 +377,60 @@ def test_the_log_says_it_runs_in_uid_order_while_folders_follow_the_date(
 
     lines = capsys.readouterr().out.splitlines()
     processed = [line for line in lines if line.startswith("Processed UID")]
-    assert processed[0].startswith("Processed UID 1: 2018-06-09/")
-    assert processed[1].startswith("Processed UID 2: 2018-06-07/")
+    assert processed[0].startswith(f"Processed UID 1: {PRIMARY_SLUG}/INBOX/2018-06-09/")
+    assert processed[1].startswith(f"Processed UID 2: {PRIMARY_SLUG}/INBOX/2018-06-07/")
     note = next(i for i, line in enumerate(lines) if line.startswith("In UID order"))
     assert note < lines.index(processed[0])
     assert "filed under its own Date" in lines[note]
+
+
+def test_the_log_names_a_message_from_the_archive_not_from_its_stream(tmp_path, fake_imap, capsys):
+    """A stream sits at ``<account>/<folder>/`` inside the archive, so a path from
+    the stream (or the last two names of it) is not one anybody can use."""
+    fake_imap.messages = {1: plain_message("Rechnung", date="Sat, 09 Jun 2018 08:15:00 +0200")}
+    settings = make_settings(tmp_path, imap={"label": "work"})
+
+    export_emails(settings)
+
+    out = capsys.readouterr().out
+    (unit,) = exported_dirs(settings.output_dir)
+    assert f"Processed UID 1: work/INBOX/2018-06-09/{unit.name}\n" in out
+    assert "Found 1 message(s) to export into 'work/INBOX'." in out
+    assert str(settings.output_dir) not in out
+
+
+def test_a_message_already_exported_is_named_from_the_archive_too(tmp_path, fake_imap, capsys):
+    message = plain_message("Rechnung", date="Sat, 09 Jun 2018 08:15:00 +0200")
+    fake_imap.messages = {1: message}
+    settings = make_settings(tmp_path, imap={"label": "work"})
+    export_emails(settings)
+    (unit,) = exported_dirs(settings.output_dir)
+    capsys.readouterr()
+
+    fake_imap.messages = {1: message, 2: message}
+    export_emails(settings)
+
+    out = capsys.readouterr().out
+    shown = f"work/INBOX/2018-06-09/{unit.name}"
+    assert f"UID 2 is a message already exported as {shown}; writing back into it." in out
+    assert f"Processed UID 2: {shown}\n" in out
+    assert str(settings.output_dir) not in out
+
+
+def test_a_stream_set_aside_after_a_uidvalidity_change_is_named_from_the_archive(
+    tmp_path, fake_imap, capsys
+):
+    fake_imap.messages = {10: plain_message("Vertrag")}
+    settings = make_settings(tmp_path, imap={"label": "work"})
+    export_emails(settings)
+    FakeIMAPConfig.uidvalidity = 9001
+    capsys.readouterr()
+
+    export_emails(settings)
+
+    out = capsys.readouterr().out
+    assert "into work/INBOX/.superseded-uidvalidity-9000/." in out
+    assert str(settings.output_dir) not in out
 
 
 def test_a_single_message_needs_no_word_about_order(tmp_path, fake_imap, capsys):
@@ -1103,11 +1152,11 @@ class Fault:
         self.armed = True
         real = imap_module.extract_body_and_attachments
 
-        def flaky(msg, target_dir):
+        def flaky(msg, target_dir, archive_root=None):
             if self.armed and msg["Subject"] == "Poison":
                 (target_dir / "message_body.txt").write_text("half", encoding="utf-8")
                 raise self.error
-            return real(msg, target_dir)
+            return real(msg, target_dir, archive_root)
 
         monkeypatch.setattr(imap_module, "extract_body_and_attachments", flaky)
 
@@ -1164,7 +1213,8 @@ def test_a_write_failure_records_the_uid_and_the_stream_continues(
     assert len(reason) == 1, out
     assert type(error).__name__ in reason[0]
     assert str(error) in reason[0]
-    assert "removed" in reason[0]
+    folder = f"{PRIMARY_SLUG}/INBOX/2025-03-03/2025-03-03_1000_Poison_20"
+    assert f"removed the half-written folder {folder}" in reason[0]
     assert "Exported 2, skipped 0 already present, 1 failed." in out
 
 
@@ -2410,7 +2460,8 @@ def test_an_archive_the_old_rule_wrote_refuses_with_its_configuration_unchanged(
     assert len(FakeIMAP.instances) == connections
     assert not (settings.output_dir / PRIMARY_SLUG).exists()
     out = capsys.readouterr().out
-    assert str(settings.tree_for(settings.imap, "INBOX")) in out
+    assert f"Its stream's directory is: {PRIMARY_SLUG}/INBOX\n" in out
+    assert str(settings.output_dir) not in out
     assert "nest-mail" in out
 
 
@@ -2444,7 +2495,8 @@ def test_adding_an_account_refuses_rather_than_relocating_the_archive(
 
     out = capsys.readouterr().out
     assert "would relocate the mail already exported here" in out
-    assert str(settings.output_dir / PRIMARY_SLUG / "INBOX") in out
+    assert f"{PRIMARY_SLUG}/INBOX" in out
+    assert str(settings.output_dir) not in out
     assert "nest-mail" in out
 
 
@@ -2577,7 +2629,8 @@ def test_mail_under_the_account_slug_without_a_folder_still_refuses(
     assert unit.is_dir()
     out = capsys.readouterr().out
     assert "would relocate the mail already exported here" in out
-    assert str(account / "INBOX") in out
+    assert f"{PRIMARY_SLUG}/INBOX" in out
+    assert str(settings.output_dir) not in out
     assert "nest-mail" in out
 
 
@@ -2618,8 +2671,9 @@ def test_bug_88_a_second_account_beside_a_two_folder_archive(tmp_path, fake_imap
     assert refusal.value.code == 1
     out = capsys.readouterr().out
     for folder in ("INBOX", "Sent"):
-        assert str(settings.output_dir / folder) in out
-        assert str(settings.tree_for(settings.imap, folder)) in out
+        assert f"Exported mail lives in: {folder}\n" in out
+        assert f"Its stream's directory is: {PRIMARY_SLUG}/{folder}\n" in out
+    assert str(settings.output_dir) not in out
 
     stats = nest_mail_archive(settings)
 
@@ -2680,14 +2734,14 @@ def test_bug_88_a_label_on_the_primary_of_several_accounts(tmp_path, fake_imap, 
     fake_imap.messages = {10: plain_message("Vertrag")}
     export_emails(make_settings(tmp_path))
     settings = make_settings(tmp_path, imap={"label": "work"}, accounts=(SECOND_ACCOUNT,))
-    old_tree = settings.output_dir / PRIMARY_SLUG / "INBOX"
     capsys.readouterr()
 
     with pytest.raises(SystemExit):
         refuse_relocating_existing_mail(settings)
     out = capsys.readouterr().out
-    assert str(old_tree) in out
-    assert str(settings.output_dir / "work" / "INBOX") in out
+    assert f"Exported mail lives in: {PRIMARY_SLUG}/INBOX\n" in out
+    assert "Its stream's directory is: work/INBOX\n" in out
+    assert str(settings.output_dir) not in out
 
     nest_mail_archive(settings)
 

@@ -22,8 +22,9 @@ STRATEGY_KNOWLEDGE = "knowledge"
 GIST_LIMIT = 1500
 
 
-def is_knowledge_unit(unit_dir: Path) -> bool:
-    return unit_register(ArchiveStorage.load_unit_metadata(unit_dir)) == REGISTER_KNOWLEDGE
+def is_knowledge_unit(unit_dir: Path, archive_root: Path | str | None = None) -> bool:
+    metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root)
+    return unit_register(metadata) == REGISTER_KNOWLEDGE
 
 
 def knowledge_gist(ctx: AnalysisUnit) -> str:

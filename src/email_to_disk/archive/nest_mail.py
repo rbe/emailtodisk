@@ -40,6 +40,7 @@ import sqlite3
 import tempfile
 
 from email_to_disk.archive.acquisition import ACQUISITION_FILENAME, acquisition_path
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.reorganize import (
     Move,
     ReorganizePlan,
@@ -113,6 +114,8 @@ class Unresolved:
 class PendingNest:
     """Everything ``import-imap`` would fork today, and ``nest-mail`` repairs or names."""
 
+    #: What a line naming one of these trees is relative to.
+    archive_root: Path
     moves: list[PendingMove] = field(default_factory=list)
     unresolved: list[Unresolved] = field(default_factory=list)
 
@@ -133,6 +136,8 @@ class NestRelocation:
 
 @dataclass
 class NestPlan:
+    #: What a line naming a tree is relative to.
+    archive_root: Path
     relocations: list[NestRelocation] = field(default_factory=list)
     left_in_place: list[tuple[str, str]] = field(default_factory=list)
     #: Trees whose stream nothing on disk settles. Named, never moved.
@@ -179,8 +184,13 @@ def primary_stream_root(settings: PipelineSettings) -> Path:
     return settings.tree_for(primary, folders[0])
 
 
-def mail_lives_at(root: Path) -> bool:
-    """Whether this directory is a stream root holding mail (not merely chat)."""
+def mail_lives_at(root: Path, archive_root: Path | None = None) -> bool:
+    """Whether this directory is a stream root holding mail (not merely chat).
+
+    ``archive_root`` is only what a warning about an unreadable unit is
+    relative to; without it, ``root`` is taken for the archive.
+    """
+    archive_root = archive_root or root
     if (root / _EXPORT_STATE_JSON).exists():
         return True
     if acquisition_path(root).exists():
@@ -193,7 +203,7 @@ def mail_lives_at(root: Path) -> bool:
         for unit_dir in sorted(period_dir.iterdir()):
             if not unit_dir.is_dir() or unit_dir.name.startswith("."):
                 continue
-            if classify_unit(unit_dir) == "mail":
+            if classify_unit(unit_dir, archive_root) == "mail":
                 return True
     return False
 
@@ -233,7 +243,7 @@ def pending_nest(settings: PipelineSettings) -> PendingNest:
         found.append((PendingMove(source, dest, why), account, folder))
 
     primary = settings.imap
-    if primary.folders and mail_lives_at(archive):
+    if primary.folders and mail_lives_at(archive, archive):
         add(archive, primary, primary.folders[0], _WHY_ROOT)
 
     for account in settings.mail_accounts:
@@ -241,15 +251,15 @@ def pending_nest(settings: PipelineSettings) -> PendingNest:
         if not folders:
             continue
         account_root = archive / _tree_slug(account.name)
-        if mail_lives_at(account_root):
+        if mail_lives_at(account_root, archive):
             add(account_root, account, folders[0], _WHY_ACCOUNT_ONLY)
 
     for folder in primary.folders:
         folder_root = archive / _tree_slug(folder)
-        if mail_lives_at(folder_root):
+        if mail_lives_at(folder_root, archive):
             add(folder_root, primary, folder, _WHY_FOLDER_ONLY)
 
-    pending = PendingNest()
+    pending = PendingNest(archive_root=archive)
     homes: dict[Path, list[Path]] = {}
     for move, _account, _folder in found:
         homes.setdefault(move.source, []).append(move.destination)
@@ -520,15 +530,16 @@ def _read_meta(conn: sqlite3.Connection) -> dict[str, str]:
         conn.close()
 
 
-def classify_unit(unit_dir: Path) -> str:
+def classify_unit(unit_dir: Path, archive_root: Path | None = None) -> str:
     """``\"mail\"`` or a reason to leave the folder where it is.
 
     A recorded ``kind`` of chat or document wins even if ``email.eml`` is
     present: that file is how we recognise mail, not how we override what
     acquisition already wrote. Absent kind plus a UID (or an ``email.eml``)
     is pre-kind mail. Anything else is left and reported, never guessed.
+    ``archive_root`` is what a warning about unreadable metadata is relative to.
     """
-    metadata = ArchiveStorage.load_unit_metadata(unit_dir) or {}
+    metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root) or {}
     recorded = str(metadata.get("kind") or "").strip()
     if recorded == UnitKind.CHAT.value:
         return "chat"
@@ -566,9 +577,9 @@ def plan_nest(settings: PipelineSettings) -> NestPlan:
     archive = Path(settings.output_dir)
     pending = pending_nest(settings)
     if not pending:
-        return NestPlan(nothing_to_do=True)
+        return NestPlan(archive_root=archive, nothing_to_do=True)
 
-    plan = NestPlan(unresolved=list(pending.unresolved))
+    plan = NestPlan(archive_root=archive, unresolved=list(pending.unresolved))
     if not pending.moves:
         return plan
     storage = ArchiveStorage(archive, zone=settings.time_zone)
@@ -595,7 +606,7 @@ def plan_nest(settings: PipelineSettings) -> NestPlan:
             rest = parts[len(prefix) :]
             if len(rest) < 2 or not _PERIOD_DIR.fullmatch(rest[0]):
                 continue
-            kind = classify_unit(unit_dir)
+            kind = classify_unit(unit_dir, storage.archive_root)
             if kind != "mail":
                 if prefix == ():
                     plan.left_in_place.append((relative, kind))
@@ -640,7 +651,7 @@ def nest_mail_archive(settings: PipelineSettings, *, dry_run: bool = False) -> N
         return stats
     colliding = [item for item in plan.relocations if item.store_collision]
     if colliding:
-        _refuse_collision(colliding)
+        _refuse_collision(colliding, plan.archive_root)
     if dry_run or not plan.relocations:
         return stats
 
@@ -667,7 +678,7 @@ def nest_mail_archive(settings: PipelineSettings, *, dry_run: bool = False) -> N
             try:
                 source.rename(destination)
             except OSError as e:
-                print(f"⚠️  Could not move {name}: {e}")
+                print(f"⚠️  Could not move {shown_path(source, storage.archive_root)}: {e}")
                 continue
             stats.state_moved.append(str(Path(relocation.dest_relative, name)))
         _prune_emptied(relocation.source, storage.base_path)
@@ -689,7 +700,7 @@ def nest_mail_archive(settings: PipelineSettings, *, dry_run: bool = False) -> N
     return stats
 
 
-def _refuse_collision(colliding: list[NestRelocation]) -> None:
+def _refuse_collision(colliding: list[NestRelocation], archive_root: Path) -> None:
     """Name each stream two acquisition states would claim, and move nothing.
 
     Either the destination already holds a store, or more than one tree would
@@ -701,12 +712,13 @@ def _refuse_collision(colliding: list[NestRelocation]) -> None:
         by_destination.setdefault(item.destination, []).append(item)
     for destination, items in by_destination.items():
         if acquisition_path(destination).is_file():
-            print(f"  Destination already holds: {acquisition_path(destination)}")
+            held_store = shown_path(acquisition_path(destination), archive_root)
+            print(f"  Destination already holds: {held_store}")
         else:
-            print(f"  Destination: {destination}")
+            print(f"  Destination: {shown_path(destination, archive_root)}")
         for item in items:
             held = [name for name in _state_filenames() if (item.source / name).exists()]
-            print(f"  Source: {item.source} ({', '.join(held)})")
+            print(f"  Source: {shown_path(item.source, archive_root)} ({', '.join(held)})")
     print("  Nothing was moved. Inspect each store; do not merge them.")
     raise SystemExit(1)
 
@@ -722,13 +734,13 @@ def _prune_emptied(source: Path, archive: Path) -> None:
         directory = directory.parent
 
 
-def describe_unresolved(group: Unresolved) -> list[str]:
+def describe_unresolved(group: Unresolved, archive_root: Path) -> list[str]:
     """A refusal's or a report's lines for trees whose stream nothing on disk settles."""
     lines = [f"  Cannot tell where this mail belongs. {group.why}"]
     for source in group.sources:
-        lines.append(f"    tree:   {source}")
+        lines.append(f"    tree:   {shown_path(source, archive_root)}")
     for destination in group.destinations:
-        lines.append(f"    stream: {destination}")
+        lines.append(f"    stream: {shown_path(destination, archive_root)}")
     lines.append(f"    {group.remedy}")
     return lines
 
@@ -737,11 +749,13 @@ def describe_pending(pending: PendingNest) -> list[str]:
     """A refusal's lines for everything ``nest-mail`` has still to do or name."""
     lines: list[str] = []
     for move in pending.moves:
-        lines.append(f"  Exported mail lives in: {move.source}")
-        lines.append(f"  Its stream's directory is: {move.destination}")
+        lines.append(f"  Exported mail lives in: {shown_path(move.source, pending.archive_root)}")
+        lines.append(
+            f"  Its stream's directory is: {shown_path(move.destination, pending.archive_root)}"
+        )
         lines.append(f"    {move.why}")
     for group in pending.unresolved:
-        lines.extend(describe_unresolved(group))
+        lines.extend(describe_unresolved(group, pending.archive_root))
     return lines
 
 
@@ -761,7 +775,10 @@ def format_stats(stats: NestStats, *, dry_run: bool) -> str:
             lines.append(f"Would move {move_count} mail unit(s):")
             shown = 0
             for item in plan.relocations:
-                lines.append(f"  {item.source} -> {item.destination}/")
+                lines.append(
+                    f"  {shown_path(item.source, plan.archive_root)} -> "
+                    f"{shown_path(item.destination, plan.archive_root)}/"
+                )
                 if item.why:
                     lines.append(f"    {item.why}")
                 for move in item.moves:
@@ -794,7 +811,7 @@ def format_stats(stats: NestStats, *, dry_run: bool) -> str:
     if stats.rendered:
         lines.append("  timeline re-rendered")
     for group in plan.unresolved:
-        lines.extend(describe_unresolved(group))
+        lines.extend(describe_unresolved(group, plan.archive_root))
     if plan.unresolved:
         lines.append("import-imap refuses until every tree named above is in its stream.")
     elif not dry_run and (stats.moved or stats.state_moved):

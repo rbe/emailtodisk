@@ -61,6 +61,7 @@ from email_to_disk.archive.provenance import (
 )
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.archive.annotations import load as load_annotations
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.storage import (
     ANALYSIS_OUTPUT_NAMES,
     ANALYSIS_OUTPUT_PREFIXES,
@@ -667,9 +668,10 @@ def _insert_annotations(
     unit_id: int,
     analysis: EmailAnalysis | None,
     stats: IndexStats,
+    archive_root: Path | None = None,
 ) -> None:
     """Rows from ``annotations.json``. Unreadable files warn and skip."""
-    notes = load_annotations(unit_dir)
+    notes = load_annotations(unit_dir, archive_root=archive_root)
     cited = _cited_pairs(analysis)
     for note in notes:
         dangling = (note.source_file, note.quote) not in cited
@@ -883,11 +885,13 @@ def build_index(
         failed: set[int] = set()
 
         for unit_dir in storage.list_unit_dirs():
-            metadata = ArchiveStorage.load_unit_metadata(unit_dir)
+            metadata = ArchiveStorage.load_unit_metadata(
+                unit_dir, archive_root=storage.archive_root
+            )
             analysis, readable = _load_read_only(unit_dir)
             # Everything below reads the reviewed analysis (feature 41); the
             # raw one never leaves this block.
-            written = correction_file.load(unit_dir)
+            written = correction_file.load(unit_dir, archive_root=storage.archive_root)
             outcomes: tuple[Outcome, ...] = ()
             if analysis is not None and written:
                 result = review.apply(
@@ -955,7 +959,9 @@ def build_index(
                 _insert_participants(
                     conn, unit_id, recorded_header_participants(metadata), stats
                 )
-            _insert_annotations(conn, unit_dir, unit_id, analysis, stats)
+            _insert_annotations(
+                conn, unit_dir, unit_id, analysis, stats, storage.archive_root
+            )
             if written:
                 _insert_corrections(
                     conn, unit_id, relative, written, outcomes, record_ids, stats
@@ -1044,7 +1050,7 @@ def _review_lines(stats: IndexStats) -> list[str]:
     return lines
 
 
-def format_stats(stats: IndexStats, destination: Path) -> str:
+def format_stats(stats: IndexStats, destination: Path | str) -> str:
     lines = [
         f"Index written to {destination}",
         "",
@@ -1145,4 +1151,4 @@ def run_index(settings: PipelineSettings, args: argparse.Namespace | None = None
         translation_languages=(settings.translation.target_language,),
         destination=destination,
     )
-    print(format_stats(stats, destination))
+    print(format_stats(stats, shown_path(destination, storage.archive_root)))

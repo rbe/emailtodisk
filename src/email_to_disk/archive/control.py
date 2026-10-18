@@ -31,6 +31,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from email_to_disk.archive import timestamps
+from email_to_disk.archive.display import shown_path
 
 #: Hidden, so ``list_unit_dirs`` and every other scan skip it.
 CONTROL_FILENAME = ".run-control.json"
@@ -186,6 +187,6 @@ def format_status(output_dir) -> str:
     state = read_state(output_dir)
     path = control_path(output_dir)
     if not path.is_file():
-        return f"running (no control file at {path})"
+        return f"running (no control file at {shown_path(path, output_dir)})"
     note = f" - {state.note}" if state.note else ""
     return f"{state.state}{note}"

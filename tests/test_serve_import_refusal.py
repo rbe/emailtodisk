@@ -40,7 +40,8 @@ def test_an_archive_nest_mail_has_not_migrated_is_a_conflict_that_names_it(
     assert response.status == 409, response.body
     error = json.loads(response.body)["error"]
     assert "would relocate the mail already exported here" in error
-    assert str(root.resolve() / "user-example.invalid" / "INBOX") in error
+    assert "Its stream's directory is: user-example.invalid/INBOX\n" in error
+    assert str(root.resolve()) not in error
     assert "corpus nest-mail --dry-run" in error
     assert "not configured" not in error
     assert (unit / "email.eml").is_file()

@@ -226,9 +226,13 @@ def parse_assignments(pairs: Sequence[str]) -> dict[str, str]:
     return values
 
 
-def describe_outcomes(unit_dir: Path, analysis: EmailAnalysis | None) -> list[str]:
+def describe_outcomes(
+    unit_dir: Path,
+    analysis: EmailAnalysis | None,
+    archive_root: str | Path | None = None,
+) -> list[str]:
     """One line per correction in the file, withdrawn ones included, with its state now."""
-    written = corrections.load(unit_dir)
+    written = corrections.load(unit_dir, archive_root=archive_root)
     states: dict[int, str] = {}
     if analysis is not None:
         for outcome in review.apply(analysis, written).outcomes:
@@ -322,12 +326,12 @@ def run_correct(settings: PipelineSettings, args: argparse.Namespace | None = No
     # means the states cannot be worked out, and writing a new one is refused below.
     unreadable = ""
     try:
-        analysis = store.load(unit_dir, upgrade_in_place=False)
+        analysis = store.load(unit_dir, upgrade_in_place=False, archive_root=storage.archive_root)
     except store.AnalysisStoreError as e:
         analysis, unreadable = None, str(e)
 
     if getattr(args, "list", False):
-        lines = describe_outcomes(unit_dir, analysis)
+        lines = describe_outcomes(unit_dir, analysis, storage.archive_root)
         print(f"{len(lines)} correction(s) in {relative}." if lines else f"No corrections in {relative}.")
         for line in lines:
             print(line)
@@ -394,7 +398,13 @@ def run_correct(settings: PipelineSettings, args: argparse.Namespace | None = No
         print(str(e))
         return
     state = next(
-        (o.state for o in review.apply(analysis, corrections.load(unit_dir)).outcomes if o.number == number),
+        (
+            o.state
+            for o in review.apply(
+                analysis, corrections.load(unit_dir, archive_root=storage.archive_root)
+            ).outcomes
+            if o.number == number
+        ),
         "",
     )
     print(f"Correction {number} in {relative}: {stored.action} {stored.record} ({state}).")

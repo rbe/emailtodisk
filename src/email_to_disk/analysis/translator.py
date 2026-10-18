@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from email_to_disk.archive import control
+from email_to_disk.archive.display import shown_path
 from email_to_disk.analysis.prompts import render_prompt
 from pathlib import Path
 
@@ -348,9 +349,9 @@ def collect_sources(settings: PipelineSettings) -> list[Path]:
         for name in settings.files:
             path = Path(name).resolve()
             if not path.is_file():
-                print(f"⚠️  Not found, skipping: {name}")
+                print(f"⚠️  Not found, skipping: {shown_path(name, settings.output_dir)}")
             elif path.suffix.lower() != ".md":
-                print(f"⚠️  Not a Markdown file, skipping: {name}")
+                print(f"⚠️  Not a Markdown file, skipping: {shown_path(name, settings.output_dir)}")
             else:
                 sources.append(path)
         return sources
@@ -440,35 +441,39 @@ def _translate_one(
         prefix: str,
 ) -> TranslationResult:
     to_lang = settings.translation.target_language
+    shown_source = shown_path(source, settings.output_dir)
 
     if is_translation_output(source, languages):
         # Unconditional, and deliberately not subject to --force: --force says
         # whether a *new* translation may replace an old one, never whether the
         # stage may read its own output back in and re-translate it.
-        print(f"{prefix} Skipped (already a translation): {source.name}")
+        print(f"{prefix} Skipped (already a translation): {shown_source}")
         return TranslationResult(source, None, SKIPPED, "source is translation output")
 
     output = output_path_for(source, to_lang)
     reason = refusal_reason(output, languages)
     if reason is not None:
-        print(f"{prefix} Refused: would overwrite {output.name} - {reason}.")
+        print(
+            f"{prefix} Refused: would overwrite "
+            f"{shown_path(output, settings.output_dir)} - {reason}."
+        )
         return TranslationResult(source, output, REFUSED, reason)
 
     if output.exists() and not settings.force:
-        print(f"{prefix} Skipped (already exists): {output.name}")
+        print(f"{prefix} Skipped (already exists): {shown_path(output, settings.output_dir)}")
         return TranslationResult(source, output, SKIPPED, "output already exists")
 
     try:
         content = source.read_text(encoding="utf-8", errors="ignore")
     except OSError as e:
-        print(f"❌ Error reading {source.name}: {e}")
+        print(f"❌ Error reading {shown_source}: {e.strerror or e}")
         return TranslationResult(source, output, FAILED, str(e))
 
     if not content.strip():
-        print(f"{prefix} Skipped (empty): {source.name}")
+        print(f"{prefix} Skipped (empty): {shown_source}")
         return TranslationResult(source, output, SKIPPED, "source is empty")
 
-    print(f"{prefix} Translating: {source.name} -> {output.name}")
+    print(f"{prefix} Translating: {shown_source} -> {output.name}")
     try:
         translated = translate_markdown_content(
             llm,
@@ -482,10 +487,10 @@ def _translate_one(
             raise TranslationError("the model returned nothing")
         write_translation(output, translated, source, settings)
     except (TranslationError, ValueError, OSError) as e:
-        print(f"❌ Error translating {source.name}: {e}")
+        print(f"❌ Error translating {shown_source}: {e}")
         return TranslationResult(source, output, FAILED, str(e))
     except Exception as e:  # a provider is free to raise anything
-        print(f"❌ Error translating {source.name}: {e}")
+        print(f"❌ Error translating {shown_source}: {e}")
         return TranslationResult(source, output, FAILED, str(e))
 
     return TranslationResult(source, output, TRANSLATED)

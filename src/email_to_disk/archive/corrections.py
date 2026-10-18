@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from email_to_disk.archive import timestamps
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.units import CORRECTIONS_FILENAME, atomic_write_text
 
 SCHEMA_VERSION = 1
@@ -73,12 +74,13 @@ def corrections_path(unit_dir: Path) -> Path:
     return Path(unit_dir) / CORRECTIONS_FILENAME
 
 
-def load(unit_dir: Path) -> list[Correction]:
+def load(unit_dir: Path, *, archive_root: str | Path | None = None) -> list[Correction]:
     """Every correction in the file, withdrawn ones included, in file order.
 
     Missing is silence. Unreadable, not JSON, or the wrong shape warn and
     return empty, so a hand-edited file can never stop render or index. The
     writers below must not use this: they refuse to overwrite a corrupt file.
+    ``archive_root`` is what the warning names the file relative to.
     """
     path = corrections_path(unit_dir)
     if not path.exists():
@@ -86,7 +88,8 @@ def load(unit_dir: Path) -> list[Correction]:
     try:
         return _read_strict(path)
     except CorrectionError as e:
-        print(f"⚠️  Ignoring {path}: {e}")
+        where = shown_path(path, archive_root) if archive_root is not None else path
+        print(f"⚠️  Ignoring {where}: {e}")
         return []
 
 

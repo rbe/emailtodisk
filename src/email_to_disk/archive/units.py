@@ -18,6 +18,7 @@ import email.utils
 import re
 import uuid
 
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.conversion import HISTORY_FILENAME, LEGACY_HISTORY_FILENAME
@@ -669,7 +670,9 @@ def _participants_from_names(names: tuple[str, ...]) -> tuple:
     )
 
 
-def _read_addresses(eml_path: Path) -> tuple[str, tuple[str, ...]]:
+def _read_addresses(
+    eml_path: Path, archive_root: str | Path | None = None
+) -> tuple[str, tuple[str, ...]]:
     """Sender and recipients from the stored ``.eml``, headers only.
 
     Headers are ground truth for who wrote to whom, so they are read from the
@@ -687,7 +690,8 @@ def _read_addresses(eml_path: Path) -> tuple[str, tuple[str, ...]]:
         with eml_path.open("rb") as handle:
             msg = BytesParser(policy=email.policy.default).parse(handle, headersonly=True)
     except (OSError, ValueError) as e:
-        print(f"Warning: failed to read headers from {eml_path.name}: {e}")
+        where = shown_path(eml_path, archive_root) if archive_root is not None else eml_path.name
+        print(f"Warning: failed to read headers from {where}: {e}")
         return "", ()
 
     senders = _header_addresses(msg, "From")
