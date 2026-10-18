@@ -48,6 +48,7 @@ Skills in `.claude/skills/` carry *procedures*; rules stay in `.claude/memory/`.
 ## Style
 
 4-space indent, double quotes, type hints on signatures, f-strings, `print()` for user output (no logging framework). Comments explain the non-obvious only. Modules stay small and single-purpose.
+A path printed for the operator goes through `archive.display.shown_path(path, archive_root)`: relative to `--archive-dir`, `/`-separated, never absolute or truncated. A path that is stored goes through `ArchiveStorage.relative_to_root`.
 
 Edit files under `src/` and `docs/` with Edit or Write. A `PreToolUse` hook
 refuses a Python heredoc that rewrites them: that pattern reimplements Edit's

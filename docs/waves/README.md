@@ -647,6 +647,17 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     correction's state and lists the ones to re-check; `query
     --include-hidden` and `--corrections`. `said_by` / `said_to` overrides
     carry the evidence `review`; `add` checks its quote as the model's are.
+99. [`98-the-same-file-was-named-four-ways.md`](98-the-same-file-was-named-four-ways.md)
+    — Wave 98: commands named a file absolute, archive-relative,
+    `<unit>/<file>` or bare; now every line prints it relative to
+    `--archive-dir` (`archive.display.shown_path`), untruncated, with a
+    stream's lines relative to the archive, not the stream. `convert` prints
+    an OCR header once and the file's result under it (`   👍 Converted (OCR)
+    to X.md`, `   ❌ OCR executed but no readable text was detected`), by
+    whether a header was printed for that path rather than by `used_ocr`; a
+    ZIP member is named `<zip path>/<member>`; the verbose list is
+    `FAILED / UNCONVERTED ATTACHMENTS:`. Stored names, import sources and
+    the workshop's own warnings are unchanged.
 
 ## See also
 

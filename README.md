@@ -662,9 +662,37 @@ Three more are read with the standard library alone, nothing to install
   sidecar under "Not read" and named on the console; bounded against ZIP bombs. Its
   console line says how many files inside needed OCR: `Converted (OCR in 2 of 5 files)`.
 
-`convert` prints a file's line when the file is done. One still being read after 20
-seconds says so (`Still reading: scan.pdf (40 s so far)`), and its line then ends with how
+**A path on screen is a path from `--archive-dir`.** Every command names a file or a
+unit by where it sits in the archive, e.g.
+`work/INBOX/2018-12-12/2018-12-12_0110_Welcome_38/video.jpg`: `/`-separated, never
+absolute (your home directory stays out of a pasted log), never shortened, and for an
+IMAP stream relative to the archive rather than to the stream. A path outside the
+archive (an import source, `config.json`) is printed as given. What is stored in the
+archive was already relative and is unchanged.
+
+`convert` prints a file's line when the file is done:
+
+```
+ Converted (Direct): work/INBOX/2018-12-12/2018-12-12_0110_Welcome_38/notiz.txt -> notiz.txt.md
+```
+
+OCR is announced before it starts, naming the file once, and the file's result is a
+continuation under that header:
+
+```
+🔍 Running OCR on image: work/INBOX/2018-12-12/2018-12-12_0110_Welcome_38/video.jpg...
+   👍 Converted (OCR) to video.jpg.md
+```
+
+When nothing could be read, the second line is
+`   ❌ OCR executed but no readable text was detected`. With `--workers` above 1 another
+file's lines can come between the two, so a failure under a header also names its file
+(`   ❌ video.jpg: …`). A file inside a ZIP is named through the ZIP
+(`…/Unterlagen.zip/Scan.pdf`). One still being read after 20 seconds says so
+(`Still reading: work/INBOX/…/scan.pdf (40 s so far)`), and its line then ends with how
 long it took, so a long OCR is never mistaken for a hang on the file printed before it.
+`convert --verbose` and `stats --verbose` list what failed under
+`FAILED / UNCONVERTED ATTACHMENTS:`, by the same paths.
 
 An archive converted before these existed picks them up with a plain `convert` (they
 have no sidecar yet, so nothing else is re-extracted), then `summarize

@@ -32,7 +32,7 @@ here.
 | Link the *message* to its summary rather than its folder (#19) | **Done.** `message:` points at `unit_summary.md`. [Feature 31](features/31-linked-citations-in-the-timeline.md) / [wave 51](waves/51-the-citation-landed-on-a-directory-listing.md) |
 | OpenDocument extraction | **Done.** [Feature 32](features/32-opendocument-extraction.md) |
 | Demote a display name shared by many addresses | **Done.** Ambiguous mentions fell; remainder is small enough for `people.json`. See [feature 17](features/17-query-and-navigation-ui.md) |
-| Show the relative path while OCR runs | **Done.** `<unit>/<file>` |
+| Show the relative path while OCR runs | **Done, then widened to every command.** A file is named by its path from `--archive-dir`, never absolute, bare or `<unit>/<file>`; OCR prints a header once and the result under it. [Wave 98](waves/98-the-same-file-was-named-four-ways.md) |
 | A wave entry for the read-index episode | **Written** — [wave 17](waves/17-a-read-layer-and-the-numbers-it-made-askable.md) |
 | One root for generated test data | **Done.** Gitignored `.bench/`, with `mailbox/` from `make testdata` and prompt-benchmark records beside it |
 | Every pipeline timestamp to the second | **Done.** One helper, `timespec="seconds"`. Explicitly not extracted event dates |
