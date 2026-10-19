@@ -11,8 +11,14 @@ first-level directory of its own and the stream it came from below that:
 | ``import-imap`` | ``<account>/<folder>/`` |
 | ``import-chat`` (WhatsApp) | ``whatsapp/<conversation>/`` |
 | ``import-chat`` (Telegram) | ``telegram/<chat>/`` |
+| a chat whose platform nothing settles | ``chat/<conversation>/`` |
 | ``import-files --from DIR`` | ``files/<DIR's name>/`` |
 | ``import-url URL`` | ``web/<URL's host>/`` |
+
+``chat/`` claims nothing about the platform: it is where ``corpus nest`` files
+a conversation an older import left at the root when no evidence says which
+messenger it came from, or the evidence disagrees. Once the platform is
+settled, ``nest`` moves it on to ``whatsapp/`` or ``telegram/``.
 
 The first-level names are reserved: an IMAP account whose directory would be
 one of them would share it with that import kind, so it is refused.
@@ -33,13 +39,14 @@ from urllib.parse import urlsplit
 
 WHATSAPP = "whatsapp"
 TELEGRAM = "telegram"
+CHAT = "chat"
 FILES = "files"
 WEB = "web"
 
 CHAT_PLATFORMS = (WHATSAPP, TELEGRAM)
 
 #: First-level directories that belong to an import kind, never to an IMAP account.
-RESERVED = frozenset({WHATSAPP, TELEGRAM, FILES, WEB})
+RESERVED = frozenset({WHATSAPP, TELEGRAM, CHAT, FILES, WEB})
 
 #: Long enough for a conversation title, short enough that the day and unit
 #: folders below it still fit a path limit.
@@ -78,6 +85,11 @@ def chat_tree(platform: str, conversation: str) -> Path:
     if platform not in CHAT_PLATFORMS:
         raise ValueError(f"Not a chat platform: {platform!r}")
     return Path(platform) / source_slug(conversation, "conversation")
+
+
+def unsettled_chat_tree(conversation: str) -> Path:
+    """``chat/<conversation>``: a conversation whose platform is not settled yet."""
+    return Path(CHAT) / source_slug(conversation, "conversation")
 
 
 def files_tree(source_name: str) -> Path:

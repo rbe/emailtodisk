@@ -12,6 +12,7 @@ from email_to_disk.archive.layout import (
     files_tree,
     is_reserved,
     source_slug,
+    unsettled_chat_tree,
     web_tree,
 )
 from email_to_disk.archive.storage import iter_unit_dirs
@@ -38,6 +39,7 @@ def test_a_decomposed_umlaut_is_the_same_directory_as_a_composed_one():
 def test_the_trees():
     assert chat_tree("whatsapp", "Anna Müller") == Path("whatsapp/Anna-Müller")
     assert chat_tree("telegram", "Family") == Path("telegram/Family")
+    assert unsettled_chat_tree("Anna_Müller") == Path("chat/Anna-Müller")
     assert files_tree("Steuer_2023") == Path("files/Steuer-2023")
     assert files_tree("") == Path("files/import")
     assert web_tree("https://WWW.Example.org:8443/a/b?c=d") == Path("web/www.example.org")
@@ -47,8 +49,9 @@ def test_the_trees():
 
 
 def test_reserved_names_are_compared_without_case():
-    assert RESERVED == {"whatsapp", "telegram", "files", "web"}
+    assert RESERVED == {"whatsapp", "telegram", "chat", "files", "web"}
     assert is_reserved("Web")
+    assert is_reserved("Chat")
     assert is_reserved("WHATSAPP")
     assert not is_reserved("work")
 
