@@ -8,6 +8,7 @@ need ``--unit`` (or a later HTTP button) to touch only those folders.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import json
 from pathlib import Path
 
@@ -89,6 +90,49 @@ def remove_unit(document: dict, path: str) -> dict:
         if str(entry.get("path") or "") != normalised
     ]
     return {**document, "units": units}
+
+
+def rewrite_unit_paths(archive_root: Path, renames: Mapping[str, str]) -> int:
+    """Point listed units at the folders a move put them in. Returns how many changed.
+
+    ``renames`` maps a unit's archive-relative path before a move to the one
+    after (``nest``, ``nest-mail`` and ``reorganize`` all move units). Without
+    this the list would name folders that are not there any more, and a unit
+    an operator queued to be redone would silently drop out of the queue.
+
+    Only the path of a matching entry changes; its reason, the order and any
+    other key stay as written. An entry whose path is not one this file could
+    hold is left alone. A missing file is nothing to do; an unreadable one is
+    left exactly as it is, with a warning, as ``corpus serve`` refuses to
+    overwrite it.
+    """
+    path = Path(archive_root) / REANALYZE_FILENAME
+    if not renames or not path.exists():
+        return 0
+    document = load_document(path)
+    if document is None:
+        print(
+            f"⚠️  {REANALYZE_FILENAME} is not readable JSON, so the units it lists "
+            "still name their old folders. Fix it by hand."
+        )
+        return 0
+
+    moved = {archive_relative_path(old): archive_relative_path(new) for old, new in renames.items()}
+    changed = 0
+    units: list = []
+    for entry in document["units"]:
+        if isinstance(entry, dict):
+            try:
+                current = archive_relative_path(str(entry.get("path") or ""))
+            except ValueError:
+                current = ""
+            if current in moved:
+                entry = {**entry, "path": moved[current]}
+                changed += 1
+        units.append(entry)
+    if changed:
+        write_document(path, {**document, "units": units})
+    return changed
 
 
 def list_units(document: dict) -> list[dict]:

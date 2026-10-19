@@ -547,23 +547,23 @@ def run_reorganize(settings: PipelineSettings, args: argparse.Namespace | None =
     print(format_stats(stats, dry_run=dry_run, keep_layout=keep_layout))
 
 
-def run_nest_mail(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
-    """``corpus nest-mail``. The one-time migration to ``<account>/<folder>/``.
+def run_nest(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+    """``corpus nest`` (alias ``nest-mail``). The one-time migration to one tree per source.
 
-    ``import-imap`` refuses while any stream's mail lives elsewhere (ACQ-1,
-    bug 88), because chat and imported documents share dated folders with
-    it. This command classifies each unit and moves mail plus the
-    acquisition store into ``tree_for`` - from the archive root,
-    ``<account>/<period>/``, ``<folder>/``, or the directory an account had
-    before a label was added - and names, without moving, any tree whose
-    stream nothing on disk settles. Chat stays at the archive root. No IMAP,
+    Every import refuses until it has run (ACQ-1, bug 88, and the owner's
+    choice of one migration): mail moves with its acquisition store into
+    ``<account>/<folder>/`` - from the archive root, ``<account>/<period>/``,
+    ``<folder>/``, or the directory an account had before a label was added -
+    and chat, files and web units move from dated folders at the archive root
+    into ``whatsapp/``, ``telegram/``, ``files/`` and ``web/``, each by what
+    it records. Whatever nothing on disk settles is named, not moved. No IMAP,
     no model.
     """
-    from email_to_disk.archive.nest_mail import format_stats, nest_mail_archive
+    from email_to_disk.archive.nest import format_run, nest_archive
 
     dry_run = bool(getattr(args, "dry_run", False)) if args is not None else False
-    stats = nest_mail_archive(settings, dry_run=dry_run)
-    print(format_stats(stats, dry_run=dry_run))
+    run = nest_archive(settings, dry_run=dry_run)
+    print(format_run(run, dry_run=dry_run))
 
 
 def run_secrets(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -643,7 +643,7 @@ def _add_verbose(parser: argparse.ArgumentParser) -> None:
         "--verbose",
         action="store_true",
         default=None,
-        help="Show detailed output including full absolute paths for failed attachments",
+        help="Show detailed output, including every failed attachment by its path inside the archive",
     )
 
 
@@ -952,8 +952,8 @@ COMMANDS: tuple[Command, ...] = (
     Command("budget", "Check that the schema, context window, token cap, timeout and machine agree (one short model call)", run_budget),
     Command("diag", "Write a redacted bundle of machine, settings, archive and backend-log state (no LLM calls, reads only)", run_diag),
     Command("dedupe", "Find messages exported more than once under different UIDs (dry run; --apply moves the extras aside)", run_dedupe),
-    Command("reorganize", "Migrate the folder layout to day shards and rebuild the derived acquisition state from the tree (no LLM calls, no IMAP; refused until nest-mail has nothing left to move)", run_reorganize),
-    Command("nest-mail", "Move IMAP mail into the <account>/<folder>/ directory its stream requires (from the archive root, a folder or account directory missing a level, or an account's directory from before its label), leaving chat and imported documents in place (no LLM calls, no IMAP)", run_nest_mail),
+    Command("reorganize", "Migrate the folder layout to day shards and rebuild the derived acquisition state from the tree (no LLM calls, no IMAP; refused until nest has nothing left to move)", run_reorganize),
+    Command("nest", "One-time migration every import waits for: IMAP mail into its <account>/<folder>/ directory, and chat, files and web units from dated folders at the archive root into whatsapp/, telegram/, files/ and web/ (no LLM calls, no IMAP)", run_nest, aliases=("nest-mail",)),
     Command("translate", "Translate Markdown exports to another language (not part of 'all')", run_translate),
     Command("config", "Write a config.json with every setting at its default value", run_config),
     Command("stats", "Show attachment extraction statistics history", run_stats),
@@ -992,13 +992,14 @@ def build_parser() -> argparse.ArgumentParser:
             "correct writes corrections.json with no model calls; render and index show them.\n"
             "refile UNIT --register knowledge files a unit that was imported as a letter.\n"
             "render, report, reverify, threads, index, query, people, serve, refile, dedupe, reorganize,\n"
-            "nest-mail, control, stats and config read what is already there and make no model\n"
+            "nest, control, stats and config read what is already there and make no model\n"
             "calls. people --draft writes people.json stubs to revise; people --counts and\n"
             "--ignore-below trim junk stubs. serve is loopback-only (queue, list, query, redo).\n"
             "Redo convert/summarize on a listed unit is convert --unit / summarize --unit --force.\n"
             "File as knowledge on an open unit is refile.\n"
-            "query --save writes queries.json. reorganize and nest-mail\n"
-            "also move unit folders and rewrite derived state.\n"
+            "query --save writes queries.json. reorganize and nest\n"
+            "also move unit folders and rewrite derived state; every import refuses\n"
+            "until nest (formerly nest-mail) has nothing left to move.\n"
             "budget makes exactly one short call, to measure this machine's speed."
         ),
     )
@@ -1803,14 +1804,14 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
 
-    sub["nest-mail"].add_argument(
+    sub["nest"].add_argument(
         "--dry-run",
         action="store_true",
         default=False,
         help=(
             "Print which mail units would move into their <account>/<folder>/ "
-            "directory, which chat or document units stay, and which trees nest-mail "
-            "will not choose a stream for, and write nothing"
+            "directory, which chat, file and web units would move into which tree, "
+            "and what nest names without moving, and write nothing"
         ),
     )
 

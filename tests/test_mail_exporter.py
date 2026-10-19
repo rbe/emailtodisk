@@ -2445,7 +2445,7 @@ def test_an_archive_the_old_rule_wrote_refuses_with_its_configuration_unchanged(
 ):
     """One account exporting one folder used to write into output_dir itself.
     That stream now has its own tree, so the same configuration would start
-    again from UID 1 there: the migration is nest-mail, once, and explicit."""
+    again from UID 1 there: the migration is nest, once, and explicit."""
     fake_imap.messages = {10: plain_message("Vertrag")}
     settings = make_settings(tmp_path)
     export_emails(settings)
@@ -2462,7 +2462,7 @@ def test_an_archive_the_old_rule_wrote_refuses_with_its_configuration_unchanged(
     out = capsys.readouterr().out
     assert f"Its stream's directory is: {PRIMARY_SLUG}/INBOX\n" in out
     assert str(settings.output_dir) not in out
-    assert "nest-mail" in out
+    assert "corpus nest --dry-run" in out
 
 
 def test_adding_an_account_refuses_rather_than_relocating_the_archive(
@@ -2497,7 +2497,7 @@ def test_adding_an_account_refuses_rather_than_relocating_the_archive(
     assert "would relocate the mail already exported here" in out
     assert f"{PRIMARY_SLUG}/INBOX" in out
     assert str(settings.output_dir) not in out
-    assert "nest-mail" in out
+    assert "corpus nest --dry-run" in out
 
 
 def test_a_second_folder_on_the_primary_account_refuses_too(tmp_path, fake_imap):
@@ -2631,7 +2631,7 @@ def test_mail_under_the_account_slug_without_a_folder_still_refuses(
     assert "would relocate the mail already exported here" in out
     assert f"{PRIMARY_SLUG}/INBOX" in out
     assert str(settings.output_dir) not in out
-    assert "nest-mail" in out
+    assert "corpus nest --dry-run" in out
 
 
 # --------------------------------------------------------------------------
@@ -2874,3 +2874,39 @@ def test_an_invented_date_is_in_the_declared_zone_and_a_legacy_record_is_reused(
     again, metadata = only_export(settings)
     assert again == folder
     assert metadata["date"] == "2026-08-09T18:27:00+02:00"
+
+
+def test_import_imap_refuses_while_a_chat_waits_at_the_archive_root(tmp_path, fake_imap, capsys):
+    """The owner's choice: one migration, and every import refuses until it has
+    run. A WhatsApp burst still in a dated folder at the root blocks import-imap
+    before any connection; once nest has filed it, the export runs."""
+    fake_imap.messages = {10: plain_message("Vertrag")}
+    settings = make_settings(tmp_path)
+    burst = settings.output_dir / "2024-03-01" / "2024-03-01_1400_Anna-1-1_wa1"
+    burst.mkdir(parents=True)
+    (burst / UNIT_METADATA_FILENAME).write_text(
+        json.dumps(
+            {"kind": "chat", "conversation": "Anna", "message_id": "", "source_path": "/gone"}
+        ),
+        encoding="utf-8",
+    )
+
+    connections = len(FakeIMAP.instances)
+    with pytest.raises(SystemExit) as refusal:
+        export_emails(settings)
+
+    assert refusal.value.code == 1
+    assert len(FakeIMAP.instances) == connections
+    out = capsys.readouterr().out
+    assert "    whatsapp/Anna/: 1 unit(s)" in out
+    assert "corpus nest --dry-run" in out
+    assert str(settings.output_dir) not in out
+
+    from email_to_disk.archive.nest import nest_archive
+
+    nest_archive(settings)
+    export_emails(settings)
+
+    (server,) = FakeIMAP.instances[connections:]
+    assert server.fetched_uids == [10]
+    assert (settings.output_dir / "whatsapp" / "Anna" / "2024-03-01" / burst.name).is_dir()

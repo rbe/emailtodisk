@@ -58,7 +58,11 @@ from email_to_disk.settings import (
     resolve_or_exit,
 )
 from email_to_disk.archive.identity import digest_text, identity_for, same_message
-from email_to_disk.archive.nest_mail import describe_pending, mail_lives_at, pending_nest
+from email_to_disk.archive.nest_mail import (
+    RelocationRefused,  # noqa: F401 - re-exported: callers import it from here
+    mail_lives_at,
+    refuse_until_nested,
+)
 from email_to_disk.archive.storage import (
     BODY_FILENAME,
     EXPORT_STATE_SCHEMA_VERSION,
@@ -784,46 +788,19 @@ def mail_lives_at_single_stream_root(output_dir: Path) -> bool:
     return mail_lives_at(output_dir, output_dir)
 
 
-class RelocationRefused(SystemExit):
-    """``import-imap`` refusing to fork a stream. Exits 1, as it always has.
-
-    Its own type so the workshop can tell this refusal from a missing IMAP
-    configuration and show the operator why, rather than the wrong reason.
-    """
-
-    def __init__(self, message: str) -> None:
-        super().__init__(1)
-        self.message = message
-
-
 def refuse_relocating_existing_mail(settings: PipelineSettings) -> None:
-    """Refuse while any stream's mail lives outside the ``tree_for`` it requires.
+    """``import-imap``'s refusal under its old name: it is ``refuse_until_nested``.
 
     Every stream lives at ``<account>/<folder>/`` from its first export, so
-    what this catches is an archive written under the old rule (the root, a
+    the mail half catches an archive written under the old rule (the root, a
     folder directory with no account level, an account directory with no
-    folder level) or an account renamed since. ``export_one_stream`` loads the
+    folder level) or an account renamed since: ``export_one_stream`` loads the
     store from ``tree_for`` only, so exporting now would start that stream
-    again from UID 1 beside the copy already on disk.
+    again from UID 1 beside the copy already on disk. The other half is chat,
+    files and web units still at the archive root, which every import refuses
+    alike until ``corpus nest`` has filed them.
     """
-    pending = pending_nest(settings)
-    if not pending:
-        return
-
-    lines = ["ERROR: this configuration would relocate the mail already exported here."]
-    lines.extend(describe_pending(pending))
-    lines.append(
-        "  import-imap does not migrate it: the acquisition state, the UID map "
-        "and the identity index would stay behind, so every message would be "
-        "re-fetched from UID 1 and the units already on disk would be left in "
-        "place as duplicates that every later stage reads twice.\n"
-        "  Refusing to export. Run 'corpus nest-mail --dry-run' to see which "
-        "mail folders would move (chat and imported documents stay), then "
-        "'corpus nest-mail', then re-run import-imap."
-    )
-    message = "\n".join(lines)
-    print(message)
-    raise RelocationRefused(message)
+    refuse_until_nested(settings)
 
 
 def export_emails(settings: PipelineSettings) -> list[str]:
@@ -831,7 +808,7 @@ def export_emails(settings: PipelineSettings) -> list[str]:
 
     Returns archive-relative paths of units this run wrote, for ``--process``.
     """
-    refuse_relocating_existing_mail(settings)
+    refuse_until_nested(settings)
 
     streams: list[tuple[ImapSettings, str]] = []
     for account in settings.mail_accounts:

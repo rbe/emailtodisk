@@ -1,12 +1,13 @@
-"""``corpus nest-mail`` — put IMAP mail under the stream directory ``tree_for`` requires.
+"""The mail plan of ``corpus nest``, and the guard every import runs before writing.
 
 Every IMAP stream lives at ``<output_dir>/<account>/<folder>/`` from its first
 export (``PipelineSettings.tree_for``). An archive written before that rule
 holds mail somewhere else, and ``import-imap`` refuses to guess the move
 (ACQ-1): the UID map would stay behind, every message would be fetched again,
 and later stages would read both copies. Chat and ``import-files`` units share
-dated folders with mail, so the operator cannot do this by eye. This command
-is the one-time migration.
+dated folders with mail, so the operator cannot do this by eye. ``corpus nest``
+(``nest-mail`` before it took the other import kinds too) is the one-time
+migration; this module is its mail half, and ``nest_sources`` the rest.
 
 Four layouts it repairs, each into ``<account>/<folder>/``:
 
@@ -26,8 +27,11 @@ Four layouts it repairs, each into ``<account>/<folder>/``:
 
 A tree whose own store records another server or folder than the stream a
 rule sends it to is named, not moved, too: the export would not take that
-store as the stream's own. Chat and documents stay where they are. No IMAP,
-no model.
+store as the stream's own. Chat and documents are left to ``nest_sources``.
+No IMAP, no model.
+
+``refuse_until_nested`` is the guard: an import refuses while either plan has
+a move pending, so one migration runs before any source is filed twice.
 """
 
 from __future__ import annotations
@@ -40,17 +44,23 @@ import sqlite3
 import tempfile
 
 from email_to_disk.archive.acquisition import ACQUISITION_FILENAME, acquisition_path
-from email_to_disk.archive.display import shown_path
+from email_to_disk.archive.nest_sources import (
+    SourcePlan,
+    classify_unit,
+    describe_moves,
+    plan_sources,
+    shown_place,
+)
 from email_to_disk.archive.reorganize import (
     Move,
     ReorganizePlan,
     _PERIOD_DIR,
     _remove_if_empty,
     apply_moves,
+    rewrite_reanalyze_paths,
     rewrite_relation_keys,
 )
 from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.archive.units import UnitKind
 from email_to_disk.settings import ImapSettings, PipelineSettings, _tree_slug
 
 _EXPORT_STATE_JSON = "export_state.json"
@@ -79,12 +89,12 @@ _WHY_RENAMED_MANY = (
     "pairing fits."
 )
 _REMEDY = (
-    "nest-mail will not choose. Move each tree into the stream it belongs to "
+    "nest will not choose. Move each tree into the stream it belongs to "
     "by hand, then re-run. A tree that belongs to an account you removed stays "
     "its own if that account stays in imap.accounts with no folders."
 )
 _REMEDY_RENAMED = (
-    "nest-mail will not choose. If a tree is a configured account's under an "
+    "nest will not choose. If a tree is a configured account's under an "
     "earlier label, give that account its directory name as label again; if it "
     "belongs to an account you removed, keep that account in imap.accounts "
     "with no folders. Either way nothing moves."
@@ -112,7 +122,7 @@ class Unresolved:
 
 @dataclass
 class PendingNest:
-    """Everything ``import-imap`` would fork today, and ``nest-mail`` repairs or names."""
+    """Everything ``import-imap`` would fork today, and the mail plan repairs or names."""
 
     #: What a line naming one of these trees is relative to.
     archive_root: Path
@@ -171,8 +181,89 @@ class NestStats:
     #: Archive-relative, so several streams' stores can be told apart.
     state_moved: list[str] = field(default_factory=list)
     relations_rewritten: int = 0
+    reanalyze_rewritten: int = 0
     indexed: bool = False
     rendered: bool = False
+
+
+class RelocationRefused(SystemExit):
+    """An import refusing until ``corpus nest`` has run. Exits 1, as it always has.
+
+    Its own type so the workshop can tell this refusal from a missing IMAP
+    configuration and show the operator why, rather than the wrong reason.
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(1)
+        self.message = message
+
+
+@dataclass
+class NestPending:
+    """What ``corpus nest`` still has to do: the mail plan's and the source plan's."""
+
+    mail: PendingNest
+    sources: SourcePlan
+
+    def __bool__(self) -> bool:
+        """Units the source plan only names do not count: they would block forever."""
+        return bool(self.mail) or bool(self.sources.moves)
+
+
+def pending_work(settings: PipelineSettings) -> NestPending:
+    """Both plans, read the cheap way: no walk of the archive, nothing written."""
+    return NestPending(
+        mail=pending_nest(settings), sources=plan_sources(Path(settings.output_dir))
+    )
+
+
+def refuse_until_nested(settings: PipelineSettings) -> None:
+    """Refuse an import while ``corpus nest`` has anything to move.
+
+    Mail outside the ``tree_for`` its stream requires is today's rule, kept
+    whole: ``export_one_stream`` loads the store from ``tree_for`` only, so
+    exporting now would start that stream again from UID 1 beside the copy on
+    disk, and a tree the mail plan names is refused as well. A chat, file or
+    web unit still at the archive root refuses too: every import files into
+    its own tree now, and importing before the old units are there would
+    leave one source in two places. A unit the source plan only names does
+    not refuse; ``corpus nest`` lists it.
+
+    Reads the root's period folders and their units' metadata, never the
+    whole archive, because every import runs this first.
+    """
+    pending = pending_work(settings)
+    if not pending:
+        return
+    message = "\n".join(_refusal_lines(pending))
+    print(message)
+    raise RelocationRefused(message)
+
+
+def _refusal_lines(pending: NestPending) -> list[str]:
+    lines: list[str] = []
+    if pending.mail:
+        lines.append("ERROR: this configuration would relocate the mail already exported here.")
+        lines.extend(describe_pending(pending.mail))
+        lines.append(
+            "  No import migrates it: import-imap would leave the acquisition "
+            "state, the UID map and the identity index behind, re-fetch every "
+            "message from UID 1, and leave the units already on disk in place as "
+            "duplicates that every later stage reads twice."
+        )
+    if pending.sources.moves:
+        if not pending.mail:
+            lines.append("ERROR: this archive has not been nested into one tree per source yet.")
+        lines.extend(describe_moves(pending.sources))
+        lines.append(
+            "  Every import files into its own tree now; importing before these "
+            "move would leave one source in two places."
+        )
+    lines.append(
+        "  Refusing to import. Run 'corpus nest --dry-run' to see what would "
+        "move, then 'corpus nest', then re-run the import."
+    )
+    return lines
 
 
 def primary_stream_root(settings: PipelineSettings) -> Path:
@@ -209,7 +300,7 @@ def mail_lives_at(root: Path, archive_root: Path | None = None) -> bool:
 
 
 def pending_relocations(settings: PipelineSettings) -> list[tuple[Path, Path]]:
-    """``(source, dest)`` pairs ``nest-mail`` would move. Excludes what it only names."""
+    """``(source, dest)`` pairs the mail plan would move. Excludes what it only names."""
     return [(move.source, move.destination) for move in pending_nest(settings).moves]
 
 
@@ -224,7 +315,7 @@ def pending_nest(settings: PipelineSettings) -> PendingNest:
 
     A directory that two of those rules send to different streams, and a
     renamed account's tree that fits more than one stream, are ``unresolved``:
-    ``import-imap`` refuses them as it refuses a move, and ``nest-mail`` names
+    every import refuses them as it refuses a move, and ``nest`` names
     them and leaves them where they are. So is a tree whose own store records
     a server or folder other than the stream a rule sends it to (accounts or
     folders reordered since): ``export_one_stream`` would find that store not
@@ -486,7 +577,7 @@ def recorded_stream(root: Path) -> tuple[str, str] | None:
 
     Read the way ``ArchiveStorage.load_export_state`` reads - SQLite, then a
     leftover ``export_state.json`` - but writing nothing, because this runs in
-    ``import-imap``'s guard and in ``nest-mail --dry-run``. Even a read-only
+    every import's guard and in ``nest --dry-run``. Even a read-only
     SQLite connection leaves ``-wal`` and ``-shm`` beside a WAL database, so a
     store with no log is opened immutable, and one with a log (a run that was
     killed, or one still going) is read from a copy that sees the log's rows.
@@ -530,30 +621,6 @@ def _read_meta(conn: sqlite3.Connection) -> dict[str, str]:
         conn.close()
 
 
-def classify_unit(unit_dir: Path, archive_root: Path | None = None) -> str:
-    """``\"mail\"`` or a reason to leave the folder where it is.
-
-    A recorded ``kind`` of chat or document wins even if ``email.eml`` is
-    present: that file is how we recognise mail, not how we override what
-    acquisition already wrote. Absent kind plus a UID (or an ``email.eml``)
-    is pre-kind mail. Anything else is left and reported, never guessed.
-    ``archive_root`` is what a warning about unreadable metadata is relative to.
-    """
-    metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root) or {}
-    recorded = str(metadata.get("kind") or "").strip()
-    if recorded == UnitKind.CHAT.value:
-        return "chat"
-    if recorded == UnitKind.DOCUMENT.value:
-        return "document"
-    if (unit_dir / "email.eml").is_file():
-        return "mail"
-    if recorded == UnitKind.MAIL.value:
-        return "mail"
-    if recorded == "" and "uid" in metadata:
-        return "mail"
-    return "not mail"
-
-
 def _state_filenames() -> list[str]:
     acquisition = Path(ACQUISITION_FILENAME)
     return [acquisition.name + suffix for suffix in _SQLITE_SIDECARS] + [_EXPORT_STATE_JSON]
@@ -573,7 +640,7 @@ def _prefix_parts(source: Path, archive: Path) -> tuple[str, ...]:
 
 
 def plan_nest(settings: PipelineSettings) -> NestPlan:
-    """What ``nest-mail`` would do, without doing any of it."""
+    """What the mail plan would do, without doing any of it."""
     archive = Path(settings.output_dir)
     pending = pending_nest(settings)
     if not pending:
@@ -636,13 +703,16 @@ def _flag_shared_destinations(relocations: list[NestRelocation]) -> None:
                 relocation.store_collision = True
 
 
-def nest_mail_archive(settings: PipelineSettings, *, dry_run: bool = False) -> NestStats:
+def nest_mail_archive(
+    settings: PipelineSettings, *, dry_run: bool = False, rederive: bool = True
+) -> NestStats:
     """Move mail into the ``tree_for`` its stream requires; leave the rest.
 
     ``dry_run`` writes nothing. A store collision refuses before any unit
     moves: two ``.acquisition.sqlite3`` files are two UID maps, which is the
     fork this command exists to prevent. Unresolved trees are named in the
-    stats and never moved.
+    stats and never moved. ``rederive=False`` leaves the index and timeline to
+    a caller that moves more afterwards (``corpus nest``) and rebuilds once.
     """
     plan = plan_nest(settings)
     stats = NestStats(plan=plan)
@@ -665,6 +735,7 @@ def nest_mail_archive(settings: PipelineSettings, *, dry_run: bool = False) -> N
         apply_plan = ReorganizePlan(moves=list(all_moves), left_in_place=list(plan.left_in_place))
         stats.moved, stats.collisions = apply_moves(storage, apply_plan)
         stats.relations_rewritten = rewrite_relation_keys(storage.base_path, stats.moved)
+        stats.reanalyze_rewritten = rewrite_reanalyze_paths(storage.base_path, stats.moved)
 
     for relocation in plan.relocations:
         if relocation.state_files:
@@ -678,26 +749,36 @@ def nest_mail_archive(settings: PipelineSettings, *, dry_run: bool = False) -> N
             try:
                 source.rename(destination)
             except OSError as e:
-                print(f"⚠️  Could not move {shown_path(source, storage.archive_root)}: {e}")
+                print(f"⚠️  Could not move {shown_place(source, storage.archive_root)}: {e}")
                 continue
             stats.state_moved.append(str(Path(relocation.dest_relative, name)))
         _prune_emptied(relocation.source, storage.base_path)
 
-    if stats.moved:
-        from email_to_disk.analysis.pipeline import render_mailbox
-        from email_to_disk.index.build import build_index
-        from email_to_disk.index.schema import index_path
-
-        build_index(
-            storage,
-            translation_languages=(settings.translation.target_language,),
-            destination=index_path(storage.base_path),
-        )
-        stats.indexed = True
-        render_mailbox(settings)
-        stats.rendered = True
+    if stats.moved and rederive:
+        rebuild_derived(settings)
+        stats.indexed = stats.rendered = True
 
     return stats
+
+
+def rebuild_derived(settings: PipelineSettings) -> None:
+    """Rebuild the query index and re-render the timeline after units moved.
+
+    Both are derived from unit paths a move just changed, and both take
+    seconds: an index naming the old folders answers every query with a file
+    that is not there any more. No model, no IMAP.
+    """
+    from email_to_disk.analysis.pipeline import render_mailbox
+    from email_to_disk.index.build import build_index
+    from email_to_disk.index.schema import index_path
+
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
+    build_index(
+        storage,
+        translation_languages=(settings.translation.target_language,),
+        destination=index_path(storage.base_path),
+    )
+    render_mailbox(settings)
 
 
 def _refuse_collision(colliding: list[NestRelocation], archive_root: Path) -> None:
@@ -712,13 +793,13 @@ def _refuse_collision(colliding: list[NestRelocation], archive_root: Path) -> No
         by_destination.setdefault(item.destination, []).append(item)
     for destination, items in by_destination.items():
         if acquisition_path(destination).is_file():
-            held_store = shown_path(acquisition_path(destination), archive_root)
+            held_store = shown_place(acquisition_path(destination), archive_root)
             print(f"  Destination already holds: {held_store}")
         else:
-            print(f"  Destination: {shown_path(destination, archive_root)}")
+            print(f"  Destination: {shown_place(destination, archive_root)}")
         for item in items:
             held = [name for name in _state_filenames() if (item.source / name).exists()]
-            print(f"  Source: {shown_path(item.source, archive_root)} ({', '.join(held)})")
+            print(f"  Source: {shown_place(item.source, archive_root)} ({', '.join(held)})")
     print("  Nothing was moved. Inspect each store; do not merge them.")
     raise SystemExit(1)
 
@@ -738,20 +819,20 @@ def describe_unresolved(group: Unresolved, archive_root: Path) -> list[str]:
     """A refusal's or a report's lines for trees whose stream nothing on disk settles."""
     lines = [f"  Cannot tell where this mail belongs. {group.why}"]
     for source in group.sources:
-        lines.append(f"    tree:   {shown_path(source, archive_root)}")
+        lines.append(f"    tree:   {shown_place(source, archive_root)}")
     for destination in group.destinations:
-        lines.append(f"    stream: {shown_path(destination, archive_root)}")
+        lines.append(f"    stream: {shown_place(destination, archive_root)}")
     lines.append(f"    {group.remedy}")
     return lines
 
 
 def describe_pending(pending: PendingNest) -> list[str]:
-    """A refusal's lines for everything ``nest-mail`` has still to do or name."""
+    """A refusal's lines for everything the mail plan has still to do or name."""
     lines: list[str] = []
     for move in pending.moves:
-        lines.append(f"  Exported mail lives in: {shown_path(move.source, pending.archive_root)}")
+        lines.append(f"  Exported mail lives in: {shown_place(move.source, pending.archive_root)}")
         lines.append(
-            f"  Its stream's directory is: {shown_path(move.destination, pending.archive_root)}"
+            f"  Its stream's directory is: {shown_place(move.destination, pending.archive_root)}"
         )
         lines.append(f"    {move.why}")
     for group in pending.unresolved:
@@ -759,16 +840,47 @@ def describe_pending(pending: PendingNest) -> list[str]:
     return lines
 
 
+#: Said when the mail plan has nothing to move or name.
+MAIL_IN_PLACE = (
+    "Every IMAP stream already lives in the <account>/<folder>/ directory the "
+    "current configuration puts it in."
+)
+#: Said under the trees the mail plan names, which every import refuses until resolved.
+MAIL_UNRESOLVED_REFUSES = "Imports refuse until every tree named above is in its stream."
+
+
 def format_stats(stats: NestStats, *, dry_run: bool) -> str:
+    """The mail plan's report on its own, as ``nest_mail_archive`` callers print it."""
+    plan = stats.plan
+    if plan.nothing_to_do:
+        return f"Nothing to nest. {MAIL_IN_PLACE}"
+
+    lines = mail_move_lines(stats, dry_run=dry_run)
+    left = _count_left(plan.left_in_place)
+    if left:
+        parts = [f"{reason} {count}" for reason, count in left]
+        lines.append(f"  left at archive root: {', '.join(parts)}")
+    if stats.relations_rewritten:
+        lines.append(f"  relations.json keys rewritten {stats.relations_rewritten}")
+    if stats.reanalyze_rewritten:
+        lines.append(f"  reanalyze.json entries rewritten {stats.reanalyze_rewritten}")
+    if stats.indexed:
+        lines.append("  query index rebuilt")
+    if stats.rendered:
+        lines.append("  timeline re-rendered")
+    for group in plan.unresolved:
+        lines.extend(describe_unresolved(group, plan.archive_root))
+    if plan.unresolved:
+        lines.append(MAIL_UNRESOLVED_REFUSES)
+    elif not dry_run and (stats.moved or stats.state_moved):
+        lines.append("Next: 'corpus import-imap' resumes each stream from its own store.")
+    return "\n".join(lines)
+
+
+def mail_move_lines(stats: NestStats, *, dry_run: bool) -> list[str]:
+    """What the mail plan would move or moved, and what collided. No totals, no verdict."""
     plan = stats.plan
     lines: list[str] = []
-    if plan.nothing_to_do:
-        lines.append(
-            "Nothing to nest. Every IMAP stream already lives in the "
-            "<account>/<folder>/ directory the current configuration puts it in."
-        )
-        return "\n".join(lines)
-
     if plan.relocations:
         move_count = sum(len(item.moves) for item in plan.relocations)
         if dry_run:
@@ -776,8 +888,8 @@ def format_stats(stats: NestStats, *, dry_run: bool) -> str:
             shown = 0
             for item in plan.relocations:
                 lines.append(
-                    f"  {shown_path(item.source, plan.archive_root)} -> "
-                    f"{shown_path(item.destination, plan.archive_root)}/"
+                    f"  {shown_place(item.source, plan.archive_root)} -> "
+                    f"{shown_place(item.destination, plan.archive_root)}/"
                 )
                 if item.why:
                     lines.append(f"    {item.why}")
@@ -797,26 +909,9 @@ def format_stats(stats: NestStats, *, dry_run: bool) -> str:
                 lines.append("  acquisition state moved:")
                 for name in stats.state_moved:
                     lines.append(f"    {name}")
-
-    left = _count_left(plan.left_in_place)
-    if left:
-        parts = [f"{reason} {count}" for reason, count in left]
-        lines.append(f"  left at archive root: {', '.join(parts)}")
     if stats.collisions:
         lines.append(f"  collisions {len(stats.collisions)}  (source left in place)")
-    if stats.relations_rewritten:
-        lines.append(f"  relations.json keys rewritten {stats.relations_rewritten}")
-    if stats.indexed:
-        lines.append("  query index rebuilt")
-    if stats.rendered:
-        lines.append("  timeline re-rendered")
-    for group in plan.unresolved:
-        lines.extend(describe_unresolved(group, plan.archive_root))
-    if plan.unresolved:
-        lines.append("import-imap refuses until every tree named above is in its stream.")
-    elif not dry_run and (stats.moved or stats.state_moved):
-        lines.append("Next: 'corpus import-imap' resumes each stream from its own store.")
-    return "\n".join(lines)
+    return lines
 
 
 def _count_left(left: list[tuple[str, str]]) -> list[tuple[str, int]]:

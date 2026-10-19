@@ -43,6 +43,7 @@ from email_to_disk.acquire.chat.importer import (
     run_chat_import,
 )
 from email_to_disk.acquire.chat.messages import ChatConversation, ChatMessage
+from email_to_disk.archive.layout import WHATSAPP
 from email_to_disk.archive.storage import (
     ANALYSIS_FILENAME,
     BODY_FILENAME,
@@ -136,7 +137,7 @@ BUG_86_EXPORT = (
 
 def old_parse() -> ChatConversation:
     """What the parser before wave 86 read from ``BUG_86_EXPORT``: five messages."""
-    conversation = ChatConversation(name="Chat Anna")
+    conversation = ChatConversation(name="Chat Anna", platform=WHATSAPP)
     conversation.messages.extend(
         [
             ChatMessage(sent_at=datetime(2024, 3, 12, 14, 32), sender="Anna", text="Termine:"),
@@ -152,7 +153,10 @@ def old_parse() -> ChatConversation:
 
 
 #: The two bursts the old parse made of pasted lines.
-MISDATED = ("2024-03-15/2024-03-15_1000_Chat_Anna_0002_", "2024-03-20/2024-03-20_0830_Chat_Anna_0003_")
+MISDATED = (
+    "whatsapp/Chat-Anna/2024-03-15/2024-03-15_1000_Chat_Anna_0002_",
+    "whatsapp/Chat-Anna/2024-03-20/2024-03-20_0830_Chat_Anna_0003_",
+)
 
 
 @pytest.fixture
@@ -263,7 +267,7 @@ class TestBug86:
         assert "stored fingerprint(s) b21c2bd293c1, this export 03124e386631" in out
         assert "2 burst(s) in this parse; 4 imported before." in out
         assert "2024-03-12 14:32  1 -> 2 message(s), rewritten in place" in out
-        assert "moved aside: 2024-03-15/2024-03-15_1000_Chat_Anna_0002_" in out
+        assert f"moved aside: {MISDATED[0]}" in out
         assert "and its analysis, outside this export" in out
         assert "Dry run: nothing was written." in out
         assert snapshot(settings) == before
@@ -472,7 +476,7 @@ class TestTheExportsClock:
         run_chat_import(settings, source, zone="America/New_York")
 
         [unit] = units(settings)
-        assert unit.startswith("2024-03-13/2024-03-13_0130_Chat_Ralf_0001_")
+        assert unit.startswith("whatsapp/Chat-Ralf/2024-03-13/2024-03-13_0130_Chat_Ralf_0001_")
         assert message_lines(body(settings, unit)).lstrip("\n") == (
             "[2024-03-13 01:30] Anna: Bist du gelandet?\n[2024-03-13 01:45] Ralf: Ja, gerade eben\n"
         )

@@ -556,14 +556,17 @@ def test_an_address_still_wins_over_a_display_name(tmp_path, settings_for):
     unit(tmp_path, "2024-01-15_0930_m_1001", [Participant("Nancy", "nancy@example.test", "sender")])
 
     conn = indexed(tmp_path)
-    found = dict(
+    # A set of pairs, not a dict keyed on origin: both mentions are
+    # participants, and a dict kept whichever unit the index happened to
+    # read last - the mail unit only while chat sorted before it.
+    found = {
         (r["origin"], r["resolution"])
         for r in conn.execute("SELECT origin, resolution FROM mentions")
-    )
+    }
 
     # The scope is checked before the corpus-wide map and never instead of an
     # address: an address is the anchor and stays the anchor.
-    assert "address" in found.values()
+    assert ("participant", "address") in found
 
 
 def test_a_scoped_name_is_not_demoted_as_a_shared_one(tmp_path, settings_for):

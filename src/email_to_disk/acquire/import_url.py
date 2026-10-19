@@ -11,6 +11,9 @@ HTML page (suffixes the convert registry already knows, except further HTML).
 A PDF or office file at the URL is a one-file unit. Linked HTML is not
 fetched: that would be a site, not a page.
 
+**Where it lands.** ``web/<the requested URL's host>/<day>/<unit>/``
+(``archive.layout``), beside mail and the other imports rather than among them.
+
 [Feature 37](../../../docs/features/37-a-page-is-not-a-conversation.md).
 """
 
@@ -34,6 +37,7 @@ from email_to_disk.acquire.importer import existing_identities
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive.identity import identity_for_documents
+from email_to_disk.archive.nest_mail import refuse_until_nested
 from email_to_disk.archive.storage import (
     PIPELINE_OUTPUT_NAMES,
     UNIT_METADATA_FILENAME,
@@ -45,7 +49,7 @@ from email_to_disk.archive.units import (
     REGISTER_KNOWLEDGE,
     unit_register,
 )
-from email_to_disk.archive import time_frame, timestamps
+from email_to_disk.archive import layout, time_frame, timestamps
 
 #: Per file. A page of knowledge is not an unbounded download.
 MAX_BYTES = 32 * 1024 * 1024
@@ -278,12 +282,14 @@ def _decode_html(fetched: Fetched) -> str:
     return fetched.body.decode(charset, errors="replace")
 
 
-def _fresh_unit_dir(storage: ArchiveStorage, when: datetime, title: str, identity: str) -> Path:
+def _fresh_unit_dir(
+    storage: ArchiveStorage, when: datetime, title: str, identity: str, tree: Path
+) -> Path:
     token = identity[7:15] if identity.startswith("sha256:") else "url"
-    candidate = storage.create_unit_dir(when, title, f"i{token}")
+    candidate = storage.create_unit_dir(when, title, f"i{token}", tree=tree)
     suffix = 2
     while any(candidate.iterdir()):
-        candidate = storage.create_unit_dir(when, title, f"i{token}-{suffix}")
+        candidate = storage.create_unit_dir(when, title, f"i{token}-{suffix}", tree=tree)
         suffix += 1
     return candidate
 
@@ -297,9 +303,21 @@ def run_url_import(
     max_attachments: int = MAX_ATTACHMENTS,
     fetcher: Fetcher | None = None,
 ) -> Path | None:
-    """``corpus import-url URL``. Writes one unit, or nothing on dry-run / duplicate."""
+    """``corpus import-url URL``. Writes one unit, or nothing on dry-run / duplicate.
+
+    The unit is filed under ``web/<host>/`` of the URL the operator asked for
+    (``layout.web_tree``), not of the one a redirect ended on: a site that
+    hands its files out from a CDN host would otherwise be split across two
+    trees by a detail of how it serves them.
+
+    Refused, a dry run included, while ``corpus nest`` has anything to move
+    (``refuse_until_nested``): checked once the URL is known to be one this
+    command would fetch, and before anything is fetched.
+    """
     get = fetcher or fetch_https
     requested = https_url(url)
+    refuse_until_nested(settings)
+    tree = layout.web_tree(requested)
     register = REGISTER_KNOWLEDGE if knowledge else REGISTER_CORRESPONDENCE
     page = get(requested)
     html = is_html(page)
@@ -338,7 +356,11 @@ def run_url_import(
         for name, item in files:
             print(f"  would copy {name}  ({len(item.body)} byte(s)) from {item.url}")
         kind = "knowledge" if knowledge else "correspondence"
-        print(f"\nDry run: 1 {kind} unit would be created. Nothing was written.")
+        filed_under = shown_path(storage.base_path / tree, storage.archive_root)
+        print(
+            f"\nDry run: 1 {kind} unit would be created under {filed_under}/. "
+            f"Nothing was written."
+        )
         return None
 
     known = existing_identities(storage)
@@ -348,7 +370,7 @@ def run_url_import(
         return None
 
     when = _when(page)
-    unit_dir = _fresh_unit_dir(storage, when, title, identity)
+    unit_dir = _fresh_unit_dir(storage, when, title, identity, tree)
     copied: list[str] = []
     written: dict[str, str] = {}
     for name, item in files:

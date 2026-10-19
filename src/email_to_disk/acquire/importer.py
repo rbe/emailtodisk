@@ -30,6 +30,11 @@ Nested directories below the first level belong to the unit their top-level
 ancestor defines. The unit boundary is the *first* level under the import root,
 not every level.
 
+**Where the units land.** ``files/<the import root's name>/<day>/<unit>/``
+(``archive.layout``), loose files and subdirectories alike, so a scanned letter
+does not share a day folder with a chat and the path says which folder it came
+from.
+
 **The size guard refuses rather than reinterprets.** Someone will eventually
 point this at a folder of five thousand loose files nested one level down.
 Turning that into a single unit would mean one unit whose text fits no chunk
@@ -50,8 +55,9 @@ from pathlib import Path
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive.identity import digest_file, identity_for_documents
+from email_to_disk.archive.nest_mail import refuse_until_nested
 from email_to_disk.archive.provenance import SIDECAR_MANIFEST_NAME, written_sidecars
-from email_to_disk.archive import time_frame, timestamps
+from email_to_disk.archive import layout, time_frame, timestamps
 from email_to_disk.archive.storage import (
     LEGACY_UNIT_METADATA_FILENAME,
     PIPELINE_OUTPUT_NAMES,
@@ -221,7 +227,7 @@ def _digests(files: list[Path]) -> dict[str, str]:
 
 
 def _fresh_unit_dir(
-    storage: ArchiveStorage, unit: UnitPlan, identity: str, sequence: int
+    storage: ArchiveStorage, unit: UnitPlan, identity: str, sequence: int, tree: Path
 ) -> Path:
     """A directory for this unit that is not already holding a different one.
 
@@ -240,11 +246,11 @@ def _fresh_unit_dir(
     folder is not.
     """
     token = identity[7:15] if identity.startswith("sha256:") else f"{sequence:04d}"
-    candidate = storage.create_unit_dir(unit.newest_mtime, unit.title, f"i{token}")
+    candidate = storage.create_unit_dir(unit.newest_mtime, unit.title, f"i{token}", tree=tree)
     suffix = 2
     while any(candidate.iterdir()):
         candidate = storage.create_unit_dir(
-            unit.newest_mtime, unit.title, f"i{token}-{suffix}"
+            unit.newest_mtime, unit.title, f"i{token}-{suffix}", tree=tree
         )
         suffix += 1
     return candidate
@@ -270,6 +276,7 @@ def import_unit(
     sequence: int,
     known: dict[str, str],
     *,
+    tree: Path,
     register: str = REGISTER_CORRESPONDENCE,
 ) -> tuple[str, Path | None]:
     """Copy one unit into the archive. Returns ``(status, unit_dir)``.
@@ -280,13 +287,17 @@ def import_unit(
     [feature 11](../../../docs/features/11-directory-as-input-source.md) left open,
     and the mechanism [feature 5](../../../docs/features/05-content-addressed-message-identity.md)
     already built for the mailbox case rather than a second one invented here.
+
+    ``tree`` is ``files/<source>`` (``layout.files_tree``), the same for every
+    unit of one run. The identity check reads the whole archive, so a document
+    already imported from a folder of another name is still ``already_present``.
     """
     digests = _digests(unit.files)
     identity = identity_for_documents(digests)
     if identity and identity in known:
         return "already_present", None
 
-    unit_dir = _fresh_unit_dir(storage, unit, identity, sequence)
+    unit_dir = _fresh_unit_dir(storage, unit, identity, sequence, tree)
     copied: list[str] = []
     for path in unit.files:
         destination = EmailTools.unique_path(unit_dir, _safe_name(path.name))
@@ -335,6 +346,7 @@ def write_unit_metadata(
         "subject": unit.title,
         # Where it came from, so derived output can be traced back to a document
         # on the user's own disk that this pipeline does not own and never writes to.
+        # Absolute: `run_import` resolved the folder it read from.
         "source_path": str(unit.source),
         "imported_at": timestamps.now(),
         "register": unit_register({"register": register}),
@@ -356,11 +368,26 @@ def run_import(
     max_files: int = MAX_FILES_PER_UNIT,
     register: str = REGISTER_CORRESPONDENCE,
 ) -> ImportPlan:
-    """`corpus import-files --from DIR`. Reads DIR, writes only inside the archive."""
+    """`corpus import-files --from DIR`. Reads DIR, writes only inside the archive.
+
+    Every unit of one run is filed under ``files/<DIR's name>/``
+    (``layout.files_tree``). DIR is resolved first, for two reasons: ``--from .``
+    has no name of its own until it is, and ``source_path`` is recorded so that
+    a later run - a migration, a reader asking where a document came from - can
+    find the folder again, which a bare relative ``subdir`` from wherever the
+    import happened to be run cannot do.
+
+    Refused, a dry run included, while ``corpus nest`` has anything to move
+    (``refuse_until_nested``): checked before DIR is read, and before the
+    storage handle creates the archive directory.
+    """
     source_root = Path(source_dir).expanduser()
     if not source_root.is_dir():
         print(f"Nothing to import: {source_root} is not a directory.")
         return ImportPlan()
+    refuse_until_nested(settings)
+    source_root = source_root.resolve()
+    tree = layout.files_tree(source_root.name)
 
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     plan = plan_import(source_root, max_files)
@@ -380,14 +407,18 @@ def run_import(
         for unit in plan.units:
             kind = "directory" if unit.source.is_dir() else "file"
             print(f"  would import {kind:<9} {unit.title}  ({len(unit.files)} file(s))")
-        print(f"\nDry run: {len(plan.units)} unit(s) would be created. Nothing was written.")
+        filed_under = shown_path(storage.base_path / tree, storage.archive_root)
+        print(
+            f"\nDry run: {len(plan.units)} unit(s) would be created under {filed_under}/. "
+            f"Nothing was written."
+        )
         return plan
 
     known = existing_identities(storage)
     imported = already = 0
     for sequence, unit in enumerate(plan.units, start=1):
         status, unit_dir = import_unit(
-            storage, unit, sequence, known, register=register
+            storage, unit, sequence, known, tree=tree, register=register
         )
         if status == "already_present":
             already += 1

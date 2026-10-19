@@ -404,7 +404,7 @@ def as_messages(spec: ChatExportSpec) -> tuple[ChatMessage, ...]:
 
 
 def conversation_from_spec(spec: ChatExportSpec) -> ChatConversation:
-    conversation = ChatConversation(name=spec.name)
+    conversation = ChatConversation(name=spec.name, platform=spec.kind)
     conversation.messages.extend(as_messages(spec))
     return conversation
 

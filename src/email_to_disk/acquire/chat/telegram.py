@@ -80,7 +80,7 @@ from pathlib import Path
 import re
 
 from email_to_disk.acquire.chat.messages import ChatMessage, ChatConversation
-from email_to_disk.archive import time_frame
+from email_to_disk.archive import layout, time_frame
 
 #: The `title` attribute of the date div: "12.03.2024 14:32:11 UTC+01:00".
 #: The offset is kept (review RC21). It was dropped on the reasoning that one
@@ -381,4 +381,6 @@ def parse_export(
     for page in pages:
         messages.extend(parse_html(page.read_text(encoding="utf-8", errors="ignore"), zone))
     messages.sort(key=lambda m: m.sent_at)
-    return ChatConversation(name=name or directory.name, messages=messages)
+    return ChatConversation(
+        name=name or directory.name, messages=messages, platform=layout.TELEGRAM
+    )

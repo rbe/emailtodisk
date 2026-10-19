@@ -405,10 +405,11 @@ def test_the_account_hop_needs_no_second_account(tmp_path):
     refuse_relocating_existing_mail(settings)
 
 
-def test_a_folder_directory_gains_the_account_and_chat_stays(tmp_path):
+def test_a_folder_directory_gains_the_account_and_the_rest_waits_for_the_source_plan(tmp_path):
     """One account exporting several folders wrote <folder>/ with no account
-    level. Each folder's tree moves under the account, store included; chat
-    and documents at the root do not move."""
+    level. Each folder's tree moves under the account, store included; the mail
+    plan leaves chat and documents at the root to the source plan, so the guard
+    still refuses for the document until ``nest`` has filed it."""
     from email_to_disk.index.adjudicate import read_verdicts
 
     for folder in ("INBOX", "Sent"):
@@ -439,6 +440,16 @@ def test_a_folder_directory_gains_the_account_and_chat_stays(tmp_path):
     (key,) = list(read_verdicts(tmp_path))
     assert key == (f"{STREAM}/{MAIL_REL}#0", f"{STREAM}/{MAIL_REL}#1")
     assert stats.indexed and stats.rendered
+    with pytest.raises(RelocationRefused) as refused:
+        refuse_relocating_existing_mail(settings)
+    assert "files/import/: 1 unit(s)" in refused.value.message
+
+    from email_to_disk.archive.nest import nest_archive
+
+    nest_archive(settings)
+
+    assert (tmp_path / "files" / "import" / DOC_REL / UNIT_METADATA_FILENAME).is_file()
+    assert (tmp_path / CHAT_REL).is_dir(), "a chat recording no conversation is named, not moved"
     refuse_relocating_existing_mail(settings)
 
 
@@ -629,7 +640,7 @@ def test_two_trees_that_fit_one_stream_are_named_and_neither_moves(tmp_path):
     assert f"    tree:   office/{FOLDER_SLUG}\n" in report
     assert str(tmp_path) not in report
     assert "will not choose" in report
-    assert "import-imap refuses" in report
+    assert "Imports refuse until every tree named above" in report
 
 
 def test_one_tree_that_fits_two_streams_is_named_and_does_not_move(tmp_path):
@@ -765,3 +776,32 @@ def test_a_directory_two_rules_send_to_different_streams_is_named(tmp_path):
         (tmp_path / "Sent" / "Sent").resolve(),
     }
     assert (tmp_path / "Sent" / MAIL_REL / "email.eml").is_file()
+
+
+def test_reanalyze_entries_gain_the_account_slug(tmp_path):
+    """nest-mail moved units and left reanalyze.json naming the root folders."""
+    write_mail(tmp_path)
+    write_store(tmp_path)
+    (tmp_path / "reanalyze.json").write_text(
+        json.dumps({"units": [{"path": MAIL_REL, "reason": "scrambled"}]}), encoding="utf-8"
+    )
+
+    stats = nest_mail_archive(nested_settings(tmp_path))
+
+    listed = json.loads((tmp_path / "reanalyze.json").read_text(encoding="utf-8"))["units"]
+    assert listed == [{"path": f"{STREAM}/{MAIL_REL}", "reason": "scrambled"}]
+    assert stats.reanalyze_rewritten == 1
+    assert "reanalyze.json entries rewritten 1" in format_stats(stats, dry_run=False)
+
+
+def test_a_line_names_the_root_rather_than_a_dot(tmp_path, capsys):
+    write_mail(tmp_path)
+    settings = nested_settings(tmp_path)
+
+    text = format_stats(nest_mail_archive(settings, dry_run=True), dry_run=True)
+    with pytest.raises(RelocationRefused) as refused:
+        refuse_relocating_existing_mail(settings)
+
+    assert f"  the archive root -> {STREAM}/" in text
+    assert "Exported mail lives in: the archive root\n" in refused.value.message
+    assert ": .\n" not in refused.value.message

@@ -48,6 +48,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from email_to_disk.archive import layout
 from email_to_disk.archive.time_frame import DEFAULT_TIME_ZONE, load_zone
 
 DEFAULT_CONFIG_FILE = Path("config.json")
@@ -199,6 +200,8 @@ class ImapSettings:
     #: username", so an account needs no extra configuration to be exported
     #: alongside another. Changing it renames that directory, so
     #: ``import-imap`` refuses until ``corpus nest-mail`` has moved the tree.
+    #: It is also the remedy when the derived name is one another import files
+    #: under (``layout.RESERVED``), which resolving the settings refuses.
     label: str = ""
     #: Mailboxes to export, in order. Empty means none. INBOX is not inserted;
     #: name it here if you want it. ``FOLDER`` / ``imap.folder`` in config still
@@ -455,6 +458,44 @@ def _tree_slug(name: str) -> str:
     """
     slug = _SLUG_UNSAFE.sub("-", (name or "").strip()).strip("-.")
     return slug[:60] or "account"
+
+
+#: The import that files under each reserved first-level directory, for the refusal.
+_RESERVED_OWNERS = {
+    layout.WHATSAPP: "import-chat (WhatsApp exports)",
+    layout.TELEGRAM: "import-chat (Telegram exports)",
+    layout.FILES: "import-files",
+    layout.WEB: "import-url",
+}
+
+
+def _refuse_reserved_accounts(primary: ImapSettings, extra: tuple[ImapSettings, ...]) -> None:
+    """Refuse an account whose directory is one an import kind files under.
+
+    ``tree_for`` puts an account's mail at ``<account>/``, and ``whatsapp/``,
+    ``telegram/``, ``files/`` and ``web/`` are where the other imports put
+    theirs (``archive.layout``). An account called ``web`` would share its
+    directory with every imported page, and nothing on disk would tell the two
+    apart. It is refused rather than renamed: the slug is the account's name on
+    disk, and a name the operator did not choose would move the stream the
+    moment they noticed and changed it. Compared without case, as
+    ``layout.is_reserved`` does, because ``Web/`` and ``web/`` are one
+    directory on a case-insensitive file system.
+    """
+    for account, where in (
+        (primary, "imap.label"),
+        *((account, "'label' on its imap.accounts entry") for account in extra),
+    ):
+        directory = _tree_slug(account.name)
+        if not layout.is_reserved(directory):
+            continue
+        owner = _RESERVED_OWNERS[directory.casefold()]
+        remedy = "Choose another label" if account.label else "Give the account a label"
+        raise ValueError(
+            f"IMAP account '{account.name}' would be filed under '{directory}/', which "
+            f"is reserved for {owner}. {remedy} ({where} in config.json) so its mail "
+            f"has a directory nothing else writes to."
+        )
 
 
 @dataclass(frozen=True)
@@ -1073,7 +1114,7 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
     # happens to be present when config.json is read (the opposite of this
     # module's explicit-layering design), and paths can already be templated
     # explicitly via CLI overrides or EMAIL_TO_DISK_* env vars if needed.
-    return PipelineSettings(
+    settings = PipelineSettings(
         output_dir=Path(layer["output_dir"]).expanduser(),
         time_zone=load_zone(str(layer["time_zone"])).key,
         imap=ImapSettings(
@@ -1138,6 +1179,8 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
         patterns=tuple(layer["patterns"]),
         exclude_patterns=tuple(layer["exclude_patterns"]),
     )
+    _refuse_reserved_accounts(settings.imap, settings.accounts)
+    return settings
 
 
 # Maps argparse attribute names (as used across the CLI and the per-module

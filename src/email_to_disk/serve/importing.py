@@ -1,7 +1,8 @@
 """Workshop import: the four acquisition commands, from loopback.
 
 Same writers as the CLI. ``process`` is convert-then-summarize of only the
-units this run wrote — the rest of the archive is not walked.
+units this run wrote — the rest of the archive is not walked. An import
+refused until ``corpus nest`` has run answers 409 with the refusal's text.
 """
 
 from __future__ import annotations
@@ -15,7 +16,15 @@ from email_to_disk.archive.units import REGISTER_CORRESPONDENCE, REGISTER_KNOWLE
 
 
 def run_workshop_import(root: Path, payload: dict, settings) -> dict:
-    """Run one import kind. Raises ``ImportRefused`` for a 400-class problem."""
+    """Run one import kind. Raises ``ImportRefused`` for a 400-class problem.
+
+    Every import refuses while ``corpus nest`` has something to move
+    (``RelocationRefused``). That is a conflict with the archive, not a bad
+    request, and the operator needs the refusal's own text: it names what is
+    still to move and the command that moves it.
+    """
+    from email_to_disk.archive.nest_mail import RelocationRefused
+
     if settings is None:
         raise ImportRefused(
             503,
@@ -32,14 +41,17 @@ def run_workshop_import(root: Path, payload: dict, settings) -> dict:
     log = StringIO()
     created: list[str] = []
     with redirect_stdout(log):
-        if kind == "imap":
-            created = _import_imap(job)
-        elif kind == "files":
-            created = _import_files(job, source, knowledge)
-        elif kind == "chat":
-            created = _import_chat(job, source, refresh)
-        else:
-            created = _import_url(job, source, knowledge)
+        try:
+            if kind == "imap":
+                created = _import_imap(job)
+            elif kind == "files":
+                created = _import_files(job, source, knowledge)
+            elif kind == "chat":
+                created = _import_chat(job, source, refresh)
+            else:
+                created = _import_url(job, source, knowledge)
+        except RelocationRefused as exc:
+            raise ImportRefused(409, exc.message) from exc
         if process:
             from email_to_disk.acquire.process import process_new_units
 
@@ -62,18 +74,17 @@ class ImportRefused(Exception):
 def _import_imap(settings) -> list[str]:
     """``import-imap``. Its two refusals arrive as two different errors.
 
-    Both raise ``SystemExit`` for the command line. A stream whose mail lives
-    outside its ``<account>/<folder>/`` tree is a conflict with the archive,
-    not a configuration gap, and the operator needs the refusal's own text:
-    it names the trees and ``corpus nest-mail``.
+    Both raise ``SystemExit`` for the command line. ``RelocationRefused`` is
+    passed up to the 409 every import kind answers with; any other exit is a
+    configuration gap.
     """
-    from email_to_disk.acquire.imap import RelocationRefused
     from email_to_disk.acquire.mail_exporter import export_emails
+    from email_to_disk.archive.nest_mail import RelocationRefused
 
     try:
         created = export_emails(settings)
-    except RelocationRefused as exc:
-        raise ImportRefused(409, exc.message) from exc
+    except RelocationRefused:
+        raise
     except SystemExit as exc:
         raise ImportRefused(
             400,

@@ -1353,3 +1353,88 @@ def test_unprefixed_env_typos_are_not_scanned(tmp_path, capsys):
         config_file=missing, env={"IMAP_SERVR": "typo"}, overrides={}
     )
     assert "unknown keys" not in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------
+# An IMAP account cannot take a directory another import files under
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("imap", "account", "directory", "owner", "remedy"),
+    [
+        pytest.param(
+            {"server": "s", "username": "web"},
+            "web", "web", "import-url", "Give the account a label (imap.label",
+            id="primary username",
+        ),
+        pytest.param(
+            {"server": "s", "username": "Web"},
+            "Web", "Web", "import-url", "Give the account a label",
+            id="without case: Web/ and web/ are one directory on macOS",
+        ),
+        pytest.param(
+            {"server": "s", "username": "u@example.invalid", "label": "Telegram"},
+            "Telegram", "Telegram", "import-chat (Telegram exports)", "Choose another label",
+            id="a label that is itself reserved",
+        ),
+        pytest.param(
+            {"server": "s", "username": "u@example.invalid", "accounts": [{"username": "files"}]},
+            "files", "files", "import-files", "'label' on its imap.accounts entry",
+            id="a further account",
+        ),
+        pytest.param(
+            {
+                "server": "s",
+                "username": "u@example.invalid",
+                "accounts": [{"username": "x", "label": "whatsapp"}],
+            },
+            "whatsapp", "whatsapp", "import-chat (WhatsApp exports)", "Choose another label",
+            id="a further account's label",
+        ),
+    ],
+)
+def test_an_account_on_a_reserved_directory_is_refused_with_the_remedy(
+    tmp_path, imap, account, directory, owner, remedy
+):
+    """Refused rather than renamed: the slug is the account's name on disk,
+    and a name the operator did not choose would move the stream the moment
+    they changed it."""
+    config_file = write_config(tmp_path, {"imap": imap})
+
+    with pytest.raises(ValueError) as refused:
+        PipelineSettings.resolve(config_file=config_file, env={})
+
+    message = str(refused.value)
+    assert f"IMAP account '{account}'" in message
+    assert f"'{directory}/'" in message
+    assert f"reserved for {owner}" in message
+    assert remedy in message
+
+
+def test_a_label_takes_the_account_off_the_reserved_directory(tmp_path):
+    config_file = write_config(
+        tmp_path,
+        {
+            "output_dir": str(tmp_path / "box"),
+            "imap": {"server": "s", "username": "web", "label": "web-mail"},
+        },
+    )
+
+    settings = PipelineSettings.resolve(config_file=config_file, env={})
+
+    assert settings.tree_for(settings.imap, "INBOX") == tmp_path / "box" / "web-mail" / "INBOX"
+
+
+def test_a_name_that_only_contains_a_reserved_word_is_not_refused(tmp_path):
+    """``web@example.org`` files under ``web-example.org/``, which no import owns."""
+    config_file = write_config(tmp_path, {"imap": {"server": "s", "username": "web@example.org"}})
+
+    assert PipelineSettings.resolve(config_file=config_file, env={}).imap.name == "web@example.org"
+
+
+def test_the_refusal_is_an_exit_message_not_a_traceback(tmp_path):
+    config_file = write_config(tmp_path, {"imap": {"server": "s", "username": "files"}})
+
+    with pytest.raises(SystemExit, match="reserved for import-files"):
+        resolve_or_exit(config_file=config_file, env={})

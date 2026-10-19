@@ -11,8 +11,8 @@ inconsistent:
    whole store from the tree, so if it stops working, the claim has stopped
    being true.
 3. Fix up what a move would otherwise have quietly invalidated - the keys in
-   ``relations.json``, the paths in the query index, and the links in the
-   rendered timeline.
+   ``relations.json``, the unit paths in ``reanalyze.json``, the paths in the
+   query index, and the links in the rendered timeline.
 
 No model calls and no IMAP connection. Everything rebuilt here is rebuilt by
 reading the archive.
@@ -30,7 +30,7 @@ from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.settings import PipelineSettings
 
 if TYPE_CHECKING:  # the real import is circular: nest_mail builds on this module
-    from email_to_disk.archive.nest_mail import PendingNest
+    from email_to_disk.archive.nest_mail import NestPending
 
 #: ``YYYY-MM`` (the old layout) or ``YYYY-MM-DD`` (the new one).
 _PERIOD_DIR = re.compile(r"\d{4}-\d{2}(?:-\d{2})?")
@@ -64,10 +64,11 @@ class ReorganizeStats:
     #: deleted, so the source stays exactly where it is and is reported.
     collisions: list[Move] = field(default_factory=list)
     relations_rewritten: int = 0
+    reanalyze_rewritten: int = 0
     stores: list[Path] = field(default_factory=list)
     indexed: bool = False
     rendered: bool = False
-    #: A dry run on an archive ``nest-mail`` has not migrated yet.
+    #: A dry run on an archive ``nest`` has not migrated yet.
     nest_first: bool = False
 
 
@@ -220,6 +221,23 @@ def _rekey(key: str, renames: dict[str, str]) -> str:
     return f"{moved}#{ordinal}" if moved else key
 
 
+# ── reanalyze.json ─────────────────────────────────────────────────────────
+
+
+def rewrite_reanalyze_paths(archive_root: Path, moves: list[Move]) -> int:
+    """Point the operator's redo list at the units' new paths. Returns how many moved.
+
+    ``reanalyze.json`` names units by archive-relative path, as ``relations.json``
+    keys do, so every command that moves a unit (``reorganize``, ``nest``)
+    calls this beside ``rewrite_relation_keys``.
+    """
+    if not moves:
+        return 0
+    from email_to_disk.index.reanalyze import rewrite_unit_paths
+
+    return rewrite_unit_paths(archive_root, {move.old: move.new for move in moves})
+
+
 # ── Rebuilding the derived state ───────────────────────────────────────────
 
 
@@ -235,7 +253,7 @@ def stream_roots(settings: PipelineSettings) -> list[Path]:
     archive this command cannot tell the streams of. A configured stream never
     lives there, so a configured archive whose trees do not exist yet has no
     store to rebuild, rather than one at the root that ``import-imap`` would
-    then read as mail waiting for ``nest-mail``.
+    then read as mail waiting for ``nest``.
     """
     roots = {
         settings.tree_for(account, folder)
@@ -283,15 +301,17 @@ def reorganize_archive(
     which is the "my database is gone" path: no path changed, so nothing that
     keys on a path needs touching.
 
-    Both refuse while ``nest-mail`` has mail still to move or name. The stores
-    are rebuilt inside ``tree_for``, so on an archive that has not been nested
-    they would be rebuilt where the mail is not, and the stream would start
-    again from UID 1 beside its own copy. A dry run still prints its plan and
-    says so.
+    Both refuse while ``nest`` has anything to move, or mail to name. The
+    stores are rebuilt inside ``tree_for``, so on an archive that has not been
+    nested they would be rebuilt where the mail is not, and the stream would
+    start again from UID 1 beside its own copy. A chat, file or web unit still
+    at the archive root is ``nest``'s to file first, so each unit is
+    re-sharded once, in the tree it stays in. A dry run still prints its plan
+    and says so.
     """
-    from email_to_disk.archive.nest_mail import pending_nest
+    from email_to_disk.archive.nest_mail import pending_work
 
-    pending = pending_nest(settings)
+    pending = pending_work(settings)
     if pending and not dry_run:
         _refuse_until_nested(pending)
 
@@ -306,6 +326,7 @@ def reorganize_archive(
     if not keep_layout:
         stats.moved, stats.collisions = apply_moves(storage, stats.plan)
         stats.relations_rewritten = rewrite_relation_keys(storage.base_path, stats.moved)
+        stats.reanalyze_rewritten = rewrite_reanalyze_paths(storage.base_path, stats.moved)
 
     stats.stores = rebuild_acquisition_stores(settings)
 
@@ -329,18 +350,30 @@ def reorganize_archive(
     return stats
 
 
-def _refuse_until_nested(pending: PendingNest) -> None:
+def _refuse_until_nested(pending: NestPending) -> None:
     from email_to_disk.archive.nest_mail import describe_pending
+    from email_to_disk.archive.nest_sources import describe_moves
 
-    print("ERROR: mail still lives outside the <account>/<folder>/ directory its stream requires.")
-    for line in describe_pending(pending):
-        print(line)
-    print(
-        "  reorganize rebuilds each stream's acquisition store inside that "
-        "directory, so it would rebuild them where the mail is not.\n"
-        "  Refusing. Run 'corpus nest-mail --dry-run', then 'corpus nest-mail', "
-        "then reorganize."
-    )
+    lines: list[str] = []
+    if pending.mail:
+        lines.append(
+            "ERROR: mail still lives outside the <account>/<folder>/ directory its stream requires."
+        )
+        lines.extend(describe_pending(pending.mail))
+        lines.append(
+            "  reorganize rebuilds each stream's acquisition store inside that "
+            "directory, so it would rebuild them where the mail is not."
+        )
+    if pending.sources.moves:
+        if not pending.mail:
+            lines.append("ERROR: this archive has not been nested into one tree per source yet.")
+        lines.extend(describe_moves(pending.sources))
+        lines.append(
+            "  nest files them first, so that reorganize re-shards each unit once, "
+            "in the tree it stays in."
+        )
+    lines.append("  Refusing. Run 'corpus nest --dry-run', then 'corpus nest', then reorganize.")
+    print("\n".join(lines))
     raise SystemExit(1)
 
 
@@ -367,6 +400,8 @@ def format_stats(stats: ReorganizeStats, *, dry_run: bool, keep_layout: bool) ->
             lines.append(f"    {relative}: {reason}")
     if stats.relations_rewritten:
         lines.append(f"  relations.json keys rewritten {stats.relations_rewritten}")
+    if stats.reanalyze_rewritten:
+        lines.append(f"  reanalyze.json entries rewritten {stats.reanalyze_rewritten}")
     for path in stats.stores:
         lines.append(f"  acquisition state rebuilt at {shown_path(path, stats.archive_root)}")
     if not dry_run and not stats.stores:
@@ -377,8 +412,9 @@ def format_stats(stats: ReorganizeStats, *, dry_run: bool, keep_layout: bool) ->
         lines.append("  timeline re-rendered")
     if stats.nest_first:
         lines.append(
-            "nest-mail must run first: mail still lives outside the "
-            "<account>/<folder>/ directory its stream requires, and reorganize "
-            "refuses until it does. Run 'corpus nest-mail --dry-run'."
+            "nest must run first: mail still lives outside the <account>/<folder>/ "
+            "directory its stream requires, or chat, files and web units still sit "
+            "at the archive root, and reorganize refuses until they do not. "
+            "Run 'corpus nest --dry-run'."
         )
     return "\n".join(lines)

@@ -1,9 +1,10 @@
-"""``corpus reorganize`` on an archive ``nest-mail`` has not migrated yet.
+"""``corpus reorganize`` on an archive ``nest`` has not migrated yet.
 
 The store rebuild runs inside each stream's ``tree_for``. On an archive the old
 rule wrote, that is where the mail is not, so a rebuild there would hand the
 next export an empty UID map beside a full copy of the stream. ``reorganize``
-refuses until ``nest-mail`` has run; a dry run still prints its plan and says
+refuses until ``nest`` has run - for chat, files and web units still at the
+archive root as well as for mail; a dry run still prints its plan and says
 so. Wave 53's order stands: nest first, then re-shard.
 """
 
@@ -75,7 +76,7 @@ def listing(root: Path) -> list[Path]:
 
 
 @pytest.mark.parametrize("keep_layout", [False, True], ids=["re-shard", "keep-layout"])
-def test_reorganize_refuses_until_nest_mail_has_run(tmp_path, capsys, keep_layout):
+def test_reorganize_refuses_until_nest_has_run(tmp_path, capsys, keep_layout):
     settings = old_archive(tmp_path)
     before = listing(tmp_path)
 
@@ -84,14 +85,14 @@ def test_reorganize_refuses_until_nest_mail_has_run(tmp_path, capsys, keep_layou
 
     assert refused.value.code == 1
     out = capsys.readouterr().out
-    assert "corpus nest-mail --dry-run" in out
-    assert "Exported mail lives in: .\n" in out
+    assert "corpus nest --dry-run" in out
+    assert "Exported mail lives in: the archive root\n" in out
     assert f"Its stream's directory is: {STREAM}\n" in out
     assert str(tmp_path) not in out
     assert listing(tmp_path) == before, "refused before writing anything"
 
 
-def test_a_dry_run_prints_its_plan_and_says_nest_mail_comes_first(tmp_path):
+def test_a_dry_run_prints_its_plan_and_says_nest_comes_first(tmp_path):
     settings = old_archive(tmp_path)
     before = listing(tmp_path)
 
@@ -101,8 +102,8 @@ def test_a_dry_run_prints_its_plan_and_says_nest_mail_comes_first(tmp_path):
     assert stats.nest_first
     text = format_stats(stats, dry_run=True, keep_layout=False)
     assert f"{MONTH_REL} -> {DAY_REL}" in text
-    assert "nest-mail must run first" in text
-    assert "corpus nest-mail --dry-run" in text
+    assert "nest must run first" in text
+    assert "corpus nest --dry-run" in text
     assert listing(tmp_path) == before
 
 
@@ -165,3 +166,46 @@ def test_a_configured_archive_with_no_stream_yet_gets_no_store_at_the_root(tmp_p
 def test_an_archive_with_no_stream_configured_still_rebuilds_at_the_root(tmp_path):
     """Nothing says which streams it holds, so the root is all there is."""
     assert stream_roots(PipelineSettings(output_dir=tmp_path)) == [tmp_path]
+
+
+def test_a_re_shard_points_reanalyze_json_at_the_day_folder(tmp_path):
+    """reorganize moved units and left the operator's redo list naming the
+    month folder they had left."""
+    settings = old_archive(tmp_path)
+    nest_mail_archive(settings)
+    (tmp_path / "reanalyze.json").write_text(
+        json.dumps({"units": [{"path": str(STREAM / MONTH_REL), "reason": "scrambled"}]}),
+        encoding="utf-8",
+    )
+
+    stats = reorganize_archive(settings)
+
+    listed = json.loads((tmp_path / "reanalyze.json").read_text(encoding="utf-8"))["units"]
+    assert listed == [{"path": f"{STREAM.as_posix()}/{DAY_REL}", "reason": "scrambled"}]
+    assert stats.reanalyze_rewritten == 1
+    assert "reanalyze.json entries rewritten 1" in format_stats(
+        stats, dry_run=False, keep_layout=False
+    )
+
+
+def test_reorganize_refuses_while_a_document_waits_at_the_archive_root(tmp_path, capsys):
+    """No mail is pending, but an imported document still sits in a dated
+    folder at the root: nest files it first, then reorganize re-shards it once."""
+    letter = tmp_path / "2024-01" / "2024-01-15_1200_Letter_d1"
+    letter.mkdir(parents=True)
+    (letter / UNIT_METADATA_FILENAME).write_text(
+        json.dumps({"kind": "document", "source_path": "/home/someone/Scans/Letter"}),
+        encoding="utf-8",
+    )
+    settings = PipelineSettings(output_dir=tmp_path, imap=PRIMARY)
+    before = listing(tmp_path)
+
+    with pytest.raises(SystemExit) as refused:
+        reorganize_archive(settings)
+
+    assert refused.value.code == 1
+    out = capsys.readouterr().out
+    assert "    files/Scans/: 1 unit(s)" in out
+    assert "corpus nest --dry-run" in out
+    assert listing(tmp_path) == before
+    assert reorganize_archive(settings, dry_run=True).nest_first

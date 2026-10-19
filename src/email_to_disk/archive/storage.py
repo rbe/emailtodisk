@@ -102,10 +102,12 @@ def iter_unit_dirs(base_path: str | Path) -> Iterator[Path]:
     The rule ``ArchiveStorage.list_unit_dirs`` sorts, for callers that read a
     capped sample (``budget``, ``diag``) and must not touch the archive: no
     directory is created, and an absent or unreadable one yields nothing. A
-    name carrying ``_`` is a unit and the walk stops there; an account or
-    folder slug never carries one, so mail at ``<account>/<folder>/<period>/``
-    is reached the same way as chat at ``<period>/``. Directory names are
-    visited in sorted order, so a capped sample is the same on every run.
+    name carrying ``_`` is a unit and the walk stops there; an account,
+    folder or source slug never carries one (``archive.layout``), so mail at
+    ``<account>/<folder>/<period>/`` is reached the same way as chat at
+    ``whatsapp/<conversation>/<period>/`` or a unit an older archive filed at
+    ``<period>/``. Directory names are visited in sorted order, so a capped
+    sample is the same on every run.
     """
     for dirpath, dirnames, _ in os.walk(base_path):
         # Hidden directories are the superseded holding areas; skipping
@@ -296,9 +298,14 @@ class ArchiveStorage:
     # ── Unit management ───────────────────────────────────────────────
 
     def create_unit_dir(
-            self, msg_date, subject: str, msg_id_str: str
+            self,
+            msg_date,
+            subject: str,
+            msg_id_str: str,
+            *,
+            tree: str | Path | None = None,
     ) -> Path:
-        """``<root>/<YYYY-MM-DD>/<YYYY-MM-DD_HHMM_subject_id>``.
+        """``<root>[/<tree>]/<YYYY-MM-DD>/<YYYY-MM-DD_HHMM_subject_id>``.
 
         Day rather than month (feature 14b): at tens of thousands of messages a
         month holds thousands of entries, and enumerating a directory is the
@@ -306,6 +313,13 @@ class ArchiveStorage:
         by this - ``list_unit_dirs`` walks rather than assuming a shape, so both
         layouts are found in the same archive, and ``corpus reorganize``
         is the migration.
+
+        ``tree`` is where one import kind files under this handle's root
+        (``archive.layout``: ``whatsapp/<conversation>``, ``files/<source>``,
+        ``web/<host>``). The IMAP export passes none: its handle is already
+        rooted at ``<account>/<folder>``. A tree must stay inside the root, so
+        an absolute one or one climbing out with ``..`` is refused rather than
+        written wherever it points.
 
         The day and time are the archive's declared zone's (DECISIONS #32), not
         the machine's and not the sender's: a mail stamped ``23:30 +0000`` is
@@ -318,12 +332,23 @@ class ArchiveStorage:
         sanitized_subj = EmailTools.sanitize_filename(subject)
 
         email_folder = (
-                self.base_path
+                self._tree_root(tree)
                 / day_folder
                 / f"{time_stamp}_{sanitized_subj}_{msg_id_str}"
         )
         email_folder.mkdir(parents=True, exist_ok=True)
         return email_folder
+
+    def _tree_root(self, tree: str | Path | None) -> Path:
+        """``base_path / tree``, or a ValueError when ``tree`` would leave the root."""
+        if tree is None:
+            return self.base_path
+        relative = Path(tree)
+        if relative.is_absolute() or relative.drive or ".." in relative.parts:
+            raise ValueError(
+                f"A unit's tree must be relative to the archive and stay inside it: {tree}"
+            )
+        return self.base_path / relative
 
     SUPERSEDED_DIR_PREFIX = ".superseded-"
 

@@ -368,3 +368,35 @@ def test_remote_rejects_an_unknown_provider():
     parser = build_parser()
     with pytest.raises(SystemExit):
         parser.parse_args(["summarize", "--remote", "anthropic"])
+
+
+def test_nest_is_the_command_and_nest_mail_its_alias(tmp_path, capsys):
+    """nest-mail grew into nest (every import kind's tree, not mail alone). The
+    old spelling stays an alias of the same registry entry, so it runs the
+    whole migration rather than half of it."""
+    import json
+
+    from email_to_disk.cli import COMMANDS, COMMANDS_BY_NAME, build_parser
+    from email_to_disk.settings import PipelineSettings
+
+    names = [command.name for command in COMMANDS]
+    assert "nest" in names
+    assert "nest-mail" not in names
+    assert COMMANDS_BY_NAME["nest-mail"] is COMMANDS_BY_NAME["nest"]
+
+    parser = build_parser()
+    args = parser.parse_args(["nest-mail", "--dry-run", "--archive-dir", "somewhere"])
+    assert (args.command, args.dry_run, args.dir) == ("nest-mail", True, "somewhere")
+    assert parser.parse_args(["nest"]).dry_run is False
+
+    letter = tmp_path / "2024-01-15" / "2024-01-15_1200_Letter_d1"
+    letter.mkdir(parents=True)
+    (letter / "unit_metadata.json").write_text(
+        json.dumps({"kind": "document", "source_path": "/home/someone/Scans/Letter"}),
+        encoding="utf-8",
+    )
+    COMMANDS_BY_NAME["nest-mail"].run(PipelineSettings(output_dir=tmp_path), args)
+
+    out = capsys.readouterr().out
+    assert "files/Scans/2024-01-15/2024-01-15_1200_Letter_d1" in out
+    assert letter.is_dir(), "a dry run moves nothing"

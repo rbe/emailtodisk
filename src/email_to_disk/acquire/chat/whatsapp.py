@@ -50,7 +50,7 @@ from typing import NamedTuple
 import re
 
 from email_to_disk.acquire.chat.messages import ChatMessage, ChatConversation
-from email_to_disk.archive import time_frame
+from email_to_disk.archive import layout, time_frame
 
 #: Marks an export inserts that carry no information and confuse matching.
 _INVISIBLE = dict.fromkeys(map(ord, "‎‏‪‬﻿"), None)
@@ -249,7 +249,7 @@ def parse_chat(
     headers = [_header(line.strip()) for line in lines]
     order = decide_date_order([h for h in headers if h is not None], date_order)
 
-    conversation = ChatConversation(name=name)
+    conversation = ChatConversation(name=name, platform=layout.WHATSAPP)
     pending: list[str] = []
     stamp: datetime | None = None
     sender = ""

@@ -61,6 +61,10 @@ class ChatConversation:
 
     name: str
     messages: list[ChatMessage] = field(default_factory=list)
+    #: Which app exported it (``archive.layout.WHATSAPP`` / ``TELEGRAM``), set by
+    #: the parser that recognised the export. It decides the tree a new burst is
+    #: filed under, so a conversation nobody parsed has none and cannot be filed.
+    platform: str = ""
 
     @property
     def participants(self) -> tuple[str, ...]:

@@ -73,6 +73,13 @@ one path that replaces the stored digest. It still refuses what can be shown
 to be another conversation: nobody who spoke before speaks now, or a stored
 parse none of whose bursts this export begins while it begins others.
 
+**A new burst is filed under its platform and conversation**:
+``whatsapp/<conversation>/<day>/`` or ``telegram/<chat>/<day>/``
+(``archive.layout``), never at the archive root beside mail and documents. A
+stored burst is found by its metadata, not its path, so ``--refresh`` rewrites
+it wherever it already is, and ``platform`` in its metadata says which tree it
+belongs in.
+
 **Every time is written on the archive's clock** (DECISIONS #32). A WhatsApp
 line states no offset and is read in the zone the exporting phone showed -
 the archive's ``time_zone``, or ``--zone`` for an export made abroad - and a
@@ -97,7 +104,8 @@ from email_to_disk.acquire.chat.segmentation import Segment, adaptive_threshold,
 from email_to_disk.archive.chat_spans import CHAT_LINE as _CHAT_LINE
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.identity import digest_text, identity_for_documents
-from email_to_disk.archive import time_frame, timestamps
+from email_to_disk.archive.nest_mail import refuse_until_nested
+from email_to_disk.archive import layout, time_frame, timestamps
 from email_to_disk.analysis.context_block import CONTEXT_BEGIN, CONTEXT_END
 from email_to_disk.archive.storage import (
     ANALYSIS_FILENAME,
@@ -713,7 +721,7 @@ def _copy_media(part: Segment, source_root: Path, unit_dir: Path, report: Import
 def _metadata_needs_update(
     unit_dir: Path, unit_id: str, parents: list[str], edges: list[dict[str, str]],
     *, fingerprint: str = "", segment: int | None = None, total: int | None = None,
-    archive_root: Path | None = None,
+    platform: str = "", archive_root: Path | None = None,
 ) -> bool:
     """Would rewriting this unit's metadata actually say anything new?
 
@@ -721,10 +729,15 @@ def _metadata_needs_update(
     reports honestly, rather than rewriting 962 identical files and calling it
     work. The segment number and total count too: a grown conversation moves
     them without touching an earlier burst's messages, and they are free to
-    correct because `unit_metadata.json` is not an analysis source.
+    correct because `unit_metadata.json` is not an analysis source. So does a
+    missing ``platform``: a burst imported before it was recorded gains it on
+    the first ``--refresh``, which is what lets that unit say which tree it
+    belongs in.
     """
     stored = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root) or {}
     if fingerprint and str(stored.get("conversation_fingerprint") or "") != fingerprint:
+        return True
+    if platform and stored.get("platform") != platform:
         return True
     if segment is not None and stored.get("segment") != segment:
         return True
@@ -764,12 +777,19 @@ def _write_metadata(
     ``zone`` is the archive's declared zone, which ``date`` and ``ended_at``
     are written in; ``source_zone`` is the one the export's own clock was read
     in, recorded because nothing else in the unit says so.
+
+    ``platform`` is written on every write, a metadata-only one included, so a
+    burst imported before it was recorded gains it when it is next touched. A
+    conversation that states none keeps what the unit already says.
     """
     stored = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root) or {}
     if documents is None:
         documents = [str(d) for d in (stored.get("documents") or [BODY_FILENAME])]
     metadata = {
         "kind": UnitKind.CHAT.value,
+        # Which app exported it, and so which tree it is filed under
+        # (``archive.layout.chat_tree``): the conversation name alone does not say.
+        "platform": conversation.platform or str(stored.get("platform") or ""),
         "conversation": conversation.name,
         # What `--refresh` checks before it overwrites this body in place: the
         # name above is a folder basename and two conversations can share one.
@@ -821,6 +841,7 @@ def import_segment(
     stored: "StoredBurst | None" = None,
     refresh: bool = False,
     source_zone: tzinfo | str | None = None,
+    tree: Path | None = None,
 ) -> tuple[str, Path | None]:
     """Write one burst, or say why it was not written.
 
@@ -830,6 +851,10 @@ def import_segment(
     ``already_present``, or ``changed`` - its messages differ from what was
     imported and this is not a --refresh, so nothing was written and no
     second copy was made.
+
+    ``tree`` is where a *new* burst is filed (``layout.chat_tree``); the
+    driver works it out once, before anything is written. A stored burst is
+    rewritten where it is, whichever tree that is.
     """
     zone = storage.zone
     stamps = dict(zone=zone, source_zone=source_zone or zone)
@@ -864,7 +889,8 @@ def import_segment(
         if not refresh or not _metadata_needs_update(
             stored.unit_dir, unit_id, parents, edges,
             fingerprint=conversation_fingerprint(conversation.messages, zone),
-            segment=index, total=total, archive_root=storage.archive_root,
+            segment=index, total=total, platform=conversation.platform,
+            archive_root=storage.archive_root,
         ):
             return "already_present", stored.unit_dir
         # The identity stays the one of the body on disk, which is not rewritten.
@@ -888,7 +914,12 @@ def import_segment(
     else:
         status = "imported"
         unit_dir = storage.create_unit_dir(
-            part.started_at, f"{conversation.name} {index:04d}", f"c{identity[7:15]}"
+            part.started_at,
+            f"{conversation.name} {index:04d}",
+            f"c{identity[7:15]}",
+            tree=tree if tree is not None else layout.chat_tree(
+                conversation.platform, conversation.name
+            ),
         )
     (unit_dir / BODY_FILENAME).write_text(body, encoding="utf-8")
     media = _copy_media(part, source_root, unit_dir, report)
@@ -1164,6 +1195,11 @@ def run_chat_import(
     writes every time in ``time_zone``. ``reparse`` (``--refresh --reparse``)
     replaces what was imported from this conversation with this parse, and is
     the one path that may replace a stored fingerprint (bug 86).
+
+    Refused - a dry run, a ``--refresh`` and a ``--reparse`` included - while
+    ``corpus nest`` has anything to move (``refuse_until_nested``): checked once
+    the flags are known to be usable, and before the export is read or the
+    archive written.
     """
     source_root = Path(source).expanduser()
     report = ImportReport()
@@ -1182,6 +1218,7 @@ def run_chat_import(
         )
         print("  Nothing was written.")
         return report
+    refuse_until_nested(settings)
     try:
         conversation = read_conversation(source_root, date_order=date_order, zone=source_zone)
     except whatsapp.DateOrderError as refused:
@@ -1203,6 +1240,10 @@ def run_chat_import(
         print(f"Nothing to import: {source_root} holds no readable messages.")
         return report
 
+    # Before anything is written: a conversation no parser named a platform
+    # for has no tree, and finding that out on the first new burst would leave
+    # the bursts before it written.
+    tree = layout.chat_tree(conversation.platform, conversation.name)
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     filing = storage.zone
     state = load_chat_state(storage)
@@ -1223,6 +1264,8 @@ def run_chat_import(
         f"'{conversation.name}': {len(conversation.messages)} message(s), "
         f"{len(parts)} segment(s) at a {hours:.1f}h silence threshold ({origin})."
     )
+    filed_under = shown_path(storage.base_path / tree, storage.archive_root)
+    print(f"  New bursts are filed under {filed_under}/.")
     if time_frame.zone_name(source_zone) != time_frame.zone_name(filing):
         print(
             f"  Read on the export's clock ({time_frame.zone_name(source_zone)}) and written "
@@ -1346,6 +1389,7 @@ def run_chat_import(
             stored=match,
             refresh=refresh,
             source_zone=source_zone,
+            tree=tree,
         )
         if status == "imported":
             report.imported += 1
@@ -1554,7 +1598,7 @@ def run_fingerprint_backfill(settings, *, dry_run: bool = False) -> BackfillRepo
             metadata = ArchiveStorage.load_unit_metadata(
                 unit_dir, archive_root=storage.archive_root
             ) or {}
-            existing_fp =str(metadata.get("conversation_fingerprint") or "")
+            existing_fp = str(metadata.get("conversation_fingerprint") or "")
             if existing_fp == fp:
                 report.already_had += 1
             else:
