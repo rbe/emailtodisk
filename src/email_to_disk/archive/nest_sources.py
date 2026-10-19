@@ -1,4 +1,4 @@
-"""The source half of ``corpus nest``: chat, files and web units out of the archive root.
+"""The source half of ``corpus nest``: chat, files and web units into their trees.
 
 ``archive.layout`` gives every import kind a tree of its own
 (``whatsapp/<conversation>/``, ``telegram/<chat>/``, ``files/<source>/``,
@@ -8,91 +8,62 @@ wrote there. This plan says where each one goes, from what the unit records
 and never from a guess:
 
 - mail belongs to the mail plan (``nest_mail``), which is unchanged;
-- a chat unit goes to its conversation's tree, on the platform every piece of
-  evidence for that conversation names;
 - an imported document goes to ``web/<host>/`` when it records the URL it was
-  fetched from, otherwise to ``files/<the directory it was imported from>/``.
+  fetched from, otherwise to ``files/<the directory it was imported from>/``;
+- a chat unit goes to its conversation's platform tree when the evidence
+  settles it, and to ``chat/<conversation>/`` when it does not
+  (``nest_chat``); a conversation already under ``chat/`` moves on once
+  something settles it.
 
-Anything the plan cannot settle - a conversation whose evidence disagrees or
-says nothing, a unit that records no conversation or no kind an import
-writes, a destination that already exists - is named and stays where it is.
+What the plan cannot place - a unit that records no conversation or no kind an
+import writes, a destination that already exists - is named and stays where it
+is.
 
-Only the root's period folders and their units' ``unit_metadata.json`` are
-read, plus whether a chat export still sits at the absolute path it recorded:
-every import's guard runs this plan, so it must never walk the archive.
+Only the root's period folders, ``chat/``, and their units are read, plus
+whether a chat export still sits at the absolute path it recorded: every
+import's guard runs this plan, so it must never walk the archive.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from datetime import tzinfo
 from pathlib import Path, PurePath
 
+from email_to_disk.archive import time_frame
+from email_to_disk.archive.chat_evidence import export_platform, merge, settle, unit_evidence
 from email_to_disk.archive.display import shown_path
-from email_to_disk.archive.layout import (
-    CHAT_PLATFORMS,
-    TELEGRAM,
-    WHATSAPP,
-    chat_tree,
-    files_tree,
-    web_tree,
+from email_to_disk.archive.layout import CHAT, files_tree, web_tree
+from email_to_disk.archive.nest_chat import ChatRequest, plan_chats
+from email_to_disk.archive.nest_plan import (
+    ARCHIVE_ROOT,
+    NamedUnits,
+    SourceMove,
+    SourcePlan,
+    UnsettledChat,
+    place,
+    relative,
 )
-from email_to_disk.archive.reorganize import _PERIOD_DIR, Move
+from email_to_disk.archive.reorganize import _PERIOD_DIR
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.archive.units import UnitKind
 
-ARCHIVE_ROOT = "the archive root"
-
-_WHY_NO_CONVERSATION = (
-    "Chat that records no conversation, so there is no conversation directory "
-    "to file it under."
-)
-_WHY_NO_PLATFORM = (
-    "Chat whose units record no platform and no message ids, and whose export "
-    "is not at the absolute source path it recorded, so nothing says whether it "
-    "is WhatsApp or Telegram. If the export still exists, put it back at that "
-    "path and run nest again."
-)
-_HOW_KNOWN = {
-    "platform": "the platform it records",
-    "ids": "its message ids",
-    "no ids": "its units carrying no message ids",
-    "export": "the export at its source path",
-}
-
-
-@dataclass(frozen=True)
-class SourceMove:
-    """One unit from ``<period>/<unit>`` at the root into the tree it belongs in."""
-
-    move: Move
-    #: Archive-relative, ``/``-separated: ``whatsapp/Anna-Müller``.
-    tree: str
-    #: What decided the tree, said without an absolute path.
-    why: str
-
-
-@dataclass(frozen=True)
-class NamedUnits:
-    """Units this plan will not move, and why. They stay where they are."""
-
-    #: Archive-relative, ``/``-separated.
-    units: tuple[str, ...]
-    why: str
-
-
-@dataclass
-class SourcePlan:
-    #: What every path in this plan is relative to.
-    archive_root: Path
-    moves: list[SourceMove] = field(default_factory=list)
-    named: list[NamedUnits] = field(default_factory=list)
-
-    def by_tree(self) -> dict[str, list[SourceMove]]:
-        """Moves grouped by destination tree, trees in name order."""
-        grouped: dict[str, list[SourceMove]] = {}
-        for item in sorted(self.moves, key=lambda item: (item.tree, item.move.old)):
-            grouped.setdefault(item.tree, []).append(item)
-        return grouped
+__all__ = [
+    "ARCHIVE_ROOT",
+    "ChatRequest",
+    "NamedUnits",
+    "SourceMove",
+    "SourcePlan",
+    "UnsettledChat",
+    "chat_platform",
+    "classify_metadata",
+    "classify_unit",
+    "describe_moves",
+    "describe_named",
+    "export_platform",
+    "plan_sources",
+    "root_units",
+    "shown_place",
+]
 
 
 def shown_place(path: str | Path, archive_root: str | Path) -> str:
@@ -138,40 +109,40 @@ def classify_metadata(unit_dir: Path, metadata: dict) -> str:
 # ── The plan ───────────────────────────────────────────────────────────────
 
 
-def plan_sources(archive_root: str | Path) -> SourcePlan:
-    """Where every non-mail unit at the archive root belongs. Reads; never moves."""
+def plan_sources(
+    archive_root: str | Path,
+    *,
+    zone: tzinfo | str = time_frame.DEFAULT_TIME_ZONE,
+    request: ChatRequest | None = None,
+    guard: bool = False,
+) -> SourcePlan:
+    """Where every non-mail unit at the root, and every chat under ``chat/``, belongs.
+
+    Reads; never moves. ``zone`` is the archive's declared zone, which a
+    fingerprint is computed in. ``request`` carries ``--exports`` and
+    ``--platform``; a ``--platform`` nest cannot act on raises
+    ``PlatformRefused`` here, before anything moves. ``guard`` asks only
+    whether a move is pending (``refuse_until_nested``), and reads no more
+    than that needs.
+    """
     archive = Path(archive_root).resolve()
     plan = SourcePlan(archive_root=archive)
-    conversations: dict[tuple[str, str], list[tuple[Path, dict]]] = {}
+    chats: list[tuple[Path, dict]] = []
     for unit_dir in root_units(archive):
         metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive) or {}
         kind = classify_metadata(unit_dir, metadata)
         if kind == "mail":
             continue
         if kind == "chat":
-            key = (
-                str(metadata.get("conversation") or ""),
-                str(metadata.get("conversation_fingerprint") or ""),
-            )
-            conversations.setdefault(key, []).append((unit_dir, metadata))
+            chats.append((unit_dir, metadata))
         elif kind == "document":
             tree, why = _document_tree(metadata)
-            _place(plan, unit_dir, tree, why)
+            place(plan, unit_dir, tree, why)
         else:
-            plan.named.append(NamedUnits((_relative(unit_dir),), _why_not_a_source(metadata)))
-
-    for (conversation, _fingerprint), units in sorted(conversations.items()):
-        if not conversation.strip():
-            plan.named.append(NamedUnits(_relatives(units), _WHY_NO_CONVERSATION))
-            continue
-        platform, why = chat_platform([metadata for _unit_dir, metadata in units])
-        if platform is None:
-            plan.named.append(NamedUnits(_relatives(units), why))
-            continue
-        tree = chat_tree(platform, conversation)
-        for unit_dir, _metadata in units:
-            _place(plan, unit_dir, tree, why)
+            plan.named.append(NamedUnits((relative(unit_dir, archive),), _why_not_a_source(metadata)))
+    plan_chats(plan, chats, zone=zone, request=request, guard=guard)
     plan.named.sort(key=lambda group: group.units)
+    plan.unsettled.sort(key=lambda entry: (entry.tree, entry.short_id))
     return plan
 
 
@@ -191,73 +162,17 @@ def root_units(archive: Path) -> list[Path]:
 
 
 def chat_platform(units: list[dict]) -> tuple[str | None, str]:
-    """The one platform every piece of evidence for a conversation names, and how.
+    """What the metadata of a conversation's units settles, without reading a body.
 
-    Three kinds of evidence, all of which must agree:
-
-    - a recorded ``platform``;
-    - ``message_id``: Telegram states an id for every message, so its bursts
-      carry ``chat:<key>:<anchor>``; WhatsApp states none, so its bursts carry
-      an empty one. A unit with no ``message_id`` at all was written before
-      units recorded it (wave 19), and says nothing either way;
-    - the export at the recorded ``source_path``, if it is still there and the
-      path is absolute: the shape ``read_conversation`` recognises.
-
-    Returns ``(None, why)`` when the evidence disagrees or there is none.
+    The rule ``nest`` applies, given only metadata: every piece of evidence
+    (``chat_evidence``) must name one platform. Returns ``(None, why)`` when it
+    disagrees or there is none.
     """
     found: dict[str, set[str]] = {}
     probed: dict[str, str | None] = {}
     for metadata in units:
-        recorded = str(metadata.get("platform") or "").strip().casefold()
-        if recorded:
-            found.setdefault(recorded, set()).add("platform")
-        if "message_id" in metadata:
-            if str(metadata.get("message_id") or "").strip():
-                found.setdefault(TELEGRAM, set()).add("ids")
-            else:
-                found.setdefault(WHATSAPP, set()).add("no ids")
-        source = str(metadata.get("source_path") or "").strip()
-        if source and PurePath(source).is_absolute():
-            if source not in probed:
-                probed[source] = export_platform(Path(source))
-            if probed[source]:
-                found.setdefault(probed[source], set()).add("export")
-
-    if not found:
-        return None, _WHY_NO_PLATFORM
-    unknown = sorted(platform for platform in found if platform not in CHAT_PLATFORMS)
-    if unknown:
-        return None, (
-            f"Chat that records platform {', '.join(map(repr, unknown))}, which is "
-            "neither WhatsApp nor Telegram, so it has no tree to go to."
-        )
-    if len(found) == 1:
-        platform, how = next(iter(found.items()))
-        return platform, f"{_platform_name(platform)}, by {_how(how)}"
-    claims = "; ".join(
-        f"{_platform_name(platform)} by {_how(how)}" for platform, how in sorted(found.items())
-    )
-    return None, f"Chat whose evidence disagrees ({claims}), so nothing is moved on a guess."
-
-
-def export_platform(source: Path) -> str | None:
-    """What a chat export still on disk is, by the shape ``read_conversation`` reads.
-
-    A ``.txt`` file, or a directory holding one, is WhatsApp; a directory of
-    ``messages*.html`` is Telegram and wins over a stray text file beside it,
-    as it does on import. Anything else, or nothing there, says nothing.
-    """
-    try:
-        if source.is_file():
-            return WHATSAPP if source.suffix.lower() == ".txt" else None
-        if source.is_dir():
-            if any(source.glob("messages*.html")):
-                return TELEGRAM
-            if any(source.glob("*.txt")):
-                return WHATSAPP
-    except OSError:
-        return None
-    return None
+        merge(found, unit_evidence(metadata, None, probed))
+    return settle(found)
 
 
 def _document_tree(metadata: dict) -> tuple[Path, str]:
@@ -274,20 +189,6 @@ def _document_tree(metadata: dict) -> tuple[Path, str]:
     return tree, f"imported from a directory named {tree.name}"
 
 
-def _place(plan: SourcePlan, unit_dir: Path, tree: Path, why: str) -> None:
-    """Plan one move, or name the unit if its destination is already taken."""
-    old = PurePath(unit_dir.parent.name, unit_dir.name)
-    new = PurePath(tree, old)
-    if (plan.archive_root / new).exists():
-        plan.named.append(
-            NamedUnits((old.as_posix(),), f"{new.as_posix()} already exists, so it stays.")
-        )
-        return
-    plan.moves.append(
-        SourceMove(Move(old=old.as_posix(), new=new.as_posix()), tree.as_posix(), why)
-    )
-
-
 def _why_not_a_source(metadata: dict) -> str:
     kind = str(metadata.get("kind") or "").strip()
     if kind:
@@ -296,23 +197,6 @@ def _why_not_a_source(metadata: dict) -> str:
         "It records no kind, and holds no email.eml or uid that would make it "
         "mail, so nothing says which tree it belongs in."
     )
-
-
-def _platform_name(platform: str) -> str:
-    return {WHATSAPP: "WhatsApp", TELEGRAM: "Telegram"}.get(platform, repr(platform))
-
-
-def _how(how: set[str]) -> str:
-    said = [_HOW_KNOWN[item] for item in sorted(how)]
-    return said[0] if len(said) == 1 else f"{', '.join(said[:-1])} and {said[-1]}"
-
-
-def _relative(unit_dir: Path) -> str:
-    return PurePath(unit_dir.parent.name, unit_dir.name).as_posix()
-
-
-def _relatives(units: list[tuple[Path, dict]]) -> tuple[str, ...]:
-    return tuple(_relative(unit_dir) for unit_dir, _metadata in units)
 
 
 def _subdirs(directory: Path) -> list[Path]:
@@ -327,14 +211,30 @@ def _subdirs(directory: Path) -> list[Path]:
 
 
 def describe_moves(plan: SourcePlan) -> list[str]:
-    """A refusal's lines: how many units each tree is still waiting for."""
-    lines = [
-        "  Chat, files and web units still sit in dated folders at the archive "
-        "root; each belongs in its own tree:"
-    ]
-    for tree, items in plan.by_tree().items():
-        lines.append(f"    {tree}/: {len(items)} unit(s)")
+    """A refusal's lines: how many units each tree is still waiting for, and from where."""
+    lines: list[str] = []
+    from_chat = [item for item in plan.moves if item.move.old.startswith(f"{CHAT}/")]
+    from_root = [item for item in plan.moves if not item.move.old.startswith(f"{CHAT}/")]
+    if from_root:
+        lines.append(
+            "  Chat, files and web units still sit in dated folders at the archive "
+            "root; each belongs in its own tree:"
+        )
+        lines.extend(_per_tree(from_root))
+    if from_chat:
+        lines.append(
+            "  Chats under chat/ now record their platform; each belongs in that "
+            "platform's tree:"
+        )
+        lines.extend(_per_tree(from_chat))
     return lines
+
+
+def _per_tree(items: list[SourceMove]) -> list[str]:
+    counts: dict[str, int] = {}
+    for item in items:
+        counts[item.tree] = counts.get(item.tree, 0) + 1
+    return [f"    {tree}/: {count} unit(s)" for tree, count in sorted(counts.items())]
 
 
 def describe_named(plan: SourcePlan, *, limit: int = 5) -> list[str]:

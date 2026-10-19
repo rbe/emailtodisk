@@ -7,17 +7,25 @@ refuse until it has run:
   unchanged from ``nest-mail``, which stays as this command's alias;
 - the source plan (``nest_sources``): chat, files and web units from dated
   folders at the archive root into ``whatsapp/``, ``telegram/``, ``files/``
-  and ``web/``.
+  and ``web/``, a chat whose platform nothing settles into ``chat/``, and a
+  conversation under ``chat/`` on to its platform once something settles it.
 
-Mail runs first, so its store-collision refusal still stops the run before any
-unit moves. The index and the timeline are rebuilt once, after both. No IMAP,
-no model.
+The source plan is made first, because a ``--platform`` it cannot act on is
+refused before anything moves. Mail then runs first, so its store-collision
+refusal still stops the run before any unit moves. A chat moved into a
+platform's tree on anything but the platform its units record gets that
+platform written into its metadata. The index and the timeline are rebuilt
+once, after both. No IMAP, no model.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
+from pathlib import Path, PurePath
+from typing import Sequence
 
+from email_to_disk.archive.layout import CHAT
 from email_to_disk.archive.nest_mail import (
     MAIL_IN_PLACE,
     MAIL_UNRESOLVED_REFUSES,
@@ -27,7 +35,16 @@ from email_to_disk.archive.nest_mail import (
     nest_mail_archive,
     rebuild_derived,
 )
-from email_to_disk.archive.nest_sources import SourcePlan, describe_named, plan_sources
+from email_to_disk.archive.nest_platform import parse_choices
+from email_to_disk.archive.nest_report import chat_lines, exports_lines, hint_lines, recording_lines
+from email_to_disk.archive.nest_sources import (
+    ChatRequest,
+    SourceMove,
+    SourcePlan,
+    describe_named,
+    plan_sources,
+    shown_place,
+)
 from email_to_disk.archive.reorganize import (
     Move,
     ReorganizePlan,
@@ -35,7 +52,7 @@ from email_to_disk.archive.reorganize import (
     rewrite_reanalyze_paths,
     rewrite_relation_keys,
 )
-from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.archive.storage import ArchiveStorage, atomic_write_text
 from email_to_disk.settings import PipelineSettings
 
 #: Unit moves a dry run lists one by one before it only counts.
@@ -49,28 +66,51 @@ class NestRun:
     #: Source-plan moves carried out; the mail plan's are in ``mail.moved``.
     moved: list[Move] = field(default_factory=list)
     collisions: list[Move] = field(default_factory=list)
+    #: Archive-relative units whose metadata now records the platform nest decided.
+    recorded: list[str] = field(default_factory=list)
     relations_rewritten: int = 0
     reanalyze_rewritten: int = 0
     indexed: bool = False
     rendered: bool = False
+    #: ``--exports`` was given, whether or not anything needed it read.
+    exports_asked: bool = False
 
 
-def nest_archive(settings: PipelineSettings, *, dry_run: bool = False) -> NestRun:
-    """Run the mail plan, then the source plan; rebuild what the moves changed.
+def nest_archive(
+    settings: PipelineSettings,
+    *,
+    dry_run: bool = False,
+    exports: str | Path | None = None,
+    date_order: str | None = None,
+    platforms: Sequence[str] = (),
+) -> NestRun:
+    """Plan the sources, run the mail plan, then move the sources; rebuild once.
 
-    ``dry_run`` writes nothing. A source unit whose destination already exists
-    is named by the plan, and one that appears in the meantime is reported as
-    a collision by ``apply_moves``; neither is overwritten.
+    ``dry_run`` writes nothing. ``exports`` is ``--exports DIR``, read and never
+    written; ``date_order`` is how its ambiguous WhatsApp dates are read.
+    ``platforms`` are ``--platform`` values; one nest cannot act on raises
+    ``PlatformRefused`` before anything moves. A source unit whose destination
+    already exists is named by the plan, and one that appears in the meantime
+    is reported as a collision by ``apply_moves``; neither is overwritten.
     """
+    request = ChatRequest(
+        exports=Path(exports).expanduser() if exports is not None else None,
+        exports_shown=str(exports) if exports is not None else "",
+        date_order=date_order,
+        choices=tuple(parse_choices(platforms)),
+    )
+    sources = plan_sources(settings.output_dir, zone=settings.time_zone, request=request)
     mail = nest_mail_archive(settings, dry_run=dry_run, rederive=False)
-    run = NestRun(mail=mail, sources=plan_sources(settings.output_dir))
+    run = NestRun(mail=mail, sources=sources, exports_asked=exports is not None)
     if dry_run:
         return run
 
-    if run.sources.moves:
+    if sources.moves:
         storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
-        plan = ReorganizePlan(moves=[item.move for item in run.sources.moves])
+        plan = ReorganizePlan(moves=[item.move for item in sources.moves])
         run.moved, run.collisions = apply_moves(storage, plan)
+        run.recorded = record_platforms(storage.base_path, sources.moves, run.moved)
+        _prune_chat(storage.base_path, run.moved)
         run.relations_rewritten = rewrite_relation_keys(storage.base_path, run.moved)
         run.reanalyze_rewritten = rewrite_reanalyze_paths(storage.base_path, run.moved)
 
@@ -80,15 +120,64 @@ def nest_archive(settings: PipelineSettings, *, dry_run: bool = False) -> NestRu
     return run
 
 
+def record_platforms(archive: Path, planned: list[SourceMove], moved: list[Move]) -> list[str]:
+    """Write ``platform`` into each moved unit the plan said to record it for.
+
+    That key only, atomically, at the unit's new path, serialised as
+    ``import-chat`` serialises the file: so a decision made from evidence or by
+    ``--platform`` is on record in the unit, as ``import-chat`` records it. A
+    unit that did not move records nothing.
+    """
+    wanted = {item.move.old: item.record for item in planned if item.record}
+    recorded: list[str] = []
+    for move in moved:
+        platform = wanted.get(move.old)
+        if not platform:
+            continue
+        unit_dir = archive / move.new
+        metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive)
+        if metadata is None:
+            print(f"⚠️  Could not record the platform of {shown_place(unit_dir, archive)}: no readable metadata.")
+            continue
+        metadata["platform"] = platform
+        try:
+            atomic_write_text(ArchiveStorage.unit_metadata_path(unit_dir), json.dumps(metadata, indent=2))
+        except OSError as error:
+            print(f"⚠️  Could not record the platform of {shown_place(unit_dir, archive)}: {error}")
+            continue
+        recorded.append(move.new)
+    return recorded
+
+
+def _prune_chat(archive: Path, moved: list[Move]) -> None:
+    """Drop ``chat/<conversation>/`` and ``chat/`` once a move emptied them. Only empty ones."""
+    emptied = {
+        archive / PurePath(move.old).parts[0] / PurePath(move.old).parts[1]
+        for move in moved
+        if PurePath(move.old).parts[0] == CHAT
+    }
+    if not emptied:
+        return
+    for directory in sorted(emptied) + [archive / CHAT]:
+        try:
+            directory.rmdir()
+        except OSError:
+            pass
+
+
 def format_run(run: NestRun, *, dry_run: bool) -> str:
-    """What moved (or would) per tree, what was named and why, and what was rebuilt."""
+    """What moved (or would) per tree, what ``chat/`` holds and why, and what was rebuilt."""
     mail, sources = run.mail, run.sources
     mail_plan = mail.plan
+    filing = [item for item in sources.moves if not item.into_chat]
     lines: list[str] = []
 
     if not mail_plan.relocations and not sources.moves:
-        if mail_plan.unresolved or sources.named:
-            lines.append("Nothing to nest that can be moved; what is named below stays where it is.")
+        if mail_plan.unresolved or sources.named or sources.unsettled:
+            lines.append(
+                "Nothing to nest that can be moved; what is named or under chat/ below "
+                "stays where it is."
+            )
         else:
             lines.append(
                 f"Nothing to nest. {MAIL_IN_PLACE} No chat, file or web unit is left in a "
@@ -97,11 +186,15 @@ def format_run(run: NestRun, *, dry_run: bool) -> str:
     elif not mail_plan.relocations and not mail_plan.unresolved:
         lines.append(f"No mail to nest. {MAIL_IN_PLACE}")
     lines.extend(mail_move_lines(mail, dry_run=dry_run))
+    lines.extend(exports_lines(sources.exports, asked=run.exports_asked))
 
-    if sources.moves:
-        lines.extend(_source_lines(run, dry_run=dry_run))
-    elif mail_plan.relocations and not sources.named:
+    if filing:
+        lines.extend(_source_lines(run, filing, dry_run=dry_run))
+    elif mail_plan.relocations and not sources.named and not sources.unsettled:
         lines.append("No chat, file or web unit is left in a dated folder at the archive root.")
+    lines.extend(sources.overrides)
+    lines.extend(recording_lines(sources, run.recorded, dry_run=dry_run))
+    lines.extend(chat_lines(run, dry_run=dry_run, shown_moves=_SHOWN_MOVES))
     lines.extend(describe_named(sources))
 
     relations = mail.relations_rewritten + run.relations_rewritten
@@ -121,18 +214,20 @@ def format_run(run: NestRun, *, dry_run: bool) -> str:
         lines.append(MAIL_UNRESOLVED_REFUSES)
     elif not dry_run and (mail.moved or mail.state_moved or run.moved):
         lines.append("Next: imports resume, each into its own tree.")
+    lines.extend(hint_lines(sources))
     return "\n".join(lines)
 
 
-def _source_lines(run: NestRun, *, dry_run: bool) -> list[str]:
-    sources = run.sources
+def _source_lines(run: NestRun, filing: list[SourceMove], *, dry_run: bool) -> list[str]:
+    """The moves into ``whatsapp/``, ``telegram/``, ``files/`` and ``web/``, per tree."""
+    by_tree: dict[str, list[SourceMove]] = {}
+    for item in sorted(filing, key=lambda item: (item.tree, item.move.old)):
+        by_tree.setdefault(item.tree, []).append(item)
     lines: list[str] = []
     if dry_run:
-        lines.append(
-            f"Would move {len(sources.moves)} chat, file and web unit(s) out of the archive root:"
-        )
+        lines.append(f"Would move {len(filing)} chat, file and web unit(s) into their trees:")
         shown = 0
-        for tree, items in sources.by_tree().items():
+        for tree, items in by_tree.items():
             lines.append(f"  {tree}/  {len(items)} unit(s)")
             for why in sorted({item.why for item in items}):
                 lines.append(f"    {why}")
@@ -141,16 +236,17 @@ def _source_lines(run: NestRun, *, dry_run: bool) -> list[str]:
                     break
                 lines.append(f"    {item.move.old} -> {item.move.new}")
                 shown += 1
-        if len(sources.moves) > shown:
-            lines.append(f"  ... and {len(sources.moves) - shown} more unit(s)")
+        if len(filing) > shown:
+            lines.append(f"  ... and {len(filing) - shown} more unit(s)")
         return lines
 
     moved = {move.old for move in run.moved}
-    lines.append(f"Moved {len(run.moved)} chat, file and web unit(s) out of the archive root:")
-    for tree, items in sources.by_tree().items():
-        count = sum(1 for item in items if item.move.old in moved)
-        if count:
-            lines.append(f"  {tree}/  {count} unit(s)")
+    count = sum(1 for item in filing if item.move.old in moved)
+    lines.append(f"Moved {count} chat, file and web unit(s) into their trees:")
+    for tree, items in by_tree.items():
+        done = sum(1 for item in items if item.move.old in moved)
+        if done:
+            lines.append(f"  {tree}/  {done} unit(s)")
     if run.collisions:
         lines.append(f"  collisions {len(run.collisions)}  (source left in place)")
     return lines

@@ -44,6 +44,7 @@ import sqlite3
 import tempfile
 
 from email_to_disk.archive.acquisition import ACQUISITION_FILENAME, acquisition_path
+from email_to_disk.archive.layout import CHAT
 from email_to_disk.archive.nest_sources import (
     SourcePlan,
     classify_unit,
@@ -213,7 +214,8 @@ class NestPending:
 def pending_work(settings: PipelineSettings) -> NestPending:
     """Both plans, read the cheap way: no walk of the archive, nothing written."""
     return NestPending(
-        mail=pending_nest(settings), sources=plan_sources(Path(settings.output_dir))
+        mail=pending_nest(settings),
+        sources=plan_sources(Path(settings.output_dir), zone=settings.time_zone, guard=True),
     )
 
 
@@ -224,13 +226,18 @@ def refuse_until_nested(settings: PipelineSettings) -> None:
     whole: ``export_one_stream`` loads the store from ``tree_for`` only, so
     exporting now would start that stream again from UID 1 beside the copy on
     disk, and a tree the mail plan names is refused as well. A chat, file or
-    web unit still at the archive root refuses too: every import files into
-    its own tree now, and importing before the old units are there would
-    leave one source in two places. A unit the source plan only names does
-    not refuse; ``corpus nest`` lists it.
+    web unit still at the archive root refuses too, ``chat/`` its destination
+    included: every import files into its own tree now, and importing before
+    the old units are there would leave one source in two places. So does a
+    conversation under ``chat/`` that now records its platform (``import-chat
+    --refresh`` writes it) and that nest would move on to that platform's tree.
+    A unit the source plan only names does not refuse, nor does a conversation
+    ``chat/`` keeps; ``corpus nest`` lists both.
 
-    Reads the root's period folders and their units' metadata, never the
-    whole archive, because every import runs this first.
+    Reads the root's period folders, ``chat/``, and their units, never the
+    whole archive, because every import runs this first. Under ``chat/`` only
+    the metadata is read, and the bodies of a conversation that records a
+    platform.
     """
     pending = pending_work(settings)
     if not pending:
@@ -252,7 +259,11 @@ def _refusal_lines(pending: NestPending) -> list[str]:
             "duplicates that every later stage reads twice."
         )
     if pending.sources.moves:
-        if not pending.mail:
+        if not pending.mail and all(
+            item.move.old.startswith(f"{CHAT}/") for item in pending.sources.moves
+        ):
+            lines.append("ERROR: corpus nest has chats to move out of chat/ into their platform's tree.")
+        elif not pending.mail:
             lines.append("ERROR: this archive has not been nested into one tree per source yet.")
         lines.extend(describe_moves(pending.sources))
         lines.append(

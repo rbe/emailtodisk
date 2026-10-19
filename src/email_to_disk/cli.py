@@ -556,13 +556,28 @@ def run_nest(settings: PipelineSettings, args: argparse.Namespace | None = None)
     ``<folder>/``, or the directory an account had before a label was added -
     and chat, files and web units move from dated folders at the archive root
     into ``whatsapp/``, ``telegram/``, ``files/`` and ``web/``, each by what
-    it records. Whatever nothing on disk settles is named, not moved. No IMAP,
-    no model.
+    it records. A chat whose platform nothing settles goes to ``chat/``, and
+    moves on once ``--exports``, ``--platform`` or a recorded platform settles
+    it. Whatever has no tree at all is named, not moved. No IMAP, no model.
     """
     from email_to_disk.archive.nest import format_run, nest_archive
 
     dry_run = bool(getattr(args, "dry_run", False)) if args is not None else False
-    run = nest_archive(settings, dry_run=dry_run)
+    exports = getattr(args, "exports", None) if args is not None else None
+    date_order = getattr(args, "date_order", None) if args is not None else None
+    platforms = list(getattr(args, "platform", None) or []) if args is not None else []
+    if date_order and exports is None:
+        print(
+            "--date-order reads the WhatsApp exports under --exports; without "
+            "--exports there is nothing for it to read. Nothing was moved."
+        )
+        raise SystemExit(1)
+    if exports is not None and not Path(exports).expanduser().is_dir():
+        print(f"--exports {exports} is not a directory. Nothing was moved.")
+        raise SystemExit(1)
+    run = nest_archive(
+        settings, dry_run=dry_run, exports=exports, date_order=date_order, platforms=platforms
+    )
     print(format_run(run, dry_run=dry_run))
 
 
@@ -953,7 +968,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("diag", "Write a redacted bundle of machine, settings, archive and backend-log state (no LLM calls, reads only)", run_diag),
     Command("dedupe", "Find messages exported more than once under different UIDs (dry run; --apply moves the extras aside)", run_dedupe),
     Command("reorganize", "Migrate the folder layout to day shards and rebuild the derived acquisition state from the tree (no LLM calls, no IMAP; refused until nest has nothing left to move)", run_reorganize),
-    Command("nest", "One-time migration every import waits for: IMAP mail into its <account>/<folder>/ directory, and chat, files and web units from dated folders at the archive root into whatsapp/, telegram/, files/ and web/ (no LLM calls, no IMAP)", run_nest, aliases=("nest-mail",)),
+    Command("nest", "One-time migration every import waits for: IMAP mail into its <account>/<folder>/ directory, and chat, files and web units from dated folders at the archive root into whatsapp/, telegram/, files/ and web/; a chat whose platform nothing settles into chat/, until --exports, --platform or a recorded platform settles it (no LLM calls, no IMAP)", run_nest, aliases=("nest-mail",)),
     Command("translate", "Translate Markdown exports to another language (not part of 'all')", run_translate),
     Command("config", "Write a config.json with every setting at its default value", run_config),
     Command("stats", "Show attachment extraction statistics history", run_stats),
@@ -1811,7 +1826,41 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Print which mail units would move into their <account>/<folder>/ "
             "directory, which chat, file and web units would move into which tree, "
-            "and what nest names without moving, and write nothing"
+            "what chat/ would hold and why, which units would get their platform "
+            "recorded, and what nest names without moving, and write nothing"
+        ),
+    )
+    sub["nest"].add_argument(
+        "--exports",
+        default=None,
+        metavar="DIR",
+        help=(
+            "A directory holding original WhatsApp and Telegram exports (unzipped). "
+            "Each export settles the platform of the conversation whose fingerprint "
+            "it has - never one that only shares its name. Read only: no symlink is "
+            "followed, nothing under DIR is written, a ZIP is not opened"
+        ),
+    )
+    sub["nest"].add_argument(
+        "--date-order",
+        choices=["dmy", "mdy"],
+        default=None,
+        help=(
+            "Day/month order of a WhatsApp export under --exports whose slash dates "
+            "never show it, as import-chat takes it. Without it such an export is "
+            "skipped, and named"
+        ),
+    )
+    sub["nest"].add_argument(
+        "--platform",
+        action="append",
+        default=None,
+        metavar="NAME=PLATFORM",
+        help=(
+            "Settle the unsettled conversation called NAME (at the archive root or "
+            "under chat/) as whatsapp or telegram, over whatever its evidence says. "
+            "Repeatable. When two conversations share NAME, nest lists each with an "
+            "id and NAME#<id>=PLATFORM picks one"
         ),
     )
 

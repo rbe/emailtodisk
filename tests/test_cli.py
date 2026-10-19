@@ -400,3 +400,74 @@ def test_nest_is_the_command_and_nest_mail_its_alias(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "files/Scans/2024-01-15/2024-01-15_1200_Letter_d1" in out
     assert letter.is_dir(), "a dry run moves nothing"
+
+
+def test_nest_takes_exports_a_date_order_and_repeated_platforms(tmp_path, capsys):
+    """Each flag reaches the run: --platform settles a chat, and the run says so."""
+    import json
+
+    import pytest
+
+    from email_to_disk.cli import COMMANDS_BY_NAME, build_parser
+    from email_to_disk.settings import PipelineSettings
+
+    exports = tmp_path / "exports"
+    exports.mkdir()
+    chat = tmp_path / "archive" / "2024-03-01" / "2024-03-01_1400_Bob-1-1_c1"
+    chat.mkdir(parents=True)
+    (chat / "unit_metadata.json").write_text(
+        json.dumps({"kind": "chat", "conversation": "Bob", "conversation_fingerprint": "cafe"}),
+        encoding="utf-8",
+    )
+    args = build_parser().parse_args(
+        [
+            "nest",
+            "--dry-run",
+            "--exports",
+            str(exports),
+            "--date-order",
+            "dmy",
+            "--platform",
+            "Bob=telegram",
+            "--platform",
+            "Zed=whatsapp",
+        ]
+    )
+    assert (args.exports, args.date_order, args.platform) == (
+        str(exports),
+        "dmy",
+        ["Bob=telegram", "Zed=whatsapp"],
+    )
+
+    with pytest.raises(SystemExit) as refused:
+        COMMANDS_BY_NAME["nest"].run(PipelineSettings(output_dir=tmp_path / "archive"), args)
+    assert refused.value.code == 1
+    assert "records conversation 'Zed'" in capsys.readouterr().out
+
+    args = build_parser().parse_args(["nest", "--dry-run", "--platform", "Bob=telegram"])
+    COMMANDS_BY_NAME["nest"].run(PipelineSettings(output_dir=tmp_path / "archive"), args)
+    out = capsys.readouterr().out
+    assert 'telegram/Bob/  1 unit(s)\n    Telegram, by --platform "Bob=telegram"' in out
+    assert chat.is_dir(), "a dry run moves nothing"
+
+
+def test_nest_refuses_a_flag_that_would_do_nothing(tmp_path, capsys, monkeypatch):
+    """A flag that parses and does nothing is how --only shipped broken."""
+    import pytest
+
+    from email_to_disk.cli import COMMANDS_BY_NAME, build_parser
+    from email_to_disk.settings import PipelineSettings
+
+    monkeypatch.chdir(tmp_path)
+    for argv, said in (
+        (["nest", "--date-order", "dmy"], "--date-order reads the WhatsApp exports under --exports"),
+        (["nest", "--exports", "no-such-dir"], "--exports no-such-dir is not a directory"),
+    ):
+        args = build_parser().parse_args(argv)
+
+        with pytest.raises(SystemExit) as refused:
+            COMMANDS_BY_NAME["nest"].run(PipelineSettings(output_dir=tmp_path / "archive"), args)
+
+        assert refused.value.code == 1, argv
+        assert said in capsys.readouterr().out, argv
+        assert not (tmp_path / "archive").exists(), argv
