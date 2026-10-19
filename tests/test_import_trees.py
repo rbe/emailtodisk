@@ -178,12 +178,14 @@ class TestChatTrees:
 
         assert units(settings) == []
 
-    def test_a_refresh_rewrites_a_stored_burst_where_it_is_and_records_the_platform(
+    def test_a_stored_burst_gains_the_platform_on_any_re_import_and_is_rewritten_where_it_is(
         self, tmp_path, settings_for
     ):
         """A burst is found by its metadata, not its path: one filed under
-        another tree is still the one ``--refresh`` rewrites, in place, and a
-        burst written before ``platform`` existed gains it when touched."""
+        another directory of its platform's tree is still the one ``--refresh``
+        rewrites, in place - ``nest`` would not move it, so nothing waits for
+        it - and a burst written before ``platform`` existed gains it on any
+        re-import, a plain one included, since the export settles it."""
         settings = settings_for(tmp_path / "archive")
         export = write_whatsapp(tmp_path / "exports" / "Anna_Müller", long_chat(9))
         run_chat_import(settings, export)
@@ -198,12 +200,11 @@ class TestChatTrees:
         (root / elsewhere / UNIT_METADATA_FILENAME).write_text(json.dumps(stored), encoding="utf-8")
 
         plain = run_chat_import(settings, export)
-        assert plain.already_present == 1
-        assert "platform" not in metadata(settings, elsewhere)
+        assert metadata(settings, elsewhere).get("platform") == "whatsapp"
+        assert (plain.already_present, plain.platform_recorded) == (1, [elsewhere])
 
         touched = run_chat_import(settings, export, refresh=True)
-        assert (touched.metadata_refreshed, touched.imported) == (1, 0)
-        assert metadata(settings, elsewhere)["platform"] == "whatsapp"
+        assert (touched.metadata_refreshed, touched.imported) == (0, 0), "nothing left to say"
         assert units(settings) == [elsewhere]
 
         write_whatsapp(export, long_chat(10))

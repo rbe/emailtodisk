@@ -80,6 +80,14 @@ stored burst is found by its metadata, not its path, so ``--refresh`` rewrites
 it wherever it already is, and ``platform`` in its metadata says which tree it
 belongs in.
 
+**A re-import settles its conversation's platform, and never splits it**
+(``settling``). The export just read names its messenger for certain, so every
+stored burst of the conversation - shown to be it by fingerprint, never by
+name - that records no platform gains it, on any re-import; one that says the
+other messenger refuses the import. Bursts still under ``chat/`` or at the root
+stop it before any new burst is written: ``corpus nest`` moves them first, or
+the conversation would sit in two trees.
+
 **Every time is written on the archive's clock** (DECISIONS #32). A WhatsApp
 line states no offset and is read in the zone the exporting phone showed -
 the archive's ``time_zone``, or ``--zone`` for an export made abroad - and a
@@ -98,13 +106,13 @@ from pathlib import Path
 import re
 import shutil
 
-from email_to_disk.acquire.chat import telegram, whatsapp
+from email_to_disk.acquire.chat import settling, telegram, whatsapp
 from email_to_disk.acquire.chat.messages import ChatMessage, ChatConversation
 from email_to_disk.acquire.chat.segmentation import Segment, adaptive_threshold, segment
 from email_to_disk.archive.chat_spans import CHAT_LINE as _CHAT_LINE
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.identity import digest_text, identity_for_documents
-from email_to_disk.archive.nest_mail import refuse_until_nested
+from email_to_disk.archive.nest_mail import RelocationRefused, refuse_until_nested
 from email_to_disk.archive import layout, time_frame, timestamps
 from email_to_disk.analysis.context_block import CONTEXT_BEGIN, CONTEXT_END
 from email_to_disk.archive.storage import (
@@ -114,6 +122,7 @@ from email_to_disk.archive.storage import (
     ArchiveStorage,
     UnitKind,
 )
+from email_to_disk.archive.units import atomic_write_text
 
 #: Where frozen per-conversation thresholds live, at the archive root.
 CHAT_STATE_FILENAME = "chat_state.json"
@@ -183,6 +192,16 @@ class ImportReport:
     moved_aside: list[str] = field(default_factory=list)
     #: Archive-relative paths of units this run wrote or whose body it refreshed.
     created: list[str] = field(default_factory=list)
+    #: Archive-relative bursts of this conversation that recorded no platform
+    #: and now record this export's: a metadata-only write, whatever the flags.
+    platform_recorded: list[str] = field(default_factory=list)
+    #: Archive-relative bursts of this conversation that say the other
+    #: messenger. Non-empty means nothing at all was written.
+    platform_refused: list[str] = field(default_factory=list)
+    #: Archive-relative bursts of this conversation under ``chat/`` or at the
+    #: root, which ``corpus nest`` has to move before a new burst is written.
+    #: A dry run fills it; a real run raises ``RelocationRefused`` instead.
+    awaiting_nest: list[str] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -730,9 +749,9 @@ def _metadata_needs_update(
     work. The segment number and total count too: a grown conversation moves
     them without touching an earlier burst's messages, and they are free to
     correct because `unit_metadata.json` is not an analysis source. So does a
-    missing ``platform``: a burst imported before it was recorded gains it on
-    the first ``--refresh``, which is what lets that unit say which tree it
-    belongs in.
+    missing ``platform``, though a re-import normally records it before any
+    burst is compared (``record_platform``): this is for a burst that gains a
+    platform no other way.
     """
     stored = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root) or {}
     if fingerprint and str(stored.get("conversation_fingerprint") or "") != fingerprint:
@@ -821,9 +840,35 @@ def _write_metadata(
         # one answers "which burst answered which", this one is the evidence.
         "reply_edges": edges,
     }
-    (unit_dir / UNIT_METADATA_FILENAME).write_text(
-        json.dumps(metadata, indent=2), encoding="utf-8"
-    )
+    _store_metadata(unit_dir, metadata)
+
+
+def _store_metadata(unit_dir: Path, metadata: dict) -> None:
+    """Write a chat unit's ``unit_metadata.json``, whole or not at all.
+
+    Atomic because most writes here rewrite the metadata of a unit already
+    analysed: one cut off halfway would leave a unit that no longer says it is
+    a chat, or which conversation it belongs to.
+    """
+    atomic_write_text(unit_dir / UNIT_METADATA_FILENAME, json.dumps(metadata, indent=2))
+
+
+def record_platform(unit_dir: Path, platform: str, archive_root: Path | None = None) -> bool:
+    """Add ``platform`` to a stored burst's metadata, and nothing else.
+
+    The settling write (``settling``): every other field stays as the import
+    that wrote the unit left it, because a plain re-import has no business
+    restating them, and ``unit_metadata.json`` is not a source
+    ``--redo-changed-sources`` reads, so nothing is re-analysed for it. Only
+    fills a gap: a recorded platform is never replaced. False when there was
+    nothing to fill or no metadata to fill it in.
+    """
+    stored = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root)
+    if stored is None or settling.recorded_platform(stored):
+        return False
+    stored["platform"] = platform
+    _store_metadata(unit_dir, stored)
+    return True
 
 
 def import_segment(
@@ -1069,6 +1114,55 @@ def foreign_fingerprints(
     return sorted({burst.fingerprint for burst in unclaimed} - claimed - {"", incoming})
 
 
+def conversation_bursts(
+    bursts: list[StoredBurst],
+    fingerprint: str,
+    in_state: str,
+    zone: tzinfo | str,
+    *,
+    vouched: bool = False,
+) -> tuple[list[StoredBurst], list[StoredBurst]]:
+    """This conversation's bursts among those under its name, and the rest.
+
+    What settling may write to, so never decided by the name: two exports
+    unpacked under one folder name share it and nothing else. A burst is this
+    conversation's when it records this export's fingerprint. One that records
+    none is when the opening its conversation's bursts were cut from,
+    reconstructed from their bodies as ``--refresh`` does, is this export's
+    and no segment is claimed by two bursts - the rule
+    ``--backfill-fingerprints`` applies, since two bursts claiming one segment
+    may be two conversations, and the reconstruction cannot say whose opening
+    it read. Anything else is left alone.
+
+    ``vouched`` is a ``--refresh`` whose guard passed or a ``--reparse`` whose
+    checks did. Either already treats every burst under the name as this
+    conversation and rewrites or moves them as such, so settling does too.
+    """
+    if vouched:
+        return list(bursts), []
+    candidates = [burst for burst in bursts if burst.fingerprint in ("", fingerprint)]
+    blank = any(not burst.fingerprint for burst in candidates)
+    if blank and in_state in ("", fingerprint) and _opens_as(candidates, fingerprint, zone):
+        own = candidates
+    else:
+        own = [burst for burst in bursts if burst.fingerprint == fingerprint]
+    mine = {id(burst) for burst in own}
+    return own, [burst for burst in bursts if id(burst) not in mine]
+
+
+def _opens_as(bursts: list[StoredBurst], fingerprint: str, zone: tzinfo | str) -> bool:
+    """Whether these bursts' stored bodies open the way this export does."""
+    by_segment: dict[int, Path] = {}
+    for burst in bursts:
+        if burst.segment is None:
+            continue
+        if burst.segment in by_segment:
+            return False
+        by_segment[burst.segment] = burst.unit_dir
+    opening = opening_messages_from_units(by_segment)
+    return opening is not None and conversation_fingerprint(opening, zone) == fingerprint
+
+
 def refuse_refresh(
     source_root: Path, conversation: str, units: int, stored: list[str], incoming: str
 ) -> None:
@@ -1177,6 +1271,71 @@ def print_reparse_plan(
         )
 
 
+def plan_conversation_settlement(
+    storage: ArchiveStorage,
+    conversation: ChatConversation,
+    tree: Path,
+    bursts: list[StoredBurst],
+    in_state: str,
+    *,
+    vouched: bool = False,
+) -> settling.Settlement:
+    """What settling this conversation's stored bursts takes (``settling``). Reads only."""
+    fingerprint = conversation_fingerprint(conversation.messages, storage.zone)
+    own, others = conversation_bursts(
+        bursts, fingerprint, in_state, storage.zone, vouched=vouched
+    )
+    return settling.plan_settlement(storage, conversation.platform, tree, own, others)
+
+
+def preview_settlement(
+    storage: ArchiveStorage, name: str, settlement: settling.Settlement, report: ImportReport
+) -> bool:
+    """A dry run's account of the settling. True when the real run would write no burst."""
+    if settlement.contradicting:
+        report.platform_refused = [
+            storage.relative_dir(burst.unit_dir) for burst, _why in settlement.contradicting
+        ]
+    else:
+        report.awaiting_nest = [storage.relative_dir(b.unit_dir) for b in settlement.unnested]
+    for line in settling.preview_lines(settlement, name, storage):
+        print(line)
+    return bool(settlement.contradicting or settlement.unnested)
+
+
+def settle_conversation(
+    storage: ArchiveStorage, name: str, settlement: settling.Settlement, report: ImportReport
+) -> bool:
+    """Record the platform this export settles, before any burst is written.
+
+    False, with nothing written, when a stored burst says the other messenger.
+    Raises ``RelocationRefused`` - exit 1 on the command line, 409 in the
+    workshop - once the platform is recorded, when bursts of the conversation
+    are still under ``chat/`` or at the root: the record is what lets
+    ``corpus nest`` move them, and a burst filed now would sit in another tree.
+    """
+    if settlement.contradicting:
+        report.platform_refused = [
+            storage.relative_dir(burst.unit_dir) for burst, _why in settlement.contradicting
+        ]
+        print()
+        for line in settling.contradiction_lines(settlement, name, storage):
+            print(line)
+        return False
+    for burst in settlement.unrecorded:
+        if record_platform(burst.unit_dir, settlement.platform, storage.archive_root):
+            report.platform_recorded.append(storage.relative_dir(burst.unit_dir))
+    if settlement.unnested:
+        report.awaiting_nest = [storage.relative_dir(b.unit_dir) for b in settlement.unnested]
+        message = "\n".join(
+            settling.relocation_lines(settlement, name, storage, len(report.platform_recorded))
+        )
+        print()
+        print(message)
+        raise RelocationRefused(message)
+    return True
+
+
 def run_chat_import(
     settings,
     source: str | Path,
@@ -1200,6 +1359,15 @@ def run_chat_import(
     ``corpus nest`` has anything to move (``refuse_until_nested``): checked once
     the flags are known to be usable, and before the export is read or the
     archive written.
+
+    Once the export is read its platform is certain, and before any burst is
+    written the conversation's stored bursts are settled (``settling``): a
+    burst recording no platform gains it, one saying the other messenger
+    refuses the import with nothing written, and any still under ``chat/`` or
+    at the root raise ``RelocationRefused`` once the platform is recorded, so
+    ``corpus nest`` moves them before a new burst is filed beside them. A dry
+    run says what it would record and whether it would stop, and writes
+    nothing.
     """
     source_root = Path(source).expanduser()
     report = ImportReport()
@@ -1278,7 +1446,20 @@ def run_chat_import(
                 f"  would import segment {index:>4}  {_wall(part.started_at, filing):%Y-%m-%d %H:%M}"
                 f" .. {_wall(part.ended_at, filing):%Y-%m-%d %H:%M}  {len(part.messages):>4} message(s)"
             )
-        print(f"\nDry run: {len(parts)} unit(s) would be created. Nothing was written.")
+        preview = plan_conversation_settlement(
+            storage,
+            conversation,
+            tree,
+            stored_bursts(storage, conversation.name),
+            stored_fingerprint(state, conversation.name),
+        )
+        if preview_settlement(storage, conversation.name, preview, report):
+            print(
+                "\nDry run: nothing was written, and this import would create no unit "
+                "until the above is settled."
+            )
+        else:
+            print(f"\nDry run: {len(parts)} unit(s) would be created. Nothing was written.")
         return report
 
     known = existing_identities(storage)
@@ -1331,6 +1512,12 @@ def run_chat_import(
             )
             return report
 
+    # Read only; written after the re-parse checks, so that a refused re-parse
+    # still writes nothing. A --refresh that got here passed its guard.
+    settlement = plan_conversation_settlement(
+        storage, conversation, tree, bursts, in_state, vouched=refresh or reparse
+    )
+
     if reparse:
         # The flag is the operator's statement that this export is the
         # conversation already imported under its name; the plan is what makes
@@ -1369,8 +1556,12 @@ def run_chat_import(
             sorted(f for f in on_disk | {in_state} if f), fingerprint,
         )
         if dry_run:
+            preview_settlement(storage, conversation.name, settlement, report)
             print("\nDry run: nothing was written.")
             return report
+
+    if not settle_conversation(storage, conversation.name, settlement, report):
+        return report
 
     owners = owners_by_message_id(conversation.name, parts)
     root_for_media = source_root if source_root.is_dir() else source_root.parent
@@ -1444,6 +1635,14 @@ def run_chat_import(
         + f"skipped {report.already_present} already present, "
         f"copied {report.media_copied} media file(s)."
     )
+    if report.platform_recorded:
+        print(
+            f"  Recorded platform {settlement.platform} on {len(report.platform_recorded)} "
+            f"burst(s) imported before it was recorded: unit_metadata.json only, nothing "
+            f"to re-analyse."
+        )
+    for line in settling.unproven_lines(settlement, conversation.name, storage):
+        print(line)
     if report.changed:
         print(
             f"  {report.changed} burst(s) read differently from what was imported and were "
