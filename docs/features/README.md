@@ -2,7 +2,10 @@
 
 Design ideas, one file per idea. Two sources: the three audits behind
 [`docs/bugs/`](../bugs/README.md), and capability proposals from the project owner. These are
-things worth a conversation, not a backlog. None of them proposes a new runtime dependency.
+things worth a conversation, not a backlog. None of them proposes a new runtime dependency;
+[feature 42](42-voice-messages-and-every-sentence-findable.md)'s later engines would be the first
+optional ones, at the owner's call. Its first engine, whisper.cpp, is a program the owner
+installs, as Tesseract is.
 The local-only guarantee is the default; [feature 35](35-remote-models-on-explicit-request.md)
 opens it only on `--remote PROVIDER` for one run.
 
@@ -542,6 +545,20 @@ page because it made decisions of its own.
     ([wave 97](../waves/97-a-correction-lives-beside-the-analysis-it-corrects.md)): all six steps,
     with `INDEX_VERSION` 12 keeping hidden records behind views, and the places the build differs
     recorded on the page.
+42. **[PROPOSED]** [A voice message is read on this machine, and every sentence the archive holds can be found](42-voice-messages-and-every-sentence-findable.md) —
+    the owner asked for an audio converter whose text can be queried, and then for search over
+    the other kinds of source text too. Three parts:
+    - a local transcriber behind a plug-in boundary: whisper.cpp first (Metal), others chosen per
+      run, a non-local engine refused;
+    - a chat voice note attributed to the line that carried it, through a file-to-line map
+      written at import and reconstructed only where unambiguous;
+    - *passages*: every body, attachment, transcript and page cut by feature 40's spans, indexed
+      with who said it and when, quoted copies hidden, with prefix matching and `ß → ss` (RQ12's
+      first half).
+
+    The owner decided the engine, the search scope and locality (20 October); seven choices are
+    open as DECISIONS #35. The installed MarkItDown's audio path calls a Google web service, so no
+    audio may reach it.
 
 ## Suggested sequencing
 

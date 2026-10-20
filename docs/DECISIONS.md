@@ -66,11 +66,13 @@ Phase 0 of [the 28 September review](AUDIT-2026-09-28.md), then the time frame, 
 identity and the four Phase-0-sized Highs ([waves 86–89](waves/README.md)), then the owner's run
 order (waves 90, 92 and 93), then Phase 1's attribution (wave 95). In order. Details live on the
 linked pages, and this list only says what comes next.
-Open: #11; raised: #31. #34 (feature 41's seven) was settled on 17 October, all as recommended,
+Open: #11; raised: #31, #35. #34 (feature 41's seven) was settled on 17 October, all as recommended,
 and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot-erase.md#what-shipped)
 ([wave 97](waves/97-a-correction-lives-beside-the-analysis-it-corrects.md)).
 
-1. **Owner decisions.** #31 (feature 38's three choices) is not blocking yet.
+1. **Owner decisions.** #31 (feature 38's three choices) is not blocking yet. #35
+   ([feature 42](features/42-voice-messages-and-every-sentence-findable.md#decisions-for-the-owner)'s
+   seven) blocks only the modules that name them; modules 1–2 can start on the defaults.
 2. **The owner's archive after wave 95.** Only the owner runs these; an agent never points the
    pipeline at real data. In this order: each step reads what the one before it wrote.
    - If the archive's day should not be Berlin's, set `time_zone` in `config.json` first.
@@ -126,9 +128,13 @@ and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot
    - A person timeline and an evidence export.
    - Natural-language questions, answered as a visible `QuerySpec`.
    - FTS prefix matching ([RQ12](AUDIT-2026-09-28.md#rq12)), and the honesty notes in the UI
-     ([RW6](AUDIT-2026-09-28.md#rw6)).
+     ([RW6](AUDIT-2026-09-28.md#rw6)). Prefix matching, `ß → ss` and search over every source
+     text are specified in [feature 42](features/42-voice-messages-and-every-sentence-findable.md)
+     (modules 5–6). Compounds are its decision 2. RW6 is not part of it.
    - The missing sources: Signal/SMS, `.msg`, mbox, audio. `convert` now counts the attachments
      of these kinds it cannot read ([wave 89](waves/89-the-model-read-its-own-translation.md)).
+     Audio is specified in [feature 42](features/42-voice-messages-and-every-sentence-findable.md)
+     (modules 1–4), to be built in its own session.
 7. **Fold both dated registers into [`docs/bugs/`](bugs/README.md)**, so that "Open" there means
    what it says. This is a docs-agent job.
 
@@ -184,6 +190,7 @@ These wait on a decision the owner has not made, or on a measurement. Feature 35
 | 26 | [Remote models on request](features/35-remote-models-on-explicit-request.md) | **Done** as [wave 50](waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md). Five refusals; `--remote` is the only opener |
 | 30 | Was tightening tier 2 still right? | **Partly.** The chat cut is structural — "a shared resolved person" is true of every pair inside a conversation by construction — and survives regardless. The `appointment` cut rests only on the argument that a scheduled meeting is a thing arranged rather than a discharge; its supporting measurement is withdrawn, it is labelled a judgement in the code, and it is cheap to reverse |
 | 31 | [Reversals](features/38-the-same-person-saying-the-opposite-later.md): negation markers as data, grade floor, where reported speech is listed | **Markers as data** (de, en; they rank candidates, never decide). **Floor `verified`**, as for `--unanswered`. **Reported speech in its own labelled section** of the same output. Not blocking: the attribution it waited on is built ([wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)) |
+| 35 | [Voice messages and search over every source text](features/42-voice-messages-and-every-sentence-findable.md#decisions-for-the-owner): seven choices | **1a** a chat voice note is the speaker's own words (`voice` span). **2a** a trigram table for words inside compounds, after measuring. **3a** `--said-by` with `--text` means that person said the text. **4a** reconstruct only unambiguous Telegram links when the export is gone. **5a** audio inside ZIPs yes, audio links in `import-url` no. **6a** the converter always registered, a missing engine a counted failure. **7a** `ggml-large-v3-turbo` as the README's model, pending the owner's measurement. Each blocks only the module that names it |
 
 ## How to read the recommendations
 
