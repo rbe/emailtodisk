@@ -8,8 +8,11 @@ A name is not an identity: two conversations can share one, and the owner used
 both messengers. So when NAME matches more than one conversation (different
 fingerprints), nothing moves; each is listed with a short id, the first
 characters of its fingerprint, and ``NAME#<id>=telegram`` picks one. A NAME
-that matches nothing unsettled is refused as well, with the reason. Every
-refusal comes before anything moves, a dry run's included.
+that matches nothing unsettled is refused as well, with the reason. So is a
+NAME whose one match is units with no fingerprint that claim one segment
+twice: they may be two conversations, which no single platform fits, and with
+no fingerprint neither has an id to pick. Every refusal comes before anything
+moves, a dry run's included.
 """
 
 from __future__ import annotations
@@ -59,6 +62,8 @@ class Candidate:
     where: str
     #: What the evidence says without the operator.
     evidence: str
+    #: Why no ``--platform`` may settle it as one conversation, or "".
+    held: str = ""
 
     @property
     def short_id(self) -> str:
@@ -165,6 +170,9 @@ def _pick(
             *_listing(named),
             f'    Pick one: --platform "{conversation}#<id>={choice.platform}".',
         ]
+    held = [candidate for candidate in named if candidate.held]
+    if held:
+        return [], [f'  --platform "{choice.given}": {held[0].held}', *_listing(held)]
     return named, []
 
 
@@ -187,6 +195,8 @@ def _listing(candidates: list[Candidate]) -> list[str]:
             f"    {candidate.conversation}{ident}  {span}  {candidate.units} unit(s)  "
             f"{candidate.where}; {candidate.evidence}"
         )
+        if candidate.held:
+            lines.append("      No --platform can pick it: it has no fingerprint, so no id.")
     return lines
 
 

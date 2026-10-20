@@ -195,7 +195,7 @@ class ArchiveStorage:
             return ExportState()
         try:
             data = json.loads(self.export_state_file.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as e:
+        except (OSError, ValueError) as e:  # ValueError: not JSON, or not UTF-8
             print(
                 f"Warning: failed to parse {shown_path(self.export_state_file, self.archive_root)}: {e}"
             )
@@ -520,7 +520,7 @@ class ArchiveStorage:
             return None
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as e:
+        except (OSError, ValueError) as e:  # ValueError: not JSON, or not UTF-8
             where = (
                 shown_path(path, archive_root)
                 if archive_root is not None

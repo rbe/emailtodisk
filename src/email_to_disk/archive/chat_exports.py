@@ -17,6 +17,12 @@ archive's own; a parse in the wrong zone only fails to match.
 Read-only. Symlinks are never followed, hidden entries are skipped, the walk
 stops at ``MAX_EXPORT_DEPTH`` directories down and after ``MAX_EXPORT_ENTRIES``
 entries, and a ZIP is not opened. Nothing is written under DIR.
+
+The archive itself is never read as an export, though ``--exports ~`` holds
+it: its root, every unit directory (one holding ``unit_metadata.json``) and
+every ``message_body.txt`` are passed over. A body's ``[YYYY-MM-DD HH:MM]
+Name:`` lines parse as a WhatsApp export whose fingerprint is the
+conversation's own, so reading one would confirm any chat as WhatsApp.
 """
 
 from __future__ import annotations
@@ -27,6 +33,8 @@ from datetime import tzinfo
 import os
 from pathlib import Path
 from typing import Iterable
+
+from email_to_disk.archive.units import BODY_FILENAME, UNIT_METADATA_FILENAME
 
 #: Directories below DIR the walk enters. An unzipped export sits a level or
 #: two below wherever exports were collected (``Exports/WhatsApp/Anna/``).
@@ -74,6 +82,7 @@ def scan_exports(
     zones: Iterable[str],
     filing_zone: tzinfo | str,
     date_order: str | None = None,
+    archive_root: Path | None = None,
 ) -> ExportScan:
     """Every export under ``directory``, with its platform and fingerprints.
 
@@ -82,12 +91,20 @@ def scan_exports(
     ``*.txt`` files - are WhatsApp candidates, as ``read_conversation`` picks
     them, and its subdirectories are walked. A text file that parses to no
     message is not an export and is passed over without a line.
+
+    ``archive_root`` and every unit directory are neither read nor entered,
+    and no ``message_body.txt`` is read (see the module docstring).
     """
     scan = ExportScan(shown_root=shown_root, zones=tuple(dict.fromkeys(zones)))
     queue: deque[tuple[Path, int]] = deque([(directory, 0)])
     listed = 0
     while queue:
         folder, depth = queue.popleft()
+        if archive_root is not None and _same(folder, archive_root):
+            scan.skipped.append(
+                (_shown(folder, directory), "is the archive itself, which nest never reads as an export.")
+            )
+            continue
         try:
             with os.scandir(folder) as found:
                 entries = sorted(found, key=lambda entry: entry.name)
@@ -101,8 +118,14 @@ def scan_exports(
                 f"that point were not read. Point --exports at the folder that holds them."
             )
             break
+        if any(entry.name == UNIT_METADATA_FILENAME for entry in entries):
+            continue
         visible = [entry for entry in entries if not entry.name.startswith(".")]
-        files = [entry for entry in visible if entry.is_file(follow_symlinks=False)]
+        files = [
+            entry
+            for entry in visible
+            if entry.is_file(follow_symlinks=False) and entry.name != BODY_FILENAME
+        ]
         scan.zips += sum(1 for entry in files if entry.name.lower().endswith(".zip"))
         pages = [entry for entry in visible if _is_page(entry.name)]
         if pages:
@@ -152,6 +175,38 @@ def _read(
         fingerprints.add(conversation_fingerprint(conversation.messages, filing_zone))
     if platform:
         scan.found.append(FoundExport(shown, platform, frozenset(fingerprints)))
+
+
+def read_export(
+    source: Path, *, zone: str, filing_zone: tzinfo | str, date_order: str | None = None
+) -> tuple[str, str] | None:
+    """``(platform, fingerprint)`` of the export at ``source`` read on ``zone``'s clock.
+
+    None when nothing there parses to a message, or it cannot be read: the
+    export a unit recorded as its ``source_path`` either is the conversation
+    or says nothing.
+    """
+    # Imported here, not at the top: the chat importer imports the guard, and
+    # the guard's plan imports this module.
+    from email_to_disk.acquire.chat.importer import conversation_fingerprint, read_conversation
+
+    try:
+        conversation = read_conversation(source, date_order=date_order, zone=zone)
+    except (OSError, ValueError):
+        # DateOrderError is a ValueError: an export whose day/month order is
+        # not stated says nothing here, as --exports names it skipped.
+        return None
+    if conversation is None or not conversation.messages:
+        return None
+    return conversation.platform, conversation_fingerprint(conversation.messages, filing_zone)
+
+
+def _same(folder: Path, archive_root: Path) -> bool:
+    """One directory by identity, not spelling: case-folding and NFD file systems included."""
+    try:
+        return os.path.samefile(folder, archive_root)
+    except OSError:
+        return False
 
 
 def _is_page(name: str) -> bool:

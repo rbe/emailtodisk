@@ -108,11 +108,16 @@ def nest_archive(
     if sources.moves:
         storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
         plan = ReorganizePlan(moves=[item.move for item in sources.moves])
-        run.moved, run.collisions = apply_moves(storage, plan)
-        run.recorded = record_platforms(storage.base_path, sources.moves, run.moved)
-        _prune_chat(storage.base_path, run.moved)
-        run.relations_rewritten = rewrite_relation_keys(storage.base_path, run.moved)
-        run.reanalyze_rewritten = rewrite_reanalyze_paths(storage.base_path, run.moved)
+        # A re-run plans only what is still at the root or under chat/, so the
+        # moves this run did complete are recorded and rewritten even when it
+        # stops part-way; nothing else would ever repoint them.
+        try:
+            apply_moves(storage, plan, moved=run.moved, collisions=run.collisions)
+        finally:
+            run.recorded = record_platforms(storage.base_path, sources.moves, run.moved)
+            _prune_chat(storage.base_path, run.moved)
+            run.relations_rewritten = rewrite_relation_keys(storage.base_path, run.moved)
+            run.reanalyze_rewritten = rewrite_reanalyze_paths(storage.base_path, run.moved)
 
     if mail.moved or run.moved:
         rebuild_derived(settings)

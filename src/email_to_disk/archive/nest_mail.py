@@ -236,8 +236,11 @@ def refuse_until_nested(settings: PipelineSettings) -> None:
 
     Reads the root's period folders, ``chat/``, and their units, never the
     whole archive, because every import runs this first. Under ``chat/`` only
-    the metadata is read, and the bodies of a conversation that records a
-    platform.
+    the metadata is read, and, for a conversation that records WhatsApp or
+    Telegram, its bodies and the export at a unit's recorded ``source_path``,
+    so that a platform that export contradicts is held here as nest holds it
+    rather than refused as a pending move. A conversation ``chat/`` holds that
+    records no platform has neither read.
     """
     pending = pending_work(settings)
     if not pending:
@@ -603,7 +606,7 @@ def recorded_stream(root: Path) -> tuple[str, str] | None:
         return None
     try:
         data = json.loads(legacy.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):  # ValueError: not JSON, or not UTF-8
         return None
     if not isinstance(data, dict):
         return None
@@ -744,9 +747,13 @@ def nest_mail_archive(
         all_moves.extend(relocation.moves)
     if all_moves:
         apply_plan = ReorganizePlan(moves=list(all_moves), left_in_place=list(plan.left_in_place))
-        stats.moved, stats.collisions = apply_moves(storage, apply_plan)
-        stats.relations_rewritten = rewrite_relation_keys(storage.base_path, stats.moved)
-        stats.reanalyze_rewritten = rewrite_reanalyze_paths(storage.base_path, stats.moved)
+        # The rewrites follow every move that completed, even when the run
+        # stops part-way: a re-run never plans a unit that already moved.
+        try:
+            apply_moves(storage, apply_plan, moved=stats.moved, collisions=stats.collisions)
+        finally:
+            stats.relations_rewritten = rewrite_relation_keys(storage.base_path, stats.moved)
+            stats.reanalyze_rewritten = rewrite_reanalyze_paths(storage.base_path, stats.moved)
 
     for relocation in plan.relocations:
         if relocation.state_files:

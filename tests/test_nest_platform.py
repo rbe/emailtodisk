@@ -54,13 +54,21 @@ def chat_unit(archive: Path, relative: str, conversation: str, fingerprint: str,
 
 
 def archive_with_names(tmp_path: Path) -> PipelineSettings:
-    """Two conversations called Anna, one Bob, one Carl whose media say WhatsApp; and mail."""
+    """Two conversations called Anna, one Bob, one Carl whose media names and missing
+    message ids say WhatsApp; and mail."""
     archive = tmp_path / "archive"
     chat_unit(archive, ANNA_A1, "Anna", FP_A)
     chat_unit(archive, ANNA_A2, "Anna", FP_A)
     chat_unit(archive, ANNA_B, "Anna", FP_B)
     chat_unit(archive, BOB, "Bob", "cccc3333")
-    chat_unit(archive, CARL, "Carl", "dddd4444", documents=[BODY_FILENAME, "IMG-20240202-WA0001.jpg"])
+    chat_unit(
+        archive,
+        CARL,
+        "Carl",
+        "dddd4444",
+        documents=[BODY_FILENAME, "IMG-20240202-WA0001.jpg"],
+        message_id="",
+    )
     mail = archive / MAIL
     mail.mkdir(parents=True)
     (mail / UNIT_METADATA_FILENAME).write_text(
@@ -195,8 +203,8 @@ def test_a_platform_overrides_the_evidence_and_says_what_it_overrode(tmp_path):
     nest_archive(settings, platforms=["Carl=telegram"])
 
     assert (
-        "  Carl#dddd4444: --platform \"Carl=telegram\" overrode WhatsApp by the platform "
-        "it records and its media names." in text
+        "  Carl#dddd4444: --platform \"Carl=telegram\" overrode WhatsApp by its units "
+        "carrying no message ids, the platform it records and its media names." in text
     )
     assert 'Telegram, by --platform "Carl=telegram", overriding WhatsApp by' in text
     assert platform_of(archive / "telegram" / "Carl" / CARL) == "telegram"

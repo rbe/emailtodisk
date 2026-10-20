@@ -122,15 +122,30 @@ def chat_lines(run: NestRun, *, dry_run: bool, shown_moves: int) -> list[str]:
 
 
 def hint_lines(sources: SourcePlan) -> list[str]:
-    """How the owner settles what ``chat/`` holds, when it holds anything."""
+    """How the owner settles what ``chat/`` holds, when it holds anything.
+
+    ``import-chat`` only adds the platform it records to the evidence, so for
+    a conversation whose evidence already disagrees the next nest still keeps
+    it; that one is pointed at ``--platform``, the only thing that overrides.
+    """
     if not sources.unsettled:
         return []
-    return [
+    lines = [
         "chat/ holds conversations whose platform is not settled. To settle one:",
         "  corpus nest --exports DIR                     reads the original exports under "
         "DIR and matches them by fingerprint, never by name",
         '  corpus nest --platform "NAME=whatsapp"        or =telegram; '
         '"NAME#<id>=..." picks one of two conversations sharing NAME',
         "  corpus import-chat --refresh --from <export>  records the platform from the "
-        "export; the next nest moves it",
+        "export; the next nest moves it when none of its other evidence disagrees",
     ]
+    disputed = [entry for entry in sources.unsettled if entry.disputed]
+    if disputed:
+        lines.append(
+            "  Evidence already disagrees for these; importing records one more claim and "
+            "settles nothing, so only --platform moves them:"
+        )
+        for entry in disputed:
+            ident = f"#{entry.short_id}" if entry.short_id else ""
+            lines.append(f'    corpus nest --platform "{entry.conversation}{ident}=..."')
+    return lines

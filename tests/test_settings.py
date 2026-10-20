@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from email_to_disk import settings as settings_module
+from email_to_disk.archive import layout
 from email_to_disk.settings import (
     ImapSettings,
     PipelineSettings,
@@ -1392,6 +1394,12 @@ def test_unprefixed_env_typos_are_not_scanned(tmp_path, capsys):
             "whatsapp", "whatsapp", "import-chat (WhatsApp exports)", "Choose another label",
             id="a further account's label",
         ),
+        pytest.param(
+            {"server": "s", "username": "Chat"},
+            "Chat", "Chat", "chats whose platform is not settled yet (corpus nest)",
+            "Give the account a label",
+            id="chat/, where nest files a chat it cannot settle",
+        ),
     ],
 )
 def test_an_account_on_a_reserved_directory_is_refused_with_the_remedy(
@@ -1410,6 +1418,11 @@ def test_an_account_on_a_reserved_directory_is_refused_with_the_remedy(
     assert f"'{directory}/'" in message
     assert f"reserved for {owner}" in message
     assert remedy in message
+
+
+def test_every_reserved_directory_has_an_owner_to_name():
+    """A reserved name without one would refuse with a KeyError, not the remedy."""
+    assert set(settings_module._RESERVED_OWNERS) == layout.RESERVED
 
 
 def test_a_label_takes_the_account_off_the_reserved_directory(tmp_path):

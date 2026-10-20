@@ -228,7 +228,9 @@ def test_bursts_whose_opening_cannot_be_shown_to_be_this_one_are_left_alone(
     assert snapshot(settings) == before
     out = capsys.readouterr().out
     assert "4 burst(s) under 'Anna' record neither a platform nor a fingerprint" in out
-    assert "--backfill-fingerprints" in out
+    assert "the name holds more than one conversation (or one burst twice)" in out
+    assert "stamps a fingerprint from their bodies" not in out, "backfill skips such a name"
+    assert "two places" not in out, "nothing new was filed"
     assert report.platform_recorded == []
 
 

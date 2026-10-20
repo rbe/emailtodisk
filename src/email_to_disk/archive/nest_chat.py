@@ -6,15 +6,22 @@ nest files a conversation nothing settles. Both are read, and nothing else is:
 every import's guard runs this plan.
 
 A conversation is every unit sharing ``conversation`` and
-``conversation_fingerprint``. It goes
+``conversation_fingerprint``. Units that record no fingerprint join the one
+group of their name that does when their bodies and its open as its
+fingerprint, no segment claimed twice - the rule ``import-chat`` settles by
+(``importer._opens_as``) - so a conversation whose early bursts predate the
+fingerprint is decided as one. It goes
 
 - to ``whatsapp/<conversation>/`` or ``telegram/<conversation>/`` when
   ``--platform`` names it, or when every piece of evidence names the same app
-  (``chat_evidence``, plus an export under ``--exports`` whose fingerprint is
-  the conversation's). Each unit that does not already record that platform
-  gets it written into its metadata once it has moved;
+  (``chat_evidence``, plus an export under ``--exports`` or at a recorded
+  ``source_path`` whose fingerprint is the conversation's). Each unit that
+  does not already record that platform gets it written into its metadata
+  once it has moved;
 - otherwise to ``chat/<conversation>/``, claiming nothing and recording
-  nothing. A unit already there stays.
+  nothing. A unit already there stays. So does a group with no fingerprint
+  whose units claim one segment twice, whatever its evidence: it may be two
+  conversations sharing a name, and one's evidence would claim the other.
 
 So after nest no chat is left at the root, except a unit that records no
 conversation: it has no directory to go to, and is named where it is.
@@ -24,10 +31,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import tzinfo
-from pathlib import Path
+from pathlib import Path, PurePath
+from typing import Callable
 
 from email_to_disk.archive import time_frame
 from email_to_disk.archive.chat_evidence import (
+    EXPORT,
     EXPORTS,
     Evidence,
     claims,
@@ -36,7 +45,7 @@ from email_to_disk.archive.chat_evidence import (
     settle,
     unit_evidence,
 )
-from email_to_disk.archive.chat_exports import ExportScan, scan_exports
+from email_to_disk.archive.chat_exports import ExportScan, read_export, scan_exports
 from email_to_disk.archive.layout import CHAT, CHAT_PLATFORMS, chat_tree, unsettled_chat_tree
 from email_to_disk.archive.nest_plan import (
     ARCHIVE_ROOT,
@@ -59,6 +68,14 @@ from email_to_disk.archive.units import UnitKind
 WHY_NO_CONVERSATION = (
     "Chat that records no conversation, so there is no conversation directory "
     "to file it under."
+)
+WHY_SHARED_SEGMENT = (
+    "Chat whose units record no fingerprint and claim one segment twice, so they "
+    "may be two conversations sharing the name; nothing is claimed for either. No "
+    "--platform settles them as one, and with no fingerprint they have no id to "
+    "pick: separate them by hand, one conversation per name, or re-import each "
+    "export with 'corpus import-chat --refresh --from <export>' so its bursts "
+    "record their fingerprint and platform."
 )
 
 
@@ -105,7 +122,11 @@ def plan_chats(
     is pending: a conversation wholly under ``chat/`` is then read further only
     when one of its units records WhatsApp or Telegram (``import-chat`` writes
     it there), since nothing else that changes after nest filed it can settle
-    it; otherwise its bodies are left unread.
+    it; otherwise its bodies, and the export at its ``source_path``, are left
+    unread. For every group it keeps - that one, and any with a unit at the
+    root - the guard weighs the same evidence nest does, the export at a
+    recorded ``source_path`` included, so it waits for exactly the moves nest
+    makes.
     """
     archive = plan.archive_root
     in_chat: list[tuple[Path, dict]] = []
@@ -123,27 +144,28 @@ def plan_chats(
             plan.named.append(
                 NamedUnits(tuple(relative(unit, archive) for unit in at_root), WHY_NO_CONVERSATION)
             )
-    if guard:
-        groups = [
-            group
-            for group in groups
-            if any(
-                _at_root(unit_dir, archive) or _recorded(metadata) in CHAT_PLATFORMS
-                for unit_dir, metadata in group.units
-            )
-        ]
 
-    probed: dict[str, str | None] = {}
-    for group in groups:
-        for unit_dir, metadata in group.units:
-            merge(group.evidence, unit_evidence(metadata, unit_dir, probed))
-    if not guard:
-        for group in groups:
-            group.effective = group.fingerprint or computed_fingerprint(group.units, zone)
+    # Rejoined before the guard's cut, so the guard decides on the groups nest
+    # will: a burst rejoined to a group that records its platform is read with
+    # it. The guard reads bodies to rejoin only for a pair it reads anyway.
+    wanted = (lambda group: _guard_reads(group, archive)) if guard else None
+    groups = _rejoined(groups, zone, wanted=wanted)
+    if guard:
+        groups = [group for group in groups if _guard_reads(group, archive)]
 
     request = request or ChatRequest()
+    # The guard takes the export at source_path too, for the groups it kept:
+    # without it a recorded platform that export contradicts is a move to the
+    # guard and a hold to nest, and every import is refused for good.
+    parsed: dict[tuple[str, str], tuple[str, str] | None] = {}
+    for group in groups:
+        for unit_dir, metadata in group.units:
+            merge(group.evidence, unit_evidence(metadata, unit_dir))
+        group.effective = group.fingerprint or computed_fingerprint(group.units, zone)
+        merge(group.evidence, _source_evidence(group, zone, request.date_order, parsed))
+
     if request.exports is not None and groups:
-        plan.exports = _match_exports(groups, request, zone)
+        plan.exports = _match_exports(groups, request, zone, archive)
     picked: dict[tuple[str, str], PlatformChoice] = {}
     if request.choices:
         picked = resolve_choices(
@@ -156,6 +178,8 @@ def plan_chats(
         choice = picked.get(group.key)
         if choice is not None:
             platform, why = _chosen(plan, group, choice)
+        elif _shares_a_segment(group):
+            platform, why = None, WHY_SHARED_SEGMENT
         else:
             platform, why = settle(group.evidence)
         if platform is not None:
@@ -241,29 +265,23 @@ def _hold(plan: SourcePlan, group: ChatGroup, why: str, *, record_entry: bool) -
                 units=len(arriving) + staying,
                 arriving=tuple(sorted(arriving)),
                 why=why,
+                disputed=len(group.evidence) > 1 and not _shares_a_segment(group),
             )
         )
 
 
-def _match_exports(groups: list[ChatGroup], request: ChatRequest, zone: tzinfo | str) -> ExportScan:
+def _match_exports(
+    groups: list[ChatGroup], request: ChatRequest, zone: tzinfo | str, archive: Path
+) -> ExportScan:
     """Scan ``--exports`` and add each matching export's platform to its conversation."""
-    declared = time_frame.zone_name(zone)
-    recorded = set()
-    for group in groups:
-        for _unit_dir, metadata in group.units:
-            name = str(metadata.get("source_zone") or "").strip()
-            if name and name != declared:
-                try:
-                    time_frame.load_zone(name)
-                except ValueError:
-                    continue
-                recorded.add(name)
+    units = [unit for group in groups for unit in group.units]
     scan = scan_exports(
         request.exports,
         shown_root=request.exports_shown or str(request.exports),
-        zones=[declared, *sorted(recorded)],
+        zones=_zones(units, zone),
         filing_zone=zone,
         date_order=request.date_order,
+        archive_root=archive,
     )
     for group in groups:
         for export in scan.matching(group.effective):
@@ -293,7 +311,113 @@ def _candidate(group: ChatGroup, archive: Path, zone: tzinfo | str) -> Candidate
         units=len(group.units),
         where=" and ".join(places),
         evidence=claims(group.evidence) or "no evidence",
+        held=WHY_SHARED_SEGMENT if _shares_a_segment(group) else "",
     )
+
+
+def _rejoined(
+    groups: list[ChatGroup],
+    zone: tzinfo | str,
+    *,
+    wanted: Callable[[ChatGroup], bool] | None = None,
+) -> list[ChatGroup]:
+    """Each group with no stored fingerprint folded into the one stamped group it opens as.
+
+    Joined when the two groups' bodies together open as that group's stored
+    fingerprint, no segment claimed twice (``computed_fingerprint``, the rule
+    ``importer._opens_as`` applies); kept apart when no group of the name, or
+    more than one, records a fingerprint, since then nothing says whose bursts
+    they are. ``wanted`` limits the bodies read to pairs of which it wants one.
+    """
+    stamped: dict[str, list[ChatGroup]] = {}
+    for group in groups:
+        if group.fingerprint:
+            stamped.setdefault(group.conversation, []).append(group)
+    kept: list[ChatGroup] = []
+    for group in groups:
+        same = stamped.get(group.conversation, [])
+        if not group.fingerprint and len(same) == 1:
+            (into,) = same
+            if (wanted is None or wanted(group) or wanted(into)) and computed_fingerprint(
+                group.units + into.units, zone
+            ) == into.fingerprint:
+                into.units.extend(group.units)
+                continue
+        kept.append(group)
+    return kept
+
+
+def _guard_reads(group: ChatGroup, archive: Path) -> bool:
+    """A group with a unit at the root, or one recording WhatsApp or Telegram."""
+    return any(
+        _at_root(unit_dir, archive) or _recorded(metadata) in CHAT_PLATFORMS
+        for unit_dir, metadata in group.units
+    )
+
+
+def _shares_a_segment(group: ChatGroup) -> bool:
+    """No stored fingerprint and one segment claimed twice: maybe two conversations.
+
+    Metadata only, so the import guard decides it as nest does.
+    """
+    if group.fingerprint:
+        return False
+    segments = [metadata.get("segment") for _unit, metadata in group.units]
+    numbered = [segment for segment in segments if isinstance(segment, int)]
+    return len(numbered) != len(set(numbered))
+
+
+def _source_evidence(
+    group: ChatGroup,
+    zone: tzinfo | str,
+    date_order: str | None,
+    parsed: dict[tuple[str, str], tuple[str, str] | None],
+) -> Evidence:
+    """The export at a recorded ``source_path``, when it is this conversation.
+
+    Read in the archive's zone and in each ``source_zone`` the units recorded,
+    and counted only when one parse gives the conversation's fingerprint: a
+    working folder reused for many imports holds whichever export came last.
+    ``parsed`` caches each ``(path, zone)``, since many conversations may have
+    recorded one folder. Without a fingerprint there is nothing to compare.
+    """
+    found: Evidence = {}
+    if not group.effective:
+        return found
+    sources = sorted(
+        {
+            source
+            for _unit, metadata in group.units
+            if (source := str(metadata.get("source_path") or "").strip())
+            and PurePath(source).is_absolute()
+        }
+    )
+    for source in sources:
+        for clock in _zones(group.units, zone):
+            if (source, clock) not in parsed:
+                parsed[(source, clock)] = read_export(
+                    Path(source), zone=clock, filing_zone=zone, date_order=date_order
+                )
+            read = parsed[(source, clock)]
+            if read is not None and read[1] == group.effective:
+                merge(found, {read[0]: {EXPORT}})
+                break
+    return found
+
+
+def _zones(units: list[tuple[Path, dict]], zone: tzinfo | str) -> list[str]:
+    """The archive's zone, then every other valid ``source_zone`` the units recorded."""
+    declared = time_frame.zone_name(zone)
+    recorded = set()
+    for _unit_dir, metadata in units:
+        name = str(metadata.get("source_zone") or "").strip()
+        if name and name != declared:
+            try:
+                time_frame.load_zone(name)
+            except ValueError:
+                continue
+            recorded.add(name)
+    return [declared, *sorted(recorded)]
 
 
 def _filed_under(archive: Path, name: str) -> list[str]:

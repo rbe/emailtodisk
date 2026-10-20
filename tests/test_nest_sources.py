@@ -210,11 +210,11 @@ def test_a_dry_run_writes_nothing_and_lists_every_move(tmp_path):
     for old, tree in ((WA_1, WA_TREE), (WA_2, WA_TREE), (TG, TG_TREE), (LETTER, FILES_TREE), (PAGE, WEB_TREE)):
         assert f"    {old} -> {tree}/{old}" in text
     assert f"  {WA_TREE}/  2 unit(s)" in text
-    assert (
-        "WhatsApp, by the export at its source path, its units carrying no "
-        "message ids and the platform it records"
-    ) in text
-    assert "Telegram, by the export at its source path and its message ids" in text
+    assert "WhatsApp, by its units carrying no message ids and the platform it records" in text
+    assert "Telegram, by its message ids" in text
+    assert "the export at its source path" not in text, (
+        "the exports there are not these conversations: their fingerprints differ"
+    )
     assert "the archive root -> user-example.invalid/INBOX/" in text
     assert f"    {CLUB} -> {CLUB_TREE}/{CLUB}" in text
     assert f"  {CLUB_TREE}/  Club#fpC  1 unit(s)" in text
@@ -361,13 +361,14 @@ def test_a_platform_needs_evidence_and_absence_of_a_field_is_none(tmp_path):
     assert chat_platform([chat("A", "f", None, gone, platform="Telegram")])[0] == "telegram"
 
 
-def test_the_export_on_disk_is_read_by_the_shape_import_reads(tmp_path):
+def test_the_export_on_disk_says_nothing_by_its_shape_alone(tmp_path):
+    """Whether the export at ``source_path`` is this conversation takes its
+    fingerprint (``nest_chat``), so the metadata-only rule never reads it."""
     whatsapp, telegram = exports(tmp_path)
-    assert chat_platform([chat("A", "f", None, whatsapp)])[0] == "whatsapp"
-    assert chat_platform([chat("A", "f", None, whatsapp / "_chat.txt")])[0] == "whatsapp"
-    assert chat_platform([chat("A", "f", None, telegram)])[0] == "telegram"
-    platform, why = chat_platform([chat("A", "f", "", telegram)])
-    assert platform is None and "disagrees" in why
+    assert chat_platform([chat("A", "f", None, whatsapp)])[0] is None
+    assert chat_platform([chat("A", "f", None, whatsapp / "_chat.txt")])[0] is None
+    assert chat_platform([chat("A", "f", None, telegram)])[0] is None
+    assert chat_platform([chat("A", "f", "", telegram)])[0] == "whatsapp"
 
 
 def test_a_relative_source_path_says_nothing(tmp_path, monkeypatch):

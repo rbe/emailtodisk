@@ -116,15 +116,26 @@ def test_a_reply_marker_typed_inside_a_message_is_text(tmp_path):
         ("photo_1@12-03-2024_14-39-00.jpg", "telegram"),
     ],
 )
-def test_a_media_name_only_one_app_writes_settles_it(tmp_path, name, platform):
+def test_a_media_name_only_one_app_writes_corroborates_but_never_settles_alone(tmp_path, name, platform):
+    """The name says which app made the file, not which chat carried it: a file
+    keeps its name when sent through the other messenger."""
     write_chat_unit(
         tmp_path, UNIT, "[2024-03-01 14:00] Anna: schau", documents=[BODY_FILENAME, name]
     )
 
+    alone = plan_sources(tmp_path)
+
+    assert {item.tree for item in alone.moves} == {"chat/Anna"}
+    assert all(item.record == "" for item in alone.moves)
+    assert "a file keeps its name when it is sent through the other messenger" in alone.unsettled[0].why
+
+    marker = "<Medien ausgeschlossen>" if platform == "whatsapp" else "<photo>"
+    write_chat_unit(tmp_path, OTHER, f"[2024-03-02 09:00] Ralf: {marker}")
+
     trees, why = decided(tmp_path)
 
     assert trees == {f"{platform}/Anna"}
-    assert why.endswith("by its media names")
+    assert why.endswith("by its media names and its media markers")
 
 
 @pytest.mark.parametrize(

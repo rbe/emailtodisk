@@ -17,7 +17,7 @@ from pathlib import Path
 
 from email_to_disk.acquire.chat.importer import run_chat_import
 from email_to_disk.archive import chat_exports
-from email_to_disk.archive.chat_exports import scan_exports
+from email_to_disk.archive.chat_exports import MAX_EXPORT_DEPTH, scan_exports
 from email_to_disk.archive.nest import format_run, nest_archive
 from email_to_disk.archive.nest_chat import ChatRequest
 from email_to_disk.archive.nest_sources import plan_sources
@@ -268,6 +268,39 @@ def test_a_telegram_export_is_one_export_and_its_text_files_are_not_whatsapp(tmp
     scan = scan_exports(exports, shown_root="exports", zones=["Europe/Berlin"], filing_zone="Europe/Berlin")
 
     assert [(export.shown, export.platform) for export in scan.found] == [("Anna", "telegram")]
+
+
+def test_a_unit_directory_is_neither_read_nor_entered(tmp_path):
+    """A backed-up unit holds what an import kept: an attached chat log, a
+    Telegram export in a folder of its own. Neither is an export the operator
+    collected, and neither is named message_body.txt, so only the rule that a
+    directory holding unit_metadata.json is passed over keeps them out."""
+    exports = tmp_path / "exports"
+    unit = exports / "Backup" / "2024-03" / "2024-03-01_0900_Anna_0001_cabcd"
+    write_chat_export(unit, whatsapp(1))
+    write_chat_export(unit / "attachments" / "Anna", telegram(2))
+    (unit / UNIT_METADATA_FILENAME).write_text(json.dumps({"kind": "chat"}), encoding="utf-8")
+    write_chat_export(exports / "Collected" / "Anna", whatsapp(3))
+
+    scan = scan_exports(exports, shown_root="exports", zones=["Europe/Berlin"], filing_zone="Europe/Berlin")
+
+    assert [export.shown for export in scan.found] == ["Collected/Anna/_chat.txt"]
+
+
+def test_a_unit_directory_is_not_entered(tmp_path):
+    """The other half of the rule above. The unit sits one level down, so the
+    export in its ``attachments/`` is within ``MAX_EXPORT_DEPTH``: only not
+    entering the unit keeps it out. The unit itself holds nothing to read."""
+    exports = tmp_path / "exports"
+    unit = exports / "2024-03-01_0900_Anna_0001_cabcd"
+    write_chat_export(unit / "attachments" / "Anna", telegram(2))
+    (unit / UNIT_METADATA_FILENAME).write_text(json.dumps({"kind": "chat"}), encoding="utf-8")
+    write_chat_export(exports / "Collected" / "Anna", whatsapp(3))
+    assert len((unit / "attachments" / "Anna").relative_to(exports).parts) <= MAX_EXPORT_DEPTH
+
+    scan = scan_exports(exports, shown_root="exports", zones=["Europe/Berlin"], filing_zone="Europe/Berlin")
+
+    assert [export.shown for export in scan.found] == ["Collected/Anna/_chat.txt"]
 
 
 def test_exports_are_not_read_when_nothing_waits_for_a_platform(tmp_path, settings_for, monkeypatch):

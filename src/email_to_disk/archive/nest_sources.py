@@ -19,9 +19,10 @@ What the plan cannot place - a unit that records no conversation or no kind an
 import writes, a destination that already exists - is named and stays where it
 is.
 
-Only the root's period folders, ``chat/``, and their units are read, plus
-whether a chat export still sits at the absolute path it recorded: every
-import's guard runs this plan, so it must never walk the archive.
+Only the root's period folders, ``chat/``, and their units are read, plus the
+chat export still at the absolute path a unit recorded - in the guard, only
+for a conversation it could find pending: every import's guard runs this plan,
+so it must never walk the archive.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ from datetime import tzinfo
 from pathlib import Path, PurePath
 
 from email_to_disk.archive import time_frame
-from email_to_disk.archive.chat_evidence import export_platform, merge, settle, unit_evidence
+from email_to_disk.archive.chat_evidence import merge, settle, unit_evidence
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.layout import CHAT, files_tree, web_tree
 from email_to_disk.archive.nest_chat import ChatRequest, plan_chats
@@ -59,7 +60,6 @@ __all__ = [
     "classify_unit",
     "describe_moves",
     "describe_named",
-    "export_platform",
     "plan_sources",
     "root_units",
     "shown_place",
@@ -166,12 +166,13 @@ def chat_platform(units: list[dict]) -> tuple[str | None, str]:
 
     The rule ``nest`` applies, given only metadata: every piece of evidence
     (``chat_evidence``) must name one platform. Returns ``(None, why)`` when it
-    disagrees or there is none.
+    disagrees or there is none. The export at ``source_path`` is not read:
+    it counts only when its fingerprint is the conversation's, which takes
+    the bodies.
     """
     found: dict[str, set[str]] = {}
-    probed: dict[str, str | None] = {}
     for metadata in units:
-        merge(found, unit_evidence(metadata, None, probed))
+        merge(found, unit_evidence(metadata, None))
     return settle(found)
 
 

@@ -21,9 +21,11 @@ reading the archive.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace as dataclass_replace
-from pathlib import Path
+import os
+from pathlib import Path, PurePath
 import re
 from typing import TYPE_CHECKING
+import unicodedata
 
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.storage import ArchiveStorage
@@ -124,7 +126,13 @@ def plan_moves(storage: ArchiveStorage) -> ReorganizePlan:
 # ── Moving ─────────────────────────────────────────────────────────────────
 
 
-def apply_moves(storage: ArchiveStorage, plan: ReorganizePlan) -> tuple[list[Move], list[Move]]:
+def apply_moves(
+    storage: ArchiveStorage,
+    plan: ReorganizePlan,
+    *,
+    moved: list[Move] | None = None,
+    collisions: list[Move] | None = None,
+) -> tuple[list[Move], list[Move]]:
     """Carry out the plan. Returns ``(moved, collisions)``.
 
     ``Path.rename`` within one archive, so the move is a metadata operation on
@@ -132,9 +140,16 @@ def apply_moves(storage: ArchiveStorage, plan: ReorganizePlan) -> tuple[list[Mov
     ``analysis.json``, the human-authored ``annotations.json`` - travels with it
     untouched. An existing destination is never overwritten and never removed;
     the source stays where it is and the collision is reported.
+
+    ``moved`` and ``collisions`` may be the caller's own lists, filled as each
+    move happens, so a run stopped part-way (Ctrl-C, an exception) still knows
+    which units left their old path and can rewrite what keys on it. Each
+    recorded ``Move.new`` is the spelling the directory entries hold, which on
+    a case-insensitive or normalising file system can differ from the plan's.
     """
-    moved: list[Move] = []
-    collisions: list[Move] = []
+    moved = [] if moved is None else moved
+    collisions = [] if collisions is None else collisions
+    spelling = _OnDiskSpelling(storage.base_path)
     for move in plan.moves:
         source = storage.base_path / move.old
         destination = storage.base_path / move.new
@@ -147,24 +162,190 @@ def apply_moves(storage: ArchiveStorage, plan: ReorganizePlan) -> tuple[list[Mov
             )
             collisions.append(move)
             continue
-        destination.parent.mkdir(parents=True, exist_ok=True)
         try:
+            destination.parent.mkdir(parents=True, exist_ok=True)
             source.rename(destination)
         except OSError as e:
             print(f"⚠️  Could not move {shown_path(source, storage.archive_root)}: {e}")
             collisions.append(move)
+            spelling.unsettled()
             continue
+        # Recorded before the spelling is looked up, so an interruption in
+        # between still leaves the move on record, under the planned name.
         moved.append(move)
-        _remove_if_empty(source.parent)
+        old = _parts(move.old)
+        spelling.removed(old)
+        moved[-1] = spelling.of(move)
+        if _remove_if_empty(source.parent):
+            spelling.removed(old[:-1])
     return moved, collisions
 
 
-def _remove_if_empty(directory: Path) -> None:
+def _remove_if_empty(directory: Path) -> bool:
     """Drop a period folder the last unit just left. Only ever an empty directory."""
     try:
         directory.rmdir()
     except OSError:
-        pass
+        return False
+    return True
+
+
+def _parts(relative: str) -> tuple[str, ...]:
+    """``PurePath(relative).parts`` for a plain relative path, without its cost per move."""
+    if os.altsep:
+        relative = relative.replace(os.altsep, os.sep)
+    return tuple(part for part in relative.split(os.sep) if part and part != ".")
+
+
+def _folded(name: str) -> str:
+    return unicodedata.normalize("NFC", name).casefold()
+
+
+def _spelt_alike_everywhere(name: str) -> bool:
+    """No normalising file system stores ``name`` in another form than it was given."""
+    return unicodedata.normalize("NFC", name) == name == unicodedata.normalize("NFD", name)
+
+
+#: HFS+ decomposes every name except characters in these ranges, which it
+#: stores as given. A name holding one that decomposes (``≠``) would be kept
+#: exactly and wrongly decide that its whole form is.
+_KEPT_BY_HFS = ((0x2000, 0x2FFF), (0xF900, 0xFAFF), (0x2F800, 0x2FAFF))
+
+
+def _form(name: str) -> str:
+    """``"NFC"`` or ``"NFD"`` for a name in exactly that form, else ``""``.
+
+    ``""`` too for a name that holds a decomposable character HFS+ keeps as
+    given: it says nothing about how the file system treats the rest.
+    """
+    if any(
+        low <= ord(char) <= high and unicodedata.normalize("NFD", char) != char
+        for char in name
+        for low, high in _KEPT_BY_HFS
+    ):
+        return ""
+    if unicodedata.normalize("NFC", name) == name:
+        return "NFC"
+    return "NFD" if unicodedata.normalize("NFD", name) == name else ""
+
+
+@dataclass
+class _Listing:
+    """One directory's entries, exactly and by NFC casefold."""
+
+    names: set[str] = field(default_factory=set)
+    folded: dict[str, set[str]] = field(default_factory=dict)
+
+    def add(self, name: str) -> None:
+        self.names.add(name)
+        self.folded.setdefault(_folded(name), set()).add(name)
+
+    def discard(self, name: str) -> None:
+        if name not in self.names:
+            return
+        self.names.discard(name)
+        key = _folded(name)
+        self.folded[key].discard(name)
+        if not self.folded[key]:
+            del self.folded[key]
+
+    def match(self, part: str) -> str:
+        if part in self.names:
+            return part
+        spellings = self.folded.get(_folded(part))
+        return min(spellings) if spellings else part
+
+
+class _OnDiskSpelling:
+    """The spelling a moved unit's path has on disk, read from directory entries.
+
+    On a case-insensitive file system ``mkdir(exist_ok=True)`` into
+    ``chat/anna/`` lands in an existing ``chat/Anna/``, and a normalising one
+    stores its own form of the name. ``relations.json`` and ``reanalyze.json``
+    are matched by exact string against paths the index reads from disk, so
+    they must hold that spelling, not the plan's. An exact name is always
+    preferred over one that merely folds to it.
+
+    Each directory is listed once per run and then kept in step with the
+    run's own renames, removals and creations, because re-listing the archive
+    root or a large tree on every move is quadratic in the number of periods.
+    That assumes nothing else writes to the archive during the run, which
+    ``apply_moves`` assumes already. Directories are keyed by their
+    archive-relative components, not by ``Path``, whose hashing would
+    otherwise cost more than the moves themselves.
+
+    A new name that reads otherwise in NFC and NFD (any umlaut) is listed
+    afresh, because a normalising file system may have stored another form.
+    The first such name in NFC decides for every later one in NFC, and the
+    first in NFD for NFD: if the listing holds it exactly, this file system
+    stores that form as given, and later ones are taken as made, as an ASCII
+    name is. Per form, because a file system that stores NFD keeps a name
+    given in NFD and still decomposes one given in NFC. Otherwise, and for a
+    name in neither form, every one is listed, which is quadratic in a dense
+    day folder but correct.
+    """
+
+    def __init__(self, base: Path) -> None:
+        self.base = os.fspath(base)
+        self._listed: dict[tuple[str, ...], _Listing] = {}
+        #: Per normal form, whether a new name in it is stored as given.
+        self._keeps: dict[str, bool] = {}
+
+    def removed(self, parts: tuple[str, ...]) -> None:
+        """The directory at ``parts`` was renamed away or removed; spell a later one afresh."""
+        self._listed.pop(parts, None)
+        parent = self._listed.get(parts[:-1])
+        if parent is not None and parts:
+            parent.discard(parts[-1])
+
+    def unsettled(self) -> None:
+        """A failed move may have made directories; list everything afresh.
+
+        Not only along the planned chain: listings are keyed by the on-disk
+        spelling, which a plan spelling ``Web/`` for ``web/`` would miss.
+        """
+        self._listed.clear()
+
+    def of(self, move: Move) -> Move:
+        planned = _parts(move.new)
+        parts: list[str] = []
+        for depth, part in enumerate(planned, start=1):
+            parts.append(self._entry(tuple(parts), part, made_empty=depth < len(planned)))
+        if tuple(parts) == planned:
+            return move
+        return Move(old=move.old, new=str(PurePath(*parts)))
+
+    def _entry(self, directory: tuple[str, ...], part: str, *, made_empty: bool) -> str:
+        """``part``'s spelling inside ``directory``.
+
+        ``made_empty`` says that if this move made ``part``, ``mkdir`` made it
+        and it held nothing until this move's own next component, which the
+        caller asks about next. The unit's own folder arrives full, by rename.
+        """
+        listing = self._listed.get(directory)
+        made = False
+        if listing is not None:
+            if part in listing.names:
+                return part
+            # Absent when listed and nothing folds to it, so this run made it.
+            made = _folded(part) not in listing.folded
+            if made and (_spelt_alike_everywhere(part) or self._keeps.get(_form(part), False)):
+                listing.add(part)
+                if made_empty:
+                    self._listed[(*directory, part)] = _Listing()
+                return part
+        try:
+            names = os.listdir(os.path.join(self.base, *directory))
+        except OSError:
+            return part
+        listing = _Listing()
+        for name in names:
+            listing.add(name)
+        self._listed[directory] = listing
+        form = _form(part)
+        if made and form and form not in self._keeps and _folded(part) in listing.folded:
+            self._keeps[form] = part in listing.names
+        return listing.match(part)
 
 
 # ── relations.json ─────────────────────────────────────────────────────────
@@ -324,9 +505,14 @@ def reorganize_archive(
         return stats
 
     if not keep_layout:
-        stats.moved, stats.collisions = apply_moves(storage, stats.plan)
-        stats.relations_rewritten = rewrite_relation_keys(storage.base_path, stats.moved)
-        stats.reanalyze_rewritten = rewrite_reanalyze_paths(storage.base_path, stats.moved)
+        # A re-run counts a unit already in its day folder as sharded and never
+        # moves it again, so the keys of the moves this run did complete are
+        # rewritten even when it stops part-way; nothing else would repoint them.
+        try:
+            apply_moves(storage, stats.plan, moved=stats.moved, collisions=stats.collisions)
+        finally:
+            stats.relations_rewritten = rewrite_relation_keys(storage.base_path, stats.moved)
+            stats.reanalyze_rewritten = rewrite_reanalyze_paths(storage.base_path, stats.moved)
 
     stats.stores = rebuild_acquisition_stores(settings)
 

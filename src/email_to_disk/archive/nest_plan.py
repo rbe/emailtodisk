@@ -62,6 +62,9 @@ class UnsettledChat:
     #: two conversations sharing a name share ``tree`` but not these.
     arriving: tuple[str, ...]
     why: str
+    #: Its evidence names more than one platform, so one ``import-chat`` records
+    #: joins the disagreement instead of settling it; only ``--platform`` does.
+    disputed: bool = False
 
 
 @dataclass

@@ -9,11 +9,17 @@ has used both messengers, and a name collides across them.
 - ``message_id``: Telegram states an id for every message, WhatsApp none. A
   unit with no ``message_id`` key at all was written before units recorded it
   (wave 19) and says nothing either way;
-- the export at the absolute ``source_path`` the unit recorded, if still there;
+- the export at the absolute ``source_path`` the unit recorded, if still there
+  and its fingerprint is the conversation's (``nest_chat`` reads it per
+  conversation: a working folder reused for many imports holds whichever
+  export came last, and its shape alone says nothing about this one);
 - a stated reply: ``reply_edges`` or ``in_reply_to``, or the ``(reply to ...)``
   marker ``import-chat`` writes into the body. Only Telegram states a reply; a
   WhatsApp export flattens the quote into text (feature 33);
-- a media file name in ``documents`` that only one app gives a file;
+- a media file name in ``documents`` that only one app gives a file. It names
+  the app that made the file, not the chat that carried it - a file keeps its
+  name when sent through the other messenger - so it corroborates or
+  contradicts, and never settles a platform alone;
 - a marker in the body that only one parser's output holds, right after the
   ``[YYYY-MM-DD HH:MM] Name:`` prefix of a message line.
 
@@ -111,14 +117,13 @@ _TELEGRAM_PLACEHOLDER = re.compile(
 )
 
 
-def unit_evidence(
-    metadata: dict, unit_dir: Path | None = None, probed: dict[str, str | None] | None = None
-) -> Evidence:
+def unit_evidence(metadata: dict, unit_dir: Path | None = None) -> Evidence:
     """Every platform this one unit names, and by what.
 
     ``unit_dir`` is where its body is read from; without one, only the
-    metadata speaks. ``probed`` caches what each ``source_path`` held, since
-    every burst of a conversation records the same one.
+    metadata speaks. The export at ``source_path`` is not read here: whether
+    it is this conversation takes the conversation's fingerprint, which one
+    unit does not have (``nest_chat`` adds it).
     """
     found: Evidence = {}
     recorded = str(metadata.get("platform") or "").strip().casefold()
@@ -129,13 +134,6 @@ def unit_evidence(
             _add(found, TELEGRAM, IDS)
         else:
             _add(found, WHATSAPP, NO_IDS)
-    source = str(metadata.get("source_path") or "").strip()
-    if source and PurePath(source).is_absolute():
-        cache = probed if probed is not None else {}
-        if source not in cache:
-            cache[source] = export_platform(Path(source))
-        if cache[source]:
-            _add(found, cache[source], EXPORT)
     if _listed(metadata.get("reply_edges")) or _listed(metadata.get("in_reply_to")):
         _add(found, TELEGRAM, REPLIES)
     for platform in media_platforms(metadata.get("documents")):
@@ -176,26 +174,6 @@ def body_evidence(body: str) -> set[tuple[str, str]]:
     return found
 
 
-def export_platform(source: Path) -> str | None:
-    """What a chat export still on disk is, by the shape ``read_conversation`` reads.
-
-    A ``.txt`` file, or a directory holding one, is WhatsApp; a directory of
-    ``messages*.html`` is Telegram and wins over a stray text file beside it,
-    as it does on import. Anything else, or nothing there, says nothing.
-    """
-    try:
-        if source.is_file():
-            return WHATSAPP if source.suffix.lower() == ".txt" else None
-        if source.is_dir():
-            if any(source.glob("messages*.html")):
-                return TELEGRAM
-            if any(source.glob("*.txt")):
-                return WHATSAPP
-    except OSError:
-        return None
-    return None
-
-
 def merge(into: Evidence, more: Evidence) -> None:
     for platform, kinds in more.items():
         into.setdefault(platform, set()).update(kinds)
@@ -213,6 +191,12 @@ def settle(found: Evidence) -> tuple[str | None, str]:
         )
     if len(found) == 1:
         platform, kinds = next(iter(found.items()))
+        if kinds == {MEDIA}:
+            return None, (
+                f"Chat whose only evidence is {platform_name(platform)}'s media names; a "
+                "file keeps its name when it is sent through the other messenger, so a "
+                "name alone claims neither platform."
+            )
         return platform, f"{platform_name(platform)}, by {said(kinds)}"
     return None, f"Chat whose evidence disagrees ({claims(found)}), so it claims neither platform."
 
@@ -236,8 +220,8 @@ def platform_name(platform: str) -> str:
 WHY_NOTHING = (
     "Chat whose units record no platform and no message ids, state no reply, "
     "hold no media name or marker only one messenger writes, and whose export is "
-    "not at the absolute source path it recorded, so nothing says whether it is "
-    "WhatsApp or Telegram."
+    "not at the absolute source path it recorded (or what is there now is another "
+    "conversation), so nothing says whether it is WhatsApp or Telegram."
 )
 
 
