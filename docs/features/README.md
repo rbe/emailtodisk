@@ -557,8 +557,9 @@ page because it made decisions of its own.
       first half).
 
     The owner decided the engine, the search scope and locality (20 October); seven choices are
-    open as DECISIONS #35. The installed MarkItDown's audio path calls a Google web service, so no
-    audio may reach it.
+    open as DECISIONS #35. MarkItDown's audio path would call a Google web service if its audio
+    extra were installed, and it routes by content as well as by name, so the engine is built
+    without it.
 
 ## Suggested sequencing
 

@@ -129,7 +129,7 @@ not change them:
   - "Kosten Schule" misses "Kosten der Schule";
   - "Strasse" misses "Straße";
   - "Mueller" misses "Müller", although "Muller" matches;
-  - no prefix reaches a compound's second part ("Schule" in "Schulkosten").
+  - no prefix reaches a compound's second part ("Zahlung" in "Mietzahlung").
 
   This is [RQ12](../AUDIT-2026-09-28.md#rq12), plus two gaps the review did not list.
 
@@ -146,8 +146,9 @@ audio_1.ogg ──ffmpeg──▶ 16 kHz mono WAV (system temp, removed after)
 **Modules.**
 - `convert/audio.py`: `AudioConverter(Converter)`, `name = "audio"`, suffixes
   `.opus .ogg .oga .m4a .mp3 .wav .aac .amr .caf .flac`. None collides with an existing claim
-  (`convert/registry.py:87-106` would raise). It is registered before `ZipConverter`, so audio
-  inside a ZIP is transcribed too (decision 5).
+  (`convert/registry.py:87-106` would raise). `ZipConverter` looks members up at call time
+  (`convert/zipped.py:299`), so once audio is registered it is transcribed inside a ZIP too,
+  whatever the registration order (decision 5).
 - `convert/speech/` is the engine boundary, and the only thing tests replace:
   - `base.py`: `Transcriber` (`name`, `local = True`, `check(settings) -> str | None`, a reason
     when unusable, and `transcribe(wav, *, language, settings) -> Transcript`).
@@ -158,10 +159,21 @@ audio_1.ogg ──ffmpeg──▶ 16 kHz mono WAV (system temp, removed after)
   - `phantoms.py`: the phrase list described below.
   - `__init__.py`: the registry of engines.
 
-**Decoding.** Every input is decoded first:
-`ffmpeg -nostdin -hide_banner -loglevel error -y -i IN -map 0:a:0 -ar 16000 -ac 1 -c:a pcm_s16le OUT.wav`
-([whisper.cpp README](https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/README.md)
-gives this command).
+**Order inside `to_markdown`.** Checks come first, before any subprocess:
+1. `asr_model` is set, is a file, and holds no `://`;
+2. the engine's binary is found;
+3. `ffmpeg` is found.
+
+Only then is the file decoded. With the default empty `asr_model`, no subprocess starts. This
+matters for the test suite: fixtures write placeholder `.ogg` bytes (`tests/fixtures/chat.py:198-203`),
+and decision 6a sends every audio file to the converter.
+
+**Decoding.** Every input is decoded first, with the
+[whisper.cpp README](https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/README.md)'s
+conversion (`ffmpeg -i input.mp3 -ar 16000 -ac 1 -c:a pcm_s16le output.wav`). This project adds
+`-nostdin -hide_banner -loglevel error -y -map 0:a:0` to make it non-interactive, quiet,
+overwriting and first-audio-stream-only, and `-t <asr_max_minutes × 60 + 1>`, so that an
+over-long recording is never decoded in full (below).
 - The Homebrew build has no FFmpeg decoding: `WHISPER_COMMON_FFMPEG` is Linux-only and off
   ([CMakeLists v1.9.5](https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.9.5/CMakeLists.txt)).
 - whisper-cli's built-in decoder lists only flac, mp3, ogg and wav
@@ -188,22 +200,28 @@ code:
 - `-nf` turns off the temperature fallback.
 - `-tp 0` sets temperature 0.
 - `-bs 5`: beam search is the CLI default anyway, now explicit.
-- `-mc 0`: no conditioning on earlier text. Users report it stops repetition loops
-  ([whisper.cpp discussion #1490](https://github.com/ggml-org/whisper.cpp/discussions/1490)).
+- `-mc 0`: no conditioning on earlier text. Users report that it reduces repetition loops but
+  does not remove them
+  ([whisper.cpp discussion #1490](https://github.com/ggml-org/whisper.cpp/discussions/1490):
+  "near perfect (still have a little repeating sentence)").
 - `-sns` suppresses non-speech tokens (off by default).
 - `--vad -vm` runs Silero VAD so that silence never reaches the decoder (the
   [README's VAD section](https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/README.md)
   says a model file is required).
 - `-tr` (translate) is never passed.
-- Flash attention and the GPU stay at their defaults. The binary's digest is recorded instead.
+- Flash attention and the GPU stay at their defaults. The engine's version and digest are
+  recorded instead.
 
 **Reading the result.** The exit code alone does not tell success:
 - An unknown argument and an unknown language both exit 0. At v1.9.5 a flag with a missing value
-  does too. Exit codes 2, 3, 10 and 11 are failures.
+  does too; master exits 1.
+- Any non-zero exit is a failure. `cli.cpp` returns 1, 2, 3, 4, 10 and 11.
+- Exit 0 is a success only if `TMP/out.json` exists, parses and holds a `transcription` array.
 
-The wrapper therefore requires `TMP/out.json` to exist and to parse, with `json.loads(...,
-strict=False)`, because the CLI escapes only `"` and `\`. It must also hold a `transcription`
-array. Segments are read from `transcription[].offsets.from/to` (milliseconds) and `.text`, and
+The wrapper reads `TMP/out.json` as bytes and decodes them with `errors="replace"`. `cli.cpp`
+notes that multi-byte characters split across tokens used to produce invalid UTF-8 (issue
+#1798), and its fix covers only `-ojf`. It then parses with `json.loads(..., strict=False)`,
+because the CLI escapes only `"` and `\`. Any replacement character is counted in the row. Segments are read from `transcription[].offsets.from/to` (milliseconds) and `.text`, and
 the language from `result.language`. When the transcription is empty the language is recorded as
 unknown: with VAD and no speech, detection never ran and `result.language` reads `en`
 ([whisper.cpp v1.9.5 source](https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.9.5/src/whisper.cpp)).
@@ -216,45 +234,66 @@ unknown: with VAD and no speech, detection never ran and `result.language` reads
 - No timestamps, header or speaker tags. Verification matches quotes against the whole sidecar
   text (`analysis/verify.py:609-615`) and its normalisation does not remove markup
   (`verify.py:179-184`), so an inline timestamp would break every quote spanning two segments.
-- The bytes depend only on the words, so an unchanged transcript keeps its mtime
-  (`convert/sidecar.py:178-186`).
+- The bytes depend only on the words and on where the 2 s gaps fall, so an unchanged transcript
+  keeps its mtime (`convert/sidecar.py:178-186`). *Measuring it* step 2 checks both.
 
-**Provenance goes in the manifest.** These `SidecarRecord` fields are new, all defaulting to
-empty, so old rows read unchanged:
+**Provenance goes in the manifest.** These `SidecarRecord` fields are new. `SidecarRecord` is a
+frozen dataclass whose fields all default (`archive/provenance.py:102-139`), so old rows read
+unchanged:
 
-| field | meaning |
-|---|---|
-| `transcribed` | true for a transcript; the twin of `used_ocr` |
-| `engine` | `whisper.cpp`, … |
-| `engine_sha256` | digest of the binary that ran: no version flag was found in `cli.cpp` |
-| `model` | the model's file name, not its path |
-| `model_sha256` | computed once per run and cached by path, size and mtime |
-| `language`, `language_pinned` | detected or pinned; empty when nothing was heard |
-| `vad` | whether silence was filtered |
-| `duration_seconds` | length of the audio |
-| `decoding` | the pinned flags as one string, e.g. `beam 5, temperature 0, no fallback, max-context 0, suppress-nst, threads 4` |
-| `suspect` | segments that match a phrase Whisper produces on silence (below), verbatim |
-| `local` | where it was computed; true for every engine this feature builds |
+| field | type and default | meaning |
+|---|---|---|
+| `transcribed` | `bool = False` | true for a transcript; the twin of `used_ocr` |
+| `engine` | `str = ""` | `whisper.cpp`, … |
+| `engine_version` | `str = ""` | the output of `whisper-cli --version` (`cli.cpp:154-157`), e.g. `whisper.cpp version: 1.9.5` |
+| `engine_sha256` | `str = ""` | digest of the binary. The binary alone does not identify the code that ran: Homebrew links libwhisper and the separate `ggml` formula as shared libraries, so the version is recorded beside it |
+| `model` | `str = ""` | the model's file name, not its path |
+| `model_sha256` | `str = ""` | computed once per run and cached by path, size and mtime |
+| `vad_model`, `vad_model_sha256` | `str = ""` | the same for the VAD model. Its size cannot tell Silero v5.1.2 from v6.2.0 (decision 7) |
+| `language` | `str = ""` | detected or pinned; empty when nothing was heard |
+| `language_pinned` | `bool = False` | whether `asr_lang` fixed it |
+| `vad` | `bool = False` | whether silence was filtered |
+| `duration_seconds` | `float \| None = None` | length of the audio |
+| `decoding` | `str = ""` | the pinned flags as one string, e.g. `beam 5, temperature 0, no fallback, max-context 0, suppress-nst, threads 4` |
+| `suspect` | `tuple[str, ...] = ()` | segments that match a phrase Whisper produces on silence (below), verbatim |
+| `replaced_bytes` | `int = 0` | invalid UTF-8 bytes in the engine's output, replaced |
+| `local` | `bool \| None = None` | where it was computed. `None` means not recorded and is written only for transcripts, so no OCR or text row is ever claimed to have been computed off the machine |
+| `transcribed_members` | `tuple[...] = ()` | for a ZIP only: one entry per transcribed member, holding the member's name and the fields above |
 
 `read_manifest` builds the record field by field (`archive/provenance.py:199-218`), so each field
-is added there and in `render_manifest`. On a skipped re-run, the driver carries the previous
-row's transcript fields forward, as it already does the digest (`convert/driver.py:285-346`).
-With no previous row, `transcribed` is true when the source file has an audio suffix. There is no
-marker scan, because the body carries no marker.
+is added there and in `render_manifest`. A bool is read as true only from a literal `true`, as
+`hand_edited` is (`:217`).
+
+The driver carries the previous row's transcript fields forward in two places while the old
+sidecar is still on disk: on a skipped re-run, as it already does the digest
+(`convert/driver.py:303-305`), and on a failed one (`:331-346`). A failed `--force` on a machine
+without the engine must not leave the old transcript under a row that says it is not one. If the
+carried row has no `transcribed` value (no row, a legacy row, a failed row), `transcribed` is true
+when the source has an audio suffix. `_marked_record`'s new-row branch (`:482-497`) applies the
+same rule. There is no marker scan, because the body carries no marker.
 
 **Phrases Whisper produces on silence.** `convert/speech/phantoms.py` keeps two lists as data,
 matched on normalised text against each segment:
-- **`CERTAIN`**: subtitle credits that are never speech in a voice message. For example
-  "Untertitel im Auftrag des ZDF" (any year, with or without "für funk"), "Untertitel der
-  Amara.org-Community" and "Untertitel von Stephanie Geiges", all from
-  [openai/whisper discussion #928](https://github.com/openai/whisper/discussions/928), plus
-  their English counterparts. Add "Untertitelung des ZDF für funk, 2017" from
-  [discussion #2608](https://github.com/openai/whisper/discussions/2608).
-- **`SUSPECT`**: phrases that are sometimes real speech: "Vielen Dank"
-  ([#2608](https://github.com/openai/whisper/discussions/2608)), "Thanks for watching" and
-  "Vielen Dank fürs Zuschauen". The last is named only in a third-party commit
-  ([DCC-BS/bentoml-faster-whisper#161](https://github.com/DCC-BS/bentoml-faster-whisper/pull/161)),
-  not a primary source.
+- **`CERTAIN`**: subtitle credits that are never speech in a voice message. All of these are
+  from [openai/whisper discussion #928](https://github.com/openai/whisper/discussions/928),
+  except the last, which is from
+  [discussion #2608](https://github.com/openai/whisper/discussions/2608):
+  - "Untertitel im Auftrag des ZDF" and "Untertitelung im Auftrag des ZDF", any year, with or
+    without "für funk";
+  - "Untertitel der Amara.org-Community" and "Untertitelung aufgrund der Amara.org-Community";
+  - "Untertitel von Stephanie Geiges";
+  - "Transcribed by https://otter.ai" and "Subtitles by the Amara.org community";
+  - "Untertitelung des ZDF für funk, 2017".
+
+  The "Untertitel" and "Untertitelung" spellings are matched as prefixes of the same credit.
+- **`SUSPECT`**: phrases that are sometimes real speech:
+  - "Vielen Dank" ([#2608](https://github.com/openai/whisper/discussions/2608));
+  - "Thanks for watching" and "Thank you for watching" ([#928](https://github.com/openai/whisper/discussions/928));
+  - "Copyright WDR <year>" and "SWR <year>" (#928). These stay suspect, not certain, until the
+    owner says otherwise: a voice note can name a broadcaster;
+  - "Vielen Dank fürs Zuschauen". This one is named only in a third-party commit
+    ([DCC-BS/bentoml-faster-whisper#161](https://github.com/DCC-BS/bentoml-faster-whisper/pull/161)),
+    not a primary source.
 
 The scale is documented: on 301,317 non-speech files, Whisper large-v3 produced text for 40.3%
 ([Barański et al. 2025](https://huggingface.co/papers/2501.11378)).
@@ -280,13 +319,24 @@ style of `OCR Error: …` (`convert/image.py:26-46`):
 | no model configured, or not a file | `no speech model: set extraction.asr_model to a ggml model file (see README)` |
 | `asr_model` / `asr_vad_model` contains `://` | refused: a model is a local file, never a URL |
 | VAD model not configured | not a failure: `vad: false` is recorded, and `convert` warns once per run that silence can be transcribed as words |
-| longer than `asr_max_minutes` | skipped, with the length and the setting to raise |
+| longer than `asr_max_minutes` | a failure: `NN min, over extraction.asr_max_minutes (60); raise it to transcribe`. A non-`ok` result is always recorded `failed` (`convert/sidecar.py:172-176`); `skipped` is only for an existing sidecar. Because ffmpeg is run with `-t`, a WAV at the cap is refused without decoding the whole recording on every `--retry-failed` |
 | nothing heard | `no speech detected`. The precedent is the image converter's `OCR executed but no readable text was detected`: `ok` requires non-blank text (`convert/base.py:92-94`) |
 
 The engine checks run **once per run**: the first failure prints the reason in full, and later
 files fail with the same short reason. The run's summary adds one line:
 `N voice messages not transcribed: <reason>`. `--retry-failed` picks them up once the reason is
 fixed.
+
+"Once per run" needs a run, and converters have none:
+- `to_markdown(path, settings)` is the whole API (`convert/base.py:144-146`).
+- Converters are process-wide singletons (`convert/registry.py:162-170`).
+- The ZIP reader's contract says a converter holds no state (`convert/zipped.py:45-46`).
+- The workshop calls `run_extraction` again and again in one long-lived process
+  (`serve/http.py:576-578`). A module-level cache would keep "whisper-cli not found" after the
+  owner installs it, until the server restarts.
+
+So `run_extraction` calls `speech.reset_checks()` before it dispatches. The check's result and
+the once-per-run warnings live in that run-scoped state.
 
 **Concurrency.** whisper uses its own threads and the GPU. A module-level lock serialises engine
 calls, so `extraction.workers > 1` still parallelises other converters
@@ -301,7 +351,12 @@ backends is not documented anywhere fetched for this page.
 - `_layer_to_settings` (`settings.py:1112-1116`);
 - `CLI_ARG_MAPPING` (`settings.py:1146-1195`), for the flags in the table;
 - `cli._add_extraction_options` and the standalone `convert/driver.py` parser;
-- `tests/test_settings.py` `NON_DEFAULT_VALUES` (`:658-672`), which a drift guard enforces.
+- `tests/test_settings.py` `NON_DEFAULT_VALUES` (`:761-801`). It is enforced by
+  `test_the_value_table_covers_every_generated_key` (`:820-829`) and
+  `test_every_setting_in_config_json_is_actually_read_back` (`:832-858`), which writes a
+  different legal value for every key. Modules 1–2 register only whisper.cpp, so
+  `extraction.asr_engine` has no legal non-default value. The test registers a fake local engine
+  for it, or the key joins `structural` (`:852`) with a test of its own.
 
 | key | default | flag |
 |---|---|---|
@@ -314,7 +369,10 @@ backends is not documented anywhere fetched for this page.
 | `extraction.asr_max_minutes` | `60` | — |
 
 No environment variable is added. `asr_engine` is validated against the engine registry in
-`_layer_to_settings`; an unknown name is a `SystemExit` through `resolve_or_exit`.
+`_layer_to_settings`. An unknown name raises `ValueError` there, which `resolve_or_exit` turns
+into a `SystemExit` for the CLI. The engine names are imported inside the function, never at
+module level. `settings` → `convert` → `driver` → `settings` would be a circular import, and
+`archive/storage.py:570-574` already imports lazily for the same reason.
 
 **What `convert` says.**
 - The progress label reads `Converted (transcribed, de, 0:42): audio_1.ogg -> audio_1.ogg.md`.
@@ -323,14 +381,20 @@ No environment variable is added. `asr_engine` is validated against the engine r
 - The stats line adds `, N via transcription` beside `, N via OCR` (`convert/driver.py:543-548`,
   `ConversionHistory.counts_by_extractor`).
 - A ZIP's result counts transcribed members as it counts OCR'd ones (`convert/zipped.py:113-117,227-234,350-352`).
+  A ZIP has one sidecar and one manifest row (`convert/driver.py:306-315`), so its members'
+  provenance goes in that row's `transcribed_members`. The audio-suffix fallback cannot see
+  members, because the source suffix is `.zip`.
 - When the configured engine or model differs from what a transcript's row records, `convert`
   prints once: `N transcripts were made with another engine or model; convert --force --only
-  opus,ogg,m4a,… re-transcribes them`. It never re-transcribes on its own. `--force` keeps
+  opus,ogg,m4a,… re-transcribes them`. ZIPs holding such members are counted too, and the line
+  names `--only zip` for them. It never re-transcribes on its own. `--force` keeps
   hand-corrected transcripts (feature 41).
 
 **What changes elsewhere because audio becomes readable.**
 - `tests/test_unreadable_attachments.py` replaces `Sprachnachricht.opus` with a format no extractor
   reads, and its pinned counts move (`:131,150-153,183,200,231`).
+- `tests/test_extractors.py:282-286` pins `registry.names()`. It gains `"audio"`, and the loop at
+  `:287-297` gains `AudioConverter()`.
 - `import-url` would accept audio links, because it takes every registered suffix
   (`acquire/import_url.py:118-122`). Audio is excluded there, as archives are (decision 5).
 - `import-* --process` now transcribes the voice notes of the units it wrote
@@ -339,10 +403,24 @@ No environment variable is added. `asr_engine` is validated against the engine r
   (`archive/storage.py:610-616`). That is unchanged and opt-in, and a translation is never read
   back as a source.
 
-**Never MarkItDown for audio.** The installed MarkItDown's audio path transcribes with
-`speech_recognition.recognize_google`. This was observed in the container's
-`markitdown/converters/_transcribe_audio.py:51`, outside the repo. Dispatch is by suffix and no
-converter passes audio to `markitdown_engine()`, and a test pins that.
+**Never MarkItDown for audio.**
+- **The risk.** MarkItDown 0.1.7's audio path (`markitdown/converters/_transcribe_audio.py:51`,
+  in the installed package) calls `speech_recognition.recognize_google`, a Google web service,
+  once its audio-transcription extra is installed.
+- **Today the call fails.** This project installs only `markitdown[docx,pdf,pptx,xlsx]`
+  (`pyproject.toml:12`), so the call raises `MissingDependencyException`, which
+  `_audio_converter.py:97-98` swallows. The guard is against that extra arriving, for example
+  through `markitdown[all]`.
+- **Suffix dispatch is not enough.** Our own dispatch is by suffix, but MarkItDown also
+  dispatches by content (magika), and its `AudioConverter` is registered by default. A review
+  probe saved WAV bytes as `note.pdf`, `note.docx`, `note.xlsx` and `note.pptx`; through
+  `MarkItDown().convert(path)`, the way `pdf.py` and `office.py` call it, each reached
+  `AudioConverter`.
+
+So `convert/engine.py`'s `markitdown_engine()` builds its engine without MarkItDown's
+`AudioConverter`: after `MarkItDown()`, it drops every registration whose converter is one. A
+test asserts that the engine holds no `AudioConverter`, and that WAV bytes named `x.pdf` never
+reach one.
 
 ### 2. Engines on demand
 
@@ -371,51 +449,96 @@ dependency.
 
 ### 3. A voice note belongs to the line that carried it
 
-**At import, record which file each line carried.** `_copy_media` is the one place that sees a
-message and its files together (`importer.py:695-709`). It returns the pairs, and
-`_write_metadata` stores them as `media_lines` in `unit_metadata.json`:
+**At import, record which file each line carried.** The map is stored as `media_lines` in
+`unit_metadata.json`:
 
 ```json
 "media_lines": [
-  {"file": "audio_1.ogg", "source": "voice_messages/audio_1.ogg",
-   "message_id": "message102", "ordinal": 2, "minute": "2024-03-12 14:41", "speaker": "Anna"}
+  {"file": "audio_1.ogg", "source": "voice_messages/audio_1.ogg", "message_id": "message102",
+   "ordinal": 2, "minute": "2024-03-12 14:41", "speaker": "Anna", "how": "export"}
 ]
 ```
 
-- `ordinal` is the message's 1-based position among the burst's **own** messages: the n-th `chat`
-  span that is not `reference_only`. WhatsApp has no message id, and minute plus speaker is not
-  unique, so `ordinal` is the key. `minute` and `speaker` are a cross-check: a link whose line
-  disagrees on either is refused, and the voice note stays unattributed. Unknown beats a guess.
+- **Computing it.** A pure function `media_lines_for(part, body, names)` computes the map from
+  `part.messages`, the body on disk, and the file names the unit holds, without copying anything.
+  - `_copy_media` (`importer.py:695-709`) returns the destination names it chose.
+  - On the metadata-only branch (`importer.py:861-871`), which never calls `_copy_media`, the map
+    is computed against the unit's existing flat basenames: the stored `documents` list, with no
+    new-import suffixing. A basename two own lines name leaves both unlinked.
+- **`ordinal` is the key.** WhatsApp has no message id, and minute plus speaker is not unique.
+  - `ordinal` is the index, among `chat_spans(body)`'s chat spans that are not `reference_only`,
+    of the span that starts at that message's rendered line. It is computed from the body actually
+    on disk, so import and index agree by construction.
+  - System notes count.
+  - A message whose line does not start a span is left unlinked. RC22's rule makes a pasted line
+    that looks like a prefix start a new span (`archive/chat_spans.py:38-41`), which would shift
+    every later position by one.
+- **The cross-check.** `minute` and `speaker` are compared with the line's *prefix*: the name
+  before the colon (`CHAT_LINE`'s `who`) and its minute. A link whose line disagrees on either is
+  refused, and the voice note stays unattributed: unknown beats a guess.
+  - For a forward, the prefix name is the forwarder: `passed_on_by` in the envelope, not
+    `authors[0]`, which is the original author (`archive/chat_spans.py:236-244`).
+  - For a forward, the prefix minute is `passed_on_at`, because a forward has no `said_at`.
+- **`how`** says where the link came from: `export`, `body` or `reconstructed`.
+  - It is counted in the coverage block and shown beside the speaker.
+  - It is **not** a new `Evidence` value. The parties keep `headers`, because the line's prefix is
+    still the statement. `Evidence` and `EVIDENCE_ORDER` (`archive/envelope.py:28-44`) are
+    unchanged.
+- **`_write_metadata` takes `media_lines` as a required argument** at both call sites. It builds
+  metadata from scratch and keeps only `documents` from what was stored (`importer.py:765-800`).
+  When it cannot compute a map, it keeps the stored `media_lines` as it keeps `documents`, so a
+  later `--refresh` never silently drops a backfilled one.
 - `documents` stays `[BODY_FILENAME, *media]` for compatibility.
-- Metadata is not identity: `segment_identity` digests the body only (`importer.py:665-666`).
-  Metadata is also not a source `--redo-changed-sources` reads (`importer.py:138-141`). Writing
-  `media_lines` therefore costs no re-analysis.
-- **Basename collisions are fixed for new imports only.** Two export files with one basename
-  today give one copy and the name listed twice (`importer.py:704-708`). A file map makes that a
-  correctness bug. New imports get mail's `_2`, `_3` suffixing (`acquire/attachments.py:109-127`).
-  Files already in the archive are not renamed.
+- **Metadata costs no re-analysis.** It is not identity: `segment_identity` digests the body only
+  (`importer.py:665-666`). It is also not a source `--redo-changed-sources` reads
+  (`importer.py:138-141`).
+- **Basename collisions are fixed for new imports only.** Today two export files with one
+  basename give one copy and the name listed twice (`importer.py:704-708`), and a file map makes
+  that a correctness bug.
+  - Within one call, `_copy_media` keeps a map from export path to destination, and a source
+    already mapped reuses its name.
+  - An existing destination with identical bytes is reused, as mail's `write_attachment` does
+    (`acquire/attachments.py:152-157`).
+  - Only a different file under the same basename gets `_unique_capped_path`'s `_2`, `_3`
+    (`:109-127`).
+  - A refresh, which calls `_copy_media` again on an existing unit (`importer.py:882-890`),
+    therefore never duplicates media already there.
+  - Files already in the archive are not renamed.
 
 **Older units get the map in one of three ways**, each counted and printed:
 
-1. `import-chat --refresh` with the export. This is authoritative. `media_lines` joins the fields
-   `_metadata_needs_update` compares (`importer.py:724-735`), so an unchanged export stamps old
-   units through the free metadata-only path.
-2. **WhatsApp, without the export.** `import-chat --backfill-media-lines`, archive-only, modelled
-   on `run_fingerprint_backfill` (`importer.py:1496-1575`): dry run, counts, load, mutate and dump
-   metadata, wired in both `cli.py` and `importer.main` (`cli.py:95-107,1669-1678`). The stored
-   body names the file in `<attached: NAME>`, so the link is exact.
-3. **Telegram, without the export.** The body says only `<voice message>`, so the map is rebuilt
-   only where it is unambiguous (decision 4):
-   - the burst has exactly one own `<voice message>` line and one voice file; or
-   - the file name carries Telegram's `@DD-MM-YYYY_HH-MM-SS` and exactly one own `<voice message>`
-     line has that minute. The test fixture's name has that shape
-     (`tests/test_chat_telegram.py:136-148`). The zone it is written in is unverified.
+1. **`import-chat --refresh` with the export.** This is authoritative. `_metadata_needs_update`
+   (`importer.py:712-735`) compares the computed map with the stored one, so an unchanged export
+   stamps old units through the free metadata-only path.
+2. **WhatsApp, without the export.** `import-chat --backfill-media-lines` is archive-only and
+   modelled on `run_fingerprint_backfill` (`importer.py:1496-1575`): dry run, counts, then load,
+   mutate and dump the metadata. It is wired in both `cli.py` and `importer.main`
+   (`cli.py:95-107,1669-1678`).
+   - The stored body keeps the attachment marker exactly as the export wrote it. The backfill
+     reads it with `whatsapp._ATTACHMENT` in all three forms: `<angehängt: NAME>`,
+     `<attached: NAME>`, and `NAME (Datei angehängt)` / `(file attached)`
+     (`acquire/chat/whatsapp.py:86-90`).
+   - It maps `NAME` to `Path(NAME).name` in the unit. When two own lines name the same basename,
+     both stay unlinked.
+3. **Telegram, without the export.** The body says only `<voice message>`, and the placeholder
+   depends on the link, not on the file (`acquire/chat/telegram.py:149-157,326`). Media are
+   copied flat, so the `voice_messages/` directory is lost (`importer.py:704`). The map is
+   therefore rebuilt only where nothing contradicts it (decision 4):
+   - The burst has exactly one own `<voice message>` line.
+   - The unit holds exactly one file named in Telegram's voice form
+     (`audio_N@DD-MM-YYYY_HH-MM-SS.ogg`). The test fixture's name has this shape
+     (`tests/test_chat_telegram.py:136-148`).
+   - No other own line carries an audio-suffixed file. An `<audio file>` message also leaves an
+     `.ogg` in the unit (`telegram.py:124,145`).
+   - The line's minute equals the name's stamp read in the declared zone. Which clock Telegram
+     writes the stamp in is unverified. Before module 3 relies on this check, the owner confirms
+     it on one real export and records it on this page. Until then, only the first three
+     conditions link, and a stamp that disagrees refuses the link.
 
-   Anything else stays unlinked and counted. These links carry the evidence `reconstructed`, so
-   they are never mistaken for an export's statement.
+   Anything else stays unlinked and counted. These links have `how: reconstructed`.
 
-The owner's real exports are deleted after import (local-only memory), so paths 2 and 3 may be
-the only ones available.
+The local-only memory says the owner deletes real *mailbox* exports after import. This page
+assumes the same of chat exports, so paths 2 and 3 may be the only ones available.
 
 **At index time, the transcript takes the line's envelope.** In `unit_spans`'s non-body branch
 (`analysis/attribution.py:383-385`), for a chat unit:
@@ -436,8 +559,9 @@ passer and would make a forward's original author its passer (`attribution.py:40
 cues are not read on a transcript: "Hallo Anna, …" is speech, not a salutation.
 
 **For any other file a chat line carried** (a photo's OCR, a PDF), it is a `document` span as
-today, but `passed_on_by` / `passed_on_at` become the line's sender and minute. This mirrors the
-mail rule (feature 40's attachment row) and closes the gap that a chat attachment had no passer.
+today, but `passed_on_by` / `passed_on_at` become the line's prefix name and minute, as defined
+for the cross-check above. This mirrors the mail rule (feature 40's attachment row) and closes the
+gap that a chat attachment had no passer.
 
 **Audio attached to a mail, or imported as a file,** is also a `voice` span. Its authors and
 addressees come only from what the model names in that file (`named_in`), else they are unknown.
@@ -448,7 +572,8 @@ A voicemail's speaker is not the person whose mail system forwarded it.
 - `SpanKind` (`archive/envelope.py:47-54`);
 - the coverage bucket in `record_roles._source` (`:490-504`): a new `voice` row;
 - `build._actors_for` (`:711-721`), which treats `voice` like `chat`;
-- the schema comment at `index/schema.py:347`;
+- the `passages.span_kind` comment in the new DDL (§4). `statements.span_kind`'s comment
+  (`index/schema.py:347`) lists no kinds and needs no change;
 - feature 40's tables, which gain a row.
 
 `about` still comes from exact names in the quote. Named-in-text `about` stays document-only.
@@ -462,9 +587,18 @@ analysis | None, zone, members)` cuts **every** file `load_unit` returns, for ev
 or not. `unit_spans` becomes a filter of it: the cited files only. Feature 40's decision 1
 (attribution is derived at `index` time from the files) then holds for search too, and a text
 hit's speaker agrees with a record's.
-- With no analysis, `named_in` gives nothing.
-- A mail's envelope still comes from `email.eml` (`attribution.py:486-496`).
-- `said_at` comes from metadata.
+- **With no analysis, `named_in` returns `()`.** Today it reads `analysis.participants`, which
+  would be an `AttributeError` on `None` for every non-body file (`attribution.py:410-463`).
+  `mail_envelope`, `_participant_parties` and `_sent_at` already accept `None`
+  (`:474,540,566`). `chat_spans`, `members_for`, `_page_html` and `page_envelope` take no
+  analysis.
+- **The cited-file filter is applied only in `unit_spans`.** It dereferences `analysis.events`
+  (`:364`).
+- A mail's envelope still comes from `email.eml` (`attribution.py:486-496`), and `said_at` comes
+  from metadata.
+- **Each file is cut inside its own `try`.** Today one exception in `_spans_for` turns the whole
+  unit's records into `no-source` (`index/build.py:738-749`). A file no record cites must never
+  do that. A file that fails to cut is counted in the coverage block.
 
 **Spans become passages,** small enough to show and rank, each keeping its parent span's
 envelope:
@@ -474,19 +608,34 @@ envelope:
 | `chat` | the message text after the line's `[time] Who…:` cue, so a name search hits roles rather than every line a person wrote; offsets cover the whole line | one passage per message |
 | `own`, `quoted`, `forwarded` | `plain` for quoted spans (no `>` markers); offsets always into the original text | paragraphs, grouped to about 1,200 characters; a paragraph over 4,000 is split at a sentence end |
 | `document`, `page`, `voice` | as read | first at structure (OCR page markers `<!-- Page N … -->`, ZIP `## member` headings), then paragraphs as above |
-| `other` | not indexed (headers, context markers), **except** the whole-body fallback when `mail_spans` or `chat_spans` could not cut (`archive/quoted_history.py:366-383`): indexed, with an unknown speaker | — |
+| `other` | not indexed (headers, context markers), **except** the fallback when `mail_spans` or `chat_spans` could not cut, recognised as a single `other` span covering the whole file (`archive/quoted_history.py:374-383`, `archive/chat_spans.py:118-132`): indexed, with an unknown speaker. Chat also emits ordinary `other` spans for headers and markers (`chat_spans.py:149,157`), so the kind alone does not identify the fallback | — |
 | `reference_only` chat context | not indexed: it is the previous burst's own text, indexed in its own unit | — |
 
 There is no per-file cap like `KNOWLEDGE_FTS_CAP` (80,000 characters, applied silently today).
 Chunking replaces it. A file over 2,000,000 characters is indexed up to that point and counted in
 the coverage block, not truncated in silence.
 
-**Quoted copies are hidden, not dropped**, the way feature 40's decision 2b hides records. A
-quoted passage is a copy when its normalised text occurs (`occurs_normalised`) in the own text of
-a thread ancestor. This reuses `link_quoted_copies`'s ancestor walk and own-text cache
-(`index/record_roles.py:279-344,558-563`), so the paragraph grain is what makes it robust against
-attribution lines and reflow. The passage gets `copy_of_unit` and is hidden unless
-`--with-quoted-copies` is given. Forwards are not deduplicated, as for records.
+**Quoted copies are hidden, not dropped**, the way feature 40's decision 2b hides records.
+
+The test is per paragraph:
+1. Remove the block's header lines: the attribution line or header block that `mail_spans` puts
+   at the head of the quoted span. The header belongs to the block (`archive/envelope.py:147-148`),
+   and `plain` keeps unmarked lines (`archive/quoted_history.py:1012-1025`).
+2. Ignore paragraphs left empty by that removal.
+3. A paragraph is a copy when its normalised text occurs (`occurs_normalised`) in the own text of
+   one thread ancestor.
+4. The test runs before paragraphs are grouped. A group is a copy only when all its paragraphs
+   are.
+
+Without step 1, no copy would ever be hidden. A review probe cut the commonest reply shape,
+"Am 12.03.2024 um 14:41 schrieb Anna …:" followed by the `>` quote with no blank line between
+them. Its only quoted paragraph began with the attribution line and did not occur in the
+original.
+
+The ancestor walk and own-text cache are `link_quoted_copies`'s
+(`index/record_roles.py:279-344`, `_ancestors` `:521-530`, `_own_text` `:549-565`). A copy gets
+`copy_of_unit` and is hidden unless `--with-quoted-copies` is given. Forwards are not
+deduplicated, as for records.
 
 **Knowledge units join the same path.** `_index_knowledge_sources` is retired.
 - Sidecars and bodies of knowledge units become `page` or `document` passages.
@@ -579,8 +728,10 @@ built speculatively.
   with no prefix.
 - **Folding** applies to the query as to the index.
 
-`Kosten Schule` now finds "Kosten der Schule". "Schule" inside "Schulkosten" needs a substring
-index (decision 2).
+`Kosten Schule` now finds "Kosten der Schule".
+- "Zahlung" inside "Mietzahlung" needs a substring index (decision 2).
+- "Schule" in "Schulkosten" needs decompounding (decision 2c): the joining form drops the "e", so
+  no substring reaches it, while the prefix `Schul` already does.
 
 **What matches.** A unit is selected when any record row (subject, gist, description, quote, as
 today) or any visible passage matches.
@@ -668,10 +819,13 @@ that depends on an open one asks before it starts.
 
 ### 2. Words inside compounds (module 8)
 
-"Schule" in "Schulkosten" and "Zahlung" in "Mietzahlung" are not reached by any prefix.
+"Zahlung" in "Mietzahlung" and "Kosten" in "Schulkosten" are not reached by any prefix.
 - **a. A second, contentless FTS5 table with the `trigram` tokenizer** over folded passage text.
-  It is used as a second pass, and its hits are listed apart as "inside a longer word". Trigram
-  needs three characters, is larger, and ranks worse.
+  - It finds a word that occurs letter for letter inside a longer one.
+  - It does not find "Schule" in "Schulkosten", where the joining form drops the "e". That needs
+    (c).
+  - It is used as a second pass, and its hits are listed apart as "inside a longer word".
+  - Trigram needs three characters, is larger, and ranks worse.
 - b. Leave compounds alone.
 - c. A German decompounding dictionary: a dependency and a data file.
 
@@ -689,12 +843,14 @@ passages make it answerable for text. Saved queries that combine the two narrow.
 
 ### 4. Telegram voice notes when the export is gone (module 3)
 
-- **a. Reconstruct only the unambiguous links** (§3, path 3), with the evidence `reconstructed`,
+- **a. Reconstruct only the links nothing contradicts** (§3, path 3), with `how: reconstructed`,
   and count the rest as unlinked.
 - b. Only `--refresh` with the export.
 
-**Recommendation: a.** Exports are deleted after import, so (b) leaves every older Telegram voice
-note without a speaker. A unique pairing within one burst is a cross-check, not a guess.
+**Recommendation: a.** The owner deletes real exports after import. The local-only memory says
+so of mailbox exports, and this page assumes it of chat exports. Under (b), then, every older
+Telegram voice note stays without a speaker. A unique pairing that the file's name does not
+contradict is a cross-check, not a guess.
 
 ### 5. Audio inside ZIPs and behind web links (module 2)
 
@@ -724,8 +880,10 @@ The setting is a path, so this is advice, not code:
 - c. `ggml-medium.bin`.
 
 **Recommendation: a**, pending the owner's measurement below. Nobody has measured German accuracy
-on the owner's voice notes. The VAD model is `ggml-silero-v6.2.0.bin` (885,098 bytes) from
-`ggml-org/whisper-vad`.
+on the owner's voice notes.
+
+The VAD model is `ggml-silero-v6.2.0.bin` from `ggml-org/whisper-vad`. Its size, 885,098 bytes,
+equals v5.1.2's, so it is identified by digest (`vad_model_sha256`), not by size.
 
 ## What it deliberately leaves alone
 
@@ -763,8 +921,9 @@ pipeline at real data.
    and note any `suspect` flag that was real speech. This decides decision 7 and whether VAD stays
    optional.
 2. **Determinism on the Mac.** Transcribe one voice note twice with the same settings. The
-   sidecar must be byte-identical, so the second run says `Unchanged`. If it is not, the mtime
-   signal is unreliable for transcripts, and that is reported before module 3.
+   sidecar must be byte-identical, words and paragraph breaks alike, so the second run says
+   `Unchanged`. If it is not, the mtime signal is unreliable for transcripts, and that is
+   reported before module 3.
 3. **Speed.** Seconds of audio per second of wall clock, per model, on the owner's Mac. `convert`
    prints the duration in its `detail`.
 4. **The index**, on the bench archive (verify-agent): build time and file size before and after
@@ -777,7 +936,9 @@ pipeline at real data.
    - a phrase in an unanalysed mail's body is found;
    - a sentence of a PDF attachment is found, with its passer;
    - a transcript's sentence is found with the voice note's sender and minute;
-   - a reply's quoted copy is hidden and shown with `--with-quoted-copies`;
+   - a reply's quoted copy is hidden and shown with `--with-quoted-copies`, including a reply
+     whose quote follows its attribution line with no blank line between them;
+   - module 8 only: `Zahlung` finds "Mietzahlung", listed as "inside a longer word";
    - `--said-by Anna --text X` finds Anna's sentence and not Bob's reply quoting it.
 
 ## Order of work, in small modules
@@ -793,13 +954,17 @@ Modules 1–2 need no owner decision except 5–7, which have defaults.
 
 1. **The engine boundary and whisper.cpp** (`convert/speech/`).
    - `Transcriber`, `Transcript`, the engine registry and its local-only refusal.
-   - `decode.py` (ffmpeg), `whisper_cpp.py` (argv, JSON, exit codes) and `phantoms.py`.
-   - The settings and their drift guard.
+   - `decode.py` (ffmpeg, with `-t`), `whisper_cpp.py` (argv, `--version`, JSON read as bytes,
+     exit codes) and `phantoms.py`.
+   - The run-scoped check state and `speech.reset_checks()`.
+   - The settings, the lazy import of engine names, and the drift guard's fake engine.
    - Subprocesses go through one injectable runner. Tests drive fake `ffmpeg` and `whisper-cli`
      executables written into `tmp_path`, with no network, and assert:
      - the pinned argv, `-l` always present;
-     - exit-0-without-JSON is a failure;
-     - lenient JSON parsing;
+     - every non-zero exit is a failure, and so is exit 0 without JSON;
+     - lenient JSON parsing, and invalid UTF-8 replaced and counted;
+     - no subprocess starts while `asr_model` is empty;
+     - a second `run_extraction` in one process re-checks after the engine appears;
      - an empty transcription gives an unknown language;
      - the phantom rules;
      - a URL model path is refused;
@@ -811,18 +976,26 @@ Modules 1–2 need no owner decision except 5–7, which have defaults.
      it. It asserts the key words, and that two runs give identical text.
 2. **The converter** (`convert/audio.py`) and its record.
    - Registry line, and the `ConversionResult` / `SidecarRecord` / `ConversionRecord` fields.
-   - The driver's manifest rows, both branches (`convert/driver.py:260-346`), and
-     `storage._reconstructed_record`.
-   - Stats `via transcription`, progress `detail`, and ZIP counting.
-   - The once-per-run reason and the summary line. The engine-changed notice.
+   - The driver's manifest rows: skip, failed and `_marked_record`, with the audio-suffix fallback
+     (`convert/driver.py:260-346,482-497`). Also `storage._reconstructed_record`.
+   - Stats `via transcription`, progress `detail`, and ZIP counting with `transcribed_members`.
+   - The once-per-run reason and the summary line. The engine-changed notice, ZIPs included.
    - The `import-url` exclusion and the `--process` report line.
-   - `test_unreadable_attachments` moved. A test that no audio reaches MarkItDown.
+   - `markitdown_engine()` without MarkItDown's `AudioConverter`, and its two tests.
+   - `test_unreadable_attachments` moved, and `test_extractors`' registry names.
    - Docs: `artifacts.md` (the transcript sidecar row and the new `.sidecars.json` fields),
      `README.md` (install, model download as an operator step, `config.json` keys), and
      `pipeline-orientation.md` (`make test-asr`).
 3. **The map from file to line** (`acquire/chat/`).
-   - `media_lines` at import, the collision fix for new imports, and the refresh comparison.
-   - `--backfill-media-lines` (WhatsApp exact; Telegram per decision 4).
+   - `media_lines_for`, `media_lines` on both import paths, the collision fix for new imports,
+     the refresh comparison, and `_write_metadata` keeping a stored map.
+   - `--backfill-media-lines`: WhatsApp from all three marker forms; Telegram per decision 4.
+   - Tests:
+     - a forwarded voice note links, with the cross-check on the forwarder;
+     - an RC22 pasted prefix leaves its message unlinked and shifts nothing;
+     - a refresh copies no media twice;
+     - a backfilled map survives a later `--refresh`;
+     - a missing Telegram voice file beside an `<audio file>` stays unlinked.
    - Fixtures: a WhatsApp voice note (none exists: `tests/fixtures/chat.py` writes only
      `<angehängt: NAME>` lines) and the existing Telegram `message102`.
    - The round-trip tests that compare `asdict` stay green. Do not add a `ChatMessage` field for
@@ -838,9 +1011,11 @@ Modules 1–2 need no owner decision except 5–7, which have defaults.
      - a link whose minute disagrees, which is refused.
    - No `INDEX_VERSION` change: `span_kind` is text.
 5. **Passages in the index** (`INDEX_VERSION` 13).
-   - `source_spans`, with `unit_spans` as its filter.
-   - Chunking, `passages`, `passage_roles`, `passages_fts`, folding, quoted copies,
-     `documents.transcribed`, and the knowledge path retired without loss.
+   - `source_spans`, with `unit_spans` as its filter, `named_in` safe on `None`, and one `try`
+     per file.
+   - Chunking, `passages`, `passage_roles`, `passages_fts`, and folding.
+   - Quoted copies by paragraph with the block's header lines removed.
+   - `documents.transcribed`, and the knowledge path retired without loss.
    - The coverage block, the `meta` keys, and the workshop mismatch message.
    - **Then the build-time gate** (verify-agent). Stop and report if it trips.
    - Docs: `artifacts.md` (`.index.sqlite3`), `pipeline-orientation.md` (`INDEX_VERSION` 13), and
