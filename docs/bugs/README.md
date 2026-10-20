@@ -29,7 +29,7 @@ severity govern order, not the number.
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 12 | 1 | **13** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 17 | 0 | **17** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 5 | 0 | **5** |
-| Index & chat acquisition (the derived index, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 0 | 0 | 6 | 0 | **6** |
+| Index & chat acquisition (the derived index, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 0 | 0 | 7 | 0 | **7** |
 
 ## Summary
 
@@ -37,10 +37,10 @@ severity govern order, not the number.
 |---|---|---|---|---|---|
 | **Open** | 0 | 0 | 2 | 0 | **2** |
 | **Partially fixed** | 0 | 0 | 1 | 0 | **1** |
-| **Fixed** | 10 | 31 | 36 | 9 | **86** |
+| **Fixed** | 10 | 31 | 37 | 9 | **87** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
-| **Total** | 10 | 31 | 42 | 9 | **92** |
+| **Total** | 10 | 31 | 43 | 9 | **93** |
 
 **This tracker is not the whole list.** Two dated registers hold findings not yet folded in:
 [the 22 August audit](../AUDIT-2026-08-22.md) (most closed in waves 20–26) and
@@ -67,6 +67,10 @@ verbatim quote that wraps across two `>` lines of quoted history verifies only a
 [92](analysis.md) was found in the same work and fixed in it: `unit_summary.md` escaped a
 participant's address and wrote the brackets around it bare, so an address could open an HTML
 tag. It pre-dates the work by two months.
+[93](index-and-chat.md) was found while reviewing the archive layout: a WhatsApp and a Telegram
+chat both called "Anna" were one conversation to `import-chat`, which keyed its own past by name.
+Nothing was written, but neither could be refreshed. It closed as
+[wave 100](../waves/100-two-chats-called-anna-were-one-conversation-to-the-importer.md).
 
 [54](analysis.md) is now fixed: the extraction schema bounded how many records could come back
 and not how long any of them could be, so constrained decoding could not stop a model repeating
@@ -230,9 +234,9 @@ and [19](../features/19-absence-queries.md)), not fixes.
 
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
-against a table showing 39, which is what hand-counting buys. Current tally: **92** entries,
+against a table showing 39, which is what hand-counting buys. Current tally: **93** entries,
 **2** Open ([90](extraction.md), [91](analysis.md)), **1** Partially fixed ([39](analysis.md)),
-**86** Fixed, **3** Closed, severity totals 10 Critical / 31 High / 42 Medium / 9 Low.
+**87** Fixed, **3** Closed, severity totals 10 Critical / 31 High / 43 Medium / 9 Low.
 Bugs 63 and 64 are the last §7.4 cluster ([wave 40](../waves/40-a-recorded-no-hid-the-page-that-said-otherwise.md)):
 63 is the recurring "unknown written as a negative" shape in the *reader* (bug 53 was the
 writer); 64 is NFC-vs-NFD lookup at the filename boundary, now closed by normalising to NFC

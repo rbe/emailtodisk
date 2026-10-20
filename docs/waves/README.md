@@ -658,6 +658,16 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     ZIP member is named `<zip path>/<member>`; the verbose list is
     `FAILED / UNCONVERTED ATTACHMENTS:`. Stored names, import sources and
     the workshop's own warnings are unchanged.
+101. [`100-two-chats-called-anna-were-one-conversation-to-the-importer.md`](100-two-chats-called-anna-were-one-conversation-to-the-importer.md)
+    — Wave 100, bug 93: a WhatsApp and a Telegram "Anna" were one
+    conversation to `import-chat`. The second was cut at the first's
+    threshold, either `--refresh` was refused, and a re-import counted the
+    other's units as unmatched. A burst recording another messenger, or
+    another fingerprint none of whose bursts this export begins, is now
+    another conversation's. `chat_state.json` keeps an entry per
+    conversation (`<name>`, then `<name>#<id>`, with `platform`), found by
+    fingerprint, then by the bursts it begins, then by name. A conversation
+    cut at the name's old threshold takes a copy of it. The guards stay.
 
 ## See also
 

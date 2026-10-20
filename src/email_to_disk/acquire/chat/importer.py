@@ -52,6 +52,16 @@ themselves: ``--backfill-fingerprints`` stamps the digest, and ``--refresh``
 will reconstruct it on the fly when the field is still empty. Overwriting on a
 maybe is the outcome being avoided.
 
+**Two conversations can share a name, and are told apart** (``this_conversation``).
+A burst under the name that records another messenger, or another fingerprint
+when this export begins none of the bursts recording it, is another
+conversation's: it is not paired, not counted as unmatched and not what
+``--refresh`` checks, and ``chat_state.json`` keeps a threshold and fingerprint
+per conversation (``state``). A burst recording no fingerprint stays ambiguous.
+``--reparse`` states that this export is the conversation under its name, so it
+still sees every burst of its messenger, and still refuses to move another
+conversation's aside.
+
 **A burst is found by where it begins, not by its position** (review RC6). The
 header once said "Segment 3 of 5", so every body - and with it every unit's
 identity - changed whenever the conversation grew, and each plain re-import
@@ -109,11 +119,20 @@ import shutil
 from email_to_disk.acquire.chat import settling, telegram, whatsapp
 from email_to_disk.acquire.chat.messages import ChatMessage, ChatConversation
 from email_to_disk.acquire.chat.segmentation import Segment, adaptive_threshold, segment
+from email_to_disk.acquire.chat.state import (
+    CHAT_STATE_FILENAME,  # noqa: F401 - re-exported: callers import it from here
+    conversation_entry,
+    fill_backfilled,
+    freeze_threshold,
+    load_chat_state,
+    remember_fingerprint,
+    replace_fingerprint,
+)
 from email_to_disk.archive.chat_spans import CHAT_LINE as _CHAT_LINE
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.identity import digest_text, identity_for_documents
 from email_to_disk.archive.nest_mail import RelocationRefused, refuse_until_nested
-from email_to_disk.archive import layout, time_frame, timestamps
+from email_to_disk.archive import layout, time_frame
 from email_to_disk.analysis.context_block import CONTEXT_BEGIN, CONTEXT_END
 from email_to_disk.archive.storage import (
     ANALYSIS_FILENAME,
@@ -123,9 +142,6 @@ from email_to_disk.archive.storage import (
     UnitKind,
 )
 from email_to_disk.archive.units import atomic_write_text
-
-#: Where frozen per-conversation thresholds live, at the archive root.
-CHAT_STATE_FILENAME = "chat_state.json"
 
 #: Messages of the previous segment carried into the next one for context.
 DEFAULT_OVERLAP = 3
@@ -390,83 +406,6 @@ def opening_messages_from_units(dirs: dict[int, Path]) -> list[ChatMessage] | No
             return None
         index += 1
     return collected if collected else None
-
-
-# ---------------------------------------------------------------------------
-# The frozen threshold
-# ---------------------------------------------------------------------------
-
-
-def _state_path(storage: ArchiveStorage) -> Path:
-    return storage.base_path / CHAT_STATE_FILENAME
-
-
-def load_chat_state(storage: ArchiveStorage) -> dict:
-    try:
-        payload = json.loads(_state_path(storage).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return payload if isinstance(payload, dict) else {}
-
-
-def frozen_threshold(state: dict, conversation: str) -> timedelta | None:
-    entry = state.get(conversation)
-    if not isinstance(entry, dict):
-        return None
-    seconds = entry.get("threshold_seconds")
-    return timedelta(seconds=float(seconds)) if isinstance(seconds, (int, float)) else None
-
-
-def stored_fingerprint(state: dict, conversation: str) -> str:
-    entry = state.get(conversation)
-    if not isinstance(entry, dict):
-        return ""
-    return str(entry.get("conversation_fingerprint") or "")
-
-
-def freeze_threshold(
-    storage: ArchiveStorage,
-    state: dict,
-    conversation: str,
-    threshold: timedelta,
-    messages: int,
-    *,
-    fingerprint: str = "",
-) -> None:
-    state[conversation] = {
-        "threshold_seconds": threshold.total_seconds(),
-        # Which conversation this name stood for. The threshold is keyed on a
-        # folder basename, so without this a second export unzipped under the
-        # same name would inherit a threshold derived from someone else's gaps.
-        "conversation_fingerprint": fingerprint,
-        # Kept for a reader wondering why a conversation segments the way it
-        # does. Nothing reads them back: the threshold is the decision, and
-        # re-deriving it from these would be the recomputation this avoids.
-        "frozen_at": timestamps.now(),
-        "messages_at_freeze": messages,
-    }
-    _write_state(storage, state)
-
-
-def remember_fingerprint(
-    storage: ArchiveStorage, state: dict, conversation: str, fingerprint: str
-) -> None:
-    """Fill in the fingerprint beside a threshold frozen before it existed.
-
-    Only ever fills a gap. Replacing a stored fingerprint with the incoming one
-    would let a colliding export authorise itself on the next run, which is the
-    whole thing the guard is for.
-    """
-    entry = state.get(conversation)
-    if not isinstance(entry, dict) or entry.get("conversation_fingerprint"):
-        return
-    entry["conversation_fingerprint"] = fingerprint
-    _write_state(storage, state)
-
-
-def _write_state(storage: ArchiveStorage, state: dict) -> None:
-    storage.base_path.mkdir(parents=True, exist_ok=True)
-    _state_path(storage).write_text(json.dumps(state, indent=2), encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -1041,6 +980,10 @@ def stored_bursts(storage: ArchiveStorage, conversation: str) -> list[StoredBurs
     the number is a position, and a position is what a re-parse or a grown
     conversation moves (review RC6). Raises ``UnreadableBurst`` for a body
     that is there but cannot be read back.
+
+    The name is not the conversation: ``this_conversation`` says which of
+    these are this export's. What reads every burst under the name - the
+    backfill's own check, which groups by name - still gets them all.
     """
     found: list[StoredBurst] = []
     for unit_dir in sorted(storage.list_unit_dirs()):
@@ -1100,6 +1043,52 @@ def match_bursts(
         claimed.add(id(pick))
         matches.append(pick)
     return matches, [b for b in bursts if id(b) not in claimed]
+
+
+def another_messenger(burst: StoredBurst, fingerprint: str, platform: str) -> bool:
+    """Whether a burst under the name records another messenger, and not this export's opening.
+
+    A conversation is exported by one messenger, so such a burst is another
+    conversation's. One that records this export's fingerprint stays this
+    conversation's, and settling refuses the import over the contradiction.
+    """
+    return burst.fingerprint != fingerprint and settling.recorded_platform(
+        burst.metadata
+    ) not in ("", platform)
+
+
+def begins_any(parts: list[Segment], bursts: list[StoredBurst], zone: tzinfo | str) -> bool:
+    """Whether one of these new bursts begins where one of the stored ``bursts`` begins."""
+    anchors = {burst_anchor(part, zone) for part in parts}
+    return any(burst.anchor in anchors for burst in bursts)
+
+
+def this_conversation(
+    bursts: list[StoredBurst],
+    parts: list[Segment],
+    fingerprint: str,
+    zone: tzinfo | str,
+    *,
+    vouched: bool = False,
+) -> list[StoredBurst]:
+    """This export's bursts among those under its name not ``another_messenger``'s.
+
+    A burst recording this export's fingerprint is this conversation's, and
+    one recording none stays ambiguous, as it always was. One recording
+    another fingerprint is this conversation read differently since - a
+    parser fix (bug 86), a short conversation that grew - when this export
+    begins a burst recording that fingerprint, and the guards below then
+    refuse ``--refresh`` as they always did; when it begins none, it is
+    another conversation unpacked under the same name, and nothing here pairs
+    with it, counts it unmatched or checks it. ``vouched`` is ``--reparse``,
+    which states that this export is the conversation under its name: it
+    keeps every burst, and ``foreign_fingerprints`` refuses on the others.
+    """
+    if vouched:
+        return list(bursts)
+    anchors = {burst_anchor(part, zone) for part in parts}
+    begun = {burst.fingerprint for burst in bursts if burst.anchor in anchors}
+    return [burst for burst in bursts if burst.fingerprint in ("", fingerprint, *begun)]
 
 
 def fingerprints_of_bursts(bursts: list[StoredBurst]) -> set[str]:
@@ -1179,7 +1168,11 @@ def refresh_agrees(
     """The ``--refresh`` guard: may this export overwrite these bursts, and what it rebuilt.
 
     Returns whether it agreed, and the fingerprint it reconstructed from the
-    stored bodies ("" when it read none), which the refusal shows.
+    stored bodies ("" when it read none), which the refusal shows. ``bursts``
+    are this conversation's (``this_conversation``), and where one recording
+    this export's fingerprint and one recording none claim the same segment,
+    the opening is read from the first: path order alone could read a
+    same-named conversation's burst that happens to sort first.
     """
     on_disk = fingerprints_of_bursts(bursts)
     # Classic: the stored fingerprint matches the incoming export
@@ -1193,7 +1186,8 @@ def refresh_agrees(
     if {f for f in on_disk if f} - {fingerprint}:
         return False, ""
     seg_dirs: dict[int, Path] = {}
-    for burst in bursts:
+    # Stable: path order among the bursts recording this fingerprint, and among those recording none.
+    for burst in sorted(bursts, key=lambda b: b.fingerprint != fingerprint):
         if burst.segment is not None:
             seg_dirs.setdefault(burst.segment, burst.unit_dir)
     reconstructed = opening_messages_from_units(seg_dirs)
@@ -1249,27 +1243,6 @@ def refuse_refresh(
             "parser changed since it was imported, --refresh --reparse replaces what was "
             "imported with this parse. Add --dry-run to see its plan first."
         )
-
-
-def replace_fingerprint(
-    storage: ArchiveStorage, state: dict, conversation: str, fingerprint: str
-) -> None:
-    """Record a re-parsed conversation's digest: the one path that replaces a stored one.
-
-    ``remember_fingerprint`` only fills a gap, so that a colliding export cannot
-    authorise itself on the next run. ``--reparse`` is the operator stating that
-    this export is the conversation, so its digest takes the old one's place;
-    the old one is kept beside it for a reader asking what changed.
-    """
-    entry = state.get(conversation)
-    if not isinstance(entry, dict):
-        entry = state[conversation] = {}
-    previous = str(entry.get("conversation_fingerprint") or "")
-    entry["conversation_fingerprint"] = fingerprint
-    if previous and previous != fingerprint:
-        entry["replaced_fingerprint"] = previous
-    entry["reparsed_at"] = timestamps.now()
-    _write_state(storage, state)
 
 
 def print_reparse_plan(
@@ -1334,6 +1307,7 @@ def plan_conversation_settlement(
     vouched: bool = False,
     paired: list[StoredBurst | None] | None = None,
     filing: int = 0,
+    named: list[StoredBurst] | None = None,
 ) -> settling.Settlement:
     """What settling this conversation's stored bursts takes (``settling``). Reads only.
 
@@ -1342,7 +1316,8 @@ def plan_conversation_settlement(
     fingerprint, so they are this conversation's whatever else is under the
     name. ``filing`` is how many new bursts the run files if nothing stops it.
     The dry run and the real run both plan here, so the preview says what the
-    run does.
+    run does. ``named`` is every burst under the name, ``bursts`` when not
+    given: the backfill the remedy is judged by reads them all.
     """
     fingerprint = conversation_fingerprint(conversation.messages, storage.zone)
     own, others = conversation_bursts(
@@ -1357,7 +1332,7 @@ def plan_conversation_settlement(
     )
     settlement.filing = filing
     if settlement.unproven:
-        note_remedies(storage, settlement, bursts)
+        note_remedies(storage, settlement, bursts if named is None else named)
     return settlement
 
 
@@ -1513,8 +1488,32 @@ def run_chat_import(
     tree = layout.chat_tree(conversation.platform, conversation.name)
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     filing = storage.zone
+    # Read only, and read the same way by a dry run: the preview is planned
+    # from what the real run plans from. Read before the threshold, because
+    # which frozen threshold is this conversation's is decided by them.
+    known = existing_identities(storage)
+    try:
+        named = stored_bursts(storage, conversation.name)
+    except UnreadableBurst as unreadable:
+        print(
+            f"Not imported: {shown_path(unreadable.body_file, storage.archive_root)} "
+            f"cannot be read back ({unreadable.error}). Without it this import cannot "
+            f"tell which bursts of '{conversation.name}' the archive already holds, "
+            f"and could file a second copy. Restore or remove that unit, then import again."
+        )
+        return report
+    fingerprint = conversation_fingerprint(conversation.messages, filing)
+    platform = conversation.platform
+    compatible = [b for b in named if not another_messenger(b, fingerprint, platform)]
     state = load_chat_state(storage)
-    threshold = frozen_threshold(state, conversation.name)
+    entry = conversation_entry(
+        state, conversation.name, fingerprint, platform, named, compatible,
+        lambda frozen, stored: begins_any(
+            segment(conversation.messages, frozen, overlap_messages=overlap), stored, filing
+        ),
+        vouched=reparse,
+    )
+    threshold = entry.threshold
     report.threshold_was_frozen = threshold is not None
     if threshold is None:
         threshold = adaptive_threshold(conversation.messages)
@@ -1539,28 +1538,15 @@ def run_chat_import(
             f"in the archive's ({time_frame.zone_name(filing)})."
         )
 
-    # Read only, and read the same way by a dry run: the preview is planned
-    # from what the real run plans from.
-    known = existing_identities(storage)
-    try:
-        bursts = stored_bursts(storage, conversation.name)
-    except UnreadableBurst as unreadable:
-        print(
-            f"Not imported: {shown_path(unreadable.body_file, storage.archive_root)} "
-            f"cannot be read back ({unreadable.error}). Without it this import cannot "
-            f"tell which bursts of '{conversation.name}' the archive already holds, "
-            f"and could file a second copy. Restore or remove that unit, then import again."
-        )
-        return report
-    fingerprint = conversation_fingerprint(conversation.messages, filing)
     by_id = {m.message_id: m for m in conversation.messages if m.message_id}
     bodies = [
         render_segment(conversation.name, part, index, by_id, filing)
         for index, part in enumerate(parts, 1)
     ]
+    bursts = this_conversation(compatible, parts, fingerprint, filing, vouched=reparse)
     matches, unclaimed = match_bursts(parts, bodies, bursts, filing)
     on_disk = fingerprints_of_bursts(bursts)
-    in_state = stored_fingerprint(state, conversation.name)
+    in_state = entry.fingerprint
     filing_new = new_bursts(conversation.name, bodies, matches, known)
 
     claimed_anchors = {match.anchor for match in matches if match is not None}
@@ -1570,18 +1556,24 @@ def run_chat_import(
     # The guard runs before the first write rather than per segment: a refusal
     # halfway through would leave the archive holding two conversations spliced
     # together, which is worse than the state it was called to prevent. A dry
-    # run stops here too, saying the same refusal.
-    if refresh and bursts and not reparse:
-        agreed, reconstructed_fp = refresh_agrees(bursts, fingerprint, in_state, filing)
+    # run stops here too, saying the same refusal. A --refresh of an export
+    # none of whose bursts are here, under a name another conversation's are,
+    # is refused as it always was: there is nothing of its own to refresh, and
+    # the collision is what the operator has to hear about.
+    if refresh and named and not reparse:
+        agreed, reconstructed_fp = (
+            refresh_agrees(bursts, fingerprint, in_state, filing) if bursts else (False, "")
+        )
         if not agreed:
-            report.refresh_refused = len(bursts)
-            stored_shown = sorted(f for f in on_disk | {in_state} if f)
+            refused = bursts or named
+            report.refresh_refused = len(refused)
+            stored_shown = sorted(f for f in fingerprints_of_bursts(refused) | {in_state} if f)
             if not stored_shown and reconstructed_fp:
                 stored_shown = [reconstructed_fp]
             refuse_refresh(
                 source_root,
                 conversation.name,
-                len(bursts),
+                len(refused),
                 stored_shown,
                 fingerprint,
             )
@@ -1597,6 +1589,7 @@ def run_chat_import(
     settlement = plan_conversation_settlement(
         storage, conversation, tree, bursts, in_state, vouched=reparse,
         paired=matches if refresh and not reparse else None, filing=filing_new,
+        named=named,
     )
 
     if dry_run and not reparse:
@@ -1643,8 +1636,9 @@ def run_chat_import(
                 f"unpacked under the same folder name, and a re-parse would move them aside."
             )
             print(
-                "  Nothing was written. Re-import this export from a directory with a "
-                "distinct name instead."
+                "  Nothing was written. A plain import or --refresh of either export leaves "
+                "the other's units alone; a re-parse replaces what was imported under the "
+                "name, so it cannot."
             )
             return report
         print_reparse_plan(
@@ -1716,15 +1710,17 @@ def run_chat_import(
         freeze_threshold(
             storage,
             state,
+            entry,
             conversation.name,
             threshold,
             len(conversation.messages),
             fingerprint=fingerprint,
+            platform=platform,
         )
     elif reparse:
-        replace_fingerprint(storage, state, conversation.name, fingerprint)
+        replace_fingerprint(storage, state, entry, conversation.name, fingerprint, platform)
     else:
-        remember_fingerprint(storage, state, conversation.name, fingerprint)
+        remember_fingerprint(storage, state, entry, conversation.name, fingerprint, platform)
 
     print(
         f"\nFinished. Imported {report.imported}, "
@@ -1960,10 +1956,7 @@ def run_fingerprint_backfill(settings, *, dry_run: bool = False) -> BackfillRepo
             )
             report.stamped += 1
 
-        entry = state.get(conversation_name)
-        if isinstance(entry, dict) and not entry.get("conversation_fingerprint"):
-            entry["conversation_fingerprint"] = fp
-            _write_state(storage, state)
+        fill_backfilled(storage, state, conversation_name, fp)
 
     action = "Would stamp" if dry_run else "Stamped"
     print(

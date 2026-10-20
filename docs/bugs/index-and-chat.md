@@ -6,7 +6,7 @@ areas that did not exist when the original audits ran. Part of the bug tracker s
 feature on the owner's archive and finding that the number that should have moved could not.
 Bug 73 is the 22 August audit's I3, folded here because `--until` lives on the derived index.
 
-**In this file:** Fixed: 6 · **Total: 6**
+**In this file:** Fixed: 7 · **Total: 7**
 
 ---
 
@@ -206,6 +206,36 @@ The list picker now includes review rows. If one side is kept, that person is th
 ---
 
 ### Medium
+
+#### 93. Two conversations that share a name were one conversation to `import-chat`
+
+**Severity:** Medium · **Status:** Fixed ([wave 100](../waves/100-two-chats-called-anna-were-one-conversation-to-the-importer.md)) · **Location, as filed:** `src/email_to_disk/acquire/chat/importer.py` — `load_chat_state` / `frozen_threshold(state, name)` / `stored_fingerprint(state, name)`, `stored_bursts(storage, conversation.name)`, `refresh_agrees` — found while reviewing the archive layout that files a WhatsApp and a Telegram chat in trees of their own
+
+**Mechanism.** `read_conversation` names a conversation after its directory, and import-chat
+keyed everything it reads of its own past by that name: the frozen threshold and fingerprint in
+`chat_state.json`, and every unit whose `unit_metadata.json` says `conversation == name`. A
+WhatsApp "Anna" and a Telegram "Anna" were therefore one conversation to it:
+
+1. Both imported. The second was cut at the first's frozen threshold.
+2. `--refresh` of either was refused: "holds a different conversation from the 6 unit(s) already
+   imported under that name", listing both digests.
+3. A plain re-import of either reported the other's 3 units as matching "no burst of this export"
+   and suggested `--refresh --reparse --dry-run`. The re-parse was refused by its fingerprint
+   guard, whose advice to re-import from a directory with a distinct name would have filed a
+   second copy.
+
+It failed safe: nothing was written. `main` behaves the same way with both at the archive root.
+
+**Fix.** A burst recording another messenger, or another fingerprint when this export begins none
+of the bursts recording it, is another conversation's. A burst recording no fingerprint stays
+ambiguous, and a group this export begins is still this conversation read differently (bug 86).
+`chat_state.json` keeps an entry per conversation and finds it by evidence, not by name. The
+`--refresh` guard reads this conversation's burst for a segment another claims too. The guards
+that refuse on another conversation stay. `tests/test_chat_same_name.py` is the acceptance check:
+both import, `--refresh` of each goes through, and neither re-import mentions the other, for two
+messengers and for one.
+
+---
 
 #### 56. The index report printed the unit count under the label "reply edges"
 

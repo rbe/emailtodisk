@@ -108,6 +108,11 @@ conversation writes nothing. An archive imported before that field existed can s
 Neither path overwrites on a maybe. See
 [wave 21](../waves/21-the-archive-could-not-prove-it-was-itself.md).
 
+**Two conversations under one name are two** ([wave 100](../waves/100-two-chats-called-anna-were-one-conversation-to-the-importer.md)).
+A burst recording another messenger, or another fingerprint this export begins none of, is another
+conversation's. It is not paired, counted or checked, and `chat_state.json` keeps a threshold per
+conversation rather than per name.
+
 **Decided:** a parser correction is applied on request, not guessed at (DECISIONS #33 (a), built as
 [wave 88](../waves/88-a-re-import-copied-the-history-it-meant-to-correct.md)).
 

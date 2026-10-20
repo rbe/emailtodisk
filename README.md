@@ -320,6 +320,15 @@ conversation it is; `--refresh` will also reconstruct that from the body when th
 field is still empty, and still refuses a different conversation under the same
 name.
 
+**Two chats with one name stay two conversations.** A conversation is named after
+its export folder, so a WhatsApp chat "Anna" and a Telegram chat "Anna" (or two
+exports unzipped into folders of one name) share a name. Each keeps its own
+frozen threshold, and a re-import, `--refresh` included, works on its own units
+and says nothing of the other's. Units that record neither a fingerprint nor a
+platform cannot be told apart this way, and are still counted against each other.
+A `--refresh` of an export never imported is still refused while another
+conversation holds its name: import it once without `--refresh`.
+
 **Who said it, in a chat.** A forwarded message (`[time] Bob (forwarded from Carol): …`)
 is Carol's text, passed on by Bob at that minute. When Carol wrote it, and to whom, are
 not stated, so both stay unknown. A voice note, photo or file never borrows the text of
