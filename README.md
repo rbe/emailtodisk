@@ -20,7 +20,7 @@ import-imap  →  convert  →  summarize  →  render        (translate is opt-
 
 | stage | what it does | output |
 |---|---|---|
-| `import-imap` | UID-based incremental IMAP download | `<account>/<folder>/YYYY-MM-DD/<date>_<time>_<subject>_<uid>/` with `email.eml`, `message_body.txt`, `message_body.html`, `unit_metadata.json`, attachments. Every stream gets its own `<account>/<folder>/` from its first export. Older archives keep mail at the root, under `<folder>/` or under `<account>/` until `nest-mail` is run, and use `YYYY-MM/` until `reorganize` is run |
+| `import-imap` | UID-based incremental IMAP download | `<account>/<folder>/YYYY-MM-DD/<date>_<time>_<subject>_<uid>/` with `email.eml`, `message_body.txt`, `message_body.html`, `unit_metadata.json`, attachments. Every stream gets its own `<account>/<folder>/` from its first export. Older archives keep mail at the root, under `<folder>/` or under `<account>/` until `nest` is run, and use `YYYY-MM/` until `reorganize` is run. The other imports file under `whatsapp/`, `telegram/`, `files/` and `web/` (see below) |
 | `convert` | registry-driven text extraction | `<attachment>.<ext>.md` sidecars, `.sidecars.json` per-folder manifest |
 | `summarize` | typed fact extraction via a local LLM | `analysis.json` per unit |
 | `render` | pure, deterministic rendering — **no LLM calls** | `unit_summary.md`, `timeline/YYYY-MM.md`, `MASTER_TIMELINE.md` |
@@ -123,7 +123,8 @@ diag          write a redacted bundle describing this machine, run and archive
 control       pause, resume or stop a long run from another terminal
 dedupe        report messages exported twice under different UIDs
 reorganize    migrate month-sharded folders to day-sharded, rebuild sqlite and the timeline
-nest-mail     one-time move of older mail into <account>/<folder>/; leave chat
+nest          one-time move of older mail, chat, files and web units into their own
+              trees (alias nest-mail); every import refuses until it has run
 config        write a config.json with every setting at its default
 secrets       manage the Keychain-stored IMAP password
 ```
@@ -164,19 +165,89 @@ File as knowledge rewrites `unit_metadata.json` and rebuilds the index; Correct,
 Restore write `corrections.json` and rebuild the index),
 `query --save` writes `queries.json`, `annotate` writes
 `annotations.json` into the unit, `correct` writes `corrections.json` into the unit, and
-`refile` writes `register` on that unit. `reorganize` and `nest-mail` also make no LLM
+`refile` writes `register` on that unit. `reorganize` and `nest` also make no LLM
 calls, but they move unit folders and rebuild derived state — `--dry-run` first.
-Every IMAP stream lives at `<account>/<folder>/` from its first export, named
-after the account's `label`, or its username when there is none. Adding or
-dropping an account or a folder moves nothing. `nest-mail` is the one-time
-migration for an archive written before that rule. It moves only mail plus
-`.acquisition.sqlite3` into `<account>/<folder>/`, from the archive root, from
-`<folder>/`, from `<account>/` without a folder level, or from the directory an
-account had before a label was added. WhatsApp, Telegram and `import-files`
-units stay at the archive root. `import-imap` and `reorganize` refuse until it
-has run. A tree it cannot place with certainty is named, not moved, with what
-to change in `config.json`. Set `label` before the first export if you would
-rather not have your address in every path.
+Every import files its units under a tree of its own, `<source>/<stream>/<YYYY-MM-DD>/<unit>/`,
+so the path of a unit says where it came from:
+
+| import | files under |
+|---|---|
+| `import-imap` | `<account>/<folder>/`, named after the account's `label`, or its username when there is none |
+| `import-chat`, WhatsApp | `whatsapp/<conversation>/` |
+| `import-chat`, Telegram | `telegram/<chat>/` |
+| `import-files --from DIR` | `files/<DIR's name>/` |
+| `import-url URL` | `web/<the URL's host>/` (the host you asked for, not the one a redirect ended on) |
+| a chat whose platform nothing settles | `chat/<conversation>/`, filed there by `nest` only |
+
+A conversation, directory or host name keeps its letters, digits, `.` and `-` (`Müller` stays
+`Müller`, `example.com` stays `example.com`); a `_`, a space or other punctuation becomes `-`, and a
+name longer than 60 characters is cut. The five first-level
+names `whatsapp`, `telegram`, `chat`, `files` and `web` are reserved: an IMAP account whose
+directory would be one of them is refused when `config.json` loads, and `label` is the remedy.
+Adding or dropping an account or a folder moves nothing. Set `label` before the first export if
+you would rather not have your address in every path.
+
+**An archive written before this has units where no tree says what they are**, in dated folders at
+the root (and mail at the root, under `<folder>/` or under `<account>/`). `nest` is the one-time
+migration (`nest-mail` is its alias):
+
+```bash
+uv run corpus nest --dry-run                    # what would move, and why; writes nothing
+uv run corpus nest                              # moves it, then rebuilds the index and the timeline
+uv run corpus nest --exports ~/Backups/chats --date-order dmy   # settle chats from the original exports
+uv run corpus nest --platform "Anna=telegram"   # or "Anna#6399ab02=whatsapp" when two chats share the name
+```
+
+It moves mail plus `.acquisition.sqlite3` into `<account>/<folder>/` (from the archive root, from
+`<folder>/`, from `<account>/` without a folder level, or from the directory an account had before a
+label was added), imported documents into `web/<host>/` when they record the URL they were fetched
+from and otherwise into `files/<the directory they were imported from>/` (`files/import/` for a
+document imported with `--from .` before `import-files` recorded absolute paths, whose recorded path
+has no directory name), and chats into their platform's tree. It rewrites the keys of `relations.json` and `reanalyze.json` to follow the units it
+moves. A unit it cannot place with certainty is named, not moved, with what to change.
+
+**Every import refuses until `nest` has nothing left to move**, a dry run included, and so does
+`reorganize` (whose `--dry-run` still prints its plan, then says `nest` comes first, and exits 0).
+Filing a new burst or page into a tree while its older siblings sit at the root would leave one
+source in two places. (`import-chat --backfill-fingerprints` imports nothing and is not refused.)
+An import exits 1 and the workshop's Import answers 409 with the same text (the list of trees is
+shortened here at `...`; when only chats under `chat/` are waiting, the first line reads `ERROR: corpus
+nest has chats to move out of chat/ into their platform's tree.`):
+
+```
+ERROR: this archive has not been nested into one tree per source yet.
+  Chat, files and web units still sit in dated folders at the archive root; each belongs in its own tree:
+    chat/Anna/: 2 unit(s)
+    ...
+    files/Scans/: 1 unit(s)
+    telegram/Tom/: 1 unit(s)
+    whatsapp/Emil/: 1 unit(s)
+  Every import files into its own tree now; importing before these move would leave one source in two places.
+  Refusing to import. Run 'corpus nest --dry-run' to see what would move, then 'corpus nest', then re-run the import.
+```
+
+**Which messenger a chat came from** is never guessed from its name, because there can be an Anna on
+each. `nest` settles it in four stages, and records `platform` in the units it moves:
+
+1. What the stored units say: a recorded `platform`, Telegram's message ids and stated replies, a
+   media file name or a body marker only one app writes. Every piece of evidence must agree.
+2. `--exports DIR`: the original exports you still have, unzipped, matched to a conversation by how
+   it opens (its fingerprint), never by its name. Nothing under DIR is written and a ZIP is not
+   opened. A WhatsApp export whose dates never show day or month first is skipped, and named, until
+   you pass `--date-order dmy` or `mdy`.
+3. A chat nothing settles, or whose evidence disagrees, goes to `chat/<conversation>/` and claims no
+   messenger. No chat is left at the root, except a unit that records no conversation at all: it
+   has no conversation directory to go to, so `nest` names it on every run and leaves it where it is.
+4. It moves on once settled: `--platform "NAME=whatsapp"` (or `telegram`; `"NAME#<id>=…"` picks one
+   of two conversations that share NAME, using the id `nest` printed), or a re-import. `import-chat
+   --from <export>` records the platform on every earlier burst of that conversation (metadata only,
+   matched by fingerprint). If any of them sit under `chat/` or at the root it writes no new burst and
+   says to run `corpus nest` to move them; run it, then import again. An import that finds a burst
+   recording the other messenger is refused.
+
+Known limits: a `nest` killed by a power cut (not Ctrl-C) can leave `relations.json` and
+`reanalyze.json` keys pointing at the old folders; two chats of one name on both messengers share
+`chat_state.json` and so cannot be `--refresh`ed ([wave 99](docs/waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md)).
 
 `import-imap` fetches in UID order, the order the server stored the mail in
 that folder, because resuming depends on it. Each message is filed under its

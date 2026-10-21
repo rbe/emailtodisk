@@ -2,10 +2,11 @@
 
 Every import runs ``refuse_until_nested`` first, and the guard computes the
 fingerprint of each chat group it reads from the opening bodies, as nest does
-for every group. A ``message_body.txt`` that is not UTF-8, or whose message
-line carries a stamp that is no date, once raised out of that computation, so
-every import died with a traceback. Such a body is unreadable: the guard and
-nest decide exactly as they do when the body is missing.
+for every group. A ``message_body.txt`` that is not UTF-8 once raised out of
+that computation, so every import died with a traceback. Such a body is
+unreadable: the guard and nest decide exactly as they do when the body is
+missing. (A line whose stamp is no date raised too; it is read as text now,
+see ``tests/test_unreadable_archive_files.py``.)
 
 Synthetic archives only; no socket, no model.
 """
@@ -25,7 +26,6 @@ from tests.test_nest_review_chat_planning import UNSTAMPED, aged, daily, importe
 
 SPOILED = {
     "not utf-8": b"\xff\xfe\x00bad \xc3\x28 body\n",
-    "no date": b"[2024-99-99 09:00] Anna: Tag 1 Nachricht 1\n",
 }
 
 

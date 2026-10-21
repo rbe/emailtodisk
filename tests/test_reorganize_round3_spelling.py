@@ -17,6 +17,8 @@ import os
 from pathlib import Path
 import unicodedata
 
+import pytest
+
 from email_to_disk.archive.reorganize import Move
 from tests.test_reorganize_round2_spelling import fold, run
 
@@ -149,12 +151,22 @@ def test_a_failed_move_under_a_parent_the_plan_spells_otherwise_is_listed_afresh
         assert Path(move.new).name in os.listdir(archive / Path(move.new).parent)
 
 
-def test_a_name_hfs_keeps_as_given_does_not_decide_for_its_form(tmp_path, monkeypatch):
-    """HFS+ stores ``≠`` (U+2260) as given and still decomposes ``ü``.
+def _decomposed_by_hfs(char: str) -> str:
+    """HFS+ keeps U+2000-2FFF, U+F900-FAFF, U+2F800-2FAFF and what Unicode 3.2 did not decompose."""
+    code = ord(char)
+    if 0x2000 <= code <= 0x2FFF or 0xF900 <= code <= 0xFAFF or 0x2F800 <= code <= 0x2FAFF:
+        return char
+    return unicodedata.ucd_3_2_0.normalize("NFD", char)
+
+
+@pytest.mark.parametrize("kept", ["\u2260", "\u1b06"], ids=["not-equal", "balinese"])
+def test_a_name_hfs_keeps_as_given_does_not_decide_for_its_form(tmp_path, monkeypatch, kept):
+    """HFS+ stores ``≠`` (U+2260) or Balinese ``ᬆ`` as given and still decomposes ``ü``.
 
     ``Kosten ≠ Angebot`` is NFC and lands on disk exactly; were that taken to
     mean NFC names are kept, ``Müller`` would be recorded composed while disk
-    holds it decomposed.
+    holds it decomposed. ``ᬆ`` decomposes since Unicode 4.1, after HFS+ froze
+    its tables.
     """
     real_mkdir, real_rename = Path.mkdir, Path.rename
 
@@ -162,10 +174,7 @@ def test_a_name_hfs_keeps_as_given_does_not_decide_for_its_form(tmp_path, monkey
         resolved = Path(path.anchor)
         for part in path.parts[1:]:
             listed = {name.casefold(): name for name in os.listdir(resolved)} if resolved.is_dir() else {}
-            stored = "".join(
-                char if 0x2000 <= ord(char) <= 0x2FFF else unicodedata.normalize("NFD", char)
-                for char in part
-            )
+            stored = "".join(_decomposed_by_hfs(char) for char in part)
             resolved = resolved / listed.get(stored.casefold(), stored)
         return resolved
 
@@ -177,7 +186,7 @@ def test_a_name_hfs_keeps_as_given_does_not_decide_for_its_form(tmp_path, monkey
     moved, collisions = run(
         archive,
         ("2020-01/a", "2020-01-05/a"),
-        ("2020-01/b", "2020-01-05/Kosten ≠ Angebot"),
+        ("2020-01/b", f"2020-01-05/Kosten {kept} Angebot"),
         ("2020-01/c", f"2020-01-05/{mueller}"),
     )
 

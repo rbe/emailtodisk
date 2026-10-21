@@ -21,6 +21,7 @@ reading the archive.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace as dataclass_replace
+from functools import lru_cache
 import os
 from pathlib import Path, PurePath
 import re
@@ -212,17 +213,29 @@ def _spelt_alike_everywhere(name: str) -> bool:
 _KEPT_BY_HFS = ((0x2000, 0x2FFF), (0xF900, 0xFAFF), (0x2F800, 0x2FAFF))
 
 
+@lru_cache(maxsize=None)
+def _kept_by_hfs(char: str) -> bool:
+    """A character that decomposes, but that HFS+ may store as given.
+
+    Those in ``_KEPT_BY_HFS``, and those whose decomposition is newer than
+    the Unicode 3.2 tables HFS+ froze (Balinese ``ᬆ``).
+    """
+    if unicodedata.normalize("NFD", char) == char:
+        return False
+    if any(low <= ord(char) <= high for low, high in _KEPT_BY_HFS):
+        return True
+    return unicodedata.ucd_3_2_0.normalize("NFD", char) == char
+
+
 def _form(name: str) -> str:
     """``"NFC"`` or ``"NFD"`` for a name in exactly that form, else ``""``.
 
     ``""`` too for a name that holds a decomposable character HFS+ keeps as
     given: it says nothing about how the file system treats the rest.
     """
-    if any(
-        low <= ord(char) <= high and unicodedata.normalize("NFD", char) != char
-        for char in name
-        for low, high in _KEPT_BY_HFS
-    ):
+    if name.isascii():
+        return "NFC"
+    if any(_kept_by_hfs(char) for char in name if not char.isascii()):
         return ""
     if unicodedata.normalize("NFC", name) == name:
         return "NFC"

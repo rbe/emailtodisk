@@ -58,6 +58,7 @@ here.
 | `to_analyze/` location (audit L7) | **Removed.** Not moved outside the repository: the directory is gone. The gitignore line for the historical name stays so a recreate cannot be committed. [Wave 43](waves/43-a-file-of-typos-looked-like-no-file.md) / [bug 72](bugs/config-cli.md) |
 | The time frame (#32, [audit L4](AUDIT-2026-08-22.md#l4), [review RP2](AUDIT-2026-09-28.md#rp2)) | **(a)**, the owner's choice (29 Sept), on top of their 28 Sept ruling to keep each message's own offset. **Built:** moments order by the instant; days and folder names file in one declared `time_zone` (default Europe/Berlin), and offset-less sources are read in it; `import-chat --zone` covers a phone abroad; a reader sees the original time where it differs. Existing folders were not renamed. [Wave 87](waves/87-a-day-belonged-to-whoever-ran-the-import.md) |
 | Chat re-import identity (#33, [bug 86](bugs/index-and-chat.md), [review RC6](AUDIT-2026-09-28.md#rc6)) | **(a)**, the recommendation, built when the owner asked for the Next queue to be worked (29 Sept); its item 3 was this option. `--refresh --reparse` prints both digests and each burst's fate, rewrites in place, moves the rest aside with their analyses and replaces the digest; a burst is keyed on where it begins, not on "Segment i of N". [Wave 88](waves/88-a-re-import-copied-the-history-it-meant-to-correct.md) |
+| Where each import files its units | **Built, the owner's layout.** `<source>/<stream>/<YYYY-MM-DD>/<unit>/` for every kind: `whatsapp/<conversation>/`, `telegram/<chat>/`, `files/<directory imported from>/`, `web/<host asked for>/`, mail as before. A fifth tree, `chat/<conversation>/`, holds a chat whose platform nothing settles, because the owner used both messengers and assuming one would misfile the other's chats. A name never settles a platform; `nest` decides from stored evidence, `--exports` by fingerprint, then `--platform`, then a re-import. Every import refuses until `nest` has run. [Wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md) |
 
 ## Next
 
@@ -65,8 +66,10 @@ The work queue after [wave 95](waves/95-the-record-knew-who-sent-the-message-not
 Phase 0 of [the 28 September review](AUDIT-2026-09-28.md), then the time frame, chat re-import
 identity and the four Phase-0-sized Highs ([waves 86–89](waves/README.md)), then the owner's run
 order (waves 90, 92 and 93), then Phase 1's attribution (wave 95). In order. Details live on the
-linked pages, and this list only says what comes next.
-Open: #11; raised: #31. #34 (feature 41's seven) was settled on 17 October, all as recommended,
+linked pages, and this list only says what comes next. The archive layout of
+[wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md) is in the owner's
+steps (item 2), and its follow-ups are item 8.
+Open: #11, #35, #36; raised: #31. #34 (feature 41's seven) was settled on 17 October, all as recommended,
 and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot-erase.md#what-shipped)
 ([wave 97](waves/97-a-correction-lives-beside-the-analysis-it-corrects.md)).
 
@@ -74,12 +77,23 @@ and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot
 2. **The owner's archive after wave 95.** Only the owner runs these; an agent never points the
    pipeline at real data. In this order: each step reads what the one before it wrote.
    - If the archive's day should not be Berlin's, set `time_zone` in `config.json` first.
-   - `nest-mail --dry-run`, read the plan, then `nest-mail`. Since
+   - `nest --dry-run`, read the plan, then `nest` (`nest-mail` is its alias). Since
      [wave 92](waves/92-every-stream-gets-its-own-directory-from-the-start.md), every IMAP stream
-     lives at `<account>/<folder>/`, and `import-imap` and `reorganize` refuse until older mail
-     is there. It says "Nothing to nest" when the archive already is. A tree it names rather than
-     moves comes with the `config.json` change that settles it. Set `label` first if the
-     account's directory should not be its address.
+     lives at `<account>/<folder>/`; since
+     [wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md) chat,
+     files and web units live at `whatsapp/`, `telegram/`, `files/` and `web/` too, and **every**
+     import and `reorganize` refuse until `nest` has nothing left to move. It says "Nothing to
+     nest" when the archive already is. A tree it names rather than moves comes with the
+     `config.json` change that settles it. Set `label` first if the account's directory should
+     not be its address (and it cannot be `whatsapp`, `telegram`, `chat`, `files` or `web`).
+   - For the chats, give `nest` what settles them, in this order of strength: `--exports DIR`
+     over the original WhatsApp and Telegram exports you still have (unzipped; matched by
+     fingerprint, never by name; `--date-order dmy|mdy` for a WhatsApp file whose dates never show
+     theirs), then `nest` again with `--platform "NAME=whatsapp"` (or `"NAME#<id>=telegram"`
+     where two conversations share a name) for the ones you know. What nothing settles waits in
+     `chat/<conversation>/`; re-importing its export (`import-chat --from …`) records the
+     platform, and the next `nest` moves it. Read the dry run first: it says why each
+     conversation is where it is.
    - `reverify`, and report how the unverified count moved. It is the first real-data
      measurement of the stricter verifier, so it is taken before anything is re-analysed.
    - If you corrected any sidecar by hand before
@@ -94,7 +108,8 @@ and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot
    - `import-chat --refresh` for each chat. Where it is refused as "a different conversation"
      because the parser changed, run `--refresh --reparse --dry-run`, read the plan, then
      `--refresh --reparse` ([bug 86](bugs/index-and-chat.md)). A chat exported from a phone
-     abroad takes `--zone`.
+     abroad takes `--zone`. A chat still under `chat/` or at the root gets its platform recorded
+     and the refresh stops, asking for `nest`: run `nest`, then the refresh again.
    - `summarize --redo-changed-sources`, once, after both. It re-analyses the units whose PDF
      sidecar or chat body moved or that gained a sidecar, and analyses every burst the import
      wrote new, and every message whose only content was an attachment just made readable. Since
@@ -131,12 +146,35 @@ and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot
      of these kinds it cannot read ([wave 89](waves/89-the-model-read-its-own-translation.md)).
 7. **Fold both dated registers into [`docs/bugs/`](bugs/README.md)**, so that "Open" there means
    what it says. This is a docs-agent job.
+8. **The follow-ups of [wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md)'s
+   known limits.** Splitting and rejoining are held units, the chat-state keying is a refusal in the safe
+   direction; the others are not of that kind and are marked: a count that is too high, a path `nest`
+   cannot use, keys left naming moved folders after a power loss, an untested assumption.
+   - A move journal for `nest` (#36), which leaves records naming moved folders after a power loss,
+     and chat state keyed by conversation rather than by name (#35), a refusal.
+   - `import-chat` records `--from` as given, so a relative path leaves a `source_path` `nest`
+     cannot use to find the export (not a refusal: the path is stored and unusable). Resolve it before
+     recording, as `import-files` does.
+   - `import-chat --dry-run`'s `N unit(s) would be created` counts every segment, those already
+     present too (an overstated number, not a refusal). Count only what would be filed.
+   - Run `nest` and `reorganize` once on a real APFS, HFS+ and case-folding volume. Only the owner
+     can; the spelling logic was tested against simulated file systems, and on HFS+ the NFC
+     decision is never made, so a dense day folder of umlaut names keeps round 2's quadratic cost
+     there. Time it before deciding whether that needs a fix.
+   - Splitting one conversation directory that holds two conversations is by hand, and so is
+     rejoining blank segments of same-named conversations that do not overlap. Build a tool only if
+     the owner's archive has one.
+   - A line pasted into a Telegram message whose stamp is a date reads back from the body as a
+     message of its own, so a fingerprint computed from bodies misses the export's (it stays in
+     `chat/`). Escape such lines when the body is written, which changes the body format.
 
 ## Open
 
 | # | decision | options | recommendation | blocked by |
 |---|---|---|---|---|
 | 11 | Separate derived artifacts from inputs on disk | split unit folders into inputs/outputs · leave, and rely on `documents.role` | **Leave for now.** The index records the role of every file; the split is mechanical whenever it is wanted. `reorganize` (wave 48) exists and did not do this — deliberate. | — |
+| 35 | Key `chat_state.json` and `import-chat`'s stored-burst lookup by conversation identity, not by name | (a) the fingerprint, with the name inside the entry · (b) `<platform>/<name>` · (c) leave: a same-named pair across WhatsApp and Telegram is refused both ways, which is the safe direction | **(a).** The fingerprint is what `--refresh` already trusts, and the platform is not recorded on old bursts (b needs `nest` first). Migrate a name-keyed entry on first read. Caveat: `--refresh --reparse` replaces a fingerprint, so the entry must follow it. Today a pair sharing a name shares the frozen threshold and the stored fingerprint, `--refresh` of either is refused ("holds a different conversation"), and a plain import calls the other's unit "matches no burst" and suggests `--reparse`, which is refused too; checked identical on `origin/main` ([wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md), limit 2) | whether the owner's archive has such a pair at all (one name on both messengers); `nest --dry-run` lists the unsettled ones, each with an id |
+| 36 | A move journal for `nest` and `reorganize` | (a) write a journal of old → new before the first rename and remove it after `relations.json` and `reanalyze.json` are rewritten, so a run that finds one finishes the rewrite first · (b) leave: an exception and Ctrl-C already rewrite the keys in a `finally` | **(a) if `relations.json` holds verdicts**, since they cost local inference and a power loss mid-`nest` leaves their keys naming folders that moved; (b) otherwise. A journal is a new artifact and needs its row in [`artifacts.md`](artifacts.md) | whether the owner's archive has `relations.json` verdicts to protect |
 
 ## Batched: a prompt change (next)
 

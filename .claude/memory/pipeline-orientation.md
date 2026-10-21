@@ -77,8 +77,20 @@ uv run corpus budget
 uv run corpus control --pause / --resume / --stop
 uv run corpus dedupe        # dry run: same message, different UIDs
 uv run corpus reorganize --dry-run   # month folders → day folders; omit --dry-run to move
-uv run corpus nest-mail --dry-run    # one-time: older mail → <account>/<folder>/; chat stays
+uv run corpus nest --dry-run         # one-time (alias nest-mail): older units → their tree; every import refuses until it has run
+uv run corpus nest --dry-run --exports DIR [--date-order dmy|mdy]   # settle old chats from original exports, by fingerprint
+uv run corpus nest --platform "NAME=whatsapp|telegram"              # or "NAME#<id>=…"; what nothing settles waits in chat/
 ```
+
+Each import files under its own tree (`archive/layout.py`): `<account>/<folder>/` for mail,
+`whatsapp/<conversation>/`, `telegram/<chat>/`, `files/<--from dir's name>/`, `web/<host asked for>/`,
+and `chat/<conversation>/` for a chat whose platform nothing settles. Those five first-level names are
+reserved (an IMAP account that would take one is refused at config load), and no tree name carries a
+`_` — `iter_unit_dirs` stops at the first name that does, which is how it finds a unit. While `nest`
+has anything to move, the guard (`refuse_until_nested`) refuses every import, dry runs included, with
+exit 1 (the workshop answers 409). `reorganize` has its own check and refuses only without `--dry-run`
+(its dry run prints the plan and exits 0); `import-chat --backfill-fingerprints` is not refused. A
+platform is never guessed from a conversation's name. [Wave 99](../../docs/waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md).
 
 `budget` is also how you check that constrained decoding is actually on
 ([docs/backends.md](../../docs/backends.md)). On oMLX, `llm.enable_thinking`

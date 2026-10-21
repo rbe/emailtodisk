@@ -53,7 +53,7 @@ def load_document(path: Path) -> dict | None:
         return {"units": []}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):  # ValueError: not JSON, or not UTF-8
         return None
     if not isinstance(data, dict):
         return None

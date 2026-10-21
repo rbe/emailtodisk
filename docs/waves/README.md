@@ -658,6 +658,26 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     ZIP member is named `<zip path>/<member>`; the verbose list is
     `FAILED / UNCONVERTED ATTACHMENTS:`. Stored names, import sources and
     the workshop's own warnings are unchanged.
+100. [`99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md`](99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md)
+    — Wave 99: a chat, a scanned letter and a web page shared a dated folder
+    and nothing in the path said where any came from. Each import now files
+    under its own tree: `whatsapp/<conversation>/`, `telegram/<chat>/`,
+    `files/<directory imported from>/`, `web/<host asked for>/`, beside mail's
+    `<account>/<folder>/`; those first-level names are reserved, an IMAP
+    account that would take one is refused at config load, and a source name
+    keeps its letters but never a `_`. `corpus nest` (alias `nest-mail`) moves
+    what older imports left at the root and rewrites `relations.json` and
+    `reanalyze.json` keys; every import and `reorganize` (without `--dry-run`)
+    refuse (exit 1, the workshop's 409 for an import) until it has nothing to
+    move. A chat's platform is settled
+    in four stages: what its units store, `--exports DIR` matched by
+    fingerprint and never by name (`--date-order`), else `chat/<conversation>/`
+    claiming nothing, then `--platform "NAME=whatsapp|telegram"` or a
+    re-import that records it. Three review rounds fixed the guard and `nest`
+    disagreeing, an interrupted nest, a quadratic move on umlaut names (24-27 s
+    to 0.56 s for 5,000) and unreadable bodies. Known limits are listed, among
+    them the move journal and name-keyed chat state, queued as DECISIONS #35 and
+    #36.
 
 ## See also
 
@@ -666,6 +686,6 @@ code these waves produced, and
 [`docs/features/README.md`](../features/README.md) for design ideas.
 [`docs/REFACTORING.md`](../REFACTORING.md) remains the map of the
 package-layout pass ([wave 22](22-packages-at-the-top.md)). Open
-decisions (#11) and the work queue after wave 95 are in
+decisions (#11, #35, #36) and the work queue after wave 95 are in
 [`docs/DECISIONS.md`](../DECISIONS.md).
 
