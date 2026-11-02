@@ -90,9 +90,11 @@ and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot
      `config.json` change that settles it. Set `label` first if the account's directory should
      not be its address (and it cannot be `whatsapp`, `telegram`, `chat`, `files` or `web`).
    - For the chats, give `nest` what settles them, in this order of strength: `--exports DIR`
-     over the original WhatsApp and Telegram exports you still have (unzipped; matched by
-     fingerprint, never by name; `--date-order dmy|mdy` for a WhatsApp file whose dates never show
-     theirs), then `nest` again with `--platform "NAME=whatsapp"` (or `"NAME#<id>=telegram"`
+     over the original WhatsApp and Telegram exports you still have (unzipped, side by side in one
+     folder, at most four folders below it, Telegram as its HTML export; matched by fingerprint,
+     never by name; run it without `--date-order`, then with `dmy`, then with `mdy`, for WhatsApp
+     files whose dates never show their order; see the README's "WhatsApp and Telegram exports
+     under one folder"), then `nest` again with `--platform "NAME=whatsapp"` (or `"NAME#<id>=telegram"`
      where two conversations share a name) for the ones you know. What nothing settles waits in
      `chat/<conversation>/`; re-importing its export (`import-chat --from …`) records the
      platform, and the next `nest` moves it. Read the dry run first: it says why each
@@ -176,6 +178,10 @@ and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot
    - A line pasted into a Telegram message whose stamp is a date reads back from the body as a
      message of its own, so a fingerprint computed from bodies misses the export's (it stays in
      `chat/`). Escape such lines when the body is written, which changes the body format.
+   - `nest --exports` passes over an export more than four folders below DIR, and a Telegram JSON
+     export, without a line. Name both in the report ("N folder(s) below the depth limit were not
+     entered", "N Telegram JSON export(s) are not read"), so a conversation left in `chat/` says
+     why.
 
 ## Open
 

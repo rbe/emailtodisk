@@ -153,9 +153,17 @@ recorded:
 2. **`--exports DIR`** (`chat_exports.py`): the original exports the operator still has, unzipped. Each
    is matched to a conversation by **fingerprint, never by name**, and the parser that recognised it names
    the platform. Read-only: no symlink is followed, hidden entries are skipped, nothing under DIR is written,
-   a ZIP is counted and not opened, the walk stops four directories down and after 50,000 entries (it
-   says so), and the archive itself is never read as an export. A WhatsApp export whose slash dates
-   never show their order is skipped and named; `--date-order` supplies it, as `import-chat` takes it.
+   a ZIP is counted and not opened, and the archive itself is never read as an export. The walk enters
+   at most four directories below DIR and says nothing of an export deeper than that; it stops after
+   50,000 entries and says so. A Telegram export is the HTML one (a folder holding `messages*.html`);
+   a JSON export (`result.json`) is not read, without a line. WhatsApp and Telegram exports may sit
+   side by side anywhere in that walk. A WhatsApp export whose slash dates never show their order is
+   skipped and named; `--date-order` supplies it, as `import-chat` takes it, for the whole run, and an
+   export whose slash dates show the other order (`25/03/2024` under `mdy`) is then skipped and named
+   in turn. Read in the wrong order an export's fingerprint matches nothing, so runs without the flag,
+   with `dmy` and with `mdy` together settle a folder of exports from phones set to either, and none
+   moves a chat on a misread date: on the demo archive the `dmy` run left `Dora` in `chat/` and the
+   `mdy` run moved it to `whatsapp/Dora/`.
 3. **Unsettled, or the evidence disagrees: `chat/<conversation>/`**, recording nothing. After `nest` no
    chat is left at the root except a unit that records no conversation.
 4. **Settled later**, by `--platform "NAME=whatsapp|telegram"` (`"NAME#<id>=..."` picks one of two

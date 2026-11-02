@@ -194,7 +194,7 @@ migration (`nest-mail` is its alias):
 ```bash
 uv run corpus nest --dry-run                    # what would move, and why; writes nothing
 uv run corpus nest                              # moves it, then rebuilds the index and the timeline
-uv run corpus nest --exports ~/Backups/chats --date-order dmy   # settle chats from the original exports
+uv run corpus nest --exports ~/Exports          # settle chats from the original exports (see below)
 uv run corpus nest --platform "Anna=telegram"   # or "Anna#6399ab02=whatsapp" when two chats share the name
 ```
 
@@ -244,6 +244,46 @@ each. `nest` settles it in four stages, and records `platform` in the units it m
    matched by fingerprint). If any of them sit under `chat/` or at the root it writes no new burst and
    says to run `corpus nest` to move them; run it, then import again. An import that finds a burst
    recording the other messenger is refused.
+
+**WhatsApp and Telegram exports under one folder.** Pass the folder that holds them all; they may
+sit side by side, in any arrangement of subfolders. Each export is recognised by what it holds, not
+by the name of its folder, and matched to its conversation by fingerprint:
+
+```
+~/Exports/
+  WhatsApp/Anna/_chat.txt             a WhatsApp export: a *_chat.txt, or else the folder's *.txt
+  WhatsApp/Dora/_chat.txt
+  Telegram/Anna/messages.html         a Telegram export: a folder holding messages*.html
+  Telegram/Familie/messages.html
+```
+
+```bash
+uv run corpus nest --exports ~/Exports --dry-run   # read the "matched" and "Skipped" lines
+uv run corpus nest --exports ~/Exports
+```
+
+- **Unzipped.** A ZIP is counted ("N ZIP file(s) under it were not opened") and never opened.
+- **Telegram as HTML.** Telegram Desktop's HTML export is read; its JSON export (`result.json`) is
+  not, and is passed over without a line.
+- **At most four folders below `--exports`.** `~/Exports/a/b/c/Anna/messages.html` is read;
+  `~/Exports/a/b/c/d/Anna/_chat.txt` is passed over **without a line**. If a conversation you have an
+  export for stays in `chat/`, check how deep its export sits.
+- **At most 50,000 entries, media included.** Past that the walk stops and says so; point
+  `--exports` at a narrower folder. One folder per run, and runs add up: each `nest` settles what it
+  can find and leaves the rest where it is, so you can run it once per folder.
+- **`--date-order` is one order for the whole run.** A WhatsApp export whose slash dates never show
+  day or month first (no day above 12) is skipped without it, and named. With it, every WhatsApp
+  export of the run is read in that order, and one whose dates show the other order
+  (`25/03/2024` under `--date-order mdy`) is skipped and named instead. So run `nest` without it
+  first, then with `--date-order dmy`, then with `mdy`, each with the same `--exports`: read in the
+  wrong order an export's fingerprint matches nothing, so no run moves a chat on a misread date, and
+  together they settle every export whatever its phone's order.
+- Hidden entries and symlinks are passed over, nothing under the folder is written, and the archive
+  is never read as an export even if it lies below it.
+
+An export that matches nothing is counted ("N export(s) matched no conversation waiting for its
+platform"): its conversation is settled already, or was never imported. What is still in `chat/`
+after that is yours to name with `--platform`.
 
 Known limits: a `nest` killed by a power cut (not Ctrl-C) can leave `relations.json` and
 `reanalyze.json` keys pointing at the old folders; two chats of one name on both messengers share

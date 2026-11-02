@@ -15,6 +15,8 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
+
 from email_to_disk.acquire.chat.importer import run_chat_import
 from email_to_disk.archive import chat_exports
 from email_to_disk.archive.chat_exports import MAX_EXPORT_DEPTH, scan_exports
@@ -328,3 +330,15 @@ def _dry(plan):
         sources=plan,
         exports_asked=True,
     )
+
+
+def test_the_help_states_the_depth_the_walk_enters(capsys):
+    """``nest --help`` says how deep ``--exports`` looks, and it is the walk's own number."""
+    from email_to_disk.cli import build_parser
+
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["nest", "--help"])
+
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert f"at most {MAX_EXPORT_DEPTH} directories below DIR" in help_text
+    assert "Run without it, then with dmy, then with mdy" in help_text
