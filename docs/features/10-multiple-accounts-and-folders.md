@@ -138,3 +138,11 @@ edit moved it. Three such edits went past `import-imap`'s refusal ([bug 88](../b
 the root, from `<folder>/`, from `<account>/` without a folder level, and from the directory an
 account had before a label was added.
 
+**What shipped, later still.** [Wave 99](../waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md)
+gave the other imports trees of their own (`whatsapp/`, `telegram/`, `files/`, `web/`, and `chat/`
+for a conversation whose platform nothing settles), and `nest` (alias `nest-mail`) now moves chat,
+files and web units too: the sentence above that `nest-mail` "leaves chat and documents at the
+root" describes wave 52. `whatsapp`, `telegram`, `chat`, `files` and `web` are reserved, and an IMAP
+account whose directory would be one is refused at config load, with `label` as the remedy. Every
+import refuses until `nest` has nothing left to move.
+

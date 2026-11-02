@@ -227,7 +227,10 @@ keys (`<unit path>#<ordinal>` updated), rebuilds each stream's acquisition store
 `unit_metadata.json`, then rebuilds `.index.sqlite3` and re-renders the timeline — no model
 calls. `--dry-run` prints what would move and writes nothing. `--keep-layout` skips the folder
 moves and rebuilds sqlite only (the path for "the database is gone but the folders are already
-day-shaped"). `src/email_to_disk/archive/reorganize.py` owns the command.
+day-shaped"). `src/email_to_disk/archive/reorganize.py` owns the command. Since
+[wave 99](../waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md) it rewrites
+the `path` of `reanalyze.json` entries as well as the `relations.json` keys, and, without
+`--dry-run`, refuses until `corpus nest` has nothing left to move.
 
 **`find_convertible_attachments` walks units, not `base_path.rglob("*")`.** A PDF at the archive
 root is no longer found; it was never inside a unit and was never a legitimate target.

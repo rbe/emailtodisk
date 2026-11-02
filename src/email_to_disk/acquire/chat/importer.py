@@ -333,6 +333,19 @@ _MESSAGE_LINE_RE = re.compile(
 )
 
 
+def _stamp(text: str) -> datetime | None:
+    """A message line's minute, or None when it is no date.
+
+    The renderer only ever writes a real minute, so a stamp that is no date
+    (``[2024-02-30 10:00] Bob: ...``) is a continuation line someone pasted
+    into a message, written verbatim: it is text.
+    """
+    try:
+        return datetime.strptime(text, "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
+
+
 def messages_from_body(text: str) -> list[ChatMessage]:
     """Parse ``message_body.txt`` back into the fields the fingerprint reads.
 
@@ -342,7 +355,7 @@ def messages_from_body(text: str) -> list[ChatMessage]:
     Reply and forward markers are stripped, so a forward reconstructs as its
     forwarder, which is the sender the parser records; ``"(system)"`` maps back
     to ``""``. Multi-line text (including blank continuation lines) is joined
-    with newlines.
+    with newlines; so is a line shaped like a message whose stamp is no date.
     """
     messages: list[ChatMessage] = []
     in_context = False
@@ -363,9 +376,9 @@ def messages_from_body(text: str) -> list[ChatMessage]:
         if line.startswith("#") and not messages:
             continue
         m = _MESSAGE_LINE_RE.match(line)
-        if m:
-            stamp_str, who, body = m.group(1), m.group(2), m.group(3)
-            sent_at = datetime.strptime(stamp_str, "%Y-%m-%d %H:%M")
+        sent_at = _stamp(m.group(1)) if m else None
+        if m and sent_at is not None:
+            who, body = m.group(2), m.group(3)
             sender = "" if who == "(system)" else who
             messages.append(ChatMessage(sent_at=sent_at, sender=sender, text=body))
         elif messages:
@@ -383,9 +396,8 @@ def opening_messages_from_units(dirs: dict[int, Path]) -> list[ChatMessage] | No
     ``dirs`` maps segment index → unit directory. Walks consecutive indices
     starting at 1; returns ``None`` (fail closed) if segment 1 is missing, a
     later segment exists across a gap, or a body is unreadable. Unreadable
-    includes not UTF-8 and a message line whose stamp is no date: the import
-    guard and nest call this for every group they read, so an exception here
-    would stop every import. A conversation that simply ends before eight
+    includes not UTF-8: the import guard and nest call this for every group
+    they read, so an exception here would stop every import. A conversation that simply ends before eight
     messages is fingerprinted over what it has.
     """
     collected: list[ChatMessage] = []
@@ -1001,8 +1013,8 @@ def stored_bursts(storage: ArchiveStorage, conversation: str) -> list[StoredBurs
         except OSError:
             body, own = "", []
         except ValueError as error:
-            # Not UTF-8, or a stamp that is no date. Read as empty it would
-            # match nothing, and this import would file a second copy beside it.
+            # Not UTF-8. Read as empty it would match nothing, and this
+            # import would file a second copy beside it.
             raise UnreadableBurst(body_file, error) from error
         anchor = f"{own[0].sent_at:%Y-%m-%d %H:%M}" if own else ""
         found.append(

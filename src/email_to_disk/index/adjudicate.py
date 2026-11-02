@@ -153,7 +153,7 @@ def read_verdicts(archive_root) -> dict[tuple[str, str], Verdict]:
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as e:
+    except (OSError, ValueError) as e:  # ValueError: not JSON, or not UTF-8
         print(f"⚠️  Ignoring {RELATIONS_FILENAME}: {e}")
         return {}
     rows = data.get("relations") if isinstance(data, dict) else None

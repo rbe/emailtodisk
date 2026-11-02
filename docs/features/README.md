@@ -2,7 +2,10 @@
 
 Design ideas, one file per idea. Two sources: the three audits behind
 [`docs/bugs/`](../bugs/README.md), and capability proposals from the project owner. These are
-things worth a conversation, not a backlog. None of them proposes a new runtime dependency.
+things worth a conversation, not a backlog. None of them proposes a new runtime dependency;
+[feature 42](42-voice-messages-and-every-sentence-findable.md)'s later engines would be the first
+optional ones, at the owner's call. Its first engine, whisper.cpp, is a program the owner
+installs, as Tesseract is.
 The local-only guarantee is the default; [feature 35](35-remote-models-on-explicit-request.md)
 opens it only on `--remote PROVIDER` for one run.
 
@@ -143,7 +146,7 @@ Open decision is #11 (input/output split inside unit folders).
 | [1. Modernise `translator.py`](01-modernise-translator.md) | `75ef5fb` | All four items, plus provenance front matter the proposal did not ask for; closed [bugs 1, 2 and 4](../bugs/translator.md) together, as the page argued they would be. |
 | [3. Verification as a graded outcome](03-graded-verification-outcome.md) | `8e8f351` (schema 3), `79f886f` | A measured `overlap` per record, a grade *derived* from it at render time, and a `reverify` command that re-measures with no model calls. Offsets were not built. |
 | Schema 7: participants say where they came from | this pass | A directory has no envelope, but its documents name people. The model may name a participant only by quoting the text that does, enforced by the extraction schema and verified like any event. Headers stay ground truth; `unrecorded` is the third state. |
-| [10. Multiple accounts and folders](10-multiple-accounts-and-folders.md) | this pass | `imap.accounts` and `imap.folders`, each stream in its own tree with its own export state — so two accounts cannot collide on UID 4711 without `ExportState` learning about accounts. Every stream uses `<account>/<folder>/` from its first export, one account with one folder included ([wave 92](../waves/92-every-stream-gets-its-own-directory-from-the-start.md); before it, only once a second account existed, [wave 53](../waves/53-the-primary-skipped-the-folder-the-others-used.md)). INBOX is exported only when named ([wave 54](../waves/54-inbox-arrived-without-being-named.md)); the settings object has one list, `folders` ([wave 55](../waves/55-folder-and-folders-were-the-same-list.md)). The merged-timeline question answered itself: `output_dir` was always above the per-account trees. `corpus nest-mail` ([wave 52](../waves/52-the-chat-sat-in-the-same-dated-folder.md)) is the one-time migration for mail an older archive keeps anywhere else, next to chat. |
+| [10. Multiple accounts and folders](10-multiple-accounts-and-folders.md) | this pass | `imap.accounts` and `imap.folders`, each stream in its own tree with its own export state — so two accounts cannot collide on UID 4711 without `ExportState` learning about accounts. Every stream uses `<account>/<folder>/` from its first export, one account with one folder included ([wave 92](../waves/92-every-stream-gets-its-own-directory-from-the-start.md); before it, only once a second account existed, [wave 53](../waves/53-the-primary-skipped-the-folder-the-others-used.md)). INBOX is exported only when named ([wave 54](../waves/54-inbox-arrived-without-being-named.md)); the settings object has one list, `folders` ([wave 55](../waves/55-folder-and-folders-were-the-same-list.md)). The merged-timeline question answered itself: `output_dir` was always above the per-account trees. `corpus nest-mail` ([wave 52](../waves/52-the-chat-sat-in-the-same-dated-folder.md)) is the one-time migration for mail an older archive keeps anywhere else, next to chat; since [wave 99](../waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md) it is `nest` and moves chat, files and web units into their own trees too. |
 | [13. Chat exports](13-chat-exports-as-a-source.md) | this pass | `import-chat` for WhatsApp and Telegram, recognised by structure. Bursts, not days; the threshold is frozen on first import — measured, re-deriving would have collapsed it 3h → 20min and re-cut every earlier segment. Its one open gap is **closed**: carried context now sits outside the extraction markers, split before chunking so a boundary cannot promote it. |
 | [9. A `Source` abstraction](09-source-abstraction.md) | this pass | The unit record, the vocabulary and three acquisition stages. The analysis stage never sees a `Source` — `list_unit_dirs` + `load_unit` already was the universal reader — so what had to generalise is the record the page does not name. The formal interface is deliberately still open: with three implementations built, enumeration turns out to have nothing in common between them. |
 | [11. A directory as input](11-directory-as-input-source.md) | this pass | `import --from DIR`, with the unit rules exactly as decided and the size guard refusing rather than reinterpreting. Re-import identity is feature 5's mechanism, as the page predicted. Found two write-on-top-of-something bugs. |
@@ -246,13 +249,15 @@ repairs was measured and refuted.
 
 ## Proposed capabilities
 
-The owner's proposals — originally 7, 8, 10–14, 16, 17 and 22–25, then 29–35 — plus the
-documents they forced out. Most are marked **[BUILT]** or **[PARTLY DELIVERED]** in the list;
+The owner's proposals — originally 7, 8, 10–14, 16, 17 and 22–25, then 29–35 and 38–42 — plus
+the documents they forced out. Most are marked **[BUILT]** or **[PARTLY DELIVERED]** in the list;
 the remaining unbuilt pages are the partly-delivered leftovers on
 [7](07-externalise-prompts-and-templates.md) (output templates),
 [4](04-extraction-coverage-reporting.md) (per-chunk counters),
 [9](09-source-abstraction.md) (formal `Source` interface, deliberately open),
-and [17](17-query-and-navigation-ui.md) (the UI). Feature 35 (remote models)
+and [17](17-query-and-navigation-ui.md) (the UI), plus two proposals not yet built,
+[38](38-the-same-person-saying-the-opposite-later.md) and
+[42](42-voice-messages-and-every-sentence-findable.md). Feature 35 (remote models)
 landed as
 [wave 50](../waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md).
 Feature 29 (CLI/artifact names) landed as
@@ -542,6 +547,22 @@ page because it made decisions of its own.
     ([wave 97](../waves/97-a-correction-lives-beside-the-analysis-it-corrects.md)): all six steps,
     with `INDEX_VERSION` 12 keeping hidden records behind views, and the places the build differs
     recorded on the page.
+42. **[PROPOSED]** [A voice message is read on this machine, and every sentence the archive holds can be found](42-voice-messages-and-every-sentence-findable.md) —
+    the owner asked for an audio converter whose text can be queried, and then for search over
+    the other kinds of source text too. Three parts:
+    - a local transcriber behind a plug-in boundary: whisper.cpp first (Metal), others chosen per
+      run, a non-local engine refused;
+    - a chat voice note attributed to the line that carried it, through a file-to-line map
+      written at import and reconstructed only where nothing contradicts it;
+    - *passages*: every body, attachment, transcript and page cut by feature 40's spans, indexed
+      with who said it and when, quoted copies hidden. It adds prefix matching and `ß → ss`, and
+      closes both parts of RQ12 except stemming, since the passages are the message bodies RQ12
+      found missing.
+
+    The owner decided the engine, the search scope and locality (20 October). Seven choices are
+    raised as DECISIONS #35. MarkItDown's audio path would call a Google web service if its audio
+    extra were installed, and it routes by content as well as by name, so the engine is built
+    without it.
 
 ## Suggested sequencing
 

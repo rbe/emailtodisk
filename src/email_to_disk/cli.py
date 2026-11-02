@@ -1835,7 +1835,10 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="DIR",
         help=(
-            "A directory holding original WhatsApp and Telegram exports (unzipped). "
+            "A directory holding original WhatsApp and Telegram exports (unzipped), "
+            "side by side, at most 4 directories below DIR; deeper ones are passed "
+            "over without a line. Telegram is read from its HTML export "
+            "(messages.html), not its JSON. "
             "Each export settles the platform of the conversation whose fingerprint "
             "it has - never one that only shares its name. Read only: no symlink is "
             "followed, nothing under DIR is written, a ZIP is not opened"
@@ -1848,7 +1851,8 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Day/month order of a WhatsApp export under --exports whose slash dates "
             "never show it, as import-chat takes it. Without it such an export is "
-            "skipped, and named"
+            "skipped, and named; with it, an export whose dates show the other order "
+            "is skipped, and named. Run without it, then with dmy, then with mdy"
         ),
     )
     sub["nest"].add_argument(

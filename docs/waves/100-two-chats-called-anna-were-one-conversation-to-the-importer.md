@@ -1,15 +1,16 @@
 # Two chats called Anna were one conversation to the importer
 
 Wave 100: `import-chat` tells two conversations that share a name apart, by fingerprint and
-platform, wherever it reads its own past, and [bug 93](../bugs/index-and-chat.md) closes. Part of
-the development log split described in [`docs/waves/README.md`](README.md).
+platform, wherever it reads its own past. [Bug 93](../bugs/index-and-chat.md) and
+[wave 99](99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md)'s limit 2 close, and
+DECISIONS #36 is settled here. Part of the development log split described in
+[`docs/waves/README.md`](README.md).
 
 ---
 
 `read_conversation` names a conversation after the directory it was handed. A WhatsApp chat
-"Anna" and a Telegram chat "Anna" therefore both arrive as `Anna`. The archive-layout wave files
-them apart, in `whatsapp/Anna/` and `telegram/Anna/`, but the importer still read its own past by
-name:
+"Anna" and a Telegram chat "Anna" therefore both arrive as `Anna`. Wave 99 files them apart, in
+`whatsapp/Anna/` and `telegram/Anna/`, but the importer still read its own past by name:
 
 - `chat_state.json` had one entry per name. The second "Anna" was cut at the first one's frozen
   threshold ("frozen on an earlier import"), derived from someone else's silences.
@@ -90,6 +91,24 @@ messenger, since it states that the export is the conversation under its name. I
 whose fingerprint it begins none of. The refusal now says that a plain import or `--refresh` of
 either export leaves the other alone, instead of recommending a re-import under another name.
 
+**Decided:** DECISIONS #36 as recommended, (a): the fingerprint identifies the entry and the
+name sits inside it, with one change to the key and one to the migration.
+
+- The first conversation under a name keeps the key `<name>` rather than a fingerprint key. Every
+  earlier version reads and writes that shape, and `--reparse` replaces the fingerprint, so a
+  fingerprint key would have to move on every re-parse. Entries are found by their fields, never
+  by their key, so the key only has to be unique.
+- A name-keyed entry is read where it is, not migrated to one fingerprint on first read. Its
+  threshold was shared by every conversation imported under the name, so migrating it would take
+  it from all but one of them. Each of the others takes a copy (`threshold_from`) when its bursts
+  are found.
+- The re-parse caveat holds: a re-parse finds its entry by the bursts it begins, and
+  `replace_fingerprint` rewrites that entry, so the entry follows the fingerprint.
+- `platform` is recorded on the entry too, from option (b), and used where it is known. Old
+  bursts that record none still fall back to the fingerprint.
+- The register's blocker, whether the owner's archive holds such a pair, was not measured. The fix
+  was built on request and does not depend on the answer.
+
 `tests/test_chat_same_name.py` walks the four reported steps for two messengers and for one. It
 also covers the state entries, the guards that stay, a burst with no fingerprint, the segment the
 guard reads, and both name-keyed migrations. Removing the segment preference, the threshold copy or
@@ -118,6 +137,5 @@ the fingerprint rule each fails a test there. Every existing test in `tests/test
   (`unit_message_id`). Two Telegram chats called "Anna" whose exports state the same message id
   would share a unit id. How often real exports overlap was not checked. Changing the id rewrites
   every chat unit's `message_id`, so it is left for its own change.
-- **The archive-layout wave's known-limitations entry** for this, and its item in
-  `DECISIONS.md` → Next, were not on this branch when this was written, so they are closed where
-  they land rather than here.
+- **Wave 99's other limits.** Only limit 2 closes here. The move journal (#37) and the rest of
+  [`DECISIONS.md` → Next](../DECISIONS.md#next) item 8 are as wave 99 left them.

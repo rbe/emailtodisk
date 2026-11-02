@@ -58,6 +58,7 @@ here.
 | `to_analyze/` location (audit L7) | **Removed.** Not moved outside the repository: the directory is gone. The gitignore line for the historical name stays so a recreate cannot be committed. [Wave 43](waves/43-a-file-of-typos-looked-like-no-file.md) / [bug 72](bugs/config-cli.md) |
 | The time frame (#32, [audit L4](AUDIT-2026-08-22.md#l4), [review RP2](AUDIT-2026-09-28.md#rp2)) | **(a)**, the owner's choice (29 Sept), on top of their 28 Sept ruling to keep each message's own offset. **Built:** moments order by the instant; days and folder names file in one declared `time_zone` (default Europe/Berlin), and offset-less sources are read in it; `import-chat --zone` covers a phone abroad; a reader sees the original time where it differs. Existing folders were not renamed. [Wave 87](waves/87-a-day-belonged-to-whoever-ran-the-import.md) |
 | Chat re-import identity (#33, [bug 86](bugs/index-and-chat.md), [review RC6](AUDIT-2026-09-28.md#rc6)) | **(a)**, the recommendation, built when the owner asked for the Next queue to be worked (29 Sept); its item 3 was this option. `--refresh --reparse` prints both digests and each burst's fate, rewrites in place, moves the rest aside with their analyses and replaces the digest; a burst is keyed on where it begins, not on "Segment i of N". [Wave 88](waves/88-a-re-import-copied-the-history-it-meant-to-correct.md) |
+| Where each import files its units | **Built, the owner's layout.** `<source>/<stream>/<YYYY-MM-DD>/<unit>/` for every kind: `whatsapp/<conversation>/`, `telegram/<chat>/`, `files/<directory imported from>/`, `web/<host asked for>/`, mail as before. A fifth tree, `chat/<conversation>/`, holds a chat whose platform nothing settles, because the owner used both messengers and assuming one would misfile the other's chats. A name never settles a platform; `nest` decides from stored evidence, `--exports` by fingerprint, then `--platform`, then a re-import. Every import refuses until `nest` has run. [Wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md) |
 
 ## Next
 
@@ -65,21 +66,41 @@ The work queue after [wave 95](waves/95-the-record-knew-who-sent-the-message-not
 Phase 0 of [the 28 September review](AUDIT-2026-09-28.md), then the time frame, chat re-import
 identity and the four Phase-0-sized Highs ([waves 86–89](waves/README.md)), then the owner's run
 order (waves 90, 92 and 93), then Phase 1's attribution (wave 95). In order. Details live on the
-linked pages, and this list only says what comes next.
-Open: #11; raised: #31. #34 (feature 41's seven) was settled on 17 October, all as recommended,
+linked pages, and this list only says what comes next. The archive layout of
+[wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md) is in the owner's
+steps (item 2), and its follow-ups are item 8.
+Open: #11, #37; raised: #31, #35. #34 (feature 41's seven) was settled on 17 October, all as recommended,
 and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot-erase.md#what-shipped)
-([wave 97](waves/97-a-correction-lives-beside-the-analysis-it-corrects.md)).
+([wave 97](waves/97-a-correction-lives-beside-the-analysis-it-corrects.md)). #36 (chat state by
+conversation, not by name) was settled by building it, as recommended with one change to the key, and
+is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-to-the-importer.md).
 
-1. **Owner decisions.** #31 (feature 38's three choices) is not blocking yet.
+1. **Owner decisions.** #31 (feature 38's three choices) is not blocking yet. #35
+   ([feature 42](features/42-voice-messages-and-every-sentence-findable.md#decisions-for-the-owner)'s
+   seven) blocks only the modules that name them. Module 1 needs none, and module 2 builds on
+   5a–7a as recommended unless the owner decides otherwise first.
 2. **The owner's archive after wave 95.** Only the owner runs these; an agent never points the
    pipeline at real data. In this order: each step reads what the one before it wrote.
    - If the archive's day should not be Berlin's, set `time_zone` in `config.json` first.
-   - `nest-mail --dry-run`, read the plan, then `nest-mail`. Since
+   - `nest --dry-run`, read the plan, then `nest` (`nest-mail` is its alias). Since
      [wave 92](waves/92-every-stream-gets-its-own-directory-from-the-start.md), every IMAP stream
-     lives at `<account>/<folder>/`, and `import-imap` and `reorganize` refuse until older mail
-     is there. It says "Nothing to nest" when the archive already is. A tree it names rather than
-     moves comes with the `config.json` change that settles it. Set `label` first if the
-     account's directory should not be its address.
+     lives at `<account>/<folder>/`; since
+     [wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md) chat,
+     files and web units live at `whatsapp/`, `telegram/`, `files/` and `web/` too, and **every**
+     import and `reorganize` refuse until `nest` has nothing left to move. It says "Nothing to
+     nest" when the archive already is. A tree it names rather than moves comes with the
+     `config.json` change that settles it. Set `label` first if the account's directory should
+     not be its address (and it cannot be `whatsapp`, `telegram`, `chat`, `files` or `web`).
+   - For the chats, give `nest` what settles them, in this order of strength: `--exports DIR`
+     over the original WhatsApp and Telegram exports you still have (unzipped, side by side in one
+     folder, at most four folders below it, Telegram as its HTML export; matched by fingerprint,
+     never by name; run it without `--date-order`, then with `dmy`, then with `mdy`, for WhatsApp
+     files whose dates never show their order; see the README's "WhatsApp and Telegram exports
+     under one folder"), then `nest` again with `--platform "NAME=whatsapp"` (or `"NAME#<id>=telegram"`
+     where two conversations share a name) for the ones you know. What nothing settles waits in
+     `chat/<conversation>/`; re-importing its export (`import-chat --from …`) records the
+     platform, and the next `nest` moves it. Read the dry run first: it says why each
+     conversation is where it is.
    - `reverify`, and report how the unverified count moved. It is the first real-data
      measurement of the stricter verifier, so it is taken before anything is re-analysed.
    - If you corrected any sidecar by hand before
@@ -94,7 +115,8 @@ and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot
    - `import-chat --refresh` for each chat. Where it is refused as "a different conversation"
      because the parser changed, run `--refresh --reparse --dry-run`, read the plan, then
      `--refresh --reparse` ([bug 86](bugs/index-and-chat.md)). A chat exported from a phone
-     abroad takes `--zone`.
+     abroad takes `--zone`. A chat still under `chat/` or at the root gets its platform recorded
+     and the refresh stops, asking for `nest`: run `nest`, then the refresh again.
    - `summarize --redo-changed-sources`, once, after both. It re-analyses the units whose PDF
      sidecar or chat body moved or that gained a sidecar, and analyses every burst the import
      wrote new, and every message whose only content was an attachment just made readable. Since
@@ -126,17 +148,48 @@ and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot
    - A person timeline and an evidence export.
    - Natural-language questions, answered as a visible `QuerySpec`.
    - FTS prefix matching ([RQ12](AUDIT-2026-09-28.md#rq12)), and the honesty notes in the UI
-     ([RW6](AUDIT-2026-09-28.md#rw6)).
+     ([RW6](AUDIT-2026-09-28.md#rw6)). Prefix matching, `ß → ss` and search over every source
+     text are specified in [feature 42](features/42-voice-messages-and-every-sentence-findable.md)
+     (modules 5–6). Its passages are the message bodies RQ12 found missing, so both parts of RQ12
+     close there except stemming. Compounds are its decision 2. RW6 is not part of it.
    - The missing sources: Signal/SMS, `.msg`, mbox, audio. `convert` now counts the attachments
      of these kinds it cannot read ([wave 89](waves/89-the-model-read-its-own-translation.md)).
+     Audio is specified in [feature 42](features/42-voice-messages-and-every-sentence-findable.md)
+     (modules 1–4, with its marks, player and `check-deps` in module 7), to be built in its own
+     session.
 7. **Fold both dated registers into [`docs/bugs/`](bugs/README.md)**, so that "Open" there means
    what it says. This is a docs-agent job.
+8. **The follow-ups of [wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md)'s
+   known limits.** Splitting and rejoining are held units; the others are not of that kind and are
+   marked: a count that is too high, a path `nest`
+   cannot use, keys left naming moved folders after a power loss, an untested assumption.
+   - A move journal for `nest` (#37), which leaves records naming moved folders after a power loss.
+   - `import-chat` records `--from` as given, so a relative path leaves a `source_path` `nest`
+     cannot use to find the export (not a refusal: the path is stored and unusable). Resolve it before
+     recording, as `import-files` does.
+   - `import-chat --dry-run`'s `N unit(s) would be created` counts every segment, those already
+     present too (an overstated number, not a refusal). Count only what would be filed.
+   - Run `nest` and `reorganize` once on a real APFS, HFS+ and case-folding volume. Only the owner
+     can; the spelling logic was tested against simulated file systems, and on HFS+ the NFC
+     decision is never made, so a dense day folder of umlaut names keeps round 2's quadratic cost
+     there. Time it before deciding whether that needs a fix.
+   - Splitting one conversation directory that holds two conversations is by hand, and so is
+     rejoining blank segments of same-named conversations that do not overlap. Build a tool only if
+     the owner's archive has one.
+   - A line pasted into a Telegram message whose stamp is a date reads back from the body as a
+     message of its own, so a fingerprint computed from bodies misses the export's (it stays in
+     `chat/`). Escape such lines when the body is written, which changes the body format.
+   - `nest --exports` passes over an export more than four folders below DIR, and a Telegram JSON
+     export, without a line. Name both in the report ("N folder(s) below the depth limit were not
+     entered", "N Telegram JSON export(s) are not read"), so a conversation left in `chat/` says
+     why.
 
 ## Open
 
 | # | decision | options | recommendation | blocked by |
 |---|---|---|---|---|
 | 11 | Separate derived artifacts from inputs on disk | split unit folders into inputs/outputs · leave, and rely on `documents.role` | **Leave for now.** The index records the role of every file; the split is mechanical whenever it is wanted. `reorganize` (wave 48) exists and did not do this — deliberate. | — |
+| 37 | A move journal for `nest` and `reorganize` | (a) write a journal of old → new before the first rename and remove it after `relations.json` and `reanalyze.json` are rewritten, so a run that finds one finishes the rewrite first · (b) leave: an exception and Ctrl-C already rewrite the keys in a `finally` | **(a) if `relations.json` holds verdicts**, since they cost local inference and a power loss mid-`nest` leaves their keys naming folders that moved; (b) otherwise. A journal is a new artifact and needs its row in [`artifacts.md`](artifacts.md) | whether the owner's archive has `relations.json` verdicts to protect |
 
 ## Batched: a prompt change (next)
 
@@ -184,6 +237,7 @@ These wait on a decision the owner has not made, or on a measurement. Feature 35
 | 26 | [Remote models on request](features/35-remote-models-on-explicit-request.md) | **Done** as [wave 50](waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md). Five refusals; `--remote` is the only opener |
 | 30 | Was tightening tier 2 still right? | **Partly.** The chat cut is structural — "a shared resolved person" is true of every pair inside a conversation by construction — and survives regardless. The `appointment` cut rests only on the argument that a scheduled meeting is a thing arranged rather than a discharge; its supporting measurement is withdrawn, it is labelled a judgement in the code, and it is cheap to reverse |
 | 31 | [Reversals](features/38-the-same-person-saying-the-opposite-later.md): negation markers as data, grade floor, where reported speech is listed | **Markers as data** (de, en; they rank candidates, never decide). **Floor `verified`**, as for `--unanswered`. **Reported speech in its own labelled section** of the same output. Not blocking: the attribution it waited on is built ([wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)) |
+| 35 | [Voice messages and search over every source text](features/42-voice-messages-and-every-sentence-findable.md#decisions-for-the-owner): seven choices | **1a** a chat voice note is the speaker's own words (`voice` span). **2a** a trigram table for words inside compounds ("Zahlung" in "Mietzahlung"), after measuring. **3a** `--said-by` with `--text` means that person said the text. **4a** reconstruct only the Telegram links nothing contradicts when the export is gone. **5a** audio inside ZIPs yes, audio links in `import-url` no. **6a** the converter always registered, a missing engine a counted failure. **7a** `ggml-large-v3-turbo` as the README's model, pending the owner's measurement. Each blocks only the module that names it, except 5–7, which module 2 builds on as recommended unless the owner has decided otherwise |
 
 ## How to read the recommendations
 
