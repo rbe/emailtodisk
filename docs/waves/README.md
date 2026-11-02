@@ -676,8 +676,7 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     re-import that records it. Three review rounds fixed the guard and `nest`
     disagreeing, an interrupted nest, a quadratic move on umlaut names (24-27 s
     to 0.56 s for 5,000) and unreadable bodies. Known limits are listed, among
-    them the move journal and name-keyed chat state, queued as DECISIONS #35 and
-    #36.
+    them the move journal (DECISIONS #37) and name-keyed chat state (#36).
 
 ## See also
 
@@ -686,6 +685,6 @@ code these waves produced, and
 [`docs/features/README.md`](../features/README.md) for design ideas.
 [`docs/REFACTORING.md`](../REFACTORING.md) remains the map of the
 package-layout pass ([wave 22](22-packages-at-the-top.md)). Open
-decisions (#11, #35, #36) and the work queue after wave 95 are in
+decisions (#11, #36, #37) and the work queue after wave 95 are in
 [`docs/DECISIONS.md`](../DECISIONS.md).
 

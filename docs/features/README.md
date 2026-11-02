@@ -2,7 +2,10 @@
 
 Design ideas, one file per idea. Two sources: the three audits behind
 [`docs/bugs/`](../bugs/README.md), and capability proposals from the project owner. These are
-things worth a conversation, not a backlog. None of them proposes a new runtime dependency.
+things worth a conversation, not a backlog. None of them proposes a new runtime dependency;
+[feature 42](42-voice-messages-and-every-sentence-findable.md)'s later engines would be the first
+optional ones, at the owner's call. Its first engine, whisper.cpp, is a program the owner
+installs, as Tesseract is.
 The local-only guarantee is the default; [feature 35](35-remote-models-on-explicit-request.md)
 opens it only on `--remote PROVIDER` for one run.
 
@@ -246,13 +249,15 @@ repairs was measured and refuted.
 
 ## Proposed capabilities
 
-The owner's proposals — originally 7, 8, 10–14, 16, 17 and 22–25, then 29–35 — plus the
-documents they forced out. Most are marked **[BUILT]** or **[PARTLY DELIVERED]** in the list;
+The owner's proposals — originally 7, 8, 10–14, 16, 17 and 22–25, then 29–35 and 38–42 — plus
+the documents they forced out. Most are marked **[BUILT]** or **[PARTLY DELIVERED]** in the list;
 the remaining unbuilt pages are the partly-delivered leftovers on
 [7](07-externalise-prompts-and-templates.md) (output templates),
 [4](04-extraction-coverage-reporting.md) (per-chunk counters),
 [9](09-source-abstraction.md) (formal `Source` interface, deliberately open),
-and [17](17-query-and-navigation-ui.md) (the UI). Feature 35 (remote models)
+and [17](17-query-and-navigation-ui.md) (the UI), plus two proposals not yet built,
+[38](38-the-same-person-saying-the-opposite-later.md) and
+[42](42-voice-messages-and-every-sentence-findable.md). Feature 35 (remote models)
 landed as
 [wave 50](../waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md).
 Feature 29 (CLI/artifact names) landed as
@@ -542,6 +547,22 @@ page because it made decisions of its own.
     ([wave 97](../waves/97-a-correction-lives-beside-the-analysis-it-corrects.md)): all six steps,
     with `INDEX_VERSION` 12 keeping hidden records behind views, and the places the build differs
     recorded on the page.
+42. **[PROPOSED]** [A voice message is read on this machine, and every sentence the archive holds can be found](42-voice-messages-and-every-sentence-findable.md) —
+    the owner asked for an audio converter whose text can be queried, and then for search over
+    the other kinds of source text too. Three parts:
+    - a local transcriber behind a plug-in boundary: whisper.cpp first (Metal), others chosen per
+      run, a non-local engine refused;
+    - a chat voice note attributed to the line that carried it, through a file-to-line map
+      written at import and reconstructed only where nothing contradicts it;
+    - *passages*: every body, attachment, transcript and page cut by feature 40's spans, indexed
+      with who said it and when, quoted copies hidden. It adds prefix matching and `ß → ss`, and
+      closes both parts of RQ12 except stemming, since the passages are the message bodies RQ12
+      found missing.
+
+    The owner decided the engine, the search scope and locality (20 October). Seven choices are
+    raised as DECISIONS #35. MarkItDown's audio path would call a Google web service if its audio
+    extra were installed, and it routes by content as well as by name, so the engine is built
+    without it.
 
 ## Suggested sequencing
 

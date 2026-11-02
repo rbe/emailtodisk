@@ -69,11 +69,14 @@ order (waves 90, 92 and 93), then Phase 1's attribution (wave 95). In order. Det
 linked pages, and this list only says what comes next. The archive layout of
 [wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md) is in the owner's
 steps (item 2), and its follow-ups are item 8.
-Open: #11, #35, #36; raised: #31. #34 (feature 41's seven) was settled on 17 October, all as recommended,
+Open: #11, #36, #37; raised: #31, #35. #34 (feature 41's seven) was settled on 17 October, all as recommended,
 and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot-erase.md#what-shipped)
 ([wave 97](waves/97-a-correction-lives-beside-the-analysis-it-corrects.md)).
 
-1. **Owner decisions.** #31 (feature 38's three choices) is not blocking yet.
+1. **Owner decisions.** #31 (feature 38's three choices) is not blocking yet. #35
+   ([feature 42](features/42-voice-messages-and-every-sentence-findable.md#decisions-for-the-owner)'s
+   seven) blocks only the modules that name them. Module 1 needs none, and module 2 builds on
+   5a–7a as recommended unless the owner decides otherwise first.
 2. **The owner's archive after wave 95.** Only the owner runs these; an agent never points the
    pipeline at real data. In this order: each step reads what the one before it wrote.
    - If the archive's day should not be Berlin's, set `time_zone` in `config.json` first.
@@ -141,17 +144,23 @@ and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot
    - A person timeline and an evidence export.
    - Natural-language questions, answered as a visible `QuerySpec`.
    - FTS prefix matching ([RQ12](AUDIT-2026-09-28.md#rq12)), and the honesty notes in the UI
-     ([RW6](AUDIT-2026-09-28.md#rw6)).
+     ([RW6](AUDIT-2026-09-28.md#rw6)). Prefix matching, `ß → ss` and search over every source
+     text are specified in [feature 42](features/42-voice-messages-and-every-sentence-findable.md)
+     (modules 5–6). Its passages are the message bodies RQ12 found missing, so both parts of RQ12
+     close there except stemming. Compounds are its decision 2. RW6 is not part of it.
    - The missing sources: Signal/SMS, `.msg`, mbox, audio. `convert` now counts the attachments
      of these kinds it cannot read ([wave 89](waves/89-the-model-read-its-own-translation.md)).
+     Audio is specified in [feature 42](features/42-voice-messages-and-every-sentence-findable.md)
+     (modules 1–4, with its marks, player and `check-deps` in module 7), to be built in its own
+     session.
 7. **Fold both dated registers into [`docs/bugs/`](bugs/README.md)**, so that "Open" there means
    what it says. This is a docs-agent job.
 8. **The follow-ups of [wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md)'s
    known limits.** Splitting and rejoining are held units, the chat-state keying is a refusal in the safe
    direction; the others are not of that kind and are marked: a count that is too high, a path `nest`
    cannot use, keys left naming moved folders after a power loss, an untested assumption.
-   - A move journal for `nest` (#36), which leaves records naming moved folders after a power loss,
-     and chat state keyed by conversation rather than by name (#35), a refusal.
+   - A move journal for `nest` (#37), which leaves records naming moved folders after a power loss,
+     and chat state keyed by conversation rather than by name (#36), a refusal.
    - `import-chat` records `--from` as given, so a relative path leaves a `source_path` `nest`
      cannot use to find the export (not a refusal: the path is stored and unusable). Resolve it before
      recording, as `import-files` does.
@@ -173,8 +182,8 @@ and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot
 | # | decision | options | recommendation | blocked by |
 |---|---|---|---|---|
 | 11 | Separate derived artifacts from inputs on disk | split unit folders into inputs/outputs · leave, and rely on `documents.role` | **Leave for now.** The index records the role of every file; the split is mechanical whenever it is wanted. `reorganize` (wave 48) exists and did not do this — deliberate. | — |
-| 35 | Key `chat_state.json` and `import-chat`'s stored-burst lookup by conversation identity, not by name | (a) the fingerprint, with the name inside the entry · (b) `<platform>/<name>` · (c) leave: a same-named pair across WhatsApp and Telegram is refused both ways, which is the safe direction | **(a).** The fingerprint is what `--refresh` already trusts, and the platform is not recorded on old bursts (b needs `nest` first). Migrate a name-keyed entry on first read. Caveat: `--refresh --reparse` replaces a fingerprint, so the entry must follow it. Today a pair sharing a name shares the frozen threshold and the stored fingerprint, `--refresh` of either is refused ("holds a different conversation"), and a plain import calls the other's unit "matches no burst" and suggests `--reparse`, which is refused too; checked identical on `origin/main` ([wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md), limit 2) | whether the owner's archive has such a pair at all (one name on both messengers); `nest --dry-run` lists the unsettled ones, each with an id |
-| 36 | A move journal for `nest` and `reorganize` | (a) write a journal of old → new before the first rename and remove it after `relations.json` and `reanalyze.json` are rewritten, so a run that finds one finishes the rewrite first · (b) leave: an exception and Ctrl-C already rewrite the keys in a `finally` | **(a) if `relations.json` holds verdicts**, since they cost local inference and a power loss mid-`nest` leaves their keys naming folders that moved; (b) otherwise. A journal is a new artifact and needs its row in [`artifacts.md`](artifacts.md) | whether the owner's archive has `relations.json` verdicts to protect |
+| 36 | Key `chat_state.json` and `import-chat`'s stored-burst lookup by conversation identity, not by name | (a) the fingerprint, with the name inside the entry · (b) `<platform>/<name>` · (c) leave: a same-named pair across WhatsApp and Telegram is refused both ways, which is the safe direction | **(a).** The fingerprint is what `--refresh` already trusts, and the platform is not recorded on old bursts (b needs `nest` first). Migrate a name-keyed entry on first read. Caveat: `--refresh --reparse` replaces a fingerprint, so the entry must follow it. Today a pair sharing a name shares the frozen threshold and the stored fingerprint, `--refresh` of either is refused ("holds a different conversation"), and a plain import calls the other's unit "matches no burst" and suggests `--reparse`, which is refused too; checked identical on `origin/main` ([wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md), limit 2) | whether the owner's archive has such a pair at all (one name on both messengers); `nest --dry-run` lists the unsettled ones, each with an id |
+| 37 | A move journal for `nest` and `reorganize` | (a) write a journal of old → new before the first rename and remove it after `relations.json` and `reanalyze.json` are rewritten, so a run that finds one finishes the rewrite first · (b) leave: an exception and Ctrl-C already rewrite the keys in a `finally` | **(a) if `relations.json` holds verdicts**, since they cost local inference and a power loss mid-`nest` leaves their keys naming folders that moved; (b) otherwise. A journal is a new artifact and needs its row in [`artifacts.md`](artifacts.md) | whether the owner's archive has `relations.json` verdicts to protect |
 
 ## Batched: a prompt change (next)
 
@@ -222,6 +231,7 @@ These wait on a decision the owner has not made, or on a measurement. Feature 35
 | 26 | [Remote models on request](features/35-remote-models-on-explicit-request.md) | **Done** as [wave 50](waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md). Five refusals; `--remote` is the only opener |
 | 30 | Was tightening tier 2 still right? | **Partly.** The chat cut is structural — "a shared resolved person" is true of every pair inside a conversation by construction — and survives regardless. The `appointment` cut rests only on the argument that a scheduled meeting is a thing arranged rather than a discharge; its supporting measurement is withdrawn, it is labelled a judgement in the code, and it is cheap to reverse |
 | 31 | [Reversals](features/38-the-same-person-saying-the-opposite-later.md): negation markers as data, grade floor, where reported speech is listed | **Markers as data** (de, en; they rank candidates, never decide). **Floor `verified`**, as for `--unanswered`. **Reported speech in its own labelled section** of the same output. Not blocking: the attribution it waited on is built ([wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)) |
+| 35 | [Voice messages and search over every source text](features/42-voice-messages-and-every-sentence-findable.md#decisions-for-the-owner): seven choices | **1a** a chat voice note is the speaker's own words (`voice` span). **2a** a trigram table for words inside compounds ("Zahlung" in "Mietzahlung"), after measuring. **3a** `--said-by` with `--text` means that person said the text. **4a** reconstruct only the Telegram links nothing contradicts when the export is gone. **5a** audio inside ZIPs yes, audio links in `import-url` no. **6a** the converter always registered, a missing engine a counted failure. **7a** `ggml-large-v3-turbo` as the README's model, pending the owner's measurement. Each blocks only the module that names it, except 5–7, which module 2 builds on as recommended unless the owner has decided otherwise |
 
 ## How to read the recommendations
 

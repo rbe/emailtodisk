@@ -357,14 +357,14 @@ reads one message too many back from a body, which leaves a chat in `chat/` rath
    rewrites `relations.json` and `reanalyze.json` covers an exception and Ctrl-C, not a machine that
    stops: the keys of units already moved can stay pointing at the old paths. The relations then name
    folders that do not exist, and a queued unit falls out of the queue; nothing says so. A move journal
-   is the follow-up ([DECISIONS #36](../DECISIONS.md)).
+   is the follow-up ([DECISIONS #37](../DECISIONS.md)).
 2. **Two conversations that share a *name* across WhatsApp and Telegram share name-keyed chat state.**
    `chat_state.json` (the frozen threshold and the stored fingerprint) and `import-chat`'s stored-burst
    lookup are keyed by the conversation's name. `--refresh` of either is refused ("holds a different
    conversation"), and a plain import says the other's unit "matches no burst" and suggests `--reparse`,
    which is then refused too. The same on `origin/main`, reproduced by running both. It is the safe
    direction; the follow-up is to key the state and the lookup by fingerprint or platform
-   ([DECISIONS #35](../DECISIONS.md)). `refresh_agrees`' `setdefault` false refusal is one case of it.
+   ([DECISIONS #36](../DECISIONS.md)). `refresh_agrees`' `setdefault` false refusal is one case of it.
 3. **Blank segments rejoin a fingerprinted group by overlap.** Blank segments of same-named
    conversations that do not overlap stay apart: held, never merged.
 4. **The import guard reads under `chat/` only groups that record a platform.** For a `chat/` group
