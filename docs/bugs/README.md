@@ -23,10 +23,10 @@ severity govern order, not the number.
 
 | area | file | Open | Partially fixed | Fixed | Closed | Total |
 |---|---|---|---|---|---|---|
-| Export (IMAP fetch, message parsing, attachment writing) | [`export.md`](export.md) | 0 | 0 | 17 | 0 | **17** |
+| Export (IMAP fetch, message parsing, attachment writing; `import-files`) | [`export.md`](export.md) | 2 | 0 | 17 | 0 | **19** |
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 1 | 0 | 9 | 0 | **10** |
 | Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 1 | 1 | 20 | 2 | **24** |
-| LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 12 | 1 | **13** |
+| LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 1 | 0 | 12 | 1 | **14** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 17 | 0 | **17** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 5 | 0 | **5** |
 | Index & chat acquisition (the derived index, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 0 | 0 | 7 | 0 | **7** |
@@ -35,17 +35,17 @@ severity govern order, not the number.
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 0 | 2 | 0 | **2** |
+| **Open** | 0 | 1 | 4 | 0 | **5** |
 | **Partially fixed** | 0 | 0 | 1 | 0 | **1** |
 | **Fixed** | 10 | 31 | 37 | 9 | **87** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
-| **Total** | 10 | 31 | 43 | 9 | **93** |
+| **Total** | 10 | 32 | 45 | 9 | **96** |
 
-**This tracker is not the whole list.** Two dated registers hold findings not yet folded in:
-[the 22 August audit](../AUDIT-2026-08-22.md) (most closed in waves 20–26) and
-[the 28 September review](../AUDIT-2026-09-28.md), whose status banner lists what waves 86–89
-closed and what is still open. Folding them is queued in
+**This tracker is not the whole list.** Three dated registers hold findings not yet folded in:
+[the 22 August audit](../AUDIT-2026-08-22.md), [the 28 September review](../AUDIT-2026-09-28.md)
+and [the 2 November review](../AUDIT-2026-11-02.md). Each one's status banner is kept current
+and lists what is closed, by which wave, and what is still open. Folding them is queued in
 [`DECISIONS.md` → Next](../DECISIONS.md#next). Until then, "0 open" in an area above means
 "none filed here", not "none known". [86](index-and-chat.md) is the first entry filed from
 the review's follow-up work, and closed as
@@ -61,7 +61,7 @@ dropped the reason it failed and printed a guess.
 [90](extraction.md) and [91](analysis.md) were found while building
 [feature 40](../features/40-who-said-it-and-when.md)
 ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)) and are
-the only Open entries. Both pre-date that work and both are filed rather than fixed: the
+still Open. Both pre-date that work and both are filed rather than fixed: the
 OpenDocument converter glues a note into the paragraph that anchors it and repeats it, and a
 verbatim quote that wraps across two `>` lines of quoted history verifies only as a near miss.
 [92](analysis.md) was found in the same work and fixed in it: `unit_summary.md` escaped a
@@ -71,6 +71,13 @@ tag. It pre-dates the work by two months.
 chat both called "Anna" were one conversation to `import-chat`, which keyed its own past by name.
 Nothing was written, but neither could be refreshed. It closed as
 [wave 100](../waves/100-two-chats-called-anna-were-one-conversation-to-the-importer.md).
+[94](llm.md), [95](export.md) and [96](export.md) were filed from
+[the 2 November review](../AUDIT-2026-11-02.md) in
+[wave 101](../waves/101-the-instructions-disagreed-about-what-an-agent-may-run.md), open: `relate`
+and `translate` take `--remote` and record nowhere that they used it (the owner decided to
+record it), and `import-files` imports the inside of a hidden directory and follows a symlink out
+of the folder it was given. The last two are the 22 August audit's A7-chat and A8-chat, which no
+page had tracked.
 
 [54](analysis.md) is now fixed: the extraction schema bounded how many records could come back
 and not how long any of them could be, so constrained decoding could not stop a model repeating
@@ -234,9 +241,10 @@ and [19](../features/19-absence-queries.md)), not fixes.
 
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
-against a table showing 39, which is what hand-counting buys. Current tally: **93** entries,
-**2** Open ([90](extraction.md), [91](analysis.md)), **1** Partially fixed ([39](analysis.md)),
-**87** Fixed, **3** Closed, severity totals 10 Critical / 31 High / 43 Medium / 9 Low.
+against a table showing 39, which is what hand-counting buys. Current tally: **96** entries,
+**5** Open ([90](extraction.md), [91](analysis.md), [94](llm.md), [95](export.md), [96](export.md)),
+**1** Partially fixed ([39](analysis.md)),
+**87** Fixed, **3** Closed, severity totals 10 Critical / 32 High / 45 Medium / 9 Low.
 Bugs 63 and 64 are the last §7.4 cluster ([wave 40](../waves/40-a-recorded-no-hid-the-page-that-said-otherwise.md)):
 63 is the recurring "unknown written as a negative" shape in the *reader* (bug 53 was the
 writer); 64 is NFC-vs-NFD lookup at the filename boundary, now closed by normalising to NFC

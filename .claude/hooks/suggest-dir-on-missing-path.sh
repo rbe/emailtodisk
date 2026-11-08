@@ -8,17 +8,33 @@
 # to the failed result rather than leaving the next guess to be invented.
 #
 # Silent on success, and silent when there is no parent to list.
+#
+# "Success" has to mean the tool's own result, not the text it returned. The
+# first version matched "no such file" anywhere in stdout, so `cat` of this
+# file, or a grep hit in a log, was answered with "That path does not exist"
+# and a listing of the wrong directory - a false statement put into the
+# agent's context by the hook written to stop it guessing.
 
 payload=$(cat)
 
-response=$(printf '%s' "$payload" | jq -r '
-  [ .tool_response // empty
-  , (.tool_response.stdout? // empty)
+# Where the tool itself complains: an error result, or stderr.
+errors=$(printf '%s' "$payload" | jq -r '
+  [ (.tool_response | select(type == "string"))
   , (.tool_response.stderr? // empty)
   , (.tool_response.error?  // empty)
-  ] | map(select(type == "string")) | join("\n")' 2>/dev/null)
+  ] | map(select(type == "string")) | join("\n")' 2>/dev/null \
+  | grep -Ei 'no such file|file does not exist|cannot find|ENOENT')
 
-printf '%s' "$response" | grep -Eqi 'no such file|file does not exist|cannot find|ENOENT' || exit 0
+# stdout is the command's output, which may merely mention a missing file. Only
+# a line in the shape a command prints when it misses counts there:
+# `cat: x: No such file or directory`, `ls: cannot access 'x': No such file or directory`.
+# The leading command name cannot hold a `/` or be followed by a line number,
+# so `grep -n` hits and quoted source lines do not match.
+misses=$(printf '%s' "$payload" | jq -r '.tool_response.stdout? // empty' 2>/dev/null \
+  | grep -E '^[A-Za-z0-9_.+-]+: .*[Nn]o such file or directory$')
+
+response=$(printf '%s\n%s' "$errors" "$misses" | sed '/^$/d')
+[ -n "$response" ] || exit 0
 
 # The tool's own argument is more reliable than parsing prose; fall back to the
 # path the message names. Take the field immediately before the complaint rather
@@ -34,6 +50,8 @@ missing=$(printf '%s' "$payload" | jq -r '.tool_input.file_path // empty' 2>/dev
 [ -n "$missing" ] || missing=$(printf '%s' "$response" \
     | grep -oE '(/[^ :"'"'"']+)+' | head -1)
 [ -n "$missing" ] || exit 0
+# `ls` quotes the name it could not access: 'x'.
+missing=$(printf '%s' "$missing" | sed "s/^['\"]//; s/['\"]\$//")
 
 parent=$(dirname "$missing")
 [ -d "$parent" ] || exit 0

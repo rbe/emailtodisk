@@ -1,14 +1,74 @@
 # Bugs — Export
 
-Findings scoped to the IMAP export stage — `acquire/imap.py`, `acquire/mime.py`, `acquire/attachments.py`, `archive/email_tools.py`, `archive/html_text.py`, `archive/storage.py`'s export-state/attachment-writing paths, and the folders/metadata `export` produces. Part of the bug tracker split described in
+Findings scoped to the IMAP export stage — `acquire/imap.py`, `acquire/mime.py`, `acquire/attachments.py`, `archive/email_tools.py`, `archive/html_text.py`, `archive/storage.py`'s export-state/attachment-writing paths, and the folders/metadata `export` produces — and to `import-files` (`acquire/importer.py`), the other acquisition that copies files into units without a chat parser in between. Part of the bug tracker split described in
 [`docs/bugs/README.md`](README.md) — see that index for the full status/severity summary
 across all areas and for the cross-area "Recurring patterns", "Suspected but unproven",
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 16 · **Total: 16**
+**In this file:** Open: 2 · Fixed: 17 · **Total: 19**
 
 ---
+
+## Open
+
+### Medium
+
+#### 95. `import-files` imports what sits inside a hidden directory, such as `.git/config`
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/acquire/importer.py` — `_is_importable` (line 135; the dotfile test at 159) and `_unit_files` (line 167) — filed from the [2 November review](../AUDIT-2026-11-02.md#n9); first recorded as [A7-chat](../AUDIT-2026-08-22.md#a7-chat) in the 22 August audit and tracked nowhere since
+
+**Mechanism.** `_unit_files` collects a unit with `sorted(directory.rglob("*"))`, which descends into every subdirectory, hidden ones included. `_is_importable` then refuses a dotfile by its own name only: `if name.startswith("."): return False`. A file *inside* a hidden directory has an ordinary name (`config`, `HEAD`, `pyvenv.cfg`), so it passes. The top level is safe because the unit directories themselves are filtered; the depth is not.
+
+**Evidence.** A hermetic probe (`scripts/probe`; `plan_import` only, nothing copied) over a unit folder holding `letter.txt`, `.hidden.txt`, `.git/config` and one symlink prints:
+
+```
+unit: lease
+   .git/config
+   letter.txt
+   notes.txt -> symlink to <tmp>/outside/private.txt
+```
+
+`.hidden.txt` is refused; `.git/config` is planned as a document. A unit folder that is a checkout, or holds a `.venv`, brings hundreds of such files, and the size guard (`MAX_FILES_PER_UNIT`) then refuses the user's real folder for files that were never theirs, as the audit described.
+
+**Not a regression.** The 22 August audit recorded it (A7-chat), and neither function has changed shape since: `git log -S"_is_importable" -- src` reaches only the clone's first commit, `b99abb5`. No wave, bug or decision cites A7-chat.
+
+**What it contradicts.** `_is_importable`'s own docstring: "dotfiles, which are nobody's document". A file under `.git/` is the same thing one level down.
+
+**Fix, as options.**
+
+- **Prune hidden directories during the walk**, as `iter_unit_dirs` does with `os.walk` (`dirnames[:] = [d for d in dirnames if not d.startswith(".")]`), or refuse a path any of whose parts relative to the unit starts with `.`. Recommended: it is the rule the rest of the archive walk already uses.
+- Must not change: a non-hidden subdirectory still comes in (feature 11, a unit at any depth), and the source folder's `.sidecars.json` claims are still honoured.
+
+**Acceptance check.** In `tests/test_importer.py`: a unit with `letter.txt` and `.git/config` plans and imports `letter.txt` only, and a unit with a non-hidden `drafts/letter.txt` still imports it. `make test` stays green.
+
+**Pages to update when it is fixed.** This entry and the counts in [`README.md`](README.md); a wave; the [22 August audit](../AUDIT-2026-08-22.md)'s status banner (A7-chat) and the [2 November review](../AUDIT-2026-11-02.md)'s (N9).
+
+**Guardrail.** Reproduce with a temporary directory and `plan_import`; do not run `import-files` against a real folder for this.
+
+#### 96. `import-files` follows a symlink and copies the file it points at, from anywhere
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/acquire/importer.py` — `_unit_files` (`path.is_file()`, line 171) and the copy in the import loop (`shutil.copy2(path, destination)`, line 304) — filed from the [2 November review](../AUDIT-2026-11-02.md#n9); first recorded as [A8-chat](../AUDIT-2026-08-22.md#a8-chat) in the 22 August audit and tracked nowhere since
+
+**Mechanism.** `Path.is_file()` follows symlinks, and `shutil.copy2` copies the target's bytes by default (`follow_symlinks=True`). Nothing in `acquire/` asks `is_symlink()`. So a link inside the source folder imports whatever it points at — outside the folder the operator named, under the link's name, and with no trace in `unit_metadata.json` that it came from elsewhere.
+
+**Evidence.** The probe in bug 95 plans `notes.txt -> symlink to <tmp>/outside/private.txt` as a document of the unit. Run with `--process --remote PROVIDER`, that file is then converted and sent to the hosted model with the rest of the unit.
+
+**Not a regression.** Recorded by the 22 August audit (A8-chat); `grep -rn "is_symlink\|follow_symlinks" src/email_to_disk/acquire` finds nothing today. No wave, bug or decision cites A8-chat.
+
+**What it contradicts.** The precedent in the tree: `archive/chat_exports.py` reads an export with `entry.is_file(follow_symlinks=False)` and refuses a symlinked page ("nest follows no symlink"). `import-files` is the one reader of operator folders without that rule.
+
+**Fix, as options.**
+
+- **Refuse symlinks**: skip them in `_unit_files` (`not path.is_symlink()`), count them, and print how many were left out, as the size guard reports what it refused. Recommended: it matches `chat_exports.py`, and "a link is not a document" is easy to state.
+- **Follow only links that resolve inside the source root**, and record the link in metadata. More permissive, and it needs a containment check that is easy to get subtly wrong; worth it only if the owner keeps documents as links.
+- Must not change: an ordinary file in a subdirectory still comes in.
+
+**Acceptance check.** In `tests/test_importer.py`: a unit holding `letter.txt` and a symlink to a file outside the source plans and imports `letter.txt` only, and the run's output names the skipped link. `make test` stays green.
+
+**Pages to update when it is fixed.** This entry and the counts in [`README.md`](README.md); a wave; the [22 August audit](../AUDIT-2026-08-22.md)'s status banner (A8-chat) and the [2 November review](../AUDIT-2026-11-02.md)'s (N9); `README.md`'s `import-files` paragraph if links are refused.
+
+**Guardrail.** Reproduce with a temporary directory and `plan_import`; do not run `import-files` against a real folder for this.
 
 ## Fixed
 

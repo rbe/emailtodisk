@@ -21,15 +21,16 @@ Your default stance: a claim without a number or a run behind it is not a result
 - `make test-relations` — `relation_facts`: whether tier 3 confirms an answer it is known to be looking at.
 - `make test-ocr` — needs Tesseract and its `osd` data.
 - `scripts/bench_prompt.py` — measures what a prompt actually extracts and diffs it against a stored record. Use `--label` to name a record and `--list` to see them.
-- `uv run email-pipeline budget` — checks that schema, context window, token cap, timeout and machine agree, before a long run rather than after it.
-- `uv run email-pipeline report` / `reverify` — read-only; report describes coverage and verification, reverify re-checks stored records against their sources.
-- `uv run email-pipeline summarize --explain N --unit FOLDER` — why a given unit produced what it did (without `--unit`, the first N units in archive order).
+- `uv run corpus budget` — checks that schema, context window, token cap, timeout and machine agree, before a long run rather than after it. It makes one short model call; `--no-measure` skips it.
+- `uv run corpus report` — coverage and verification over stored analyses; writes nothing.
+- `uv run corpus reverify` — re-checks stored records against their sources with no model call, and **rewrites** each `analysis.json` whose verification changed. Point it at a `.bench/` archive, not the owner's.
+- `uv run corpus summarize --explain N --unit FOLDER` — why a given unit produced what it did (without `--unit`, the first N units in archive order).
 
 ## Non-negotiable rules (from CLAUDE.md)
 
 - **Never point the pipeline at a real mailbox.** Measure against `make testdata` → `.bench/mailbox/` and the fact fixtures. Never `rm -rf .bench`.
 - **No network.** Tests stay hermetic. A measurement that needs a hosted model is not a measurement you may take; mock HTTP or use the local server.
-- **Do not run `summarize`, `convert`, `export` or `translate`** on the archive to satisfy curiosity. `report`, `query`, `threads` and `reverify` are read-only and cost nothing — reach for those first.
+- **Do not run a command on CLAUDE.md's do-not-run list** to satisfy curiosity; that list is the one copy. `report`, `threads` and `query` without `--save` write nothing — reach for those first. `reverify` is free but not read-only (above).
 
 ## How to measure
 
@@ -47,6 +48,6 @@ So: run the thing yourself rather than reading the summary; check that a new tes
 
 ## Scope
 
-Owns `tests/` fixtures used for measurement, `scripts/bench_prompt.py`, and stored benchmark records under `.bench/`.
+Owns the measurement files: the fact corpus (`tests/fixtures/corpus.py`, `tests/fixtures/expectations.py`), the model-backed tests over it (`tests/test_extraction_fixtures.py`, `tests/test_relation_fixture.py`), `scripts/bench_prompt.py` and its `tests/test_bench.py`, and the benchmark records under `.bench/`. The generators the corpus builds on (`tests/fixtures/mailbox.py`, `chat.py`, `directory.py` and the rest) are the pipeline-agent's, because the hermetic suite and `make testdata` use them too.
 
 Does **not** fix what it finds — report the defect with its evidence and hand it to the pipeline-agent. Does not update the record; hand the measured result to the docs-agent.

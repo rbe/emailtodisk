@@ -688,6 +688,18 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     by fingerprint, then by the bursts it begins, then by name. A
     conversation cut at the name's old threshold takes a copy of it. The
     guards stay. Closes wave 99's limit 2.
+102. [`101-the-instructions-disagreed-about-what-an-agent-may-run.md`](101-the-instructions-disagreed-about-what-an-agent-may-run.md)
+    — Wave 101, the 2 November review: five copies of what an agent must
+    not run had drifted apart, and the kernel's lacked `relate`. One list
+    now, in `CLAUDE.md`, with what is free and what of that writes nothing;
+    agents and skills point at it. Agent scopes cover `src/` whole and no
+    longer share `tests/fixtures/`. A dated audit's status banner is kept
+    current by the change that closes a finding, and both stale banners
+    are brought forward. The missing-path hook answers only a tool's own
+    complaint. `.gitignore` covers the default archive and the files that
+    quote mail. Bugs 94–96 filed: remote provenance stops at
+    `analysis.json`, and `import-files` imports `.git/` and follows
+    symlinks.
 
 ## See also
 

@@ -6,11 +6,48 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 0 · Fixed: 11 · Closed by decision: 1 · **Total: 12**
+**In this file:** Open: 1 · Fixed: 12 · Closed by decision: 1 · **Total: 14**
 
 ---
 
 ## Open
+
+### High
+
+#### 94. `relate --remote` and `translate --remote` leave no record of where they ran
+
+**Severity:** High · **Status:** Open · **Location:** `src/email_to_disk/index/adjudicate.py` — `Verdict` (line 68), built in `adjudicate` (line ~364) and stored by `write_verdicts` (line 187); `src/email_to_disk/archive/translation_record.py` — `Provenance` (line 41), built in `analysis/translator.py` `write_translation` (line ~500); `src/email_to_disk/analysis/report.py` (line ~453), which counts only `analysis.inference_local` — found by the [2 November review](../AUDIT-2026-11-02.md#n8)
+
+**Mechanism.** `create_provider` stamps every provider with `inference_provider`, `inference_host` and `inference_local` (`llm/factory.py:79-81`), and `summarize` copies them into each `analysis.json` (schema 6). The two other commands that take `--remote` drop them. A relation verdict stores `"model": v.model` and nothing about where the model ran; a translation's front matter is `Provenance(source_file, source_language, target_language, generated_at, generated_by)`. `report`'s Inference section reads `analysis.inference_local` only.
+
+**Evidence.** A hermetic probe (no socket; `scripts/probe`) prints:
+
+```
+Verdict fields:    ['from_key', 'to_key', 'answers', 'reason', 'model', 'decided_at', 'prompt', 'from_kind', 'from_quote', 'to_kind', 'to_quote']
+Provenance fields: ['source_file', 'source_language', 'target_language', 'generated_at', 'generated_by']
+EmailAnalysis has: ['inference_provider', 'inference_host', 'inference_local']
+relations.json row keys: ['answers', 'decided_at', 'from', 'from_kind', 'from_quote', 'model', 'prompt', 'reason', 'to', 'to_kind', 'to_quote']
+```
+
+So after `corpus relate --remote openai`, `relations.json` holds verdicts whose `from_quote` and `to_quote` were sent to a hosted model, and no field says so; after `corpus translate --remote openai`, a translated document left the machine whole and its front matter says only `generated_by: email-to-disk.translate`. The run's own banner says "Every analysis.json records inference_local=false for this run" (`llm/factory.py:95`), which is true and beside the point: neither command writes an `analysis.json`.
+
+**Not a regression.** [Wave 50](../waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md) put `--remote` on `relate` and `translate`, and neither record has carried an inference field since. The clone's history starts at `b99abb5` (28 September), after wave 50; at that commit `adjudicate.py` mentions "inference" only in prose and `translation_record.py` not at all. [Feature 35](../features/35-remote-models-on-explicit-request.md)'s *What shipped* records "`report` already answered 'how many left the machine'" for analyses and says nothing of the other two.
+
+**What it contradicts.** `CLAUDE.md`'s hard rule: "Every analysis records where it was computed (schema 6), so the archive can always answer which of its contents left the machine." [Feature 35](../features/35-remote-models-on-explicit-request.md): "local by default, and the archive records every exception". `README.md`: "Every `analysis.json` records where it was computed, so `report` can answer which of the archive left the machine."
+
+**Decided** (owner, 8 November 2026): **record it**, rather than narrowing the rule's wording.
+
+**Fix, as options.**
+
+- **Stamp both records from the provider**, as `summarize` does: `inference_provider`, `inference_host` and `inference_local` on `Verdict` (and its `relations.json` row) and on `Provenance` (and its front matter). Missing on an older row or file means *unrecorded*, as schema 6 treats an older analysis — never `true`. Then `report` counts verdicts and translations computed off-machine beside analyses. This is the decided direction.
+- Whether `relations.json`'s `FILE_VERSION` moves: a reader that ignores unknown keys does not need it; one that validates keys does. `read_verdicts` reads by key (`row.get("model")`), so adding fields is compatible.
+- Must not change: a decided pair is never re-asked, so an existing verdict keeps its decision and simply reads as unrecorded; the translation's `generated_by` marker, which `parse_front_matter` requires before it treats a file as the translator's own output rather than a user's.
+
+**Acceptance check.** Two tests with a stubbed remote provider (`inference_local=False`, no socket): one runs `adjudicate` and asserts the written `relations.json` row carries `"inference_local": false` and the provider name; one runs `write_translation` and asserts `read_provenance` returns `inference_local is False`. Then `report` over a fixture holding one remote verdict prints it as off-machine. `make test` stays green.
+
+**Pages to update when it is fixed.** This entry and the counts in [`README.md`](README.md); a wave; [feature 35](../features/35-remote-models-on-explicit-request.md)'s *What shipped*; the `relations.json` and translation rows of [`artifacts.md`](../artifacts.md); `README.md`'s sentence about `report`; and finding N8 on the [2 November review](../AUDIT-2026-11-02.md)'s status banner.
+
+**Guardrail.** Do not run `relate`, `translate` or anything with `--remote` to reproduce this; the probe above and stubbed providers are enough. Never point anything at a real mailbox.
 
 ### Medium
 

@@ -31,6 +31,9 @@ back. Concrete inputs, concrete output:
 > `threads --absence --as-of 2026-08-13` prints output byte-identical to the
 > same command without `--as-of`, while `--json` reports `"overdue": {"total": 41}`.
 
+(That is the owner's report as written, from before [wave 32](../../../docs/waves/32-the-older-absence-was-the-weaker-of-two-commands.md)
+folded `threads --absence` into `query --unanswered`. Quote the shape, not the flags.)
+
 A symptom with no reproduction is a suspicion. Say which fixture, which flags,
 which viewport — whatever makes it reappear.
 
@@ -59,8 +62,12 @@ the guard, the refusal, the existing behaviour that is load-bearing.
 **7. A named acceptance check.** One command or one action, stated so it can be
 run without interpretation:
 
-> Verify with `uv run email-pipeline threads --dir .bench/mailbox --absence --as-of 2026-08-13`,
+> Verify with `make testdata`, `uv run corpus index --archive-dir .bench/mailbox`, then
+> `uv run corpus query --archive-dir .bench/mailbox --unanswered --as-of 2026-08-13`,
 > and add a test that fails without the fix.
+
+Run the check you name before you file it. The example here once named a flag
+that had been gone for sixty-eight waves.
 
 "Add a test" alone is not an acceptance check. Name what it asserts.
 
@@ -74,12 +81,19 @@ known gap — they exist more often than not — and say when the update applies
 A report is a task prompt, and a task prompt in this repository carries its own
 constraints or the next agent rebuilds them:
 
-> Do **not** run `export`, `convert`, `summarize`, `translate`, `import`,
-> `import-chat`, `all` or `relate`. Use `make testdata` → `.bench/mailbox/` and
+> Do **not** run `all`, `import-imap` (`export`), `import-files` (`import`),
+> `import-chat`, `import-url`, `convert`, `summarize`, `translate` or `relate`, nor
+> any import with `--process`. Use `make testdata` → `.bench/mailbox/` and
 > `make test`. Never point anything at a real mailbox.
 
-The read-only commands are free and are usually enough to demonstrate a defect:
-`report`, `query`, `threads`, `reverify`, `index`, `render`, `budget`, `diag`.
+That list is CLAUDE.md's do-not-run rule, copied because a report must carry its
+own constraints. When the rule changes, change this quote in the same commit.
+
+Free commands — no model call, no network — are usually enough to demonstrate a
+defect. `report`, `threads` and `query` (without `--save`) write nothing;
+`index`, `render`, `reverify` and `diag` write derived files (CLAUDE.md says
+which), so point them at `.bench/`. `budget` is not free: it makes one short
+model call.
 
 ## Filing it
 

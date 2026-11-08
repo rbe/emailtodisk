@@ -2,6 +2,9 @@
 Mailbox_v*/
 config.json
 *.log
+# The default --archive-dir. CLAUDE.md keeps it empty; ignoring it means a run
+# that forgot --archive-dir in the repo root cannot be committed either.
+Organized_Mailbox/
 
 # Generated local data: prompt-benchmark records (scripts/bench_prompt.py) and
 # the wipeable synthetic mailbox (`make testdata` → .bench/mailbox/).
@@ -31,6 +34,10 @@ to_analyze/
 # real names and addresses by definition.
 **/people.json
 **/relations.json
+# Human notes and corrections against a quote. Each entry carries the quote
+# verbatim, so they hold the correspondence for the same reason relations.json does.
+**/annotations.json
+**/corrections.json
 # Rendered output. These hold event descriptions and quotes verbatim - they are
 # the correspondence in another shape, not a summary of it.
 **/MASTER_TIMELINE.md

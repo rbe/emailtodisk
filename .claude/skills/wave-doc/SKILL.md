@@ -111,8 +111,10 @@ A page written after the fact, with no prior proposal, says so in its first line
   `pipeline-orientation.md`, `docs/README.md`, or `DECISIONS.md`. The
   Timeline in `docs/waves/README.md` is the one copy. The kernel changes
   only when a hard rule or the style section does.
-- **Never rewrite `docs/AUDIT-2026-08-22.md`.** It is a dated snapshot; a later
-  audit gets its own file. Record closures in waves, bugs or features instead.
+- **Never rewrite a dated audit's findings** (`docs/AUDIT-*.md`). Each is a
+  snapshot; a later audit gets its own file. Record closures in waves, bugs or
+  features — and move the finding on that audit's **status banner**, naming the
+  wave, in the same change. The banner is the one part of an audit kept current.
 
 ## Before you call it done
 
@@ -124,3 +126,6 @@ A page written after the fact, with no prior proposal, says so in its first line
   `../bugs/…` from a feature.
 - No present-tense "next", "unbuilt" or "open" on a page the change has just
   settled. That drift is what produced audit finding L10.
+- If the change closes or partly closes an audit finding, that audit's status
+  banner says so. Two banners went stale by eleven and seventy-nine waves before this
+  was a rule.

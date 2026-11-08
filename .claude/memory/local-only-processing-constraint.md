@@ -29,8 +29,9 @@ call per run, recorded on every analysis (schema 6), never a sticky default.
   repo. Develop against `make testdata` (gitignored `.bench/mailbox/`) or the
   `synthetic_mailbox` fixture. Do not `rm -rf .bench` — it also holds prompt-
   benchmark records. `Organized_Mailbox/` in the repo root stays empty.
-- Never run `export`, `import-url`, `convert`, `summarize`, or `translate` on the user's
-  behalf without being asked: they hit live IMAP, the network, a local Ollama, or real data.
+- Never run a command on CLAUDE.md's do-not-run list on the user's behalf without being
+  asked: those commands hit live IMAP, the network, a local model, or real data. The list
+  lives there only.
 - Tests remain hermetic and offline unconditionally. `import-url` is an
   explicit GET the operator asked for; tests inject the fetcher and never
   open a socket.
