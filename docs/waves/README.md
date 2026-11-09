@@ -700,6 +700,17 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     quote mail. Bugs 94–96 filed: remote provenance stops at
     `analysis.json`, and `import-files` imports `.git/` and follows
     symlinks.
+103. [`102-an-import-took-whatever-its-source-pointed-at.md`](102-an-import-took-whatever-its-source-pointed-at.md)
+    — Wave 102, module 1 of the owner's 9 November queue: an import copies
+    only what lies inside the source it was given. `import-files` skips
+    hidden directories and follows no symlink (bugs 95, 96), and two files
+    of one name both reach the identity while distinct names keep theirs
+    (RC12). `import-chat` refuses an attachment path out of the export
+    (RC14). A mail attachment named like a pipeline file is
+    `imported_<name>`, and a re-export reuses its own copies (RC13, RC15).
+    The Subject is read from its own bytes (RC24),
+    the password migration does not ask without a terminal (RC23), and
+    `load_unit` passes over a directory named `*.md` (bug 97).
 
 ## See also
 

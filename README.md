@@ -137,6 +137,13 @@ writes the same thing — a tree of *analysis units*, a folder of related docume
 plus a `unit_metadata.json` naming its `kind`. Everything after them is identical
 whichever one ran.
 
+An import copies only what lies inside the source it was given. `import-files` passes over hidden
+files and folders (`.git/`, `.venv/`) and never follows a symlink: it says how many links it left
+out, and what a link points at comes in only when copied into the folder. `import-chat` copies an
+attachment a chat line names only when it lies inside the export, and counts the ones that point
+outside it (an absolute path, a `..`, a link out). An attachment named like a file the pipeline
+writes (`analysis.json`, `unit_metadata.json`) is stored as `imported_<name>`.
+
 `import-url` is an explicit GET (HTTPS only), never a crawl.
 `--knowledge` on `import-url` and `import-files` files the unit so `summarize`
 skips obligation extraction and does not call the model. Rebuild the index

@@ -77,14 +77,10 @@ and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot
 conversation, not by name) was settled by building it, as recommended with one change to the key, and
 is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-to-the-importer.md).
 
-1. **Import safety:** what a source can make an import write or fetch.
-   - [Bugs 95 and 96](bugs/export.md): `import-files` takes in hidden directories and follows links.
-   - [RC12](AUDIT-2026-09-28.md#rc12), decided: the key changes only where two basenames collide,
-     so no existing unit's identity moves.
-   - [RC13](AUDIT-2026-09-28.md#rc13), [RC14](AUDIT-2026-09-28.md#rc14),
-     [RC15](AUDIT-2026-09-28.md#rc15), [RC20](AUDIT-2026-09-28.md#rc20),
-     [RC23](AUDIT-2026-09-28.md#rc23), [RC24](AUDIT-2026-09-28.md#rc24).
-   - `load_unit` raises on a directory named `*.md` (found 8 November).
+1. **Import safety:** done in
+   [wave 102](waves/102-an-import-took-whatever-its-source-pointed-at.md) except
+   [RC20](AUDIT-2026-09-28.md#rc20) (`import-url` follows links to private hosts and stores URL
+   credentials), which is in progress. What the wave left is in module 7.
 2. **[Bug 94](bugs/llm.md):** relation verdicts and translations record their provider and whether
    it ran locally (decided 8 November).
 3. **Text integrity, before anything is re-run.** Each of these changes what the model reads, so it
@@ -130,6 +126,12 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    - The legacy console scripts go, decided: `email-pipeline`, `email-to-disk`, `convert-pdfs`,
      `summarize-timeline` and `translate-markdown`.
    - [N14](AUDIT-2026-11-02.md#n14): the test that fails about once in a dozen runs.
+   - Left by [wave 102](waves/102-an-import-took-whatever-its-source-pointed-at.md): mail compares
+     a reserved attachment name without case, `import-files` and `import-url` exactly; and
+     `import-url` keys `document_digests` by the copied name, `import-files` by the source name.
+     Make the importers agree. An attachment named like a sidecar (`scan.pdf.md` beside
+     `scan.pdf`) would, reading `convert/driver.py`, be taken as the PDF's text: reproduce it, then
+     give `.md` attachments a rule.
    - [Wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md)'s known
      limits:
      - `import-chat` records `--from` as given, so a relative path leaves a `source_path` `nest`

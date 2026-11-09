@@ -1,74 +1,14 @@
 # Bugs — Export
 
-Findings scoped to the IMAP export stage — `acquire/imap.py`, `acquire/mime.py`, `acquire/attachments.py`, `archive/email_tools.py`, `archive/html_text.py`, `archive/storage.py`'s export-state/attachment-writing paths, and the folders/metadata `export` produces — and to `import-files` (`acquire/importer.py`), the other acquisition that copies files into units without a chat parser in between. Part of the bug tracker split described in
+Findings scoped to the IMAP export stage — `acquire/imap.py`, `acquire/mime.py`, `acquire/attachments.py`, `archive/email_tools.py`, `archive/html_text.py`, `archive/storage.py`'s export-state/attachment-writing paths, and the folders/metadata `export` produces — and to `import-files` (`acquire/importer.py`), the other acquisition that copies files into units without a chat parser in between, and `ArchiveStorage.load_unit`'s reading of what they wrote. Part of the bug tracker split described in
 [`docs/bugs/README.md`](README.md) — see that index for the full status/severity summary
 across all areas and for the cross-area "Recurring patterns", "Suspected but unproven",
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 2 · Fixed: 17 · **Total: 19**
+**In this file:** Fixed: 20 · **Total: 20**
 
 ---
-
-## Open
-
-### Medium
-
-#### 95. `import-files` imports what sits inside a hidden directory, such as `.git/config`
-
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/acquire/importer.py` — `_is_importable` (line 135; the dotfile test at 159) and `_unit_files` (line 167) — filed from the [2 November review](../AUDIT-2026-11-02.md#n9); first recorded as [A7-chat](../AUDIT-2026-08-22.md#a7-chat) in the 22 August audit and tracked nowhere since
-
-**Mechanism.** `_unit_files` collects a unit with `sorted(directory.rglob("*"))`, which descends into every subdirectory, hidden ones included. `_is_importable` then refuses a dotfile by its own name only: `if name.startswith("."): return False`. A file *inside* a hidden directory has an ordinary name (`config`, `HEAD`, `pyvenv.cfg`), so it passes. The top level is safe because the unit directories themselves are filtered; the depth is not.
-
-**Evidence.** A hermetic probe (`scripts/probe`; `plan_import` only, nothing copied) over a unit folder holding `letter.txt`, `.hidden.txt`, `.git/config` and one symlink prints:
-
-```
-unit: lease
-   .git/config
-   letter.txt
-   notes.txt -> symlink to <tmp>/outside/private.txt
-```
-
-`.hidden.txt` is refused; `.git/config` is planned as a document. A unit folder that is a checkout, or holds a `.venv`, brings hundreds of such files, and the size guard (`MAX_FILES_PER_UNIT`) then refuses the user's real folder for files that were never theirs, as the audit described.
-
-**Not a regression.** The 22 August audit recorded it (A7-chat), and neither function has changed shape since: `git log -S"_is_importable" -- src` reaches only the clone's first commit, `b99abb5`. No wave, bug or decision cites A7-chat.
-
-**What it contradicts.** `_is_importable`'s own docstring: "dotfiles, which are nobody's document". A file under `.git/` is the same thing one level down.
-
-**Fix, as options.**
-
-- **Prune hidden directories during the walk**, as `iter_unit_dirs` does with `os.walk` (`dirnames[:] = [d for d in dirnames if not d.startswith(".")]`), or refuse a path any of whose parts relative to the unit starts with `.`. Recommended: it is the rule the rest of the archive walk already uses.
-- Must not change: a non-hidden subdirectory still comes in (feature 11, a unit at any depth), and the source folder's `.sidecars.json` claims are still honoured.
-
-**Acceptance check.** In `tests/test_importer.py`: a unit with `letter.txt` and `.git/config` plans and imports `letter.txt` only, and a unit with a non-hidden `drafts/letter.txt` still imports it. `make test` stays green.
-
-**Pages to update when it is fixed.** This entry and the counts in [`README.md`](README.md); a wave; the [22 August audit](../AUDIT-2026-08-22.md)'s status banner (A7-chat) and the [2 November review](../AUDIT-2026-11-02.md)'s (N9).
-
-**Guardrail.** Reproduce with a temporary directory and `plan_import`; do not run `import-files` against a real folder for this.
-
-#### 96. `import-files` follows a symlink and copies the file it points at, from anywhere
-
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/acquire/importer.py` — `_unit_files` (`path.is_file()`, line 171) and the copy in the import loop (`shutil.copy2(path, destination)`, line 304) — filed from the [2 November review](../AUDIT-2026-11-02.md#n9); first recorded as [A8-chat](../AUDIT-2026-08-22.md#a8-chat) in the 22 August audit and tracked nowhere since
-
-**Mechanism.** `Path.is_file()` follows symlinks, and `shutil.copy2` copies the target's bytes by default (`follow_symlinks=True`). Nothing in `acquire/` asks `is_symlink()`. So a link inside the source folder imports whatever it points at — outside the folder the operator named, under the link's name, and with no trace in `unit_metadata.json` that it came from elsewhere.
-
-**Evidence.** The probe in bug 95 plans `notes.txt -> symlink to <tmp>/outside/private.txt` as a document of the unit. Run with `--process --remote PROVIDER`, that file is then converted and sent to the hosted model with the rest of the unit.
-
-**Not a regression.** Recorded by the 22 August audit (A8-chat); `grep -rn "is_symlink\|follow_symlinks" src/email_to_disk/acquire` finds nothing today. No wave, bug or decision cites A8-chat.
-
-**What it contradicts.** The precedent in the tree: `archive/chat_exports.py` reads an export with `entry.is_file(follow_symlinks=False)` and refuses a symlinked page ("nest follows no symlink"). `import-files` is the one reader of operator folders without that rule.
-
-**Fix, as options.**
-
-- **Refuse symlinks**: skip them in `_unit_files` (`not path.is_symlink()`), count them, and print how many were left out, as the size guard reports what it refused. Recommended: it matches `chat_exports.py`, and "a link is not a document" is easy to state.
-- **Follow only links that resolve inside the source root**, and record the link in metadata. More permissive, and it needs a containment check that is easy to get subtly wrong; worth it only if the owner keeps documents as links.
-- Must not change: an ordinary file in a subdirectory still comes in.
-
-**Acceptance check.** In `tests/test_importer.py`: a unit holding `letter.txt` and a symlink to a file outside the source plans and imports `letter.txt` only, and the run's output names the skipped link. `make test` stays green.
-
-**Pages to update when it is fixed.** This entry and the counts in [`README.md`](README.md); a wave; the [22 August audit](../AUDIT-2026-08-22.md)'s status banner (A8-chat) and the [2 November review](../AUDIT-2026-11-02.md)'s (N9); `README.md`'s `import-files` paragraph if links are refused.
-
-**Guardrail.** Reproduce with a temporary directory and `plan_import`; do not run `import-files` against a real folder for this.
 
 ## Fixed
 
@@ -331,6 +271,32 @@ Current source names the temp `{name}.{pid}.{hex}.tmp` and unlinks it if the wri
 finish. Last-writer-wins on the destination is unchanged. Pinned by
 `test_two_writes_to_the_same_path_do_not_crash_each_other`. Closed as
 [wave 47](../waves/47-the-two-spellings-were-two-messages.md) (audit ACQ-6).
+
+#### 95. `import-files` imports what sits inside a hidden directory, such as `.git/config`
+
+**Severity:** Medium · **Status:** Fixed ([wave 102](../waves/102-an-import-took-whatever-its-source-pointed-at.md)) · **Location:** `src/email_to_disk/acquire/importer.py` — `_is_importable` (line 135; the dotfile test at 159) and `_unit_files` (line 167) — filed from the [2 November review](../AUDIT-2026-11-02.md#n9); first recorded as [A7-chat](../AUDIT-2026-08-22.md#a7-chat) in the 22 August audit and tracked nowhere since
+
+**Mechanism.** `_unit_files` collects a unit with `sorted(directory.rglob("*"))`, which descends into every subdirectory, hidden ones included. `_is_importable` then refuses a dotfile by its own name only: `if name.startswith("."): return False`. A file *inside* a hidden directory has an ordinary name (`config`, `HEAD`, `pyvenv.cfg`), so it passes. The top level is safe because the unit directories themselves are filtered; the depth is not.
+
+**Evidence.** A hermetic probe (`plan_import` only, nothing copied) over a unit folder holding `letter.txt`, `.hidden.txt`, `.git/config` and one symlink printed `.git/config`, `letter.txt` and the link as the unit's documents. `.hidden.txt` was refused. A unit folder that is a checkout, or holds a `.venv`, brings hundreds of such files, and the size guard (`MAX_FILES_PER_UNIT`) then refused the user's real folder for files that were never theirs, as the audit described.
+
+**Fixed.** `_unit_files` walks with `os.walk` and prunes every directory whose name starts with `.`, the rule `iter_unit_dirs` uses, reading the folder's `.sidecars.json` claims once per directory as before. A non-hidden subdirectory (`drafts/letter.txt`) still comes in, and the files come back in the same sorted order, so a unit's identity is computed as before. Pinned by `test_a_hidden_directory_inside_a_unit_is_not_imported`, `test_a_hidden_directory_does_not_count_against_the_size_guard`, `test_a_subdirectory_that_is_not_hidden_still_comes_in` and `test_a_sidecar_the_folder_claims_stays_out_at_any_depth`. A folder imported before the fix that held a hidden directory gets a new identity, so re-importing it adds one unit beside the old one.
+
+#### 96. `import-files` follows a symlink and copies the file it points at, from anywhere
+
+**Severity:** Medium · **Status:** Fixed ([wave 102](../waves/102-an-import-took-whatever-its-source-pointed-at.md)) · **Location:** `src/email_to_disk/acquire/importer.py` — `_unit_files` (`path.is_file()`, line 171), `plan_import`, and the copy in the import loop (`shutil.copy2(path, destination)`, line 304) — filed from the [2 November review](../AUDIT-2026-11-02.md#n9); first recorded as [A8-chat](../AUDIT-2026-08-22.md#a8-chat) in the 22 August audit and tracked nowhere since
+
+**Mechanism.** `Path.is_file()` follows symlinks, and `shutil.copy2` copies the target's bytes by default (`follow_symlinks=True`). Nothing in `acquire/` asked `is_symlink()`. So a link inside the source folder imported whatever it pointed at — outside the folder the operator named, under the link's name, and with no trace in `unit_metadata.json` that it came from elsewhere. Run with `--process --remote PROVIDER`, that file was then converted and sent to the hosted model with the rest of the unit. `plan_import` asked `is_dir()` of a top-level entry, which follows a link too, so a linked folder became a unit of whatever it pointed at.
+
+**Fixed.** No link is followed, file or directory, at the top or at any depth: `plan_import` refuses a top-level link before asking `is_dir()`, and `os.walk` does not descend into a linked directory. Links are collected on `ImportPlan.links` and the run prints, in a dry run too: `⚠️  Skipping N symlink(s): import-files follows no symlink. Copy what a link points at into the folder to import it.` A folder holding nothing but links no longer says it holds no documents. This matches `archive/chat_exports.py`, which already refused a symlinked page. Pinned by `test_a_symlink_inside_a_unit_is_left_out_and_counted`, `test_a_symlinked_directory_is_not_followed_at_any_depth`, `test_a_folder_of_nothing_but_links_says_so` and `test_a_hidden_link_is_passed_over_like_any_hidden_entry`.
+
+#### 97. `load_unit` raises on a directory whose name ends in `.md`
+
+**Severity:** Medium · **Status:** Fixed ([wave 102](../waves/102-an-import-took-whatever-its-source-pointed-at.md)) · **Location:** `src/email_to_disk/archive/storage.py` — `ArchiveStorage.load_unit` and `find_markdown_files` — found on 8 November while checking the 22 August audit's EXT-3
+
+**Mechanism.** `load_unit` read every `unit_dir.glob("*.md")` match with `read_text`, and `import-files` keeps a folder's shape, so a unit can hold a directory called `notes.md`. That raised `IsADirectoryError` and the unit could not be loaded by `summarize`. The body check had the same shape: `message_body.txt` was read when it `exists()`, a directory included. `find_markdown_files`, the list `translate` works from, kept such a directory too; the translator caught the `OSError`, so it did not crash, but it recorded a failed translation for it on every run.
+
+**Fixed.** All three take regular files only (`is_file()`). The other glob in the file, `_attachment_candidates`, already did. Pinned by `test_a_directory_named_like_markdown_is_not_read_as_a_document`, `test_a_directory_named_like_the_body_is_not_read_as_the_body` and `test_a_directory_named_like_markdown_is_not_offered_for_translation`.
 
 ### Low
 
