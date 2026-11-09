@@ -17,6 +17,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 from typing import Protocol
 
 # Stable Keychain service name; the IMAP username is used as the account.
@@ -150,6 +151,23 @@ def _prompt_yes_no(question: str, default: bool = True) -> bool:
     return answer in ("y", "yes")
 
 
+_NO_TERMINAL = (
+    "Migration skipped: there is no terminal to ask in. "
+    "It will be offered on the next run from a terminal."
+)
+
+
+def _stdin_is_a_terminal() -> bool:
+    """Whether ``input()`` has someone to ask: false for a pipe, a job, or no stdin."""
+    stdin = sys.stdin
+    if stdin is None:
+        return False
+    try:
+        return stdin.isatty()
+    except (AttributeError, ValueError, OSError):  # ValueError: a closed stream
+        return False
+
+
 def get_imap_password(
     username: str,
     chain: ChainedSecretProvider | None = None,
@@ -280,6 +298,11 @@ def migrate_plaintext_password(config_file: Path, keychain: KeychainSecretProvid
     explains the mixed state, and this returns False rather than raising -
     this runs unconditionally before every command, so an uncaught exception
     here would otherwise break the whole tool.
+
+    For the same reason it asks only when there is a terminal to ask in
+    (audit RC23): from a pipe, a scheduled job, or a closed stdin, ``input()``
+    raised ``EOFError`` and no command could start. It warns, says the move
+    will be offered from a terminal, and leaves config.json as it was.
     """
     path = Path(config_file)
     if not path.is_file():
@@ -324,11 +347,20 @@ def migrate_plaintext_password(config_file: Path, keychain: KeychainSecretProvid
     if not migratable:
         return False
 
+    if not _stdin_is_a_terminal():
+        print(_NO_TERMINAL)
+        return False
+
     names = ", ".join(repr(name) for name in sorted({username for username, _pw, _slot in migratable}))
-    if not _prompt_yes_no(
-        f"Move the password for {names} into the Keychain and remove it from {path.name}?",
-        default=True,
-    ):
+    try:
+        accepted = _prompt_yes_no(
+            f"Move the password for {names} into the Keychain and remove it from {path.name}?",
+            default=True,
+        )
+    except EOFError:
+        print(f"\n{_NO_TERMINAL}")  # the question left the cursor mid-line
+        return False
+    if not accepted:
         return False
 
     keychain = keychain or KeychainSecretProvider()

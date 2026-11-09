@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 from unittest.mock import patch
 
 import pytest
@@ -18,6 +19,33 @@ from email_to_disk.secrets import (
 
 def _completed(returncode: int, stdout: str = "") -> subprocess.CompletedProcess:
     return subprocess.CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr="")
+
+
+class _Stdin:
+    """Stands in for ``sys.stdin``: a terminal or not, and optionally closed."""
+
+    def __init__(self, tty: bool, closed: bool = False) -> None:
+        self._tty = tty
+        self._closed = closed
+
+    def isatty(self) -> bool:
+        if self._closed:
+            raise ValueError("I/O operation on closed file")
+        return self._tty
+
+
+class _FakeKeychain:
+    """Records writes instead of touching the macOS Keychain."""
+
+    def __init__(self) -> None:
+        self.writes: list[tuple[str, str, str]] = []
+
+    def is_available(self) -> bool:
+        return True
+
+    def set(self, service: str, account: str, password: str) -> bool:
+        self.writes.append((service, account, password))
+        return True
 
 
 class TestKeychainSecretProvider:
@@ -172,6 +200,79 @@ class TestGetImapPassword:
 
 
 class TestMigratePlaintextPassword:
+    @pytest.fixture(autouse=True)
+    def _a_terminal(self, monkeypatch):
+        # These tests answer the question, so they run as if from a terminal;
+        # pytest's own stdin is not one, and neither is a launchd job's.
+        monkeypatch.setattr(sys, "stdin", _Stdin(tty=True))
+
+    @pytest.mark.parametrize(
+        "stdin",
+        [_Stdin(tty=False), _Stdin(tty=False, closed=True), None],
+        ids=["not-a-tty", "closed", "absent"],
+    )
+    def test_without_a_terminal_it_does_not_ask_and_leaves_the_file_alone(
+        self, tmp_path: Path, monkeypatch, capsys, stdin
+    ):
+        """RC23: input() before every command raised EOFError with no TTY."""
+        config_file = tmp_path / "config.json"
+        config_file.write_text(
+            json.dumps({"USERNAME": "alice", "PASSWORD": "plaintext-secret"}, indent=2),
+            encoding="utf-8",
+        )
+        before = config_file.read_bytes()
+        monkeypatch.setattr(sys, "stdin", stdin)
+        keychain = _FakeKeychain()
+
+        # What input() really does with no terminal behind it.
+        with patch("builtins.input", side_effect=EOFError) as mock_input:
+            result = migrate_plaintext_password(config_file, keychain=keychain)
+
+        assert result is False
+        mock_input.assert_not_called()
+        assert keychain.writes == []
+        assert config_file.read_bytes() == before
+        out = capsys.readouterr().out
+        assert "stores your IMAP password in plaintext" in out
+        assert "no terminal to ask in" in out
+        assert "next run from a terminal" in out
+
+    def test_a_terminal_that_hits_end_of_input_does_not_raise(
+        self, tmp_path: Path, capsys
+    ):
+        """isatty() can say yes and input() still find nothing: Ctrl-D, a closed pty."""
+        config_file = tmp_path / "config.json"
+        config_file.write_text(
+            json.dumps({"USERNAME": "alice", "PASSWORD": "plaintext-secret"}, indent=2),
+            encoding="utf-8",
+        )
+        before = config_file.read_bytes()
+        keychain = _FakeKeychain()
+
+        with patch("builtins.input", side_effect=EOFError) as mock_input:
+            result = migrate_plaintext_password(config_file, keychain=keychain)
+
+        assert result is False
+        mock_input.assert_called_once()
+        assert keychain.writes == []
+        assert config_file.read_bytes() == before
+        assert "no terminal to ask in" in capsys.readouterr().out
+
+    def test_a_terminal_and_a_yes_still_moves_the_password(self, tmp_path: Path):
+        config_file = tmp_path / "config.json"
+        config_file.write_text(
+            json.dumps({"USERNAME": "alice", "PASSWORD": "plaintext-secret"}, indent=2),
+            encoding="utf-8",
+        )
+        keychain = _FakeKeychain()
+
+        with patch("builtins.input", return_value="y"):
+            result = migrate_plaintext_password(config_file, keychain=keychain)
+
+        assert result is True
+        assert keychain.writes == [(SERVICE_NAME, "alice", "plaintext-secret")]
+        assert json.loads(config_file.read_text())["PASSWORD"] == ""
+
     def test_no_config_file_returns_false(self, tmp_path: Path):
         assert migrate_plaintext_password(tmp_path / "missing.json") is False
 

@@ -597,6 +597,40 @@ def test_a_real_translation_of_a_legacy_sidecar_is_still_excluded(tmp_path):
     assert sorted(ctx.documents) == ["Vertrag.md"]
 
 
+def test_a_directory_named_like_markdown_is_not_read_as_a_document(tmp_path):
+    # import-files brings a folder in as it was, so a directory called
+    # "notes.md" is a thing a unit can hold. Reading it raised IsADirectoryError
+    # and took the whole unit down with it.
+    storage, unit_dir = email_dir_with(tmp_path, {"letter.md": "BRIEF"})
+    (unit_dir / "notes.md").mkdir()
+    (unit_dir / "notes.md" / "inside.txt").write_text("x", encoding="utf-8")
+
+    ctx = storage.load_unit(unit_dir)
+
+    assert ctx is not None
+    assert ctx.documents == {"letter.md": "BRIEF"}
+
+
+def test_a_directory_named_like_the_body_is_not_read_as_the_body(tmp_path):
+    storage, unit_dir = email_dir_with(tmp_path, {"letter.md": "BRIEF"})
+    (unit_dir / "message_body.txt").mkdir()
+
+    ctx = storage.load_unit(unit_dir)
+
+    assert ctx is not None
+    assert ctx.body_text == ""
+    assert ctx.documents == {"letter.md": "BRIEF"}
+
+
+def test_a_directory_named_like_markdown_is_not_offered_for_translation(tmp_path):
+    # find_markdown_files is how translate finds its work. Handed a directory, it
+    # reads it, catches the error and records a failed translation every run.
+    storage, unit_dir = email_dir_with(tmp_path, {"letter.md": "BRIEF"})
+    (unit_dir / "notes.md").mkdir()
+
+    assert [p.name for p in storage.find_markdown_files()] == ["letter.md"]
+
+
 # ---------------------------------------------------------------------------
 # Superseded exports
 # ---------------------------------------------------------------------------

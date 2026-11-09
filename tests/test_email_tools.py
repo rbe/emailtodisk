@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from email_to_disk.acquire.mime import MESSAGE_POLICY
 from email_to_disk.archive.email_tools import EmailTools
 
 # Two byte sequences for one visible name: precomposed, and a bare "e" followed
@@ -254,6 +255,62 @@ def test_decode_header_str_handles_missing_header():
 def test_decode_header_str_placeholder_is_the_callers_choice():
     assert EmailTools.decode_header_str(None, default="No_Subject") == "No_Subject"
     assert EmailTools.decode_header_str("Betreff", default="No_Subject") == "Betreff"
+
+
+def subject_as_parsed(raw_subject: bytes, policy: email.policy.Policy):
+    """The Subject value a caller hands over: ``MESSAGE_POLICY`` is the exporter's."""
+    raw = b"From: a@example.invalid\r\nSubject: " + raw_subject + b"\r\n\r\nbody\r\n"
+    return email.message_from_bytes(raw, policy=policy).get("Subject")
+
+
+_POLICIES = [
+    pytest.param(MESSAGE_POLICY, id="exporter-policy"),
+    pytest.param(email.policy.compat32, id="compat32"),
+]
+
+
+# RC24 is held, not fixed. decode_header_str also decodes the Message-ID that
+# becomes the `mid:` identity (acquire/mime.parse_message_ids) and the forwarded
+# message's headers that go into body_text, the content digest. Decoding those
+# bytes differently gives an exported message a new identity or digest, and
+# the next export writes it again beside itself. strict: a change that makes
+# these pass has changed identity too, and must answer for it.
+_RC24_HELD = pytest.mark.xfail(
+    strict=True,
+    reason="RC24 held: decode_header_str feeds the mid: identity and the content digest",
+)
+
+
+@_RC24_HELD
+@pytest.mark.parametrize("policy", _POLICIES)
+def test_decode_header_str_reads_a_raw_latin1_subject(policy):
+    """RC24: an undeclared 8-bit subject is UTF-8 when it is valid UTF-8, else cp1252."""
+    value = subject_as_parsed("Kündigung".encode("latin-1"), policy)
+
+    assert EmailTools.decode_header_str(value) == "Kündigung"
+
+
+@_RC24_HELD
+@pytest.mark.parametrize("charset", ["utf-8", "x-bogus-charset"])
+def test_decode_header_str_falls_back_when_the_declared_charset_fails(charset):
+    """Latin-1 bytes under a label that cannot read them: fall back, do not drop."""
+    assert EmailTools.decode_header_str(f"=?{charset}?q?K=FCndigung?=") == "Kündigung"
+
+
+@pytest.mark.parametrize("policy", _POLICIES)
+def test_decode_header_str_keeps_a_raw_utf8_subject(policy):
+    value = subject_as_parsed("Kündigung".encode("utf-8"), policy)
+
+    assert EmailTools.decode_header_str(value) == "Kündigung"
+
+
+@pytest.mark.parametrize("policy", _POLICIES)
+@pytest.mark.parametrize(
+    "encoded",
+    [b"=?utf-8?q?K=C3=BCndigung?=", b"=?iso-8859-1?q?K=FCndigung?=", b"=?utf-8?b?S8O8bmRpZ3VuZw==?="],
+)
+def test_decode_header_str_keeps_an_encoded_word_subject(policy, encoded):
+    assert EmailTools.decode_header_str(subject_as_parsed(encoded, policy)) == "Kündigung"
 
 
 def test_extension_only_filename_keeps_its_suffix():

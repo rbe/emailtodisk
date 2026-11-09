@@ -445,7 +445,7 @@ class ArchiveStorage:
         body_file = unit_dir / BODY_FILENAME
         body_text = (
             body_file.read_text(encoding="utf-8", errors="ignore")
-            if body_file.exists()
+            if body_file.is_file()
             else ""
         )
 
@@ -455,6 +455,9 @@ class ArchiveStorage:
         brought_in = _recorded_input_names(metadata)
         documents = {}
         for md_file in sorted(unit_dir.glob("*.md")):
+            # import-files keeps a folder's shape, so "notes.md" can be a directory.
+            if not md_file.is_file():
+                continue
             if is_generated_markdown(
                 md_file.name, sibling_names, translation_languages, recorded, brought_in
             ):
@@ -669,7 +672,7 @@ class ArchiveStorage:
         all_md = sorted(
             p.resolve()
             for p in self.base_path.rglob("*.md")
-            if not self._is_hidden(p)
+            if p.is_file() and not self._is_hidden(p)
         )
         if not patterns and not exclude_patterns:
             return all_md
