@@ -14,6 +14,15 @@ fetched: that would be a site, not a page.
 **Where it lands.** ``web/<the requested URL's host>/<day>/<unit>/``
 (``archive.layout``), beside mail and the other imports rather than among them.
 
+**Which hosts.** The URL the operator typed is fetched as asked, a LAN or
+loopback host included: that is the request. A link on the page, and every
+redirect hop, is fetched only on that same origin (scheme, host, port) or when
+every address its name resolves to is public (``HostPolicy``), so a page
+cannot steer the fetch at a router, a metadata endpoint or a service on this
+machine. ``user:password@`` in a URL is dropped before anything is fetched,
+written or printed: login is not built (feature 37), and a password typed
+into the URL must not end up in the archive or the output.
+
 [Feature 37](../../../docs/features/37-a-page-is-not-a-conversation.md).
 """
 
@@ -23,14 +32,18 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from functools import partial
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 import hashlib
+import http.client
+import ipaddress
 import json
 import re
+import socket
 from urllib.error import HTTPError, URLError
-from urllib.parse import unquote, urljoin, urlparse, urlunparse
+from urllib.parse import SplitResult, unquote, urljoin, urlparse, urlsplit, urlunparse, urlunsplit
 import urllib.request
 
 from email_to_disk.acquire.importer import existing_identities
@@ -68,10 +81,16 @@ _FILENAME_HEADER = re.compile(
     r"filename\*?=(?:UTF-8''|utf-8'')?\"?([^\";]+)", re.IGNORECASE
 )
 _TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+#: NAT64's well-known prefix: it delivers to the IPv4 address in its last 32 bits.
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
 
 
 class UrlImportError(Exception):
     """The URL could not be copied in. Nothing was written."""
+
+
+class RefusedHost(UrlImportError):
+    """A link or redirect led off the typed origin to an address that is not public."""
 
 
 @dataclass(frozen=True)
@@ -85,17 +104,208 @@ class Fetched:
     filename: str = ""
 
 
+#: Given a URL without credentials. Redirect hops are the fetcher's to check.
 Fetcher = Callable[[str], Fetched]
 
 
+def without_userinfo(url: str) -> str:
+    """``url`` without ``user:password@``: the form that may be stored, printed or sent on."""
+    parts = urlsplit(url)
+    if "@" not in parts.netloc:
+        return url
+    return urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
+
+
+def _port_of(parts: SplitResult) -> int | None:
+    try:
+        port = parts.port
+    except ValueError:
+        return None
+    return 443 if port is None else port
+
+
+def _close(response) -> None:
+    if response is not None:
+        response.close()
+
+
+
+def _embedded_ipv4(
+    address: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped:
+            return address.ipv4_mapped
+        if address in _NAT64:
+            return ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
+        if address.sixtofour:
+            return address.sixtofour
+    return address
+
+
+def non_public_kind(literal: str) -> str:
+    """What keeps this IP address from being public, or ``""`` when it is public."""
+    try:
+        address = _embedded_ipv4(ipaddress.ip_address(literal.split("%", 1)[0]))
+    except ValueError:
+        return "not an IP address"
+    if address.is_loopback:
+        return "a loopback address"
+    if address.is_unspecified:
+        return "an unspecified address"
+    if address.is_link_local:
+        return "a link-local address"
+    if address.is_multicast:
+        return "a multicast address"
+    if address.is_reserved:
+        return "a reserved address"
+    if address.is_private:
+        return "a private address"
+    if not address.is_global:
+        return "not a globally routable address"
+    return ""
+
+
+def public_addresses(host: str, port: int) -> list[tuple]:
+    """``getaddrinfo`` for ``host``, when every address in it is public.
+
+    One non-public answer is enough to refuse: the connection could land on it.
+    A name that does not resolve is refused too; it cannot be shown public.
+    """
+    if not host:
+        raise RefusedHost("the URL names no host")
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError) as exc:
+        raise RefusedHost(f"{host} does not resolve") from exc
+    if not infos:
+        raise RefusedHost(f"{host} does not resolve")
+    for info in infos:
+        literal = str(info[4][0])
+        kind = non_public_kind(literal)
+        if kind:
+            if literal == host:
+                raise RefusedHost(f"{literal} is {kind}")
+            raise RefusedHost(f"{host} resolves to {literal}, {kind}")
+    return infos
+
+
+@dataclass(frozen=True)
+class HostPolicy:
+    """Where one ``import-url`` run may fetch from.
+
+    The origin is the scheme, host and port the operator typed; it is fetched
+    as asked. Anything else must resolve only to public addresses.
+    ``HostPolicy(host="", port=0)`` has no origin: every host must be public.
+    """
+
+    host: str
+    port: int | None
+
+    @classmethod
+    def for_url(cls, url: str) -> HostPolicy:
+        parts = urlsplit(url)
+        return cls(host=(parts.hostname or "").lower(), port=_port_of(parts))
+
+    @property
+    def origin(self) -> str:
+        host = f"[{self.host}]" if ":" in self.host else self.host
+        return f"https://{host}" if self.port == 443 else f"https://{host}:{self.port}"
+
+    def is_origin_host(self, host: str, port: int | None) -> bool:
+        return (
+            bool(self.host)
+            and port is not None
+            and host.lower() == self.host
+            and port == self.port
+        )
+
+    def is_origin(self, url: str) -> bool:
+        parts = urlsplit(url)
+        return parts.scheme == "https" and self.is_origin_host(
+            parts.hostname or "", _port_of(parts)
+        )
+
+    def addresses(self, host: str, port: int) -> list[tuple] | None:
+        """The vetted addresses to connect to; ``None`` for the origin, taken as asked."""
+        if self.is_origin_host(host, port):
+            return None
+        return public_addresses(host, port)
+
+    def refusal(self, url: str) -> str:
+        """Why ``url`` may not be fetched, or ``""`` when it may."""
+        parts = urlsplit(url)
+        port = _port_of(parts)
+        if port is None:
+            return f"{without_userinfo(url)} has no usable port"
+        try:
+            self.addresses(parts.hostname or "", port)
+        except RefusedHost as exc:
+            return str(exc)
+        return ""
+
+
 class HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Follow redirects that stay on HTTPS; refuse anything else."""
+    """Follow redirects that stay on HTTPS and that ``policy`` allows; refuse the rest."""
+
+    def __init__(self, policy: HostPolicy | None = None) -> None:
+        super().__init__()
+        self.policy = policy or HostPolicy(host="", port=0)
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        parsed = urlparse(newurl)
+        target = without_userinfo(newurl)
+        parsed = urlparse(target)
         if parsed.scheme != "https" or not parsed.netloc:
-            raise UrlImportError(f"redirect left HTTPS: {newurl}")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+            _close(fp)
+            raise UrlImportError(f"redirect left HTTPS: {target}")
+        refusal = self.policy.refusal(target)
+        if refusal:
+            _close(fp)
+            raise RefusedHost(f"redirect to {target} not followed: {refusal}")
+        return super().redirect_request(req, fp, code, msg, headers, target)
+
+
+class VettedHTTPSConnection(http.client.HTTPSConnection):
+    """An HTTPS connection to an address ``policy`` vetted, the one it resolved.
+
+    Resolving to check and then letting the socket resolve again would leave
+    room for a second, different answer (DNS rebinding); this connects to the
+    checked address, and TLS still verifies the name. Through a proxy the proxy
+    resolves the target, so there the target is checked by name only.
+    """
+
+    def __init__(self, host: str, port: int | None = None, *, policy: HostPolicy, **kwargs) -> None:
+        super().__init__(host, port, **kwargs)
+        self._policy = policy
+        self._create_connection = self._connect_vetted
+
+    def _connect_vetted(self, address, timeout, source_address=None):
+        if self._tunnel_host:
+            self._policy.addresses(self._tunnel_host, self._tunnel_port)
+            return socket.create_connection(address, timeout, source_address)
+        host, port = address
+        vetted = self._policy.addresses(host, port)
+        if vetted is None:
+            return socket.create_connection(address, timeout, source_address)
+        failure: OSError | None = None
+        for *_, sockaddr in vetted:
+            try:
+                return socket.create_connection((sockaddr[0], sockaddr[1]), timeout, source_address)
+            except OSError as exc:
+                failure = exc
+        raise failure or OSError(f"no address for {host}")
+
+
+class VettedHTTPSHandler(urllib.request.HTTPSHandler):
+    """``https://`` through :class:`VettedHTTPSConnection`."""
+
+    def __init__(self, policy: HostPolicy) -> None:
+        super().__init__()
+        self.policy = policy
+
+    def https_open(self, req):
+        connection = partial(VettedHTTPSConnection, policy=self.policy)
+        return self.do_open(connection, req, context=self._context)
 
 
 class _HrefParser(HTMLParser):
@@ -127,15 +337,25 @@ def document_suffixes() -> frozenset[str]:
     return default_registry().suffixes() - _HTML_SUFFIXES - _ARCHIVE_SUFFIXES
 
 
-def fetch_https(url: str, *, timeout: float = TIMEOUT_SECONDS) -> Fetched:
-    """GET one HTTPS URL. Follows HTTPS redirects; records the final URL."""
-    target = https_url(url)
+def fetch_https(
+    url: str, *, timeout: float = TIMEOUT_SECONDS, policy: HostPolicy | None = None
+) -> Fetched:
+    """GET one HTTPS URL. Follows the HTTPS redirects ``policy`` allows; records the final URL.
+
+    Without a policy, ``url`` is the operator's own request: its origin is
+    the one taken as asked. ``user:password@`` is dropped, never sent.
+    """
+    checked = https_url(url)
+    policy = policy or HostPolicy.for_url(checked)
+    target = without_userinfo(checked)
     request = urllib.request.Request(
         target,
         headers={"User-Agent": USER_AGENT},
         method="GET",
     )
-    opener = urllib.request.build_opener(HttpsOnlyRedirectHandler)
+    opener = urllib.request.build_opener(
+        HttpsOnlyRedirectHandler(policy), VettedHTTPSHandler(policy)
+    )
     try:
         with opener.open(request, timeout=timeout) as response:
             headers = response.headers
@@ -207,12 +427,16 @@ def attachment_urls(html: str, base_url: str, *, suffixes: frozenset[str]) -> li
     """Document-like ``href``/``src`` on this page, in document order, unique.
 
     Same-page fragments, ``javascript:``, ``mailto:``, further HTML, and
-    anything that is not ``https://`` are dropped. The page URL itself is
-    dropped so the HTML is not fetched twice.
+    anything that is not ``https://`` are dropped, as is a link no URL parser
+    can read. The page URL itself is dropped so the HTML is not fetched twice.
+    ``user:password@`` is dropped from every link: a page's credentials are
+    not the operator's. Whether a link's host may be fetched is
+    ``HostPolicy.refusal``'s question, not this one's.
     """
     parser = _HrefParser()
     parser.feed(html)
     parser.close()
+    base_url = without_userinfo(base_url)
     page = _without_fragment(base_url)
     seen = {page}
     found: list[str] = []
@@ -220,7 +444,10 @@ def attachment_urls(html: str, base_url: str, *, suffixes: frozenset[str]) -> li
         href = (raw or "").strip()
         if not href or href.startswith(("#", "javascript:", "mailto:", "data:")):
             continue
-        absolute = _without_fragment(urljoin(base_url, href))
+        try:
+            absolute = without_userinfo(_without_fragment(urljoin(base_url, href)))
+        except ValueError:
+            continue
         parsed = urlparse(absolute)
         if parsed.scheme != "https" or not parsed.netloc:
             continue
@@ -313,10 +540,16 @@ def run_url_import(
     Refused, a dry run included, while ``corpus nest`` has anything to move
     (``refuse_until_nested``): checked once the URL is known to be one this
     command would fetch, and before anything is fetched.
+
+    A document link is fetched only if ``HostPolicy`` allows its host; one
+    that is refused, or whose redirect is, is counted and named, and the unit
+    is written without it. Refused links do not use up ``max_attachments``.
     """
-    get = fetcher or fetch_https
-    requested = https_url(url)
+    typed = https_url(url)
     refuse_until_nested(settings)
+    policy = HostPolicy.for_url(typed)
+    requested = without_userinfo(typed)
+    get = fetcher or partial(fetch_https, policy=policy)
     tree = layout.web_tree(requested)
     register = REGISTER_KNOWLEDGE if knowledge else REGISTER_CORRESPONDENCE
     page = get(requested)
@@ -328,7 +561,15 @@ def run_url_import(
         title = html_title(text)
         files.append((filename_for(page, html=True), page))
         suffixes = document_suffixes()
-        extras = attachment_urls(text, page.url, suffixes=suffixes)
+        extras: list[str] = []
+        refused = 0
+        for link in attachment_urls(text, page.url, suffixes=suffixes):
+            reason = policy.refusal(link)
+            if reason:
+                refused += 1
+                print(f"⚠️  Skipping attachment {link}: {reason}")
+            else:
+                extras.append(link)
         if len(extras) > max_attachments:
             print(
                 f"⚠️  {len(extras) - max_attachments} further document link(s) not fetched "
@@ -339,9 +580,16 @@ def run_url_import(
             try:
                 attached = get(extra_url)
             except UrlImportError as exc:
+                if isinstance(exc, RefusedHost):
+                    refused += 1
                 print(f"⚠️  Skipping attachment {extra_url}: {exc}")
                 continue
             files.append((filename_for(attached, html=False), attached))
+        if refused:
+            print(
+                f"⚠️  {refused} document link(s) refused: a link may leave "
+                f"{policy.origin} only for a public address."
+            )
     else:
         files.append((filename_for(page, html=False), page))
 
@@ -354,7 +602,10 @@ def run_url_import(
     print(f"Importing {requested} into '{storage.base_path}'.")
     if dry_run:
         for name, item in files:
-            print(f"  would copy {name}  ({len(item.body)} byte(s)) from {item.url}")
+            print(
+                f"  would copy {name}  ({len(item.body)} byte(s)) "
+                f"from {without_userinfo(item.url)}"
+            )
         kind = "knowledge" if knowledge else "correspondence"
         filed_under = shown_path(storage.base_path / tree, storage.archive_root)
         print(
@@ -386,7 +637,7 @@ def run_url_import(
         "date_synthesised": True,
         "subject": title,
         "source_url": requested,
-        "source_url_final": page.url,
+        "source_url_final": without_userinfo(page.url),
         "imported_at": timestamps.now(),
         "register": unit_register({"register": register}),
         "documents": copied,

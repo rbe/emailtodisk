@@ -85,6 +85,22 @@ def test_a_linked_doc_or_invitation_is_fetched_and_a_linked_zip_is_not():
     assert "https://example.com/files/alles.zip" not in urls
 
 
+def test_a_link_no_parser_can_read_is_dropped_not_fatal():
+    page = '<a href="https://[oops/x.pdf">broken</a><a href="/files/a.pdf">A</a>'
+
+    urls = attachment_urls(page, PAGE, suffixes=document_suffixes())
+
+    assert urls == ["https://example.com/files/a.pdf"]
+
+
+def test_credentials_on_a_link_or_the_page_address_are_not_carried_into_a_link():
+    page = '<a href="https://them:pw@example.com/files/a.pdf">A</a><a href="/files/b.pdf">B</a>'
+
+    urls = attachment_urls(page, "https://user:secret@example.com/info/rules", suffixes=document_suffixes())
+
+    assert urls == ["https://example.com/files/a.pdf", "https://example.com/files/b.pdf"]
+
+
 def test_http_is_refused_before_any_fetch(tmp_path, settings_for):
     def boom(url: str) -> Fetched:
         raise AssertionError(f"must not fetch {url}")
