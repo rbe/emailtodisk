@@ -59,28 +59,109 @@ here.
 | The time frame (#32, [audit L4](AUDIT-2026-08-22.md#l4), [review RP2](AUDIT-2026-09-28.md#rp2)) | **(a)**, the owner's choice (29 Sept), on top of their 28 Sept ruling to keep each message's own offset. **Built:** moments order by the instant; days and folder names file in one declared `time_zone` (default Europe/Berlin), and offset-less sources are read in it; `import-chat --zone` covers a phone abroad; a reader sees the original time where it differs. Existing folders were not renamed. [Wave 87](waves/87-a-day-belonged-to-whoever-ran-the-import.md) |
 | Chat re-import identity (#33, [bug 86](bugs/index-and-chat.md), [review RC6](AUDIT-2026-09-28.md#rc6)) | **(a)**, the recommendation, built when the owner asked for the Next queue to be worked (29 Sept); its item 3 was this option. `--refresh --reparse` prints both digests and each burst's fate, rewrites in place, moves the rest aside with their analyses and replaces the digest; a burst is keyed on where it begins, not on "Segment i of N". [Wave 88](waves/88-a-re-import-copied-the-history-it-meant-to-correct.md) |
 | Where each import files its units | **Built, the owner's layout.** `<source>/<stream>/<YYYY-MM-DD>/<unit>/` for every kind: `whatsapp/<conversation>/`, `telegram/<chat>/`, `files/<directory imported from>/`, `web/<host asked for>/`, mail as before. A fifth tree, `chat/<conversation>/`, holds a chat whose platform nothing settles, because the owner used both messengers and assuming one would misfile the other's chats. A name never settles a platform; `nest` decides from stored evidence, `--exports` by fingerprint, then `--platform`, then a re-import. Every import refuses until `nest` has run. [Wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md) |
+| Separate derived artifacts from inputs on disk (#11) | **Leave**, the owner (9 November), as recommended. The index records the role of every file (`documents.role`), and the split is mechanical whenever it is wanted. `reorganize` (wave 48) did not do it, deliberately |
+| A move journal for `nest` and `reorganize` (#37) | **(b), leave**, the owner (9 November): the archive has no `relations.json`, so there are no verdicts for a power loss mid-move to strand, and an exception or Ctrl-C already rewrites the keys in a `finally`. The journal was worth building only to protect verdicts, which cost local inference. Revisit if `relate` is run on the archive and a `nest` or `reorganize` follows |
 
 ## Next
 
-The work queue after [wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md):
-Phase 0 of [the 28 September review](AUDIT-2026-09-28.md), then the time frame, chat re-import
-identity and the four Phase-0-sized Highs ([waves 86–89](waves/README.md)), then the owner's run
-order (waves 90, 92 and 93), then Phase 1's attribution (wave 95). In order. Details live on the
-linked pages, and this list only says what comes next. The archive layout of
-[wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md) is in the owner's
-steps (item 2), and its follow-ups are item 8.
-Open: #11, #37; raised: #31, #35. #34 (feature 41's seven) was settled on 17 October, all as recommended,
+The work queue after [wave 101](waves/101-the-instructions-disagreed-about-what-an-agent-may-run.md),
+set by the owner on 9 November: fix every known defect, so that what is left is a list of features.
+Modules 1–8 need no model and can run in any session. Module 9 is the prompt batch, measured with a
+local model on the owner's machine. The owner's archive run comes after it, once, because modules 3
+and 9 each make part of that run happen again. A choice the owner made on 9 November is written into
+the module it governs, and moves to the wave that builds it. Details live on the linked pages; this
+list only says what comes next, in order.
+Open: none; raised: #31, #35. #11 and #37 were settled on 9 November (above). #34 (feature 41's seven) was settled on 17 October, all as recommended,
 and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot-erase.md#what-shipped)
 ([wave 97](waves/97-a-correction-lives-beside-the-analysis-it-corrects.md)). #36 (chat state by
 conversation, not by name) was settled by building it, as recommended with one change to the key, and
 is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-to-the-importer.md).
 
-1. **Owner decisions.** #31 (feature 38's three choices) is not blocking yet. #35
-   ([feature 42](features/42-voice-messages-and-every-sentence-findable.md#decisions-for-the-owner)'s
-   seven) blocks only the modules that name them. Module 1 needs none, and module 2 builds on
-   5a–7a as recommended unless the owner decides otherwise first.
-2. **The owner's archive after wave 95.** Only the owner runs these; an agent never points the
-   pipeline at real data. In this order: each step reads what the one before it wrote.
+1. **Import safety:** what a source can make an import write or fetch.
+   - [Bugs 95 and 96](bugs/export.md): `import-files` takes in hidden directories and follows links.
+   - [RC12](AUDIT-2026-09-28.md#rc12), decided: the key changes only where two basenames collide,
+     so no existing unit's identity moves.
+   - [RC13](AUDIT-2026-09-28.md#rc13), [RC14](AUDIT-2026-09-28.md#rc14),
+     [RC15](AUDIT-2026-09-28.md#rc15), [RC20](AUDIT-2026-09-28.md#rc20),
+     [RC23](AUDIT-2026-09-28.md#rc23), [RC24](AUDIT-2026-09-28.md#rc24).
+   - `load_unit` raises on a directory named `*.md` (found 8 November).
+2. **[Bug 94](bugs/llm.md):** relation verdicts and translations record their provider and whether
+   it ran locally (decided 8 November).
+3. **Text integrity, before anything is re-run.** Each of these changes what the model reads, so it
+   lands before module 9.
+   - [RC17](AUDIT-2026-09-28.md#rc17): encoding fallbacks.
+   - [RC18](AUDIT-2026-09-28.md#rc18) with [A5-chat](AUDIT-2026-08-22.md#a5-chat), decided: a
+     system note is recognised by German and English phrase lists that can be extended. Existing
+     imports need one `import-chat --refresh --reparse`.
+   - [RC22](AUDIT-2026-09-28.md#rc22) with wave 99's Telegram date line, decided: such a line is
+     escaped when the body is written. That changes the body format once, in the same re-parse.
+   - [ACQ-3](AUDIT-2026-08-22.md#acq-3) (two messages that differ only by attachment merge) and
+     [RC19](AUDIT-2026-09-28.md#rc19).
+   - [RV8](AUDIT-2026-09-28.md#rv8), [bug 91](bugs/analysis.md), [bug 90](bugs/extraction.md).
+4. **Verification and dates.** These need `reverify` and `index`, no model.
+   - [RV5](AUDIT-2026-09-28.md#rv5), decided: the event stays, and its date is flagged unverified.
+   - [RQ9](AUDIT-2026-09-28.md#rq9)'s open parts, decided: a unit with no dated record is found by
+     its send date, with a note saying so, and `--verified-only` keeps hits that have no records,
+     labelled as such.
+   - [RV7](AUDIT-2026-09-28.md#rv7), [RV10](AUDIT-2026-09-28.md#rv10),
+     [RQ7](AUDIT-2026-09-28.md#rq7), [RQ10](AUDIT-2026-09-28.md#rq10),
+     [I2](AUDIT-2026-08-22.md#i2).
+   - `report` and `load_unit` disagree about a document named `NOTES.MD` and about an undecodable
+     body ([EXT-3](AUDIT-2026-08-22.md#ext-3)'s leftovers).
+5. **Relations: review Phase 2.**
+   - [RQ2](AUDIT-2026-09-28.md#rq2) and [RW5](AUDIT-2026-09-28.md#rw5), decided: an answer is
+     `responded | fulfilled | refused`. A refusal closes the obligation and is reported as refused,
+     never as answered. A note closes one only when it states its outcome.
+   - [RQ3](AUDIT-2026-09-28.md#rq3), [RQ4](AUDIT-2026-09-28.md#rq4),
+     [RQ8](AUDIT-2026-09-28.md#rq8), [RQ11](AUDIT-2026-09-28.md#rq11). Unadjudicated candidates
+     stop closing obligations.
+   - `index`'s summary counts obligations of every grade, `query --unanswered` does not
+     ([L6](AUDIT-2026-08-22.md#l6)'s leftover).
+   - [RQ6](AUDIT-2026-09-28.md#rq6) is decided (a) and lands with module 9. Every payment stays an
+     obligation; nothing changes here before then.
+6. **The workshop:** the open parts of [RW6](AUDIT-2026-09-28.md#rw6) to
+   [RW11](AUDIT-2026-09-28.md#rw11), and [RC16](AUDIT-2026-09-28.md#rc16).
+7. **Small items.**
+   - [N12](AUDIT-2026-11-02.md#n12): `budget` misreports the hosted provider.
+   - [C10](AUDIT-2026-08-22.md#c10), decided: an `IMAP_PASS` that `IMAP_USER` does not pin is
+     ignored when more than one account is configured.
+   - [L9](AUDIT-2026-08-22.md#l9)'s leftover: `threads` and `duplicates` import through
+     `mail_exporter`, which loads the IMAP module.
+   - The legacy console scripts go, decided: `email-pipeline`, `email-to-disk`, `convert-pdfs`,
+     `summarize-timeline` and `translate-markdown`.
+   - [N14](AUDIT-2026-11-02.md#n14): the test that fails about once in a dozen runs.
+   - [Wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md)'s known
+     limits:
+     - `import-chat` records `--from` as given, so a relative path leaves a `source_path` `nest`
+       cannot use to find the export (not a refusal: the path is stored and unusable). Resolve it
+       before recording, as `import-files` does.
+     - `import-chat --dry-run`'s `N unit(s) would be created` counts every segment, those already
+       present too (an overstated number, not a refusal). Count only what would be filed.
+     - `nest --exports` passes over an export more than four folders below DIR, and a Telegram JSON
+       export, without a line. Name both in the report ("N folder(s) below the depth limit were not
+       entered", "N Telegram JSON export(s) are not read"), so a conversation left in `chat/` says
+       why.
+     - Run `nest` and `reorganize` once on a real APFS, HFS+ and case-folding volume. Only the
+       owner can; the spelling logic was tested against simulated file systems, and on HFS+ the NFC
+       decision is never made, so a dense day folder of umlaut names keeps round 2's quadratic cost
+       there. Time it before deciding whether that needs a fix.
+     - Splitting one conversation directory that holds two conversations is by hand, and so is
+       rejoining blank segments of same-named conversations that do not overlap. Build a tool only
+       if the owner's archive has one.
+8. **The record.** [N7](AUDIT-2026-11-02.md#n7), [N11](AUDIT-2026-11-02.md#n11),
+   [N13](AUDIT-2026-11-02.md#n13), and the contradictions in
+   [`features/README.md`](features/README.md). Fold the dated registers into
+   [`docs/bugs/`](bugs/README.md), so that "Open" there means what it says (a docs-agent job).
+9. **The next prompt batch** ([below](#batched-a-prompt-change-next)), benched first
+   (`bench-a-change`) on a machine with a local model. Then [bug 39](bugs/analysis.md) is
+   re-measured.
+
+### The owner's archive run: once, after module 9
+
+Only the owner runs these; an agent never points the pipeline at real data. Run them after module 9
+unless the archive is needed sooner: module 3 makes the chat re-parse happen again, and module 9 the
+whole `summarize`. `nest` is the exception. Every import refuses until it has run, so it can come
+first. In this order: each step reads what the one before it wrote.
    - If the archive's day should not be Berlin's, set `time_zone` in `config.json` first.
    - `nest --dry-run`, read the plan, then `nest` (`nest-mail` is its alias). Since
      [wave 92](waves/92-every-stream-gets-its-own-directory-from-the-start.md), every IMAP stream
@@ -132,64 +213,29 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
      feature's decision 6 waits on.
    - Parts with no name that an earlier export dropped come back only with a re-export
      (`import-imap --full`). That is the owner's call, not a step here.
-3. **Review Phase 2: follow-through.**
-   - Fix [RQ2](AUDIT-2026-09-28.md#rq2), [RQ3](AUDIT-2026-09-28.md#rq3),
-     [RQ4](AUDIT-2026-09-28.md#rq4), [RQ6](AUDIT-2026-09-28.md#rq6),
-     [RQ8](AUDIT-2026-09-28.md#rq8) and [RW5](AUDIT-2026-09-28.md#rw5).
-   - Unadjudicated candidates stop closing obligations.
-   - An answer is `responded | fulfilled | refused`.
-4. **[Feature 38](features/38-the-same-person-saying-the-opposite-later.md)**, on the attribution
-   [wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md) built,
-   in its own order of work. The sibling view follows it.
-5. **The next prompt batch** (below), when an archive re-run is scheduled. It holds the model's
-   half of review Phase 1: the quoted-history context block, RV2, `actors`, the document roles.
-   Bench it first (`bench-a-change`).
-6. **Review Phase 4: asking and handing over.**
-   - A person timeline and an evidence export.
-   - Natural-language questions, answered as a visible `QuerySpec`.
-   - FTS prefix matching ([RQ12](AUDIT-2026-09-28.md#rq12)), and the honesty notes in the UI
-     ([RW6](AUDIT-2026-09-28.md#rw6)). Prefix matching, `ß → ss` and search over every source
-     text are specified in [feature 42](features/42-voice-messages-and-every-sentence-findable.md)
-     (modules 5–6). Its passages are the message bodies RQ12 found missing, so both parts of RQ12
-     close there except stemming. Compounds are its decision 2. RW6 is not part of it.
-   - The missing sources: Signal/SMS, `.msg`, mbox, audio. `convert` now counts the attachments
-     of these kinds it cannot read ([wave 89](waves/89-the-model-read-its-own-translation.md)).
-     Audio is specified in [feature 42](features/42-voice-messages-and-every-sentence-findable.md)
-     (modules 1–4, with its marks, player and `check-deps` in module 7), to be built in its own
-     session.
-7. **Fold both dated registers into [`docs/bugs/`](bugs/README.md)**, so that "Open" there means
-   what it says. This is a docs-agent job.
-8. **The follow-ups of [wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md)'s
-   known limits.** Splitting and rejoining are held units; the others are not of that kind and are
-   marked: a count that is too high, a path `nest`
-   cannot use, keys left naming moved folders after a power loss, an untested assumption.
-   - A move journal for `nest` (#37), which leaves records naming moved folders after a power loss.
-   - `import-chat` records `--from` as given, so a relative path leaves a `source_path` `nest`
-     cannot use to find the export (not a refusal: the path is stored and unusable). Resolve it before
-     recording, as `import-files` does.
-   - `import-chat --dry-run`'s `N unit(s) would be created` counts every segment, those already
-     present too (an overstated number, not a refusal). Count only what would be filed.
-   - Run `nest` and `reorganize` once on a real APFS, HFS+ and case-folding volume. Only the owner
-     can; the spelling logic was tested against simulated file systems, and on HFS+ the NFC
-     decision is never made, so a dense day folder of umlaut names keeps round 2's quadratic cost
-     there. Time it before deciding whether that needs a fix.
-   - Splitting one conversation directory that holds two conversations is by hand, and so is
-     rejoining blank segments of same-named conversations that do not overlap. Build a tool only if
-     the owner's archive has one.
-   - A line pasted into a Telegram message whose stamp is a date reads back from the body as a
-     message of its own, so a fingerprint computed from bodies misses the export's (it stays in
-     `chat/`). Escape such lines when the body is written, which changes the body format.
-   - `nest --exports` passes over an export more than four folders below DIR, and a Telegram JSON
-     export, without a line. Name both in the report ("N folder(s) below the depth limit were not
-     entered", "N Telegram JSON export(s) are not read"), so a conversation left in `chat/` says
-     why.
+### After that: features
+
+What is left once the above is done is the feature list.
+
+- **[Feature 38](features/38-the-same-person-saying-the-opposite-later.md)** (#31), on the
+  attribution [wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)
+  built, in its own order of work. The sibling view follows it.
+- **[Feature 42](features/42-voice-messages-and-every-sentence-findable.md)** (#35): voice messages,
+  and search over every source text. Prefix matching, `ß → ss` and the passages are its modules
+  5–6. The passages are the message bodies [RQ12](AUDIT-2026-09-28.md#rq12) found missing, so both
+  parts of RQ12 close there except stemming. Compounds are its decision 2. Audio is modules 1–4,
+  with its marks, player and `check-deps` in module 7, to be built in its own session.
+- **Review Phase 4: asking and handing over.** A person timeline and an evidence export.
+  Natural-language questions, answered as a visible `QuerySpec`. The missing sources: Signal/SMS,
+  `.msg`, mbox. `convert` already counts the attachments of these kinds it cannot read
+  ([wave 89](waves/89-the-model-read-its-own-translation.md)).
+- **The partly delivered features** 4, 7, 9 and 17. [The feature index](features/README.md) says
+  what each still lacks.
 
 ## Open
 
-| # | decision | options | recommendation | blocked by |
-|---|---|---|---|---|
-| 11 | Separate derived artifacts from inputs on disk | split unit folders into inputs/outputs · leave, and rely on `documents.role` | **Leave for now.** The index records the role of every file; the split is mechanical whenever it is wanted. `reorganize` (wave 48) exists and did not do this — deliberate. | — |
-| 37 | A move journal for `nest` and `reorganize` | (a) write a journal of old → new before the first rename and remove it after `relations.json` and `reanalyze.json` are rewritten, so a run that finds one finishes the rewrite first · (b) leave: an exception and Ctrl-C already rewrite the keys in a `finally` | **(a) if `relations.json` holds verdicts**, since they cost local inference and a power loss mid-`nest` leaves their keys naming folders that moved; (b) otherwise. A journal is a new artifact and needs its row in [`artifacts.md`](artifacts.md) | whether the owner's archive has `relations.json` verdicts to protect |
+None. The last two, #11 and #37, were settled on 9 November and are in the table above. A new open
+question gets a row here with `# | decision | options | recommendation | blocked by`.
 
 ## Batched: a prompt change (next)
 
@@ -202,6 +248,7 @@ to a single table here — one archive re-run, not several.
 | [Review RV2](AUDIT-2026-09-28.md#rv2) — the prompt's example contradicts the schema | `structured_system.md`'s `<output_format>` shows a flat `quote`, no `actors`, no `confidence` and `due_date`, and says "Output ONLY the keys shown", while the grammar requires `actors`, `confidence` and `source{file,quote}`. Make the example the schema's shape, with `actors` as defined in the next row. The parser already accepts the flat shape ([wave 86](waves/86-a-one-letter-change-was-still-a-verified-quote.md)), so this is about what an unconstrained model is told, not about parsing |
 | Define `actors` as "about" | Nothing the model reads says what belongs in `actors`: the speaker, the person acted on, or anyone named. Say it is **the people the record is about**, never who said it: who said it is derived without the model (feature 40). Then `index` adds `actors` as a third source of `about`, with its own evidence value (decision 5 of feature 40). That index change is not built; it waits on this row |
 | The document roles, stated plainly | The prompt lists `sender`, `recipient` and `mentioned` for a document's participants and defines none. Say: **sender is whom the document is from, recipient is to whom it is addressed, mentioned is whom it is about**. Feature 40 reads the verified sender and recipient as a document's author and addressee, after the letter's own closing and salutation (decision 3), so a model that files a person a letter merely mentions as its sender writes the wrong author, shown as `named-in-text` evidence and as `disputed` where the letter's closing says otherwise |
+| [Review RQ6](AUDIT-2026-09-28.md#rq6) — which way a payment went | `payment` covers amounts "owed, paid or falling due", and every payment is an obligation, so "fee received" is listed as unanswered. **Decided (a), 9 November:** the model records which way the payment went, and every payment stays an obligation. The index then reads that field in `--unanswered`; that half lands with this batch, and nothing changes before it |
 | [Feature 38](features/38-the-same-person-saying-the-opposite-later.md) tier b — `reported_speaker` | The person whose words a record reports ("Frau A. gab an, dass …"), so reported speech is never paired as that person's own statement. Only if the reversal fixtures confirm its value |
 
 ## Batched: a prompt change (complete)
