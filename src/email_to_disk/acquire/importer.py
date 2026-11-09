@@ -30,6 +30,14 @@ Nested directories below the first level belong to the unit their top-level
 ancestor defines. The unit boundary is the *first* level under the import root,
 not every level.
 
+**What is not a document.** A hidden entry, at any depth: a dotfile, and
+everything inside a hidden directory (`.git/`, `.venv/`), the rule the archive
+walk (`iter_unit_dirs`) already uses. And a symlink, file or directory, at any
+depth: a link can point anywhere, and copying what it points at would bring a
+file from outside the folder the operator named into the archive under the
+link's name ([bugs 95 and 96](../../../docs/bugs/export.md)). Hidden entries are
+passed over silently; a link is counted and the run says how many it left out.
+
 **Where the units land.** ``files/<the import root's name>/<day>/<unit>/``
 (``archive.layout``), loose files and subdirectories alike, so a scanned letter
 does not share a day folder with a chat and the path says which folder it came
@@ -46,9 +54,11 @@ becoming something else.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone, tzinfo
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -114,6 +124,8 @@ class ImportPlan:
     units: list[UnitPlan] = field(default_factory=list)
     #: (name, file count) for directories the size guard turned away.
     refused: list[tuple[str, int]] = field(default_factory=list)
+    #: Symlinks left out, as paths relative to the import root, ``/``-separated.
+    links: list[str] = field(default_factory=list)
     #: Archive-relative paths of units this run actually wrote.
     created: list[str] = field(default_factory=list)
 
@@ -164,20 +176,43 @@ def _is_importable(path: Path, generated: frozenset[str], ours: bool = False) ->
     return name not in generated
 
 
-def _unit_files(directory: Path) -> list[Path]:
-    """Every importable file under one unit directory, at any depth."""
-    return [
-        path
-        for path in sorted(directory.rglob("*"))
-        if path.is_file()
-        and _is_importable(
-            path, frozenset(written_sidecars(path.parent)), _is_our_own_folder(path.parent)
-        )
-    ]
+def _unit_files(directory: Path) -> tuple[list[Path], list[Path]]:
+    """Every importable file under one unit directory, at any depth, and the links left out.
+
+    Walked without entering a hidden directory and without following a link.
+    ``os.walk`` lists a link to a directory among the directories and does not
+    descend into it; a link to a file, or a broken one, among the files. Both
+    are left out and returned, so the run can say how many. The files come back
+    sorted by path, the order identity was always computed in and the order
+    ``documents`` and the copied names (``unique_path``'s numbering) follow.
+    """
+    files: list[Path] = []
+    links: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(directory):
+        here = Path(dirpath)
+        visible = [name for name in dirnames if not name.startswith(".")]
+        links.extend(here / name for name in visible if (here / name).is_symlink())
+        dirnames[:] = [name for name in visible if not (here / name).is_symlink()]
+        generated = frozenset(written_sidecars(here))
+        ours = _is_our_own_folder(here)
+        for name in filenames:
+            path = here / name
+            if name.startswith("."):
+                continue
+            if path.is_symlink():
+                links.append(path)
+            elif path.is_file() and _is_importable(path, generated, ours):
+                files.append(path)
+    return sorted(files), sorted(links)
 
 
 def plan_import(source_root: Path, max_files: int = MAX_FILES_PER_UNIT) -> ImportPlan:
-    """What `import` would create, without touching anything."""
+    """What `import` would create, without touching anything.
+
+    A link at the top is refused before ``is_dir()`` or ``is_file()`` is asked:
+    both follow it, and a linked folder would become a unit of whatever it
+    points at.
+    """
     plan = ImportPlan()
     source_root = Path(source_root)
     try:
@@ -188,8 +223,12 @@ def plan_import(source_root: Path, max_files: int = MAX_FILES_PER_UNIT) -> Impor
     for entry in entries:
         if entry.name.startswith("."):
             continue
+        if entry.is_symlink():
+            plan.links.append(entry.name)
+            continue
         if entry.is_dir():
-            files = _unit_files(entry)
+            files, links = _unit_files(entry)
+            plan.links.extend(link.relative_to(source_root).as_posix() for link in links)
             if not files:
                 continue
             if len(files) > max_files:
@@ -222,8 +261,29 @@ def existing_identities(storage: ArchiveStorage) -> dict[str, str]:
     return found
 
 
-def _digests(files: list[Path]) -> dict[str, str]:
-    return {path.name: digest_file(path) for path in files}
+def _identity_names(unit: UnitPlan) -> list[str]:
+    """The name each of the unit's files is identified by, in the order of ``unit.files``.
+
+    Its basename, unless another file of the unit has the same one: then its
+    path relative to the unit's source directory, ``/``-separated
+    (``2023/Bescheid.pdf``). Keyed by basename alone, two such files collapsed
+    into one entry, so one file's bytes were missing from the identity and
+    replacing it reported "Already imported" (RC12). Only a colliding file
+    changes key, so a unit whose names are distinct keeps the identity it was
+    imported under and re-importing an existing archive does not fork it. A
+    basename holds no ``/``, so the two kinds of key cannot meet.
+    """
+    counts = Counter(path.name for path in unit.files)
+    return [
+        path.relative_to(unit.source).as_posix() if counts[path.name] > 1 else path.name
+        for path in unit.files
+    ]
+
+
+def _digests(unit: UnitPlan) -> dict[str, str]:
+    return {
+        name: digest_file(path) for name, path in zip(_identity_names(unit), unit.files)
+    }
 
 
 def _fresh_unit_dir(
@@ -292,7 +352,7 @@ def import_unit(
     unit of one run. The identity check reads the whole archive, so a document
     already imported from a folder of another name is still ``already_present``.
     """
-    digests = _digests(unit.files)
+    digests = _digests(unit)
     identity = identity_for_documents(digests)
     if identity and identity in known:
         return "already_present", None
@@ -331,6 +391,13 @@ def write_unit_metadata(
     mailbox that question can only be guessed at from the filename; at import
     time it is simply known, and writing it down is the whole of feature 2's
     argument applied one stage earlier.
+
+    ``document_digests`` holds one entry per copied file, in the order of
+    ``documents``, keyed by the name identity used (``_identity_names``): the
+    source basename, or, where two files of the unit share one, the path
+    relative to the unit's source directory. The n-th key is the source of the
+    n-th copied name; a key and its copied name differ where ``_safe_name`` or
+    ``unique_path`` renamed the copy.
 
     ``date_synthesised`` is True without exception. A file's mtime says when its
     bytes were last written, which is not when anything described inside it
@@ -392,7 +459,7 @@ def run_import(
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     plan = plan_import(source_root, max_files)
 
-    if not plan.units and not plan.refused:
+    if not plan.units and not plan.refused and not plan.links:
         print(f"Nothing to import: {source_root} holds no documents.")
         return plan
 
@@ -401,6 +468,11 @@ def run_import(
         print(
             f"⚠️  Skipping '{name}': {count} files, above the {max_files}-file limit for one "
             f"unit. Re-run with --max-files to accept it as a single unit, or split it up."
+        )
+    if plan.links:
+        print(
+            f"⚠️  Skipping {len(plan.links)} symlink(s): import-files follows no symlink. "
+            f"Copy what a link points at into the folder to import it."
         )
 
     if dry_run:

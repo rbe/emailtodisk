@@ -19,7 +19,15 @@ from email_to_disk.acquire.importer import (
     plan_import,
     run_import,
 )
+from email_to_disk.archive.identity import digest_file
+from email_to_disk.archive.provenance import (
+    SIDECAR_MANIFEST_NAME,
+    SidecarRecord,
+    render_manifest,
+)
 from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage, UnitKind
+
+LINKS_LINE = "Skipping {count} symlink(s): import-files follows no symlink."
 
 
 @pytest.fixture
@@ -86,6 +94,171 @@ def test_an_oversized_directory_is_refused_rather_than_reinterpreted(tmp_path):
 def test_the_guard_has_a_default_so_ordinary_folders_are_never_refused(source):
     assert MAX_FILES_PER_UNIT > 100
     assert plan_import(source).refused == []
+
+
+# ---------------------------------------------------------------------------
+# What a unit holds: hidden directories and links (bugs 95 and 96)
+# ---------------------------------------------------------------------------
+
+
+def unit_metadata(unit_dir):
+    return json.loads((unit_dir / UNIT_METADATA_FILENAME).read_text(encoding="utf-8"))
+
+
+def test_a_hidden_directory_inside_a_unit_is_not_imported(tmp_path, settings_for):
+    """A file under `.git/` has an ordinary name of its own, so refusing a
+    dotfile by its name let it through. A hidden directory is nobody's document
+    either, at any depth (bug 95)."""
+    root = tmp_path / "documents"
+    (root / "lease" / ".git").mkdir(parents=True)
+    (root / "lease" / "letter.txt").write_text("Dear tenant", encoding="utf-8")
+    (root / "lease" / ".git" / "config").write_text("[core]", encoding="utf-8")
+
+    [unit] = plan_import(root).units
+    assert [p.name for p in unit.files] == ["letter.txt"]
+
+    run_import(settings(tmp_path, settings_for), root)
+
+    [unit_dir] = ArchiveStorage(archive(tmp_path)).list_unit_dirs()
+    assert unit_metadata(unit_dir)["documents"] == ["letter.txt"]
+    assert sorted(p.name for p in unit_dir.iterdir()) == ["letter.txt", UNIT_METADATA_FILENAME]
+
+
+def test_a_hidden_directory_does_not_count_against_the_size_guard(tmp_path):
+    """The consequence the operator saw: a `.venv` inside their folder made the
+    size guard refuse it for files that were never theirs."""
+    root = tmp_path / "documents"
+    (root / "project" / ".venv" / "lib").mkdir(parents=True)
+    (root / "project" / "letter.txt").write_text("Dear tenant", encoding="utf-8")
+    for i in range(6):
+        (root / "project" / ".venv" / "lib" / f"m{i}.py").write_text("x", encoding="utf-8")
+
+    plan = plan_import(root, max_files=5)
+
+    assert plan.refused == []
+    assert [p.name for p in plan.units[0].files] == ["letter.txt"]
+
+
+def test_a_subdirectory_that_is_not_hidden_still_comes_in(tmp_path, settings_for):
+    root = tmp_path / "documents"
+    (root / "lease" / "drafts").mkdir(parents=True)
+    (root / "lease" / "drafts" / "letter.txt").write_text("Draft", encoding="utf-8")
+
+    run_import(settings(tmp_path, settings_for), root)
+
+    [unit_dir] = ArchiveStorage(archive(tmp_path)).list_unit_dirs()
+    assert unit_metadata(unit_dir)["documents"] == ["letter.txt"]
+    assert (unit_dir / "letter.txt").read_text(encoding="utf-8") == "Draft"
+
+
+def test_a_sidecar_the_folder_claims_stays_out_at_any_depth(tmp_path):
+    """Pointing import-files at a previous archive must not re-ingest its own
+    sidecars: each directory's `.sidecars.json` is read for that directory."""
+    root = tmp_path / "documents"
+    scans = root / "earlier" / "scans"
+    scans.mkdir(parents=True)
+    for directory, name in ((root / "earlier", "brief.pdf"), (scans, "seite1.pdf")):
+        (directory / name).write_bytes(b"%PDF")
+        (directory / f"{name}.md").write_text("converted", encoding="utf-8")
+        (directory / SIDECAR_MANIFEST_NAME).write_text(
+            render_manifest(
+                {f"{name}.md": SidecarRecord(source_file=name, status="converted")}
+            ),
+            encoding="utf-8",
+        )
+
+    [unit] = plan_import(root).units
+
+    assert [p.name for p in unit.files] == ["brief.pdf", "seite1.pdf"]
+
+
+@pytest.fixture
+def outside(tmp_path):
+    """A folder beside the one the operator named, holding something private."""
+    folder = tmp_path / "outside"
+    folder.mkdir()
+    (folder / "private.txt").write_text("not for the archive", encoding="utf-8")
+    return folder
+
+
+def test_a_symlink_inside_a_unit_is_left_out_and_counted(
+    tmp_path, settings_for, outside, capsys
+):
+    """`is_file()` and `copy2` follow a link, so a link imported a file from
+    anywhere under the link's name, with no trace of where it came from (bug 96)."""
+    root = tmp_path / "documents"
+    (root / "lease").mkdir(parents=True)
+    (root / "lease" / "letter.txt").write_text("Dear tenant", encoding="utf-8")
+    (root / "lease" / "notes.txt").symlink_to(outside / "private.txt")
+
+    plan = plan_import(root)
+    [unit] = plan.units
+    assert [p.name for p in unit.files] == ["letter.txt"]
+    assert plan.links == ["lease/notes.txt"]
+
+    run_import(settings(tmp_path, settings_for), root)
+
+    assert LINKS_LINE.format(count=1) in capsys.readouterr().out
+    [unit_dir] = ArchiveStorage(archive(tmp_path)).list_unit_dirs()
+    assert unit_metadata(unit_dir)["documents"] == ["letter.txt"]
+    assert not any(
+        path.read_text(encoding="utf-8") == "not for the archive"
+        for path in archive(tmp_path).rglob("*")
+        if path.is_file()
+    )
+
+
+def test_a_symlinked_directory_is_not_followed_at_any_depth(
+    tmp_path, settings_for, outside, capsys
+):
+    """`plan_import` asked `entry.is_dir()`, which follows a link, so a linked
+    folder at the top became a unit of whatever it pointed at."""
+    root = tmp_path / "documents"
+    (root / "lease").mkdir(parents=True)
+    (root / "lease" / "letter.txt").write_text("Dear tenant", encoding="utf-8")
+    (root / "lease" / "more").symlink_to(outside, target_is_directory=True)
+    (root / "elsewhere").symlink_to(outside, target_is_directory=True)
+    (root / "private.txt").symlink_to(outside / "private.txt")
+
+    plan = plan_import(root)
+
+    assert [u.title for u in plan.units] == ["lease"]
+    assert [p.name for p in plan.units[0].files] == ["letter.txt"]
+    assert sorted(plan.links) == ["elsewhere", "lease/more", "private.txt"]
+
+    run_import(settings(tmp_path, settings_for), root)
+
+    assert LINKS_LINE.format(count=3) in capsys.readouterr().out
+    assert len(ArchiveStorage(archive(tmp_path)).list_unit_dirs()) == 1
+
+
+def test_a_folder_of_nothing_but_links_says_so(tmp_path, settings_for, outside, capsys):
+    """Not "holds no documents": it holds something, and the operator is told
+    what was left out and why."""
+    root = tmp_path / "documents"
+    root.mkdir()
+    (root / "elsewhere").symlink_to(outside, target_is_directory=True)
+
+    plan = run_import(settings(tmp_path, settings_for), root)
+
+    out = capsys.readouterr().out
+    assert plan.units == []
+    assert LINKS_LINE.format(count=1) in out
+    assert "holds no documents" not in out
+
+
+def test_a_hidden_link_is_passed_over_like_any_hidden_entry(tmp_path):
+    """An editor's lock file (`.#letter.txt`) is a symlink. It is hidden, so it
+    is nobody's document and not worth a warning."""
+    root = tmp_path / "documents"
+    (root / "lease").mkdir(parents=True)
+    (root / "lease" / "letter.txt").write_text("Dear tenant", encoding="utf-8")
+    (root / "lease" / ".#letter.txt").symlink_to("user@host.1234")
+
+    plan = plan_import(root)
+
+    assert [p.name for p in plan.units[0].files] == ["letter.txt"]
+    assert plan.links == []
 
 
 # ---------------------------------------------------------------------------
@@ -182,6 +355,111 @@ def test_renaming_a_file_makes_it_a_different_unit(tmp_path, settings_for):
     run_import(configured, root)
 
     assert len(ArchiveStorage(archive(tmp_path)).list_unit_dirs()) == 2
+
+
+# ---------------------------------------------------------------------------
+# Identity when two files of a unit share a name (RC12)
+# ---------------------------------------------------------------------------
+
+#: Computed by the importer before RC12 was fixed, from the bytes written in
+#: the test below. Each unit's files have distinct names, so its identity and
+#: `document_digests` must stay exactly these: a different value would import
+#: every unit of an existing archive a second time.
+ANLAGE = "26a6a0ecdb31408b113ebb395b0cf09ae4be43d4c65e9720640539e7c483a38c"
+BRIEF = "b9fe329d8aa50ede5f0c1cf25011ea86826f7869c6ae0c3a76a14da2fc5eb91f"
+SEITE = "7a783a15525c97f89eed15da9bb1ea677aabe7c185b5f77032c7d4c99b063eee"
+RECHNUNG = "27000d95ecb3c5e2cdfb9a728c1f1e6568a7fefbfdd911f6b093291325273926"
+IDENTITY_BEFORE_RC12 = {
+    "Flach": (
+        "sha256:c162499ab8349310058b213bc32a6877adbb631e1b8076ce679cc1e32d37024d",
+        [("anlage.txt", ANLAGE), ("brief.txt", BRIEF)],
+    ),
+    "Vorgang": (
+        "sha256:4f4f607c0a57638ef8cc58ad901cb312849ee0f9bdf586c8ca1c002c6358995e",
+        [("anlage.txt", ANLAGE), ("brief.txt", BRIEF), ("seite1.txt", SEITE)],
+    ),
+    "rechnung": (
+        "sha256:3ed729bbd48045722f8db1ef0297c2c8a0218e12b199e0b0a6ba35577499a6e4",
+        [("rechnung.txt", RECHNUNG)],
+    ),
+}
+
+
+def test_a_unit_whose_names_are_distinct_keeps_the_identity_it_had(tmp_path, settings_for):
+    """The no-fork guarantee. Only a file whose name another file of the unit
+    shares changes key; a flat folder, a nested one with distinct names and a
+    loose file are identified exactly as before."""
+    root = tmp_path / "documents"
+    (root / "Vorgang" / "scans").mkdir(parents=True)
+    (root / "Flach").mkdir()
+    for unit in ("Flach", "Vorgang"):
+        (root / unit / "brief.txt").write_text("Sehr geehrte Damen und Herren,", encoding="utf-8")
+        (root / unit / "anlage.txt").write_text("Anlage 1", encoding="utf-8")
+    (root / "Vorgang" / "scans" / "seite1.txt").write_text("Seite eins", encoding="utf-8")
+    (root / "rechnung.txt").write_text("1.250,00 EUR", encoding="utf-8")
+
+    run_import(settings(tmp_path, settings_for), root)
+
+    recorded = {
+        metadata["title"]: metadata
+        for metadata in map(unit_metadata, ArchiveStorage(archive(tmp_path)).list_unit_dirs())
+    }
+    assert set(recorded) == set(IDENTITY_BEFORE_RC12)
+    for title, (identity, digests) in IDENTITY_BEFORE_RC12.items():
+        assert recorded[title]["message_identity"] == identity
+        assert recorded[title]["content_digest"] == identity[len("sha256:"):]
+        assert list(recorded[title]["document_digests"].items()) == digests
+
+
+@pytest.fixture
+def two_of_one_name(tmp_path):
+    """`2023/Bescheid.pdf` and `2024/Bescheid.pdf` in one unit, beside a file
+    whose name nothing else in the unit shares."""
+    root = tmp_path / "documents"
+    for year in ("2023", "2024"):
+        (root / "Bescheide" / year).mkdir(parents=True)
+        (root / "Bescheide" / year / "Bescheid.pdf").write_bytes(f"Bescheid {year}".encode())
+    (root / "Bescheide" / "deckblatt.txt").write_text("Deckblatt", encoding="utf-8")
+    return root
+
+
+@pytest.mark.parametrize("year", ["2023", "2024"])
+def test_replacing_either_of_two_same_named_files_is_a_new_unit(
+    tmp_path, settings_for, two_of_one_name, capsys, year
+):
+    """Keyed by basename, the two collapsed into one entry: one file's bytes
+    were missing from the identity, and replacing it reported "Already
+    imported" while the archive kept the stale copy."""
+    configured = settings(tmp_path, settings_for)
+    run_import(configured, two_of_one_name)
+    (two_of_one_name / "Bescheide" / year / "Bescheid.pdf").write_bytes(b"replaced")
+    capsys.readouterr()
+
+    run_import(configured, two_of_one_name)
+
+    assert "Already imported" not in capsys.readouterr().out
+    assert len(ArchiveStorage(archive(tmp_path)).list_unit_dirs()) == 2
+
+
+def test_each_of_two_same_named_files_has_its_own_digest(
+    tmp_path, settings_for, two_of_one_name
+):
+    """One `document_digests` entry per copied file, in the order of
+    `documents`: a colliding file is keyed by its path inside the unit's source
+    folder, and the copy beside it in `documents` is the name it was filed
+    under (`unique_path` numbers the second one)."""
+    run_import(settings(tmp_path, settings_for), two_of_one_name)
+
+    [unit_dir] = ArchiveStorage(archive(tmp_path)).list_unit_dirs()
+    metadata = unit_metadata(unit_dir)
+    assert metadata["documents"] == ["Bescheid.pdf", "Bescheid_2.pdf", "deckblatt.txt"]
+    assert list(metadata["document_digests"]) == [
+        "2023/Bescheid.pdf",
+        "2024/Bescheid.pdf",
+        "deckblatt.txt",
+    ]
+    for copied, key in zip(metadata["documents"], metadata["document_digests"]):
+        assert digest_file(unit_dir / copied) == metadata["document_digests"][key]
 
 
 # ---------------------------------------------------------------------------
