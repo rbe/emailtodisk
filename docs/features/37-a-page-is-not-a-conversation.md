@@ -10,7 +10,7 @@ The archive could take mail, a directory of files, and a chat export. A handbook
 
 ## What shipped
 
-`corpus import-url URL` GETs one `https://` address. HTML plus document-like links on that page (suffixes the convert registry already knows, except further HTML and, since [wave 93](../waves/93-a-doc-is-whatever-the-sender-called-one.md) made ZIPs readable, `.zip`) become **one** `document` unit. A linked `.doc` or `.ics` is fetched like a linked PDF; a linked ZIP is as often a software download, or a bundle of the documents linked beside it, as a document. A PDF or office file at the URL is a one-file unit. Linked HTML is not fetched — that would be a site, not a page. Redirects that leave HTTPS are refused. Bytes are copied into the owned archive; `unit_metadata.json` records `source_url`, `source_url_final` after redirects, and `register`. Tests inject the fetcher; nothing in the suite opens a socket.
+`corpus import-url URL` GETs one `https://` address. HTML plus document-like links on that page (suffixes the convert registry already knows, except further HTML and, since [wave 93](../waves/93-a-doc-is-whatever-the-sender-called-one.md) made ZIPs readable, `.zip`) become **one** `document` unit. A linked `.doc` or `.ics` is fetched like a linked PDF; a linked ZIP is as often a software download, or a bundle of the documents linked beside it, as a document. A PDF or office file at the URL is a one-file unit. Linked HTML is not fetched — that would be a site, not a page. Redirects that leave HTTPS are refused. Since [wave 102](../waves/102-an-import-took-whatever-its-source-pointed-at.md), a link or a redirect hop that leaves the typed origin is fetched only when its host resolves to public addresses alone, and `user:password@` in a URL is dropped, never sent, stored or printed. Bytes are copied into the owned archive; `unit_metadata.json` records `source_url`, `source_url_final` after redirects, and `register`. Most tests inject the fetcher; `tests/test_import_url_hosts.py` serves HTTPS on 127.0.0.1 behind a resolver table and a guard that refuses every other connection, so nothing in the suite leaves the machine.
 
 `--knowledge` on `import-url` and `import-files` writes `register: knowledge`. Missing on an older unit is correspondence. `UnitKind` is still the source (`mail` / `document` / `chat`); register is the job.
 
@@ -37,7 +37,7 @@ Re-importing the same URL still says already imported.
 
 ## What it deliberately left alone
 
-- **JavaScript-rendered pages and login.** v1 GETs the URL as returned.
+- **JavaScript-rendered pages and login.** v1 GETs the URL as returned. Credentials in the URL are dropped, not sent ([wave 102](../waves/102-an-import-took-whatever-its-source-pointed-at.md)).
 - **`http://`.** Only `https://`.
 - **Prompt files.** Skipping the model on knowledge units is how obligation extraction is skipped without a `prompt_id` change.
 - **People / places on a knowledge page.** Mentions still resolve if they appear in the gist or source text; there is no separate "associated with" graph.

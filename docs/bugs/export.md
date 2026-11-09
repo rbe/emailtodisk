@@ -1,12 +1,12 @@
 # Bugs — Export
 
-Findings scoped to the IMAP export stage — `acquire/imap.py`, `acquire/mime.py`, `acquire/attachments.py`, `archive/email_tools.py`, `archive/html_text.py`, `archive/storage.py`'s export-state/attachment-writing paths, and the folders/metadata `export` produces — and to `import-files` (`acquire/importer.py`), the other acquisition that copies files into units without a chat parser in between, and `ArchiveStorage.load_unit`'s reading of what they wrote. Part of the bug tracker split described in
+Findings scoped to the IMAP export stage — `acquire/imap.py`, `acquire/mime.py`, `acquire/attachments.py`, `archive/email_tools.py`, `archive/html_text.py`, `archive/storage.py`'s export-state/attachment-writing paths, and the folders/metadata `export` produces — and to `import-files` (`acquire/importer.py`) and `import-url` (`acquire/import_url.py`), the other acquisitions that copy files into units without a chat parser in between, and `ArchiveStorage.load_unit`'s reading of what they wrote. Part of the bug tracker split described in
 [`docs/bugs/README.md`](README.md) — see that index for the full status/severity summary
 across all areas and for the cross-area "Recurring patterns", "Suspected but unproven",
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 20 · **Total: 20**
+**In this file:** Fixed: 21 · **Total: 21**
 
 ---
 
@@ -359,3 +359,11 @@ degenerate/unbounded HTML that legitimately yields no text:
 ```
 
 `body_from_html: true` with `body_chars: 0` can no longer occur. Probe: `probe-export/p5.py` (adapted).
+
+#### 98. One unreadable link on a page aborted the whole `import-url`
+
+**Severity:** Low · **Status:** Fixed ([wave 102](../waves/102-an-import-took-whatever-its-source-pointed-at.md)) · **Location:** `src/email_to_disk/acquire/import_url.py` — `attachment_urls` — found while fixing the 28 September review's RC20
+
+**Mechanism.** `attachment_urls` joined every `href` and `src` on the page with `urljoin`, which raises `ValueError` on a link no URL parser can read (`https://[oops/x.pdf`: "Invalid IPv6 URL"). Nothing caught it, so one malformed link stopped the import before anything was written.
+
+**Fixed.** A link that does not parse is dropped, like any other link that is not a document. Pinned by `test_a_link_no_parser_can_read_is_dropped_not_fatal` in `tests/test_import_url.py`.

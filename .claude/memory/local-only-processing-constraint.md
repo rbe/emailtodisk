@@ -33,5 +33,6 @@ call per run, recorded on every analysis (schema 6), never a sticky default.
   asked: those commands hit live IMAP, the network, a local model, or real data. The list
   lives there only.
 - Tests remain hermetic and offline unconditionally. `import-url` is an
-  explicit GET the operator asked for; tests inject the fetcher and never
-  open a socket.
+  explicit GET the operator asked for; its tests inject the fetcher, or
+  serve on 127.0.0.1 behind a resolver table and a guard that refuses any
+  other connection. Nothing in the suite leaves the machine.

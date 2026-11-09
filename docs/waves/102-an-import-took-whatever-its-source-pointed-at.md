@@ -1,8 +1,8 @@
 # An import took whatever its source pointed at
 
 Wave 102: module 1 of the owner's 9 November queue, what a source can make an import write or
-fetch. Bugs 95, 96 and 97 close, with the 28 September review's RC12, RC13, RC14, RC15 and RC23;
-RC24 closes for the Subject. Part of the development log split described in
+fetch. Bugs 95 to 98 close, with the 28 September review's RC12, RC13, RC14, RC15, RC20 and
+RC23; RC24 closes for the Subject. Part of the development log split described in
 [`docs/waves/README.md`](README.md).
 
 ---
@@ -15,7 +15,9 @@ This is the first module.
 Each importer trusted what its source named. `import-files` walked into `.git/` and followed a
 symlink to anywhere on the machine. `import-chat` copied whatever path a chat line named,
 `../../` and absolute paths included. A mail attachment called `unit_metadata.json` was written
-over by the pipeline, or wrote over it. None of this needs an attacker: a checkout
+over by the pipeline, or wrote over it. `import-url` followed a page's links and redirects into
+the operator's own network, and printed the password typed into the URL. None of this needs an
+attacker: a checkout
 in a document folder, a link made for convenience, or a scanner that names its file
 `analysis.json` is enough. And with `--process --remote PROVIDER`, whatever came in was sent to the
 hosted model with the rest.
@@ -53,6 +55,28 @@ name the pipeline does not use itself, and says what it left out.
   - A re-export into the folder it wrote walks `name`, `stem_2`, `stem_3` … and reuses the file
     already holding the part's bytes. Comparing with `name` alone had given the second of two
     different `scan.pdf` parts another `scan_N.pdf` on every `--full` run.
+- **`import-url`** (review [RC20](../AUDIT-2026-09-28.md#rc20); [bug 98](../bugs/export.md)).
+  - The URL the operator typed is fetched as asked, a LAN or loopback host included: that is the
+    request. A link on the page, and every redirect hop, is fetched only on that same origin
+    (scheme, host, port) or when every address its name resolves to is public (`HostPolicy`).
+    Loopback, private, link-local, multicast, reserved and unspecified addresses are refused,
+    IPv6 too, with an IPv4 address inside a mapped, NAT64 or 6to4 one unwrapped first.
+  - A refused link is not fetched, is named with its reason (`⚠️  Skipping attachment URL:
+    10.0.0.7 is a private address`), does not use up `--max-attachments`, and is counted: `⚠️  N
+    document link(s) refused: a link may leave ORIGIN only for a public address.` A refused
+    redirect of the typed URL itself stops the import, and nothing is written.
+  - The connection goes to the address that was checked, not to a second answer from the
+    resolver, so a name cannot pass the check and then resolve elsewhere (DNS rebinding);
+    TLS still verifies the name.
+  - `user:password@` is dropped before anything is fetched, stored or printed. Before, it was
+    kept in the stored URL (the review's finding), printed in the run's output and the dry run's
+    lines, and urllib took it for part of the host name and handed it to the resolver.
+  - One link no URL parser can read (`https://[oops/x.pdf`) aborted the whole import (bug 98).
+    It is dropped like any other link that is not a document.
+  - `tests/test_import_url_hosts.py` serves HTTPS on 127.0.0.1 with a certificate it makes, with
+    a resolver table standing in for DNS and a guard that refuses any other connection, so
+    nothing leaves the machine. The six tests that need the server skip when `cryptography` is
+    not installed.
 - **The Subject** (review [RC24](../AUDIT-2026-09-28.md#rc24)). The parser turns undeclared 8-bit
   header bytes into U+FFFD, or drops them under `compat32`, before `decode_header_str` sees them,
   so `Kündigung` was filed as `K�ndigung`. `EmailTools.decode_subject` reads the arriving bytes
@@ -100,5 +124,14 @@ by the tests named in its bug entry or its test module's docstring.
   `.md` attachments, queued in module 7.
 - **A link swapped between the check and the copy, and hardlinks.** Both need write access to the
   source while the import runs, and a path check cannot see a hardlink.
+- **Login.** `import-url` could send a typed `user:password@` as Basic authorization to the typed
+  origin only; that was built and taken out again, because [feature 37](../features/37-a-page-is-not-a-conversation.md)
+  leaves login alone on purpose. A URL with credentials is fetched without them.
+- **A proxy, and the typed host.** Behind `HTTPS_PROXY` the proxy resolves the target, so a link
+  is checked by name only. The typed host is matched by name, not pinned, so if it rebinds during
+  the run a same-host link could go elsewhere; certificate checking still stands in the way.
+- **A private hook.** The vetted connection replaces `http.client`'s `_create_connection`, present
+  from 3.10 to 3.13. If a later Python drops it, the rebinding defence stops working, and the
+  rebinding test says so; the host check before each fetch does not depend on it.
 - **The workshop's import.** It returns only the units created, so a refused count reaches the
   server's output and not the page, as missing files already did.

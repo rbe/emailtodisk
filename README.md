@@ -142,7 +142,10 @@ files and folders (`.git/`, `.venv/`) and never follows a symlink: it says how m
 out, and what a link points at comes in only when copied into the folder. `import-chat` copies an
 attachment a chat line names only when it lies inside the export, and counts the ones that point
 outside it (an absolute path, a `..`, a link out). An attachment named like a file the pipeline
-writes (`analysis.json`, `unit_metadata.json`) is stored as `imported_<name>`.
+writes (`analysis.json`, `unit_metadata.json`) is stored as `imported_<name>`. `import-url`
+fetches the address you typed as asked, a machine on your own network included, but a link on
+that page or a redirect that leaves its host is followed only to a public address; the run names
+each link it refused. A `user:password@` in the URL is dropped, never sent or stored.
 
 `import-url` is an explicit GET (HTTPS only), never a crawl.
 `--knowledge` on `import-url` and `import-files` files the unit so `summarize`

@@ -708,7 +708,8 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     (RC12). `import-chat` refuses an attachment path out of the export
     (RC14). A mail attachment named like a pipeline file is
     `imported_<name>`, and a re-export reuses its own copies (RC13, RC15).
-    The Subject is read from its own bytes (RC24),
+    `import-url` keeps links and redirects off private hosts and drops a
+    URL's password (RC20; bug 98). The Subject is read from its own bytes (RC24),
     the password migration does not ask without a terminal (RC23), and
     `load_unit` passes over a directory named `*.md` (bug 97).
 

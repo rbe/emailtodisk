@@ -77,10 +77,9 @@ and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot
 conversation, not by name) was settled by building it, as recommended with one change to the key, and
 is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-to-the-importer.md).
 
-1. **Import safety:** done in
-   [wave 102](waves/102-an-import-took-whatever-its-source-pointed-at.md) except
-   [RC20](AUDIT-2026-09-28.md#rc20) (`import-url` follows links to private hosts and stores URL
-   credentials), which is in progress. What the wave left is in module 7.
+1. **Import safety:** done,
+   [wave 102](waves/102-an-import-took-whatever-its-source-pointed-at.md). What it left is in
+   module 7.
 2. **[Bug 94](bugs/llm.md):** relation verdicts and translations record their provider and whether
    it ran locally (decided 8 November).
 3. **Text integrity, before anything is re-run.** Each of these changes what the model reads, so it
