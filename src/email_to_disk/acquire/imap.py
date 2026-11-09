@@ -605,9 +605,7 @@ def process_single_email(
                 or recorded_synthesised_date(reused, storage.zone, storage.archive_root),
             )
         )
-        subject = EmailTools.decode_header_str(
-            msg.get("Subject"), default=EmailTools.MISSING_SUBJECT
-        )
+        subject = EmailTools.decode_subject(msg, default=EmailTools.MISSING_SUBJECT)
 
         unit_dir = reused or storage.create_unit_dir(msg_date, subject, str(uid))
         # `create_unit_dir` does not say whether it made the folder or found it,

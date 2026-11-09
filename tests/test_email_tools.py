@@ -269,7 +269,8 @@ _POLICIES = [
 ]
 
 
-# RC24 is held, not fixed. decode_header_str also decodes the Message-ID that
+# RC24 is fixed for the Subject by decode_subject (below), and held here.
+# decode_header_str also decodes the Message-ID that
 # becomes the `mid:` identity (acquire/mime.parse_message_ids) and the forwarded
 # message's headers that go into body_text, the content digest. Decoding those
 # bytes differently gives an exported message a new identity or digest, and
@@ -311,6 +312,44 @@ def test_decode_header_str_keeps_a_raw_utf8_subject(policy):
 )
 def test_decode_header_str_keeps_an_encoded_word_subject(policy, encoded):
     assert EmailTools.decode_header_str(subject_as_parsed(encoded, policy)) == "Kündigung"
+
+
+def message_with_subject(raw_subject: bytes | None, policy: email.policy.Policy):
+    header = b"" if raw_subject is None else b"Subject: " + raw_subject + b"\r\n"
+    raw = b"From: a@example.invalid\r\n" + header + b"\r\nbody\r\n"
+    return email.message_from_bytes(raw, policy=policy)
+
+
+@pytest.mark.parametrize("policy", _POLICIES)
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("Kündigung".encode("latin-1"), "Kündigung"),
+        ("Kündigung".encode("utf-8"), "Kündigung"),
+        ("Rechnung 12 €".encode("cp1252"), "Rechnung 12 €"),
+        (b"=?iso-8859-1?q?K=FCndigung?=", "Kündigung"),
+        (b"=?utf-8?b?S8O8bmRpZ3VuZw==?=", "Kündigung"),
+        ("Ihre Kündigung\r\n vom 3. März".encode("latin-1"), "Ihre Kündigung vom 3. März"),
+        (b"plain ascii", "plain ascii"),
+    ],
+)
+def test_decode_subject_reads_what_the_sender_wrote(policy, raw, expected):
+    """RC24, on the one path no identity reads: the folder name and the stored subject."""
+    assert EmailTools.decode_subject(message_with_subject(raw, policy)) == expected
+
+
+@pytest.mark.parametrize("policy", _POLICIES)
+def test_decode_subject_of_a_message_without_one_is_the_default(policy):
+    message = message_with_subject(None, policy)
+
+    assert EmailTools.decode_subject(message, default="No_Subject") == "No_Subject"
+
+
+def test_decode_subject_of_a_message_built_in_memory():
+    message = email.message.EmailMessage()
+    message["Subject"] = "Kündigung"
+
+    assert EmailTools.decode_subject(message) == "Kündigung"
 
 
 def test_extension_only_filename_keeps_its_suffix():

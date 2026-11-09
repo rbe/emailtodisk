@@ -38,6 +38,33 @@ def _raw_header(msg: email.message.Message, name: str) -> str:
             return value.strip()
     return ""
 
+
+# A byte the parser could not decode survives in the raw text as a lone
+# surrogate (``surrogateescape``): U+DC80 to U+DCFF stand for bytes 0x80-0xFF.
+_ESCAPED_BYTE = re.compile("[\udc80-\udcff]")
+
+
+def _undeclared_8bit(raw: str) -> str | None:
+    """Raw header text whose 8-bit bytes no charset declared, decoded; None if it has none.
+
+    UTF-8 when the bytes are valid UTF-8, else cp1252, which reads latin-1's
+    letters and the curly quotes and euro sign latin-1 lacks, else latin-1,
+    which cannot fail. Folding line breaks are removed, as unfolding does.
+    """
+    if not _ESCAPED_BYTE.search(raw):
+        return None
+    try:
+        data = raw.encode("utf-8", errors="surrogateescape")
+    except UnicodeEncodeError:
+        return None
+    for charset in ("utf-8", "cp1252", "latin-1"):
+        try:
+            text = data.decode(charset)
+            break
+        except UnicodeDecodeError:
+            continue
+    return re.sub(r"\r?\n(?=[ \t])", "", text).strip()
+
 # A trailing ".ext" is only treated as a file extension when it looks like one.
 # This keeps subjects such as "budget v1.2 final" from having "_final" mistaken
 # for an extension while still protecting real suffixes like ".pdf"/".tar.gz".
@@ -104,6 +131,25 @@ class EmailTools:
             else:
                 result.append(str(bytes_or_str))
         return "".join(result)
+
+    @staticmethod
+    def decode_subject(msg: email.message.Message, default: str = "") -> str:
+        """A message's Subject as the sender wrote it, undeclared 8-bit bytes included.
+
+        A Subject sent as raw latin-1, with no encoded word to say so, reached
+        ``decode_header_str`` already broken: the parser turns each byte it
+        cannot read into U+FFFD (``policy.default``) or drops it (``compat32``),
+        and ``Kündigung`` became ``K�ndigung`` (review
+        [RC24](../../../docs/AUDIT-2026-09-28.md#rc24)). This reads the arriving
+        bytes instead. It is for the folder name and the stored subject only:
+        ``decode_header_str`` also decodes the Message-ID behind the ``mid:``
+        identity and the forwarded headers inside the content digest, so
+        changing what it returns would give exported messages a new identity.
+        """
+        decoded = _undeclared_8bit(_raw_header(msg, "Subject"))
+        if decoded is not None:
+            return decoded or default
+        return EmailTools.decode_header_str(msg.get("Subject"), default=default)
 
     @staticmethod
     def sanitize_filename(
