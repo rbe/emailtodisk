@@ -11,6 +11,12 @@ refuse a component over 255 bytes with ``OSError``. That one exception used to
 leave the message unexported on every run, so every name written here goes
 through ``cap_filename_bytes`` last - including the ``_2``, ``_3`` collision
 suffixes, which are the one thing that can push a name back over the limit.
+
+Two rules decide the name a part is stored under. One that the pipeline itself
+writes into a unit (``analysis.json``, ``unit_metadata.json``, ...) is stored
+as ``imported_<name>``, as ``import-files`` does. And a re-export into the
+folder it wrote last time reuses a file already holding the part's bytes
+rather than adding a suffixed copy.
 """
 
 from __future__ import annotations
@@ -20,10 +26,15 @@ from email.message import Message
 from pathlib import Path
 
 from email_to_disk.archive.email_tools import _EXTENSION_PATTERN, EmailTools
+from email_to_disk.archive.units import PIPELINE_OUTPUT_NAMES
 
 #: The longest single path component, in bytes of UTF-8. The strictest common
 #: volume decides: a name that fits here fits on the others.
 MAX_FILENAME_BYTES = 255
+
+# Compared without case: APFS and NTFS are case-insensitive as installed, and
+# there ``Analysis.json`` and ``analysis.json`` are one file.
+_RESERVED_NAMES = frozenset(name.casefold() for name in PIPELINE_OUTPUT_NAMES)
 
 
 def is_attachment_part(part: Message) -> bool:
@@ -61,6 +72,17 @@ def _generated_attachment_name(part: Message, index: int) -> str:
     """Name a part that declares itself an attachment but carries no filename."""
     extension = mimetypes.guess_extension(part.get_content_type()) or ".bin"
     return f"attachment_{index}{extension}"
+
+
+def _clear_of_pipeline_names(name: str) -> str:
+    """``name``, or ``imported_<name>`` when the pipeline writes a file of that name into a unit.
+
+    A collision suffix is no defence here. It resolves a clash with a file
+    already on disk, and ``unit_metadata.json`` and ``analysis.json`` are
+    written *after* the attachments, over them (review
+    [RC13](../../../docs/AUDIT-2026-09-28.md#rc13)).
+    """
+    return f"imported_{name}" if name.casefold() in _RESERVED_NAMES else name
 
 
 def _split_extension(name: str) -> tuple[str, str]:
@@ -106,25 +128,36 @@ def cap_filename_bytes(name: str, max_bytes: int = MAX_FILENAME_BYTES) -> str:
     return _truncate_utf8(stem, budget) + extension
 
 
-def _unique_capped_path(target_dir: Path, name: str) -> Path:
-    """A path in ``target_dir`` that does not collide, no name over the byte cap.
+def _holds(path: Path, payload: bytes) -> bool:
+    return path.is_file() and path.stat().st_size == len(payload) and path.read_bytes() == payload
+
+
+def _destination(target_dir: Path, name: str, payload: bytes) -> tuple[Path, bool]:
+    """Where ``payload`` goes in ``target_dir``, and whether a file there already holds it.
+
+    Walks ``name``, ``stem_2.ext``, ``stem_3.ext`` ... to the first free name.
+    A file on the way holding exactly these bytes is this attachment, written
+    by an earlier export into the same folder (``--full``, or a message fetched
+    again into its own folder), and is reused. Comparing with ``name`` alone
+    was not enough. The second of two different ``scan.pdf`` parts lives at
+    ``scan_2.pdf``, so every re-export gave it another ``scan_N.pdf`` (review
+    [RC15](../../../docs/AUDIT-2026-09-28.md#rc15)).
 
     ``EmailTools.unique_path`` appends ``_2`` to the whole name, which is enough
     to push one that sits at the limit over it. The suffix has to be paid for
     out of the stem, so the stem is re-cut for every candidate.
     """
-    candidate = target_dir / name
-    if not candidate.exists():
-        return candidate
     stem, extension = _split_extension(name)
-    counter = 2
-    while True:
+    candidate = target_dir / name
+    counter = 1
+    while candidate.exists():
+        if _holds(candidate, payload):
+            return candidate, True
+        counter += 1
         tail = f"_{counter}{extension}"
         room = MAX_FILENAME_BYTES - len(_utf8(tail))
         candidate = target_dir / (_truncate_utf8(stem, room) + tail)
-        if not candidate.exists():
-            return candidate
-        counter += 1
+    return candidate, False
 
 
 def write_attachment(part: Message, target_dir: Path, index: int) -> str | None:
@@ -146,16 +179,9 @@ def write_attachment(part: Message, target_dir: Path, index: int) -> str | None:
         )
     else:
         name = _generated_attachment_name(part, index)
-    name = cap_filename_bytes(name)
+    name = cap_filename_bytes(_clear_of_pipeline_names(name))
 
-    # A re-export (--full) writes into the same folder, so an identical file
-    # already sitting there is this same attachment - overwrite it instead of
-    # letting the collision suffix pile up name_2, name_3, ... on every run.
-    existing = target_dir / name
-    if existing.is_file() and existing.stat().st_size == len(payload) and existing.read_bytes() == payload:
-        return existing.name
-
-    destination = _unique_capped_path(target_dir, name)
+    destination, already_there = _destination(target_dir, name, payload)
 
     # Defence in depth: sanitize_filename already strips separators and leading
     # dots, so a "../../etc/passwd" payload cannot escape - refuse to write if
@@ -164,5 +190,6 @@ def write_attachment(part: Message, target_dir: Path, index: int) -> str | None:
         print(f"WARNING: refusing to write attachment outside its folder: {raw_name!r}")
         return None
 
-    destination.write_bytes(payload)
+    if not already_there:
+        destination.write_bytes(payload)
     return destination.name
