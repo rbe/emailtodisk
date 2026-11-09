@@ -168,6 +168,10 @@ class ImportReport:
     threshold_was_frozen: bool = False
     media_copied: int = 0
     media_missing: list[str] = field(default_factory=list)
+    #: References that resolve outside the export's folder - an absolute path,
+    #: a ``..`` escape, a symlink out - as the export wrote them. Never copied
+    #: (RC14); counted apart from ``media_missing``, which were simply absent.
+    media_refused: list[str] = field(default_factory=list)
     refreshed: int = 0
     #: Bursts whose body was already correct but whose metadata gained the
     #: reply fields. Free: `unit_metadata.json` is not a source
@@ -675,17 +679,35 @@ def message_lines(body: str) -> str:
 
 
 def _copy_media(part: Segment, source_root: Path, unit_dir: Path, report: ImportReport) -> list[str]:
-    """Bring in the files this segment refers to, if the export included them."""
+    """Bring in the files this segment refers to, if the export included them.
+
+    A reference is a stranger's text, so only a regular file inside the
+    export's folder is copied (RC14): resolved, every ``..`` and symlink
+    followed, an absolute path, an escape and a link out all land outside and
+    are refused. The body keeps the reference as written: it is what the
+    conversation fingerprint digests.
+    """
+    export_dir = source_root.resolve()
     copied: list[str] = []
     for message in part.messages:
         for name in message.attachments:
-            candidate = source_root / name
-            if not candidate.is_file():
+            try:
+                resolved = (export_dir / name).resolve()
+                outside = not resolved.is_relative_to(export_dir)
+                present = not outside and resolved.is_file()
+            except (OSError, ValueError):
+                # A NUL byte or an overlong name: nothing here can be opened.
+                outside = present = False
+            if outside:
+                report.media_refused.append(name)
+                continue
+            if not present:
                 report.media_missing.append(name)
                 continue
             destination = unit_dir / Path(name).name
             if not destination.exists():
-                shutil.copy2(candidate, destination)
+                # The resolved path, so what is copied is what was checked.
+                shutil.copy2(resolved, destination)
                 report.media_copied += 1
             copied.append(destination.name)
     return copied
@@ -1808,6 +1830,11 @@ def run_chat_import(
         print(
             f"  {len(report.media_missing)} referenced file(s) were not in the export "
             f"and could not be copied."
+        )
+    if report.media_refused:
+        print(
+            f"  {len(report.media_refused)} referenced file(s) point outside the export "
+            f"(an absolute path, a '..' or a symlink) and were not copied."
         )
     print(
         "Next: 'convert' then 'summarize' (walks the archive), "
