@@ -131,6 +131,16 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
      Make the importers agree. An attachment named like a sidecar (`scan.pdf.md` beside
      `scan.pdf`) would, reading `convert/driver.py`, be taken as the PDF's text: reproduce it, then
      give `.md` attachments a rule.
+   - Decided 13 November: report what imports before wave 102 left, without changing it. Name the
+     `scan_N` copies earlier re-exports left (still read by `convert` and `summarize`), the chat
+     units holding a file from outside their export, and the units a re-import would fork (a
+     folder that held a hidden directory or two files of one name). A command with no model and no
+     network; deleting stays the owner's call.
+   - Decided 13 November: `import-url` gets a login option, reversing feature 37's "leaves login
+     alone". How it logs in (Basic authorization, a browser's cookie file, or a header) and where
+     the secret comes from (prompt or environment, never a config default, never the URL) are
+     for the owner when this module starts. Whatever is chosen, the credential goes to the typed
+     origin only and is never stored, printed or followed across a redirect to another origin.
    - [Wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md)'s known
      limits:
      - A move journal for `nest` and `reorganize` (#37, decided (a) on 13 November): the owner's
