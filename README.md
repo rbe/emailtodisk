@@ -8,8 +8,8 @@ records and a chronological timeline.
 provider layer refuses by construction to send message content anywhere else —
 including a non-loopback Ollama host — unless this run passed `--remote PROVIDER`.
 That flag is not a default and will not stick; a config.json value cannot open
-the gate. Every `analysis.json` records where it was computed, so `report` can
-answer which of the archive left the machine. A loopback name is not enough:
+the gate. Every `analysis.json`, relation verdict and translation records where it was
+computed, so `report` can answer which of the archive left the machine. A loopback name is not enough:
 env proxies are ignored, and a redirect off the named host is refused.
 
 ## Pipeline

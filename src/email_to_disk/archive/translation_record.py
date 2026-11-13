@@ -46,15 +46,27 @@ class Provenance:
     target_language: str
     generated_at: str = ""
     generated_by: str = GENERATOR
+    #: Where the model that translated it ran, stamped by ``create_provider`` as
+    #: on every ``analysis.json``: ``translate --remote`` sends the whole
+    #: document to a hosted model ([bug 94](../../../docs/bugs/llm.md)).
+    #: ``None`` is unrecorded (a translation written before these lines), never
+    #: local. Written only when known, so an older reader sees no new line.
+    inference_provider: str = ""
+    inference_host: str = ""
+    inference_local: bool | None = None
+
+
+_LOCALITY = {"true": True, "false": False}
 
 
 def format_front_matter(provenance: Provenance) -> str:
     """Render ``provenance`` as a fenced ``key: value`` block, trailing newline included.
 
-    Deliberately not YAML-the-library: this is five flat string fields, and the
+    Deliberately not YAML-the-library: this is a few flat string fields, and the
     project takes no parser dependency for them. Values are single-line by
-    construction (a filename and two language names), and ``parse_front_matter``
-    splits on the first colon only, so a colon inside a filename round-trips.
+    construction (a filename, two language names, a provider name and its URL),
+    and ``parse_front_matter`` splits on the first colon only, so a colon inside
+    a filename or the host's ``https://`` round-trips.
     """
     lines = [
         FRONT_MATTER_FENCE,
@@ -63,9 +75,14 @@ def format_front_matter(provenance: Provenance) -> str:
         f"source_language: {provenance.source_language}",
         f"target_language: {provenance.target_language}",
         f"generated_at: {provenance.generated_at}",
-        FRONT_MATTER_FENCE,
-        "",
     ]
+    if provenance.inference_provider:
+        lines.append(f"inference_provider: {provenance.inference_provider}")
+    if provenance.inference_host:
+        lines.append(f"inference_host: {provenance.inference_host}")
+    if provenance.inference_local is not None:
+        lines.append(f"inference_local: {str(provenance.inference_local).lower()}")
+    lines += [FRONT_MATTER_FENCE, ""]
     return "\n".join(lines) + "\n"
 
 
@@ -109,6 +126,9 @@ def parse_front_matter(text: str) -> Provenance | None:
         target_language=fields.get("target_language", ""),
         generated_at=fields.get("generated_at", ""),
         generated_by=GENERATOR,
+        inference_provider=fields.get("inference_provider", ""),
+        inference_host=fields.get("inference_host", ""),
+        inference_local=_LOCALITY.get(fields.get("inference_local", "").lower()),
     )
 
 

@@ -54,6 +54,7 @@ from email_to_disk.archive.storage import (
     carries_translation_record,
     is_generated_markdown,
 )
+from email_to_disk.archive.translation_record import read_provenance
 
 # Buckets match the shape a real run showed: most messages perfect, a small
 # tail at 100%. Boundaries are inclusive on the upper edge so an exact 10%,
@@ -131,6 +132,10 @@ class ReportData:
     inference_remote: int = 0
     inference_unknown: int = 0
     inference_hosts: Counter = field(default_factory=Counter)
+    # The other two records a model writes: relation verdicts and translations,
+    # bucketed the same way, "local" / "remote" / "unknown" (bug 94).
+    verdict_inference: Counter = field(default_factory=Counter)
+    translation_inference: Counter = field(default_factory=Counter)
 
     # Where each participant came from, and how the quoted ones fared. Counted
     # separately from `records_total` on purpose: every drop rate already stored
@@ -462,6 +467,26 @@ def _fold_analysis(
         data.legacy_count += 1
 
 
+def _locality_bucket(local: bool | None) -> str:
+    return "unknown" if local is None else ("local" if local else "remote")
+
+
+def fold_other_inference(data: ReportData, verdicts: Iterable, markdown_files: Iterable[Path]) -> None:
+    """Count where relation verdicts and translations were computed (bug 94).
+
+    ``relate --remote`` and ``translate --remote`` send quotes and whole
+    documents to a hosted model and write no ``analysis.json``, so the
+    Inference section has to read their own records too. A Markdown file that
+    is not a translation by record is passed over.
+    """
+    for verdict in verdicts:
+        data.verdict_inference[_locality_bucket(verdict.inference_local)] += 1
+    for path in markdown_files:
+        provenance = read_provenance(path)
+        if provenance is not None:
+            data.translation_inference[_locality_bucket(provenance.inference_local)] += 1
+
+
 def drop_rate_histogram(drop_rates: list[float]) -> Counter:
     hist: Counter = Counter({label: 0 for label, _ in DROP_RATE_BUCKETS})
     for rate in drop_rates:
@@ -709,6 +734,19 @@ def render_text(data: ReportData) -> str:
         )
     for host, count in data.inference_hosts.most_common(_SUBTYPES_SHOWN):
         lines.append(f"    via {host:<34}{count:>4}")
+    for label, counts in (
+        ("relation verdicts", data.verdict_inference),
+        ("translations", data.translation_inference),
+    ):
+        if not sum(counts.values()):
+            continue
+        line = (
+            f"  {label:<24}{counts['local']:>6} on this machine, "
+            f"{counts['unknown']} unrecorded"
+        )
+        if counts["remote"]:
+            line += f", {counts['remote']} OFF THIS MACHINE ⚠️"
+        lines.append(line)
 
     corrections_total = sum(data.review_states.values())
     if corrections_total or data.corrections_withdrawn:
@@ -799,6 +837,10 @@ def render_json(data: ReportData) -> dict[str, Any]:
                 "remote": data.inference_remote,
                 "unknown": data.inference_unknown,
                 "hosts": dict(data.inference_hosts),
+                "verdicts": {b: data.verdict_inference[b] for b in ("local", "remote", "unknown")},
+                "translations": {
+                    b: data.translation_inference[b] for b in ("local", "remote", "unknown")
+                },
             },
         },
         "review": {
@@ -829,6 +871,15 @@ def run_report(settings: PipelineSettings, args: argparse.Namespace | None = Non
         # `load_unit` makes, with the same setting behind it.
         translation_languages=(settings.translation.target_language,),
         archive_root=storage.archive_root,
+    )
+    # Imported here, not at the top: `index` sits above `analysis`, and only
+    # this command needs the verdicts file.
+    from email_to_disk.index.adjudicate import read_verdicts
+
+    fold_other_inference(
+        data,
+        read_verdicts(storage.archive_root).values(),
+        storage.find_markdown_files(),
     )
 
     as_json = bool(getattr(args, "json", False)) if args is not None else False

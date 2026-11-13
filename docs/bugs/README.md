@@ -26,7 +26,7 @@ severity govern order, not the number.
 | Export (IMAP fetch, message parsing, attachment writing; `import-files`, `import-url`) | [`export.md`](export.md) | 0 | 0 | 21 | 0 | **21** |
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 1 | 0 | 9 | 0 | **10** |
 | Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 1 | 1 | 20 | 2 | **24** |
-| LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 1 | 0 | 12 | 1 | **14** |
+| LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 13 | 1 | **14** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 17 | 0 | **17** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 5 | 0 | **5** |
 | Index & chat acquisition (the derived index, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 0 | 0 | 7 | 0 | **7** |
@@ -35,9 +35,9 @@ severity govern order, not the number.
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 1 | 2 | 0 | **3** |
+| **Open** | 0 | 0 | 2 | 0 | **2** |
 | **Partially fixed** | 0 | 0 | 1 | 0 | **1** |
-| **Fixed** | 10 | 31 | 40 | 10 | **91** |
+| **Fixed** | 10 | 32 | 40 | 10 | **92** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
 | **Total** | 10 | 32 | 46 | 10 | **98** |
@@ -80,7 +80,8 @@ of the folder it was given. The last two are the 22 August audit's A7-chat and A
 page had tracked. Both closed as
 [wave 102](../waves/102-an-import-took-whatever-its-source-pointed-at.md), with
 [97](export.md) and [98](export.md), found on the way: `load_unit` raised on a directory named
-like a Markdown file, and one unreadable link aborted an `import-url`.
+like a Markdown file, and one unreadable link aborted an `import-url`. 94 closed as
+[wave 103](../waves/103-a-verdict-and-a-translation-did-not-say-where-they-were-made.md).
 
 [54](analysis.md) is now fixed: the extraction schema bounded how many records could come back
 and not how long any of them could be, so constrained decoding could not stop a model repeating
@@ -245,9 +246,9 @@ and [19](../features/19-absence-queries.md)), not fixes.
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
 against a table showing 39, which is what hand-counting buys. Current tally: **98** entries,
-**3** Open ([90](extraction.md), [91](analysis.md), [94](llm.md)),
+**2** Open ([90](extraction.md), [91](analysis.md)),
 **1** Partially fixed ([39](analysis.md)),
-**91** Fixed, **3** Closed, severity totals 10 Critical / 32 High / 46 Medium / 10 Low.
+**92** Fixed, **3** Closed, severity totals 10 Critical / 32 High / 46 Medium / 10 Low.
 Bugs 63 and 64 are the last §7.4 cluster ([wave 40](../waves/40-a-recorded-no-hid-the-page-that-said-otherwise.md)):
 63 is the recurring "unknown written as a negative" shape in the *reader* (bug 53 was the
 writer); 64 is NFC-vs-NFD lookup at the filename boundary, now closed by normalising to NFC

@@ -6,17 +6,17 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 1 · Fixed: 12 · Closed by decision: 1 · **Total: 14**
+**In this file:** Fixed: 13 · Closed by decision: 1 · **Total: 14**
 
 ---
 
-## Open
+## Fixed
 
 ### High
 
 #### 94. `relate --remote` and `translate --remote` leave no record of where they ran
 
-**Severity:** High · **Status:** Open · **Location:** `src/email_to_disk/index/adjudicate.py` — `Verdict` (line 68), built in `adjudicate` (line ~364) and stored by `write_verdicts` (line 187); `src/email_to_disk/archive/translation_record.py` — `Provenance` (line 41), built in `analysis/translator.py` `write_translation` (line ~500); `src/email_to_disk/analysis/report.py` (line ~453), which counts only `analysis.inference_local` — found by the [2 November review](../AUDIT-2026-11-02.md#n8)
+**Severity:** High · **Status:** Fixed ([wave 103](../waves/103-a-verdict-and-a-translation-did-not-say-where-they-were-made.md)) · **Location:** `src/email_to_disk/index/adjudicate.py` — `Verdict` (line 68), built in `adjudicate` (line ~364) and stored by `write_verdicts` (line 187); `src/email_to_disk/archive/translation_record.py` — `Provenance` (line 41), built in `analysis/translator.py` `write_translation` (line ~500); `src/email_to_disk/analysis/report.py` (line ~453), which counts only `analysis.inference_local` — found by the [2 November review](../AUDIT-2026-11-02.md#n8)
 
 **Mechanism.** `create_provider` stamps every provider with `inference_provider`, `inference_host` and `inference_local` (`llm/factory.py:79-81`), and `summarize` copies them into each `analysis.json` (schema 6). The two other commands that take `--remote` drop them. A relation verdict stores `"model": v.model` and nothing about where the model ran; a translation's front matter is `Provenance(source_file, source_language, target_language, generated_at, generated_by)`. `report`'s Inference section reads `analysis.inference_local` only.
 
@@ -48,6 +48,8 @@ So after `corpus relate --remote openai`, `relations.json` holds verdicts whose 
 **Pages to update when it is fixed.** This entry and the counts in [`README.md`](README.md); a wave; [feature 35](../features/35-remote-models-on-explicit-request.md)'s *What shipped*; the `relations.json` and translation rows of [`artifacts.md`](../artifacts.md); `README.md`'s sentence about `report`; and finding N8 on the [2 November review](../AUDIT-2026-11-02.md)'s status banner.
 
 **Guardrail.** Do not run `relate`, `translate` or anything with `--remote` to reproduce this; the probe above and stubbed providers are enough. Never point anything at a real mailbox.
+
+**Fixed.** The first option, as decided. `Verdict` carries `inference_provider`, `inference_host` and `inference_local`, copied from the provider `adjudicate` was given, and every `relations.json` row writes them; a row from before reads as unrecorded (`null`), and only a real boolean counts. A translation's front matter gains `inference_provider:`, `inference_host:` and `inference_local: true|false` lines, written only when known, so `generated_by` still comes first and an older file reads as unrecorded. `report`'s Inference section adds a line each for relation verdicts and translations (local, unrecorded, and `OFF THIS MACHINE ⚠️` when any), and `--json` carries them under `provenance.inference.verdicts` and `.translations`. `FILE_VERSION` did not move: `read_verdicts` reads by key. Pinned by `tests/test_remote_provenance_records.py`. The owner's 100 existing verdicts keep their decisions and count as unrecorded.
 
 ### Medium
 
@@ -111,8 +113,6 @@ rather than two messages before trusting either direction, or to treat the merge
 problem and split an event that carries an amount but is not a `payment`. The first is the one
 this tracker's own history argues for — [bug 39](analysis.md) is an entry about a 40-message
 sample that was never justified.
-
-## Fixed
 
 ### Critical
 

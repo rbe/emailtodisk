@@ -712,6 +712,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     URL's password (RC20; bug 98). The Subject is read from its own bytes (RC24),
     the password migration does not ask without a terminal (RC23), and
     `load_unit` passes over a directory named `*.md` (bug 97).
+104. [`103-a-verdict-and-a-translation-did-not-say-where-they-were-made.md`](103-a-verdict-and-a-translation-did-not-say-where-they-were-made.md)
+    — Wave 103, module 2: relation verdicts and translations record the
+    provider, host and locality of the model that made them, as every
+    `analysis.json` has since schema 6, and `report` counts them beside
+    analyses (bug 94, the 2 November review's N8). A record from before
+    reads as unrecorded, never local.
 
 ## See also
 
@@ -720,6 +726,5 @@ code these waves produced, and
 [`docs/features/README.md`](../features/README.md) for design ideas.
 [`docs/REFACTORING.md`](../REFACTORING.md) remains the map of the
 package-layout pass ([wave 22](22-packages-at-the-top.md)). Open
-decisions (#11, #37) and the work queue after wave 95 are in
-[`docs/DECISIONS.md`](../DECISIONS.md).
+decisions and the work queue are in [`docs/DECISIONS.md`](../DECISIONS.md).
 

@@ -80,8 +80,8 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
 1. **Import safety:** done,
    [wave 102](waves/102-an-import-took-whatever-its-source-pointed-at.md). What it left is in
    module 7.
-2. **[Bug 94](bugs/llm.md):** relation verdicts and translations record their provider and whether
-   it ran locally (decided 8 November).
+2. **[Bug 94](bugs/llm.md):** done,
+   [wave 103](waves/103-a-verdict-and-a-translation-did-not-say-where-they-were-made.md).
 3. **Text integrity, before anything is re-run.** Each of these changes what the model reads, so it
    lands before module 9.
    - [RC17](AUDIT-2026-09-28.md#rc17): encoding fallbacks.

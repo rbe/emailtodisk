@@ -111,7 +111,10 @@ rewrites to `https://api.openai.com/v1`; `--host` keeps a named endpoint. API ke
 
 **`report` already answered "how many left the machine".** Schema 6 / the Inference section.
 No new field. `--redo-changed-model` still compares a name; recording a hosted snapshot id
-was deliberately left for a later schema bump.
+was deliberately left for a later schema bump. *Since [wave 103](../waves/103-a-verdict-and-a-translation-did-not-say-where-they-were-made.md)
+this was only true for analyses: `relate --remote` and `translate --remote` wrote records that said
+nothing ([bug 94](../bugs/llm.md)). Relation verdicts and translations now carry the same three
+fields, and `report` counts them beside analyses.*
 
 **`CLAUDE.md` replaced with the wording above**, in the same change.
 

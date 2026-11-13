@@ -89,6 +89,14 @@ class Verdict:
     from_quote: str = ""
     to_kind: str = ""
     to_quote: str = ""
+    #: Where the model that decided it ran, stamped by ``create_provider`` as
+    #: on every ``analysis.json`` (schema 6). ``relate --remote`` sends both
+    #: quotes to a hosted model, so the verdict has to say so ([bug
+    #: 94](../../../docs/bugs/llm.md)). ``None`` is unrecorded: a verdict
+    #: written before this field, never one known to be local.
+    inference_provider: str = ""
+    inference_host: str = ""
+    inference_local: bool | None = None
 
     def has_descriptor(self) -> bool:
         return bool(self.from_kind or self.to_kind)
@@ -180,8 +188,16 @@ def read_verdicts(archive_root) -> dict[tuple[str, str], Verdict]:
             from_quote=str(row.get("from_quote") or ""),
             to_kind=str(row.get("to_kind") or ""),
             to_quote=str(row.get("to_quote") or ""),
+            inference_provider=str(row.get("inference_provider") or ""),
+            inference_host=str(row.get("inference_host") or ""),
+            inference_local=_recorded_locality(row.get("inference_local")),
         )
     return verdicts
+
+
+def _recorded_locality(value) -> bool | None:
+    """A stored ``inference_local``: only a real boolean counts; anything else is unrecorded."""
+    return value if isinstance(value, bool) else None
 
 
 def write_verdicts(archive_root, verdicts: dict[tuple[str, str], Verdict]) -> Path:
@@ -201,6 +217,9 @@ def write_verdicts(archive_root, verdicts: dict[tuple[str, str], Verdict]) -> Pa
                 "from_quote": v.from_quote,
                 "to_kind": v.to_kind,
                 "to_quote": v.to_quote,
+                "inference_provider": v.inference_provider,
+                "inference_host": v.inference_host,
+                "inference_local": v.inference_local,
             }
             for _, v in sorted(verdicts.items())
         ],
@@ -375,6 +394,9 @@ def adjudicate(
             from_quote=str(row["from_quote"] or ""),
             to_kind=str(row["to_kind"] or ""),
             to_quote=str(row["to_quote"] or ""),
+            inference_provider=str(getattr(llm, "inference_provider", "") or ""),
+            inference_host=str(getattr(llm, "inference_host", "") or ""),
+            inference_local=_recorded_locality(getattr(llm, "inference_local", None)),
         )
         verdicts[key] = verdict
         stats.asked += 1

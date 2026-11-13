@@ -485,7 +485,7 @@ def _translate_one(
         )
         if not translated.strip():
             raise TranslationError("the model returned nothing")
-        write_translation(output, translated, source, settings)
+        write_translation(output, translated, source, settings, llm=llm)
     except (TranslationError, ValueError, OSError) as e:
         print(f"❌ Error translating {shown_source}: {e}")
         return TranslationResult(source, output, FAILED, str(e))
@@ -501,13 +501,23 @@ def write_translation(
         translated: str,
         source: Path,
         settings: PipelineSettings,
+        llm: BaseLLMProvider | None = None,
 ) -> Path:
-    """Write the translation with its provenance block on top."""
+    """Write the translation with its provenance block on top.
+
+    ``llm`` is the provider that translated it: its ``create_provider`` stamp
+    says where the model ran, as every ``analysis.json`` does (bug 94).
+    Without one the block records nothing about it, which reads as unrecorded.
+    """
+    local = getattr(llm, "inference_local", None)
     provenance = Provenance(
         source_file=Path(source).name,
         source_language=settings.translation.source_language,
         target_language=settings.translation.target_language,
         generated_at=timestamps.now(),
+        inference_provider=str(getattr(llm, "inference_provider", "") or ""),
+        inference_host=str(getattr(llm, "inference_host", "") or ""),
+        inference_local=local if isinstance(local, bool) else None,
     )
     Path(output).write_text(
         format_front_matter(provenance) + translated.lstrip("\n"), encoding="utf-8"
