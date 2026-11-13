@@ -82,17 +82,15 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    module 7.
 2. **[Bug 94](bugs/llm.md):** done,
    [wave 103](waves/103-a-verdict-and-a-translation-did-not-say-where-they-were-made.md).
-3. **Text integrity, before anything is re-run.** Each of these changes what the model reads, so it
-   lands before module 9.
-   - [RC17](AUDIT-2026-09-28.md#rc17): encoding fallbacks.
-   - [RC18](AUDIT-2026-09-28.md#rc18) with [A5-chat](AUDIT-2026-08-22.md#a5-chat), decided: a
-     system note is recognised by German and English phrase lists that can be extended. Existing
-     imports need one `import-chat --refresh --reparse`.
-   - [RC22](AUDIT-2026-09-28.md#rc22) with wave 99's Telegram date line, decided: such a line is
-     escaped when the body is written. That changes the body format once, in the same re-parse.
-   - [ACQ-3](AUDIT-2026-08-22.md#acq-3) (two messages that differ only by attachment merge) and
-     [RC19](AUDIT-2026-09-28.md#rc19).
-   - [RV8](AUDIT-2026-09-28.md#rv8), [bug 91](bugs/analysis.md), [bug 90](bugs/extraction.md).
+3. **Text integrity:** done,
+   [wave 104](waves/104-the-text-the-model-read-was-not-the-text-that-was-there.md) (RC17, RC18
+   with A5-chat, RC22 with wave 99's Telegram date line, ACQ-3, RC19, RV8, bugs 90 and 91, and
+   bugs 99 and 100 found on the way). What the archive needs is in the archive run below. Left for the
+   owner: an iOS WhatsApp export writes some system notes under the group's or the contact's
+   name (`[…] Projektgruppe: ‎Anna hat die Gruppe erstellt`, and the end-to-end encryption note
+   in a one-to-one chat), so they still read as that name's messages. Recognising them would
+   change the fingerprint of nearly every iOS export, whose first line is usually that note, and
+   so needs the same `--refresh --reparse` as the rest of this module.
 4. **Verification and dates.** These need `reverify` and `index`, no model.
    - [RV5](AUDIT-2026-09-28.md#rv5), decided: the event stays, and its date is flagged unverified.
    - [RQ9](AUDIT-2026-09-28.md#rq9)'s open parts, decided: a unit with no dated record is found by
@@ -203,13 +201,20 @@ first. In this order: each step reads what the one before it wrote.
      `convert --mark-edited PATH` for each one **first**. A sidecar `convert` has no digest for is
      not known to be edited, and the `--force` below would replace it. From wave 97 on, `convert`
      records a digest and keeps an edited sidecar by itself.
-   - `convert --force --only pdf`, then a plain `convert`. `convert` and `stats` now count the
+   - `convert --force --only pdf,odt,fodt,ics,txt,md,html,htm`, then a plain `convert`. The kinds
+     after `pdf` are [wave 104](waves/104-the-text-the-model-read-was-not-the-text-that-was-there.md)'s:
+     an OpenDocument file's notes, comments and tracked deletions, and a text file or calendar
+     that is not UTF-8, read differently now. `convert` and `stats` now count the
      attachments no extractor reads (RC8). Since
      [wave 93](waves/93-a-doc-is-whatever-the-sender-called-one.md), `.doc`, `.ics` and `.zip`
      are read. They have no sidecar yet, so the plain run converts those and nothing else.
    - `import-chat --refresh` for each chat. Where it is refused as "a different conversation"
      because the parser changed, run `--refresh --reparse --dry-run`, read the plan, then
-     `--refresh --reparse` ([bug 86](bugs/index-and-chat.md)). A chat exported from a phone
+     `--refresh --reparse` ([bug 86](bugs/index-and-chat.md)). Wave 104 makes that likely for a
+     WhatsApp chat whose first messages hold a system note with a colon, an export that was not
+     UTF-8, and a chat with a pasted `[date time] Name:` line; a folder holding two WhatsApp
+     exports is now refused. Move each export into a folder named after its conversation; passing a
+     `.txt` as `--from` also works, but names the conversation after the folder it sits in. A chat exported from a phone
      abroad takes `--zone`. A chat still under `chat/` or at the root gets its platform recorded
      and the refresh stops, asking for `nest`: run `nest`, then the refresh again.
    - `summarize --redo-changed-sources`, once, after both. It re-analyses the units whose PDF

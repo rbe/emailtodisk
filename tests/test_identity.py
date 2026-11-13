@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from email_to_disk.archive.identity import (
+    digest_attachments,
     digest_text,
     identity_for,
     normalise_message_id,
@@ -100,3 +101,49 @@ class TestSameMessage:
 def test_the_digest_ignores_only_whitespace():
     assert digest_text("a b") == digest_text("  a   b  ")
     assert digest_text("a b") != digest_text("a c")
+
+
+class TestDigestAttachments:
+    """Audit ACQ-3: an additive digest, beside the content digest, never in it."""
+
+    def test_order_does_not_matter(self):
+        assert digest_attachments([("a.pdf", b"1"), ("b.pdf", b"2")]) == digest_attachments(
+            [("b.pdf", b"2"), ("a.pdf", b"1")]
+        )
+
+    def test_the_bytes_matter(self):
+        assert digest_attachments([("a.pdf", b"1")]) != digest_attachments([("a.pdf", b"2")])
+
+    def test_the_name_matters(self):
+        assert digest_attachments([("a.pdf", b"1")]) != digest_attachments([("b.pdf", b"1")])
+
+    def test_a_repeated_attachment_counts_twice(self):
+        assert digest_attachments([("a.pdf", b"1")]) != digest_attachments(
+            [("a.pdf", b"1"), ("a.pdf", b"1")]
+        )
+
+    def test_no_attachments_is_a_value_not_an_unknown(self):
+        """"Recorded: none" must not read as "not recorded", or a message
+        without attachments would merge with one that has them."""
+        assert digest_attachments([])
+        assert digest_attachments([]) != digest_attachments([("a.pdf", b"")])
+
+    def test_a_name_and_bytes_cannot_be_shifted_into_each_other(self):
+        assert digest_attachments([("ab", b"c")]) != digest_attachments([("a", b"bc")])
+
+
+class TestSameMessageWithAttachments:
+    def test_differing_attachments_are_refused(self):
+        assert not same_message("mid:a", "d1", "mid:a", "d1", attachments="x", other_attachments="y")
+
+    def test_agreeing_attachments_match(self):
+        assert same_message("mid:a", "d1", "mid:a", "d1", attachments="x", other_attachments="x")
+
+    def test_an_unrecorded_attachments_digest_does_not_block_the_match(self):
+        """The same rule as an unknown content digest: every export written
+        before the field existed is still the message it was."""
+        assert same_message("mid:a", "d1", "mid:a", "d1", attachments="x", other_attachments="")
+        assert same_message("mid:a", "d1", "mid:a", "d1", attachments="", other_attachments="y")
+
+    def test_agreeing_attachments_do_not_rescue_a_differing_body(self):
+        assert not same_message("mid:a", "d1", "mid:a", "d2", attachments="x", other_attachments="x")

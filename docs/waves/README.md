@@ -718,6 +718,17 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     `analysis.json` has since schema 6, and `report` counts them beside
     analyses (bug 94, the 2 November review's N8). A record from before
     reads as unrecorded, never local.
+105. [`104-the-text-the-model-read-was-not-the-text-that-was-there.md`](104-the-text-the-model-read-was-not-the-text-that-was-there.md)
+    — Wave 104, module 3: what reaches the model is the text that was
+    there. A file that is not UTF-8 keeps every byte and says how it was
+    read (RC17); a WhatsApp system note is not a sender, and two exports
+    in one folder are refused (RC18, A5-chat); a pasted message header
+    inside a message is escaped (RC22), and a context marker counts only
+    as a line (bug 100). Two mails that differ only by
+    attachment stay two, at export and in `dedupe` (ACQ-3, RC19). An
+    OpenDocument note is read once and a tracked deletion not at all
+    (bugs 90, 99). One fact from two chunks merges (RV8), and a quote
+    wrapped across two `>` lines verifies (bug 91).
 
 ## See also
 

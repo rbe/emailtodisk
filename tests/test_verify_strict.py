@@ -505,3 +505,165 @@ def test_the_boundary_scan_agrees_with_the_regex_rule_it_replaced():
             needle = "".join(rng.choice(alphabet) for _ in range(rng.randint(1, 3)))
         expected = bool(needle) and needle in haystack and _regex_rule(needle, haystack)
         assert occurs_normalised(needle, haystack) == expected, (needle, haystack)
+
+
+# ---------------------------------------------------------------------------
+# Bug 91: a quote that wraps across two ``>``-quoted lines
+# ---------------------------------------------------------------------------
+
+#: The body from the bug's evidence: the sentence wraps inside the quoted block.
+WRAPPED_BODY = (
+    "Ok.\n\nAm 07.06.2018 um 10:00 schrieb Anna:\n"
+    "> ich habe die Miete fuer Juni\n"
+    "> am 05.06.2018 ueberwiesen.\n"
+)
+WRAPPED_QUOTE = "ich habe die Miete fuer Juni am 05.06.2018 ueberwiesen"
+#: An inline reply: the replier's own line sits directly above the first quoted line.
+INLINE_BODY = (
+    "Danke, das passt so.\n"
+    "> ich habe die Miete fuer Juni\n"
+    "> am 05.06.2018 ueberwiesen.\n"
+)
+
+
+def _mail_unit(tmp_path: Path, body: str, *, kind: str | None = None):
+    """A synthetic unit in tmp_path, loaded as verification reads it."""
+    from email_to_disk.archive.storage import ArchiveStorage
+    from email_to_disk.archive.units import UNIT_METADATA_FILENAME
+
+    unit_dir = tmp_path / "archive" / "2018-06" / "2018-06-07_1000_Miete_1001"
+    unit_dir.mkdir(parents=True)
+    (unit_dir / BODY).write_text(body, encoding="utf-8")
+    if kind is not None:
+        (unit_dir / UNIT_METADATA_FILENAME).write_text(json.dumps({"kind": kind}), encoding="utf-8")
+    return ArchiveStorage(tmp_path / "archive", zone="Europe/Berlin").load_unit(unit_dir)
+
+
+def _verified_in_unit(unit, *quotes: str) -> tuple[Event, ...]:
+    """Each quote checked through `verify_analysis`, as summarize and reverify call it."""
+    from email_to_disk.analysis.quoted_readings import marker_free_readings
+
+    return verify_analysis(
+        _analysis(events=tuple(_event(q) for q in quotes)),
+        unit.source_documents(),
+        fuzzy_threshold=0.92,
+        readings=marker_free_readings(unit),
+    ).events
+
+
+def test_a_quote_wrapping_across_two_quoted_lines_verifies_exactly(tmp_path: Path):
+    (record,) = _verified_in_unit(_mail_unit(tmp_path, WRAPPED_BODY), WRAPPED_QUOTE)
+
+    assert record.verified is True
+    assert record.overlap == 1.0
+    assert record.verification_reason == ""
+
+
+def test_a_short_quote_across_the_wrap_verifies_too(tmp_path: Path):
+    """Under the near-miss floor, so it used to fail as a plain ``quote``."""
+    (record,) = _verified_in_unit(_mail_unit(tmp_path, WRAPPED_BODY), "Juni am 05.06")
+
+    assert record.verified is True
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        pytest.param("ich habe die Miete fuer Juli am 05.06.2018 ueberwiesen", id="one-letter"),
+        pytest.param("ich habe die Miete fuer Juni am 06.06.2018 ueberwiesen", id="one-digit"),
+        pytest.param("ich habe die Miete fuer Juni nicht am 05.06.2018 ueberwiesen", id="inserted"),
+    ],
+)
+def test_a_changed_quote_across_the_wrap_stays_unverified(tmp_path: Path, quote: str):
+    (record,) = _verified_in_unit(_mail_unit(tmp_path, WRAPPED_BODY), quote)
+
+    assert record.verified is False
+    assert record.overlap < 1.0
+
+
+def test_a_one_letter_change_across_the_wrap_is_still_graded_a_near_miss(tmp_path: Path):
+    """The reason comes from the file as before; a reading can only add a verdict."""
+    (record,) = _verified_in_unit(
+        _mail_unit(tmp_path, WRAPPED_BODY), "ich habe die Miete fuer Juli am 05.06.2018 ueberwiesen"
+    )
+
+    assert record.verification_reason == "near-miss"
+    assert _grade(record) is VerificationGrade.NEAR_MISS
+
+
+def test_a_quote_joining_the_repliers_line_to_the_quoted_line_does_not_verify(tmp_path: Path):
+    """One quoted block at a time: stripping every marker would make this "verbatim"."""
+    unit = _mail_unit(tmp_path, INLINE_BODY)
+    joined, wrapped = _verified_in_unit(
+        unit, "das passt so. ich habe die Miete fuer Juni", WRAPPED_QUOTE
+    )
+
+    assert joined.verified is False
+    assert wrapped.verified is True
+
+
+def test_a_partial_word_across_the_wrap_does_not_verify(tmp_path: Path):
+    (record,) = _verified_in_unit(
+        _mail_unit(tmp_path, WRAPPED_BODY), "habe die Miete fuer Juni am 05.06.2018 ueberwies"
+    )
+
+    assert record.verified is False
+
+
+def test_without_readings_the_verifier_reads_the_file_as_before():
+    """``readings`` is opt-in: the same call without it is the old near miss."""
+    record = _checked(WRAPPED_QUOTE, WRAPPED_BODY)
+
+    assert record.verified is False
+    assert record.verification_reason == "near-miss"
+
+
+def test_action_items_and_participants_read_the_quoted_block_too(tmp_path: Path):
+    from email_to_disk.analysis.quoted_readings import marker_free_readings
+
+    unit = _mail_unit(tmp_path, WRAPPED_BODY)
+    item = ActionItem(description="x", owner="", due=None, source=SourceRef(file=BODY, quote=WRAPPED_QUOTE))
+    person = Participant(
+        name="Anna", address="", role="sender",
+        provenance=ParticipantSource.DOCUMENT.value,
+        source=SourceRef(file=BODY, quote=WRAPPED_QUOTE),
+    )
+    checked = verify_analysis(
+        _analysis(action_items=(item,), participants=(person,)),
+        unit.source_documents(),
+        readings=marker_free_readings(unit),
+    )
+
+    assert checked.action_items[0].verified is True
+    assert checked.participants[0].verified is True
+
+
+def test_only_a_mail_body_is_read_without_its_markers(tmp_path: Path):
+    """A chat body is cut by its own rules; a ``>`` a speaker typed stays in the text."""
+    from email_to_disk.analysis.quoted_readings import marker_free_readings
+
+    assert marker_free_readings(_mail_unit(tmp_path / "chat", WRAPPED_BODY, kind="chat")) == {}
+    assert marker_free_readings(_mail_unit(tmp_path / "mail", "Kein Zitat hier.\n")) == {}
+
+
+def test_reverify_verifies_a_stored_wrapped_quote_without_the_model(
+    tmp_path: Path, settings_for, monkeypatch
+):
+    """An existing archive takes the fix with ``reverify`` alone."""
+    from email_to_disk.analysis import store
+    from email_to_disk.analysis.pipeline import reverify_mailbox
+
+    def no_model(*args, **kwargs):  # pragma: no cover - only reached on failure
+        raise AssertionError("reverify must not build a provider")
+
+    monkeypatch.setattr("email_to_disk.analysis.pipeline.create_provider", no_model)
+    unit = _mail_unit(tmp_path, WRAPPED_BODY)
+    stored = verify_analysis(_analysis(events=(_event(WRAPPED_QUOTE),)), unit.source_documents())
+    assert stored.events[0].verification_reason == "near-miss"  # as the old verifier stored it
+    store.save(unit.unit_dir, stored)
+
+    assert reverify_mailbox(settings_for(tmp_path / "archive")) == 1
+
+    record = store.load(unit.unit_dir).events[0]
+    assert record.verified is True
+    assert record.overlap == 1.0

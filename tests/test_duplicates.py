@@ -178,3 +178,95 @@ def test_a_relative_output_dir_works(mailbox, settings_for, monkeypatch):
 
     assert len(groups) == 1
     assert not Path(groups[0].keep.relative).is_absolute()
+
+
+# --------------------------------------------------------------------------
+# Attachments (review RC19): one Message-ID, one body, two different files
+# --------------------------------------------------------------------------
+
+
+def _invoice_eml(pdf: bytes, name: str = "rechnung.pdf") -> bytes:
+    from email.message import EmailMessage
+
+    msg = EmailMessage()
+    msg["From"] = "billing@example.test"
+    msg["Message-ID"] = "<rechnung@example.test>"
+    msg["Subject"] = "Rechnung"
+    msg.set_content("Anbei die Rechnung.")
+    msg.add_attachment(pdf, maintype="application", subtype="pdf", filename=name)
+    return msg.as_bytes()
+
+
+def _export(root: Path, uid: int, eml: bytes, metadata: dict | None = None) -> Path:
+    """An exported folder written by hand, the way an older export left it."""
+    import json
+
+    folder = root / "2024-01" / f"2024-01-01_0900_Rechnung_{uid}"
+    folder.mkdir(parents=True)
+    (folder / "email.eml").write_bytes(eml)
+    (folder / "message_body.txt").write_text("Anbei die Rechnung.", encoding="utf-8")
+    record = {"message_id": "rechnung@example.test", **(metadata or {})}
+    (folder / "unit_metadata.json").write_text(json.dumps(record), encoding="utf-8")
+    return folder
+
+
+def test_old_exports_whose_attachments_differ_are_a_conflict(tmp_path, settings_for, capsys):
+    """Neither folder recorded an attachments digest (every export before the
+    field existed), so it is read from each ``email.eml``."""
+    first = _export(tmp_path, 1, _invoice_eml(b"%PDF invoice 0001"))
+    second = _export(tmp_path, 2, _invoice_eml(b"%PDF invoice 0002"))
+
+    groups, _, _ = scan(settings_for(tmp_path))
+    assert len(groups) == 1
+    assert groups[0].bodies_agree
+    assert not groups[0].attachments_agree
+    assert not groups[0].actionable
+
+    dedupe_mailbox(settings_for(tmp_path), apply=True)
+
+    assert first.is_dir() and second.is_dir(), "an attachment conflict must survive --apply"
+    assert not list(tmp_path.glob(".superseded-*"))
+    out = capsys.readouterr().out
+    assert "attachments DIFFER" in out and "Left untouched" in out
+    assert "Nothing to move" in out
+
+
+def test_recorded_attachment_digests_that_differ_are_a_conflict(tmp_path, settings_for):
+    """The recorded field is trusted over the .eml when it is there."""
+    eml = _invoice_eml(b"%PDF invoice 0001")
+    _export(tmp_path, 1, eml, {"attachments_digest": "aaa"})
+    second = _export(tmp_path, 2, eml, {"attachments_digest": "bbb"})
+
+    dedupe_mailbox(settings_for(tmp_path), apply=True)
+
+    assert second.is_dir()
+
+
+def test_a_recorded_digest_and_one_read_from_the_eml_compare(tmp_path, settings_for):
+    """A folder re-exported since the field existed sits beside one that never
+    was; the two sources must give one value for one message."""
+    import email
+
+    from email_to_disk.acquire.imap import attachments_digest
+    from email_to_disk.acquire.mime import MESSAGE_POLICY
+
+    eml = _invoice_eml(b"%PDF invoice 0001")
+    recorded = attachments_digest(email.message_from_bytes(eml, policy=MESSAGE_POLICY))
+    _export(tmp_path, 1, eml, {"attachments_digest": recorded})
+    second = _export(tmp_path, 2, eml)
+
+    groups, _, _ = scan(settings_for(tmp_path))
+    assert groups[0].attachments_agree and groups[0].actionable
+
+    dedupe_mailbox(settings_for(tmp_path), apply=True)
+    assert not second.exists(), "a true duplicate is still moved aside"
+
+
+def test_a_body_and_attachment_conflict_names_both(tmp_path, settings_for, capsys):
+    _export(tmp_path, 1, _invoice_eml(b"%PDF invoice 0001"))
+    second = _export(tmp_path, 2, _invoice_eml(b"%PDF invoice 0002"))
+    (second / "message_body.txt").write_text("Anbei die Mahnung.", encoding="utf-8")
+
+    dedupe_mailbox(settings_for(tmp_path))
+
+    assert "bodies and attachments DIFFER" in capsys.readouterr().out

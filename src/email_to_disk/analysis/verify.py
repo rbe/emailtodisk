@@ -20,6 +20,11 @@ failing quote failed, because that decides how it is graded and shown:
    digit, the source must not continue that word before it; where it ends
    with one, the source must not continue it after. Every occurrence is
    tried, so one that sits inside a longer word does not hide a proper one.
+   The source is the file's text and, when the caller passes them, its other
+   ``readings``: a mail body's quoted blocks without the ``>`` markers, one
+   block at a time, so a sentence that wraps across two quoted lines is
+   found as a reader sees it (bug 91) and a quote joining the replier's line
+   to the quoted one below it is not.
 2. A quote present *only* inside longer words - "able to attend" in "unable
    to attend", "ja" in "Januar" - fails with reason ``partial-word``. Every
    character is there, so its measured overlap is 1.0 and it grades
@@ -75,6 +80,7 @@ carries no confidence field to compare.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from difflib import SequenceMatcher
 import re
@@ -452,12 +458,21 @@ def verify_analysis(
     *,
     min_confidence: float = 0.0,
     fuzzy_threshold: float = DEFAULT_FUZZY_THRESHOLD,
+    readings: Mapping[str, Sequence[str]] | None = None,
 ) -> EmailAnalysis:
     """Check every event and action item against ``sources`` and annotate them.
 
     ``sources`` maps a filename (as it appears in ``SourceRef.file``) to that
     file's text. A record naming a file that is not in ``sources`` cannot be
     supported and is marked unverified.
+
+    ``readings`` maps a filename to further texts of that same file a quote
+    may verify in: a mail body's quoted blocks without their ``>`` markers
+    (`quoted_readings.marker_free_readings`, bug 91). The rule is unchanged -
+    verbatim, on word boundaries - and only the verdict can come from a
+    reading: a quote found in none of them keeps the reason and overlap the
+    file itself gives. A file absent from ``sources`` stays missing whatever
+    ``readings`` holds.
 
     Nothing is discarded: a failing record is stored with ``verified=False``
     and a ``verification_reason``, and filtered at render time instead. Local
@@ -477,7 +492,9 @@ def verify_analysis(
     for event in analysis.events:
         total += 1
         event = _with_corrected_precision(event)
-        ok, reason = _check(event.source.file, event.source.quote, sources, fuzzy_threshold, missing)
+        ok, reason = _check(
+            event.source.file, event.source.quote, sources, fuzzy_threshold, missing, readings
+        )
         if ok and event.confidence < min_confidence:
             ok, reason = False, LOW_CONFIDENCE_REASON
         if ok:
@@ -494,7 +511,9 @@ def verify_analysis(
 
     for item in analysis.action_items:
         total += 1
-        ok, reason = _check(item.source.file, item.source.quote, sources, fuzzy_threshold, missing)
+        ok, reason = _check(
+            item.source.file, item.source.quote, sources, fuzzy_threshold, missing, readings
+        )
         if ok:
             verified += 1
             checked_items.append(replace(item, verified=True, verification_reason="", overlap=1.0))
@@ -513,7 +532,7 @@ def verify_analysis(
     )
     return replace(
         analysis,
-        participants=_checked_participants(analysis, sources, fuzzy_threshold, missing),
+        participants=_checked_participants(analysis, sources, fuzzy_threshold, missing, readings),
         events=tuple(checked_events),
         action_items=tuple(checked_items),
         verification=summary,
@@ -525,6 +544,7 @@ def _checked_participants(
     sources: dict[str, str],
     fuzzy_threshold: float,
     missing: set[str],
+    readings: Mapping[str, Sequence[str]] | None,
 ) -> tuple[Participant, ...]:
     """Verify the participants the model read out of the text; pass the rest through.
 
@@ -548,7 +568,12 @@ def _checked_participants(
             checked.append(participant)
             continue
         ok, reason = _check(
-            participant.source.file, participant.source.quote, sources, fuzzy_threshold, missing
+            participant.source.file,
+            participant.source.quote,
+            sources,
+            fuzzy_threshold,
+            missing,
+            readings,
         )
         if ok:
             checked.append(replace(participant, verified=True, verification_reason="", overlap=1.0))
@@ -603,13 +628,42 @@ def _check(
     sources: dict[str, str],
     fuzzy_threshold: float,
     missing: set[str],
+    readings: Mapping[str, Sequence[str]] | None = None,
 ) -> tuple[bool, str]:
     """(verified, reason) for one quote. The only place records are matched,
-    so events, action items and participants cannot drift apart on the rule."""
+    so events, action items and participants cannot drift apart on the rule.
+
+    A quote the file's text does not hold verbatim is looked for, by the same
+    rule (`occurs_normalised`), in the file's other ``readings`` - a quoted
+    block without its ``>`` markers (bug 91). Found there, it verifies; found
+    nowhere, it keeps the reason the file's text gave, so a near miss or a
+    partial-word match is still graded as one."""
     text = sources.get(file)
     if text is None:
         if file:
             missing.add(file)
         return False, MISSING_SOURCE_REASON
     reason = match_quote(quote, text, fuzzy_threshold=fuzzy_threshold)
+    if reason and readings and _occurs_in_a_reading(quote, readings.get(file, ())):
+        return True, ""
     return reason == "", reason
+
+
+def quote_occurs_in_file(
+    quote: str, text: str, readings: Sequence[str] = ()
+) -> bool:
+    """True when ``quote`` verifies against a file: its ``text``, or one of its ``readings``.
+
+    The verdict `_check` gives a model's record, for a quote a person typed
+    (`corpus correct --add`, and `review` checking that add again), so the
+    operator and the verifier agree on what is verbatim.
+    """
+    return quote_occurs(quote, text) or _occurs_in_a_reading(quote, readings)
+
+
+def _occurs_in_a_reading(quote: str, readings: Sequence[str]) -> bool:
+    """True when ``quote`` is verbatim, on word boundaries, in one of ``readings``."""
+    needle = normalise_for_matching(quote)
+    if not needle:
+        return False
+    return any(occurs_normalised(needle, normalise_for_matching(text)) for text in readings)

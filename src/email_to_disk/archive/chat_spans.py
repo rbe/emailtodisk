@@ -36,9 +36,13 @@ The previous burst's messages are ``reference_only``: ``split_context`` lifted
 them out of the text the model was told to extract from.
 
 **The rendered format cannot tell everything apart, and this module does not
-guess.** A continuation line that happens to begin like a prefix starts a
-message (review RC22), and a display name holding ``": "`` is cut at its first
-colon. Both are read exactly as the importer reads them.
+guess.** A line of a message's text that begins like a prefix, or is exactly a
+context marker, is written escaped with a leading backslash
+(``acquire/chat/body_lines.py``, review RC22), so it matches neither and stays
+in its message. Only a body written before that escape can still hold one
+unescaped, and there it starts a message, or ends one, until ``import-chat
+--refresh --reparse`` rewrites the body. A display name holding ``": "`` is
+cut at its first colon. Both are read exactly as the importer reads them.
 """
 
 from __future__ import annotations
@@ -195,14 +199,19 @@ def _lifted(
     """The offsets ``split_context`` lifts out of the extraction region, if any.
 
     Whether there is a block is ``split_context``'s own answer: it hands the
-    text back unchanged when it finds none. Where the block lies is the same
-    two searches it makes.
+    text back unchanged when it finds none. Where the block lies is
+    ``context_bounds``', the locator ``split_context`` itself uses, so a
+    marker's words inside a message move neither.
     """
+    from email_to_disk.analysis.context_block import context_bounds
+
     if split_context(text)[1] == text:
         return range(0)
-    begin_marker, end_marker = markers
-    begin = text.find(begin_marker)
-    return range(begin + len(begin_marker), text.find(end_marker, begin))
+    bounds = context_bounds(text)
+    if bounds is None:
+        return range(0)
+    begin, end = bounds
+    return range(begin + len(markers[0]), end)
 
 
 def _speakers(members: Sequence[str]) -> tuple[str, ...]:

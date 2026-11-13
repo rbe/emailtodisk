@@ -11,6 +11,7 @@ from __future__ import annotations
 import zipfile
 from pathlib import Path
 
+from email_to_disk.archive.letter_cues import letter_cues
 from email_to_disk.convert.base import STATUS_EXTRACTED, STATUS_FAILED
 from email_to_disk.convert.opendocument import OpenDocumentConverter
 from email_to_disk.convert.registry import build_default_registry
@@ -206,3 +207,141 @@ def test_the_format_is_discoverable_through_the_registry(tmp_path):
     # Discovery is driven by the registry's suffix set, so registering the
     # extractor is the whole of making the format start being picked up.
     assert ".odt" in registry.suffixes()
+
+
+# ---------------------------------------------------------------------------
+# Footnotes, endnotes and comments (bug 90)
+# ---------------------------------------------------------------------------
+
+LETTER = Path(__file__).parent / "fixtures" / "files" / "letter.fodt"
+DC = "http://purl.org/dc/elements/1.1/"
+
+
+def note(body: str, *, kind: str = "footnote", citation: str = "1") -> str:
+    return (
+        f'<text:note text:note-class="{kind}"><text:note-citation>{citation}</text:note-citation>'
+        f"<text:note-body>{body}</text:note-body></text:note>"
+    )
+
+
+def comment(body: str, *, author: str = "") -> str:
+    creator = f"<dc:creator>{author}</dc:creator>" if author else ""
+    return (
+        f'<office:annotation xmlns:dc="{DC}">{creator}<dc:date>2018-05-02T10:00:00</dc:date>'
+        f"{body}</office:annotation>"
+    )
+
+
+def test_each_note_in_the_libreoffice_letter_is_read_once_and_apart_from_the_body():
+    text = extract(LETTER).text
+
+    for note_text in ("Endnote: Kopie an die Hausverwaltung.", "Gemäß § 573c BGB.", "Bitte prüfen."):
+        assert text.count(note_text) == 1, note_text
+    assert "GrüßeniEndnote" not in text
+    assert "fristgerecht1Gemäß" not in text
+    # The mark stays where the note was anchored; the text follows the body,
+    # as the .doc and RTF readers write the same letter.
+    assert "fristgerecht[^1]. Die „Kaution“" in text
+    assert "Mit freundlichen Grüßen[^e1]" in text
+    assert "Siehe die Hinweise.[^c1]" in text
+    assert text.endswith(
+        "Mit freundlichen Grüßen[^e1]\n\n"
+        "## Footnotes\n\n[^1]: Gemäß § 573c BGB.\n\n"
+        "## Endnotes\n\n[^e1]: Endnote: Kopie an die Hausverwaltung.\n\n"
+        "## Comments\n\n[^c1]: A. Prüfer: Bitte prüfen."
+    )
+
+
+def test_the_letters_closing_is_read_so_a_name_under_it_is_its_author(tmp_path):
+    # Glued to its endnote, the closing ran into the letter and was not a
+    # closing at all, so the name under it was never read as the author.
+    source = LETTER.read_text(encoding="utf-8")
+    closing = "</text:note></text:p>\n  </office:text>"
+    assert source.count(closing) == 1
+    signed = tmp_path / "Brief.fodt"
+    signed.write_text(
+        source.replace(closing, "</text:note></text:p><text:p>Anna Schmidt</text:p></office:text>"),
+        encoding="utf-8",
+    )
+
+    cues = letter_cues(extract(signed).text)
+
+    assert cues.author is not None
+    assert cues.author.name == "Anna Schmidt"
+
+
+def test_a_note_is_marked_where_it_stands_in_a_heading_a_list_and_a_table(tmp_path):
+    result = extract(
+        odt(
+            tmp_path,
+            f'<text:h text:outline-level="2">Leistungen{note("<text:p>Stand Mai.</text:p>")}</text:h>'
+            "<text:list><text:list-item>"
+            f"<text:p>Montage{note('<text:p>Ohne Gerüst.</text:p>', citation='2')}</text:p>"
+            "</text:list-item></text:list>"
+            '<table:table><table:table-row><table:table-cell><text:p>Posten</text:p></table:table-cell>'
+            "</table:table-row><table:table-row><table:table-cell>"
+            f"<text:p>Anfahrt{comment('<text:p>Zu hoch?</text:p>')}</text:p>"
+            "</table:table-cell></table:table-row></table:table>",
+        )
+    )
+
+    assert result.text == (
+        "## Leistungen[^1]\n\n"
+        "- Montage[^2]\n\n"
+        "| Posten |\n|---|\n| Anfahrt[^c1] |\n\n"
+        "## Footnotes\n\n[^1]: Stand Mai.\n[^2]: Ohne Gerüst.\n\n"
+        "## Comments\n\n[^c1]: Zu hoch?"
+    )
+
+
+def test_a_note_of_several_paragraphs_is_one_entry_and_an_empty_one_leaves_no_mark(tmp_path):
+    result = extract(
+        odt(
+            tmp_path,
+            "<text:p>Erstens"
+            + note("<text:p>Absatz eins.</text:p><text:list><text:list-item><text:p>Punkt."
+                   "</text:p></text:list-item></text:list><text:p>Absatz zwei.</text:p>",
+                   kind="endnote")
+            + ", zweitens"
+            + note("<text:p/>", citation="2")
+            + comment("<text:p>  </text:p>", author="B. Leer")
+            + ".</text:p>",
+        )
+    )
+
+    assert result.text == (
+        "Erstens[^e1], zweitens.\n\n"
+        "## Endnotes\n\n[^e1]: Absatz eins. Punkt. Absatz zwei."
+    )
+
+
+# ---------------------------------------------------------------------------
+# Tracked changes
+# ---------------------------------------------------------------------------
+
+
+def test_text_a_tracked_change_deleted_is_not_read_and_inserted_text_is(tmp_path):
+    # The change log keeps a deletion's text so it can be undone; the body no
+    # longer contains it. An insertion is in the body between empty markers.
+    info = f'<office:change-info xmlns:dc="{DC}"><dc:creator>A. Prüfer</dc:creator>' \
+           "<dc:date>2018-05-02T10:00:00</dc:date><text:p>Zu streng.</text:p></office:change-info>"
+    path = tmp_path / "Entwurf.fodt"
+    path.write_text(
+        '<?xml version="1.0"?>'
+        f'<office:document xmlns:office="{OFFICE}" xmlns:text="{TEXT}">'
+        "<office:body><office:text>"
+        "<text:tracked-changes>"
+        f'<text:changed-region text:id="ct1"><text:deletion>{info}'
+        "<text:p>GESTRICHENER SATZ</text:p><text:list><text:list-item><text:p>GESTRICHENER PUNKT"
+        "</text:p></text:list-item></text:list></text:deletion></text:changed-region>"
+        f'<text:changed-region text:id="ct2"><text:insertion>{info}</text:insertion>'
+        "</text:changed-region>"
+        "</text:tracked-changes>"
+        '<text:p>Es gilt<text:change text:change-id="ct1"/> die '
+        '<text:change-start text:change-id="ct2"/>neue<text:change-end text:change-id="ct2"/>'
+        " Frist.</text:p>"
+        "</office:text></office:body></office:document>",
+        encoding="utf-8",
+    )
+
+    assert extract(path).text == "Es gilt die neue Frist."

@@ -79,6 +79,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 import re
 
+from email_to_disk.acquire.chat.export_text import read_export_text
 from email_to_disk.acquire.chat.messages import ChatMessage, ChatConversation
 from email_to_disk.archive import layout, time_frame
 
@@ -379,7 +380,8 @@ def parse_export(
     pages = sorted(directory.glob("messages*.html"), key=_page_order)
     messages: list[ChatMessage] = []
     for page in pages:
-        messages.extend(parse_html(page.read_text(encoding="utf-8", errors="ignore"), zone))
+        # Every byte kept, and a page that is not UTF-8 named (RC17).
+        messages.extend(parse_html(read_export_text(page), zone))
     messages.sort(key=lambda m: m.sent_at)
     return ChatConversation(
         name=name or directory.name, messages=messages, platform=layout.TELEGRAM

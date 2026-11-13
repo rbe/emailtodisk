@@ -30,6 +30,7 @@ from datetime import datetime, tzinfo
 from email_to_disk.archive import control, time_frame, timestamps
 import base64
 import email
+from email.message import Message
 import imaplib
 import json
 from pathlib import Path
@@ -37,6 +38,7 @@ import re
 import sys
 import unicodedata
 
+from email_to_disk.acquire.attachments import attachment_parts, attachment_payload
 from email_to_disk.acquire.mime import (
     MESSAGE_POLICY,
     MimeBody,
@@ -57,7 +59,12 @@ from email_to_disk.settings import (
     build_overrides,
     resolve_or_exit,
 )
-from email_to_disk.archive.identity import digest_text, identity_for, same_message
+from email_to_disk.archive.identity import (
+    digest_attachments,
+    digest_text,
+    identity_for,
+    same_message,
+)
 from email_to_disk.archive.nest_mail import (
     RelocationRefused,  # noqa: F401 - re-exported: callers import it from here
     mail_lives_at,
@@ -419,6 +426,7 @@ def write_export_metadata(
     content_digest: str = "",
     account: str = "",
     server: str = "",
+    attachments_digest: str = "",
 ) -> None:
     threading = threading or ThreadingHeaders()
     metadata = {
@@ -449,10 +457,57 @@ def write_export_metadata(
         "references": threading.references,
         "message_identity": message_identity,
         "content_digest": content_digest,
+        # Added without bumping the version, like `server`: an export written
+        # before it has none, and `same_message` reads that as no claim.
+        "attachments_digest": attachments_digest,
     }
     (target_dir / UNIT_METADATA_FILENAME).write_text(
         json.dumps(metadata, indent=2), encoding="utf-8"
     )
+
+
+def attachments_digest(msg: Message) -> str:
+    """``digest_attachments`` over the parts export writes as files (audit ACQ-3).
+
+    The parts are ``attachment_parts``'s, so whatever lands on disk as a file
+    counts, an inline image in ``multipart/related`` included: a logo swapped
+    for another is a different file in the folder, and a folder holds one
+    message's files. The name is the one the part declares, decoded but not
+    sanitised, and "" for a part that declares none; generated names
+    (``attachment_2.png``) are positional and would make the digest depend on
+    part order. Bytes are the decoded payload, so a server re-wrapping base64
+    on a second delivery changes nothing.
+    """
+    found: list[tuple[str, bytes]] = []
+    for part in attachment_parts(msg):
+        payload = attachment_payload(part)
+        if payload is None:
+            continue
+        found.append((str(part.get_filename() or "").strip(), payload))
+    return digest_attachments(found)
+
+
+def folder_attachments_digest(folder: Path, stored: dict) -> str:
+    """An exported folder's attachments digest; "" when it cannot be known.
+
+    ``stored`` is the folder's metadata. Its ``attachments_digest`` wins; a
+    folder exported before the field existed has none, and the digest is read
+    from its ``email.eml`` instead - offline, one parse. That costs a genuine
+    re-export nothing (the same bytes give the same digest) and is what stops
+    an old folder's ``.eml`` being replaced by a message with other attachments.
+    A missing or unparseable ``.eml`` gives "", and what "" means is the
+    caller's decision: export reuses (``same_message``), ``dedupe`` refuses.
+    """
+    recorded = stored.get("attachments_digest") if isinstance(stored, dict) else None
+    if recorded:
+        return str(recorded)
+    try:
+        message = email.message_from_bytes(
+            (folder / "email.eml").read_bytes(), policy=MESSAGE_POLICY
+        )
+        return attachments_digest(message)
+    except Exception:  # unknown, never a failed export or a crash mid-report
+        return ""
 
 
 def _folder_holding(
@@ -460,8 +515,14 @@ def _folder_holding(
     identity_index: dict[str, str] | None,
     identity: str,
     digest: str,
+    attachments: str = "",
 ) -> Path | None:
-    """The folder already holding this message, if the index knows one."""
+    """The folder already holding this message, if the index knows one.
+
+    The attachments must agree too: recorded, or read from the folder's
+    ``email.eml`` when it predates the field (``folder_attachments_digest``).
+    Only when neither can be read is the folder reused on the other signals.
+    """
     if not identity_index:
         return None
     relative = identity_index.get(identity)
@@ -476,10 +537,12 @@ def _folder_holding(
         digest,
         str(stored.get("message_identity", "") or ""),
         str(stored.get("content_digest", "") or ""),
+        attachments=attachments,
+        other_attachments=folder_attachments_digest(folder, stored),
     ):
         print(
-            f"⚠️  {shown_path(folder, storage.archive_root)} claims the same identity but different content. "
-            f"Keeping both: a Message-ID can be reused or forged."
+            f"⚠️  {shown_path(folder, storage.archive_root)} claims the same identity but different content "
+            f"(body or attachments). Keeping both: a Message-ID can be reused or forged."
         )
         return None
     return folder
@@ -583,10 +646,13 @@ def process_single_email(
             sender=str(msg.get("From") or ""),
         )
         content_digest = digest_text(body_text)
+        attachments = attachments_digest(msg)
 
         reused = storage.existing_unit_dir(reuse_dir) if reuse_dir else None
         if reused is None:
-            reused = _folder_holding(storage, identity_index, message_identity, content_digest)
+            reused = _folder_holding(
+                storage, identity_index, message_identity, content_digest, attachments
+            )
             if reused is not None:
                 print(
                     f"UID {uid} is a message already exported as "
@@ -630,6 +696,7 @@ def process_single_email(
             content_digest=content_digest,
             account=account,
             server=server,
+            attachments_digest=attachments,
         )
     except Exception as error:
         outcome = _discard_half_written(unit_dir, created_here, storage.archive_root)

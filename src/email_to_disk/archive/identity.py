@@ -29,6 +29,7 @@ duplicate look like a conflict.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import hashlib
 from pathlib import Path
 import re
@@ -102,8 +103,42 @@ def identity_for(
     return f"sha256:{digest_text(material)}"
 
 
+def digest_attachments(attachments: Iterable[tuple[str, bytes]]) -> str:
+    """A digest of a message's attachments: each one's name and bytes, order ignored.
+
+    Separate from the content digest on purpose (audit ACQ-3). Two invoices
+    sent with one `Message-ID` and one covering text differ only by the PDF,
+    and with attachments outside every signal the second overwrote the first.
+    Folding attachments into ``content_digest`` would have redefined a value
+    every existing export already stores, so that each one's next re-export
+    read as "same identity, different content" and forked. An additional field
+    leaves those values alone.
+
+    Order-independent because the order of MIME parts says nothing about which
+    message this is, and a repeated attachment counts twice: the entries are
+    sorted, not de-duplicated. Name and bytes are hashed separately before they
+    are joined, so neither can be shifted into the other.
+
+    No attachments digests to a value, never "": "this message has none" is a
+    recorded fact, and reading it as *unknown* would let a message without
+    attachments match one with them.
+    """
+    entries = sorted(
+        f"{hashlib.sha256(name.encode('utf-8', 'surrogatepass')).hexdigest()}"
+        f":{hashlib.sha256(payload).hexdigest()}"
+        for name, payload in attachments
+    )
+    return hashlib.sha256("\n".join(entries).encode("ascii")).hexdigest()
+
+
 def same_message(
-    identity: str, digest: str, other_identity: str, other_digest: str
+    identity: str,
+    digest: str,
+    other_identity: str,
+    other_digest: str,
+    *,
+    attachments: str = "",
+    other_attachments: str = "",
 ) -> bool:
     """Whether two exported messages may be treated as one.
 
@@ -116,8 +151,14 @@ def same_message(
     not block the match: the identity is the stronger signal and refusing every
     pre-feature-5 folder would make the index useless on exactly the archives
     that need it.
+
+    ``attachments`` (``digest_attachments``) follows the same rule: it must
+    agree when both sides recorded one, and an export written before the field
+    existed is matched as it was before.
     """
     if not identity or identity != other_identity:
+        return False
+    if attachments and other_attachments and attachments != other_attachments:
         return False
     if not digest or not other_digest:
         return True

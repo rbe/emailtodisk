@@ -32,6 +32,7 @@ from typing import Any
 
 from email_to_disk.analysis import review, store
 from email_to_disk.analysis.analyzers.structured import action_key, event_key
+from email_to_disk.analysis.quoted_readings import marker_free_readings
 from email_to_disk.archive import corrections
 from email_to_disk.archive.body_outcome import (
     ALARMING,
@@ -332,13 +333,15 @@ def _fold_review(
     # An added record's quote is checked against the text again, as index and
     # render check it, so the three agree on whether it still applies.
     sources = None
+    readings = None
     if any(item.active and item.action == corrections.ACTION_ADD for item in written):
         # zone=None: the handle only reads this unit's text, and files no date.
         unit = ArchiveStorage(unit_dir.parent, zone=None, archive_root=archive_root).load_unit(
             unit_dir, translation_languages
         )
         sources = unit.source_documents() if unit is not None else {}
-    result = review.apply(analysis, written, sources=sources)
+        readings = marker_free_readings(unit)
+    result = review.apply(analysis, written, sources=sources, readings=readings)
     for outcome in result.outcomes:
         data.review_states[outcome.state] += 1
     shown = result.analysis

@@ -35,6 +35,7 @@ _OFFICE = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
 _TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
 _TABLE = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
 _META = "urn:oasis:names:tc:opendocument:xmlns:meta:1.0"
+_DC = "http://purl.org/dc/elements/1.1/"
 
 _MIMETYPE_PREFIX = "application/vnd.oasis.opendocument"
 
@@ -53,12 +54,92 @@ def _tag(element) -> tuple[str, str]:
     return "", str(tag)
 
 
-def _inline_text(element) -> str:
+#: A note's own paragraphs, and a comment's, are not body text: they are read
+#: into the note where the mark is placed, and the body walk passes them by.
+_NOTE_CONTAINERS = {(_TEXT, "note"), (_OFFICE, "annotation")}
+
+#: Never body text. `text:tracked-changes` holds the change log: the text a
+#: tracked deletion removed (and the author's change comments), kept so the
+#: deletion can be undone. Inserted text is in the body itself, between
+#: `text:change-start` and `text:change-end` markers that carry no text.
+_NOT_BODY = _NOTE_CONTAINERS | {(_TEXT, "tracked-changes")}
+
+#: Label prefix and heading per kind, as the `.doc` and RTF readers write them
+#: (`word97.py`, `rtf.py`), so one letter reads the same in every format.
+_NOTE_HEADINGS = (("", "Footnotes"), ("e", "Endnotes"), ("c", "Comments"))
+
+
+class _Notes:
+    """Footnotes, endnotes and comments met in the body, in the order met.
+
+    The body keeps a Markdown footnote mark (``[^1]``, ``[^e1]``, ``[^c1]``)
+    where the note was anchored; the note's text is written once, after the
+    body, under the heading for its kind.
+    """
+
+    def __init__(self) -> None:
+        self._entries: dict[str, list[tuple[str, str]]] = {p: [] for p, _ in _NOTE_HEADINGS}
+
+    def mark(self, prefix: str, text: str) -> str:
+        """The mark to put in the body for a note with this text; "" for an empty one."""
+        text = " ".join(text.split())
+        if not text:
+            return ""
+        entries = self._entries[prefix]
+        label = f"{prefix}{len(entries) + 1}"
+        entries.append((label, text))
+        return f"[^{label}]"
+
+    def blocks(self) -> list[str]:
+        return [
+            f"## {heading}\n\n" + "\n".join(f"[^{label}]: {text}" for label, text in entries)
+            for prefix, heading in _NOTE_HEADINGS
+            if (entries := self._entries[prefix])
+        ]
+
+
+def _note_mark(element, notes: _Notes) -> str:
+    """The mark for a `text:note` or an `office:annotation`, recording its text.
+
+    A note's body is its `text:note-body`; its `text:note-citation` is the
+    number the application showed and is replaced by the mark. A comment's
+    author (`dc:creator`) leads its text, as the RTF reader writes it; its
+    `dc:date` is left out.
+    """
+    namespace, local = _tag(element)
+    if namespace == _TEXT:
+        kind = element.get(f"{{{_TEXT}}}note-class") or "footnote"
+        body = element.find(f"{{{_TEXT}}}note-body")
+        text = _block_text(body, notes) if body is not None else ""
+        return notes.mark("e" if kind == "endnote" else "", text)
+    author = " ".join((element.findtext(f"{{{_DC}}}creator") or "").split())
+    text = _block_text(element, notes)
+    return notes.mark("c", f"{author}: {text}" if author and text.strip() else text)
+
+
+def _block_text(container, notes: _Notes) -> str:
+    """The paragraphs and headings under a note or a comment, as one run of text.
+
+    Lists and sections inside the note are walked into; a paragraph is read
+    whole by ``_inline_text``, so what is nested in it is not visited twice.
+    """
+    parts: list[str] = []
+    for child in container:
+        kind = _tag(child)
+        if kind in {(_TEXT, "p"), (_TEXT, "h")}:
+            parts.append(_inline_text(child, notes))
+        elif kind not in _NOTE_CONTAINERS and kind != (_DC, "creator"):
+            parts.append(_block_text(child, notes))
+    return " ".join(parts)
+
+
+def _inline_text(element, notes: _Notes) -> str:
     """All text under one element, with OpenDocument's own whitespace elements.
 
     `text:s` carries a repeat count and `text:tab` and `text:line-break` are
     elements rather than characters, so a naive ``itertext`` silently runs words
-    together - which reads as a conversion that worked.
+    together - which reads as a conversion that worked. A note or a comment
+    becomes its mark (``_Notes``), never part of the sentence it hangs off.
     """
     parts: list[str] = [element.text or ""]
     for child in element:
@@ -70,19 +151,23 @@ def _inline_text(element) -> str:
         elif namespace == _TEXT and local == "s":
             count = child.get(f"{{{_TEXT}}}c")
             parts.append(" " * (int(count) if count and count.isdigit() else 1))
+        elif (namespace, local) in _NOTE_CONTAINERS:
+            parts.append(_note_mark(child, notes))
+        elif (namespace, local) == (_OFFICE, "annotation-end"):
+            pass
         else:
-            parts.append(_inline_text(child))
+            parts.append(_inline_text(child, notes))
         parts.append(child.tail or "")
     return "".join(parts)
 
 
-def _heading(element) -> str:
+def _heading(element, notes: _Notes) -> str:
     level = element.get(f"{{{_TEXT}}}outline-level") or "1"
     depth = min(int(level), 6) if level.isdigit() else 1
-    return f"{'#' * depth} {_inline_text(element).strip()}"
+    return f"{'#' * depth} {_inline_text(element, notes).strip()}"
 
 
-def _list_lines(element, depth: int = 0) -> list[str]:
+def _list_lines(element, notes: _Notes, depth: int = 0) -> list[str]:
     lines: list[str] = []
     for item in element:
         namespace, local = _tag(item)
@@ -92,9 +177,9 @@ def _list_lines(element, depth: int = 0) -> list[str]:
         for block in item:
             block_ns, block_local = _tag(block)
             if block_ns == _TEXT and block_local == "list":
-                lines.extend(_list_lines(block, depth + 1))
+                lines.extend(_list_lines(block, notes, depth + 1))
             elif block_ns == _TEXT and block_local in {"p", "h"}:
-                text = _inline_text(block).strip()
+                text = _inline_text(block, notes).strip()
                 if text:
                     marker = "- " if first else "  "
                     lines.append(f"{'  ' * depth}{marker}{text}")
@@ -102,7 +187,7 @@ def _list_lines(element, depth: int = 0) -> list[str]:
     return lines
 
 
-def _table_lines(element) -> list[str]:
+def _table_lines(element, notes: _Notes) -> list[str]:
     """A Markdown table, treating the first row as the header.
 
     OpenDocument has no notion of a header row unless the document says so, and
@@ -117,7 +202,7 @@ def _table_lines(element) -> list[str]:
             namespace, local = _tag(cell)
             if namespace != _TABLE or local not in {"table-cell", "covered-table-cell"}:
                 continue
-            text = " ".join(_inline_text(p).strip() for p in cell).strip()
+            text = " ".join(_inline_text(p, notes).strip() for p in cell).strip()
             cells.append(text.replace("|", "\\|").replace("\n", " "))
         if cells:
             rows.append(cells)
@@ -131,40 +216,49 @@ def _table_lines(element) -> list[str]:
 
 
 def _render(body) -> str:
+    notes = _Notes()
+    parents = {child: parent for parent in body.iter() for child in parent}
     blocks: list[str] = []
     for element in body.iter():
         namespace, local = _tag(element)
+        # Anything inside a note or a comment is that note's text, rendered
+        # once after the body; rendering it here would print it twice. Text
+        # in the change log is text the document no longer contains.
+        if (namespace, local) in {(_TEXT, "h"), (_TEXT, "p"), (_TEXT, "list"), (_TABLE, "table")}:
+            if _inside(parents, element, _NOT_BODY):
+                continue
         if namespace == _TEXT and local == "h":
-            blocks.append(_heading(element))
+            blocks.append(_heading(element, notes))
         elif namespace == _TEXT and local == "p":
             # A paragraph inside a list or a table cell is rendered by its
             # container; rendering it again would duplicate every line.
-            if _inside(body, element, {(_TEXT, "list"), (_TABLE, "table")}):
+            if _inside(parents, element, {(_TEXT, "list"), (_TABLE, "table")}):
                 continue
-            text = _inline_text(element).strip()
+            text = _inline_text(element, notes).strip()
             if text:
                 blocks.append(text)
         elif namespace == _TEXT and local == "list":
-            if _inside(body, element, {(_TEXT, "list")}):
+            if _inside(parents, element, {(_TEXT, "list")}):
                 continue
-            lines = _list_lines(element)
+            lines = _list_lines(element, notes)
             if lines:
                 blocks.append("\n".join(lines))
         elif namespace == _TABLE and local == "table":
-            lines = _table_lines(element)
+            lines = _table_lines(element, notes)
             if lines:
                 blocks.append("\n".join(lines))
-    return "\n\n".join(blocks).strip()
+    body_text = "\n\n".join(blocks).strip()
+    return "\n\n".join([body_text, *notes.blocks()]) if body_text else ""
 
 
-def _inside(root, target, containers: set[tuple[str, str]]) -> bool:
-    """Whether ``target`` has an ancestor of one of these kinds, under ``root``.
+def _inside(parents: dict, target, containers: set[tuple[str, str]]) -> bool:
+    """Whether ``target`` has an ancestor of one of these kinds.
 
-    ElementTree gives no parent pointers, so this walks. The tree is one
-    document and the alternative - rendering a paragraph both on its own and
-    again as part of its list - duplicates every line of every list.
+    ElementTree gives no parent pointers, so ``parents`` (child to parent, built
+    once per document) is walked. The alternative - rendering a paragraph both
+    on its own and again as part of its list - duplicates every line of every
+    list.
     """
-    parents = {child: parent for parent in root.iter() for child in parent}
     node = parents.get(target)
     while node is not None:
         if _tag(node) in containers:

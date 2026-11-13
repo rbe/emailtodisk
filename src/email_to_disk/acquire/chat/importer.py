@@ -104,6 +104,15 @@ the archive's ``time_zone``, or ``--zone`` for an export made abroad - and a
 Telegram title's stated offset is kept. Bodies, anchors, fingerprints and
 folder names then all use the declared zone, so two exports of one
 conversation made in different zones render the same bursts.
+
+**A body reads back as the messages that were written into it** (review
+RC22). A line of a message's text that begins ``[YYYY-MM-DD HH:MM]``, or is
+exactly a context marker, is written with one more leading backslash, and
+every reader here removes it (``body_lines`` states the rule). Without it a pasted line read back as a
+message of its own, named its own speaker, and gave a fingerprint computed
+from bodies that no export had. A body that needed no escape is written byte
+for byte as before; one written before the rule is corrected by ``--refresh
+--reparse``.
 """
 
 from __future__ import annotations
@@ -116,7 +125,9 @@ from pathlib import Path
 import re
 import shutil
 
-from email_to_disk.acquire.chat import settling, telegram, whatsapp
+from email_to_disk.acquire.chat import export_text, settling, telegram, whatsapp
+from email_to_disk.acquire.chat.body_lines import escape_text, unescape_text
+from email_to_disk.acquire.chat.export_text import read_export_text
 from email_to_disk.acquire.chat.messages import ChatMessage, ChatConversation
 from email_to_disk.acquire.chat.segmentation import Segment, adaptive_threshold, segment
 from email_to_disk.acquire.chat.state import (
@@ -193,6 +204,10 @@ class ImportReport:
     #: be settled (RC4). Nothing was read into the archive, and the printed
     #: message names the lines and the flag that would settle it.
     date_order_refused: bool = False
+    #: The export files of a folder holding more than one WhatsApp export,
+    #: by name (RC18). Non-empty means the folder was refused and nothing was
+    #: read into the archive; ``--from`` the file itself imports one.
+    several_exports: list[str] = field(default_factory=list)
     #: Bursts already imported whose messages now read differently (the
     #: conversation grew, or the parser changed). A plain import never
     #: overwrites and never adds a second copy: it counts them, and --refresh
@@ -244,7 +259,11 @@ def read_conversation(
     ``date_order`` is the operator's statement of a WhatsApp file's day/month
     order, for a file that never states it; Telegram writes full dates and
     ignores it. Raises ``whatsapp.DateOrderError`` when a WhatsApp file cannot
-    be read in one order.
+    be read in one order, and ``SeveralExportsError`` for a directory holding
+    more than one WhatsApp export; ``source`` may name one export file.
+
+    Every byte of the export is kept (``export_text``, RC17): a file that is
+    not UTF-8 is read with a warning naming it, never with bytes dropped.
 
     ``zone`` is the zone the export's own clock showed: what a time with no
     stated offset (every WhatsApp time) is read in. It is a property of the
@@ -254,7 +273,7 @@ def read_conversation(
     source = Path(source)
     if source.is_file() and source.suffix.lower() == ".txt":
         return whatsapp.parse_chat(
-            source.read_text(encoding="utf-8", errors="ignore"),
+            read_export_text(source),
             name=source.parent.name,
             date_order=date_order,
             zone=zone,
@@ -263,15 +282,47 @@ def read_conversation(
         return None
     if any(source.glob("messages*.html")):
         return telegram.parse_export(source, zone=zone)
-    chats = sorted(source.glob("*_chat.txt")) or sorted(source.glob("*.txt"))
-    if chats:
-        return whatsapp.parse_chat(
-            chats[0].read_text(encoding="utf-8", errors="ignore"),
-            name=source.name,
-            date_order=date_order,
-            zone=zone,
-        )
-    return None
+    text = _the_whatsapp_export(source)
+    if text is None:
+        return None
+    return whatsapp.parse_chat(text, name=source.name, date_order=date_order, zone=zone)
+
+
+class SeveralExportsError(ValueError):
+    """A folder holding more than one WhatsApp export (review RC18).
+
+    Raised rather than resolved: which one the operator meant is not in the
+    folder, and importing the first in name order dropped the others without a
+    word. ``candidates`` are the export files, in name order.
+    """
+
+    def __init__(self, directory: Path, candidates: list[Path]) -> None:
+        names = ", ".join(path.name for path in candidates)
+        super().__init__(f"{directory} holds {len(candidates)} WhatsApp exports: {names}")
+        self.directory = directory
+        self.candidates = candidates
+
+
+def _the_whatsapp_export(directory: Path) -> str | None:
+    """The text of the one WhatsApp export in ``directory``, or None when there is none.
+
+    Candidates are its ``*_chat.txt`` files, or without one its ``*.txt`` files
+    (Android names an export ``WhatsApp Chat mit Anna.txt``). When there are
+    several, only those holding a message header are exports: a ``.txt``
+    document shared in the chat and exported with it is an attachment. More
+    than one export raises ``SeveralExportsError``.
+    """
+    candidates = sorted(directory.glob("*_chat.txt")) or sorted(directory.glob("*.txt"))
+    if not candidates:
+        return None
+    if len(candidates) == 1:
+        return read_export_text(candidates[0])
+    texts = {path: export_text.decode_export(path.read_bytes())[0] for path in candidates}
+    exports = [path for path in candidates if whatsapp.holds_a_header(texts[path])]
+    if len(exports) != 1:
+        raise SeveralExportsError(directory, exports or candidates)
+    # Read once more, so a warning about its bytes names the export.
+    return read_export_text(exports[0])
 
 
 # ---------------------------------------------------------------------------
@@ -359,7 +410,10 @@ def messages_from_body(text: str) -> list[ChatMessage]:
     Reply and forward markers are stripped, so a forward reconstructs as its
     forwarder, which is the sender the parser records; ``"(system)"`` maps back
     to ``""``. Multi-line text (including blank continuation lines) is joined
-    with newlines; so is a line shaped like a message whose stamp is no date.
+    with newlines, and the escape ``_line`` wrote is removed
+    (``body_lines.unescape_text``). A line shaped like a message whose stamp is
+    no date is joined as text too: a body written before the escape holds one
+    unescaped.
     """
     messages: list[ChatMessage] = []
     in_context = False
@@ -391,7 +445,10 @@ def messages_from_body(text: str) -> list[ChatMessage]:
             messages[-1] = ChatMessage(
                 sent_at=prev.sent_at, sender=prev.sender, text=new_text
             )
-    return messages
+    return [
+        ChatMessage(sent_at=m.sent_at, sender=m.sender, text=unescape_text(m.text))
+        for m in messages
+    ]
 
 
 def opening_messages_from_units(dirs: dict[int, Path]) -> list[ChatMessage] | None:
@@ -446,7 +503,9 @@ def _line(
     and Bob passed them on. ``archive/chat_spans.py`` reads it that way (feature
     40); ``speaker_of_quote``, which has no caller any more, still returns Bob.
 
-    Every time is written on the declared ``zone``'s clock (``_wall``).
+    Every time is written on the declared ``zone``'s clock (``_wall``), and a
+    line of the text that would read as a message of its own is escaped
+    (``body_lines``).
     """
     who = message.sender or "(system)"
     if message.forwarded_from:
@@ -462,16 +521,18 @@ def _line(
             # never dropped: the same treatment `threads.py` gives a dangling
             # In-Reply-To, and for the same reason - the gap is data.
             marker = " (reply to a message not in this export)"
-    return f"[{_wall(message.sent_at, zone):%Y-%m-%d %H:%M}] {who}{marker}: {message.text}".rstrip()
+    text = escape_text(message.text)
+    return f"[{_wall(message.sent_at, zone):%Y-%m-%d %H:%M}] {who}{marker}: {text}".rstrip()
 
 
 def _rendered_messages(body: str) -> list[tuple[str, str]]:
     """``(speaker, text)`` for every message rendered in ``body``.
 
     A line without a ``[time] Name:`` prefix belongs to the message above it:
-    that is how ``_line`` wrote a multi-line message. Segment headers come
-    before any message and belong to none, and the context markers end the
-    message before them rather than continuing it.
+    that is how ``_line`` wrote a multi-line message, and an escaped line
+    (``body_lines``) has none, so it names nobody (review RC22). Segment
+    headers come before any message and belong to none, and the context
+    markers end the message before them rather than continuing it.
     """
     messages: list[tuple[str, list[str]]] = []
     current: list[str] | None = None
@@ -486,7 +547,7 @@ def _rendered_messages(body: str) -> list[tuple[str, str]]:
             messages.append((match.group("who"), current))
         elif current is not None:
             current.append(line)
-    return [(who, "\n".join(lines)) for who, lines in messages]
+    return [(who, unescape_text("\n".join(lines))) for who, lines in messages]
 
 
 def _normalise_space(text: str) -> str:
@@ -1504,6 +1565,27 @@ def run_chat_import(
         # drop the rest without a word.
         report.date_order_refused = True
         print(f"Refusing {source_root}: {refused}")
+        print("  Nothing was written.")
+        return report
+    except SeveralExportsError as several:
+        # Which one was meant is not in the folder, and importing the first
+        # by name dropped the rest without a word (RC18).
+        report.several_exports = [path.name for path in several.candidates]
+        print(
+            f"Refusing {source_root}: it holds {len(several.candidates)} WhatsApp export "
+            f"files, and which one is meant is not guessed:"
+        )
+        for path in several.candidates:
+            print(f"  {path.name}")
+        print(
+            f"  Import one at a time by pointing --from at the file itself, e.g. "
+            f"corpus import-chat --from \"{several.candidates[0]}\"."
+        )
+        print(
+            f"  Imported that way, each is named after this folder ('{source_root.name}'). "
+            f"To give each conversation its own name, move each export into a folder "
+            f"named after it first."
+        )
         print("  Nothing was written.")
         return report
     if conversation is None:

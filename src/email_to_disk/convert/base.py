@@ -25,6 +25,7 @@ import threading
 from typing import TYPE_CHECKING
 
 from email_to_disk.archive.display import shown_path
+from email_to_disk.archive.text_decoding import DecodedText, decode_text  # noqa: F401 - re-exported
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from email_to_disk.settings import PipelineSettings
@@ -127,7 +128,8 @@ class ConversionResult:
 
     ``detail`` is what the progress line shows in place of a bare "OCR" or
     "Direct" when the converter knows more: a ZIP says how many of its files
-    needed OCR. It is never written to a sidecar.
+    needed OCR, and a text file read as anything but plain UTF-8 says which
+    encoding was used and why. It is never written to a sidecar.
     """
 
     text: str = ""
@@ -199,13 +201,10 @@ class Converter(ABC):
 
 
 def read_text_file(path: Path) -> str:
-    """Decode a text file without ever raising on encoding.
+    """Decode a text file without ever raising on encoding - see ``decode_text``.
 
-    UTF-8 first (the overwhelming majority of attachments), then latin-1,
-    which cannot fail and at least keeps the ASCII backbone readable.
+    ``decode_text`` and ``DecodedText`` are ``archive.text_decoding``'s,
+    imported here so a converter finds them beside the rest of its contract;
+    that module is the one decoder, shared with the chat importer.
     """
-    data = path.read_bytes()
-    try:
-        return data.decode("utf-8")
-    except UnicodeDecodeError:
-        return data.decode("latin-1", errors="replace")
+    return decode_text(path.read_bytes()).text

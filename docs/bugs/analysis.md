@@ -6,50 +6,9 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 1 · Partially fixed: 1 · Fixed: 20 · Closed: 2 · **Total: 24**
+**In this file:** Partially fixed: 1 · Fixed: 22 · Closed: 2 · **Total: 25**
 
 ---
-
-## Open
-
-### Medium
-
-#### 91. A quote that runs across two `>`-quoted lines verifies only as a near miss, because the verifier reads the markers
-
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/analysis/verify.py` — `_check` (line 600) calls `match_quote` (lines 234-256), which decides with `occurs_normalised` (lines 259-272) — found while building [feature 40](../features/40-who-said-it-and-when.md)'s attribution, which finds the same quote through `Span.plain` ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md))
-
-**Mechanism.** `_check` gives `match_quote` the file as `load_unit` read it, `>` markers included. `normalise_for_matching` folds Unicode form, hyphenation, typographic punctuation, whitespace and capitalisation, and does not remove quote markers. A quote that runs across two quoted lines is therefore not a substring of the file: the file has `> ` between "juni" and "am". So `occurs_normalised` is False and `needle in haystack` is False. Then `_near_miss_contains` aligns by `\w+` words, and a `>` is not a word, so the same words in the same order, with identical digits and a character ratio of at least 0.92, is `near-miss`.
-
-Attribution has the marker-free reading. `Span.plain` is a span's text "without what a mail client added to it - the `>` markers of a quoted block - so a quote that runs across two quoted lines is still found" (`archive/envelope.py`), and `SpanIndex.holding` (`analysis/attribution.py`) searches it. The verifier does not use it.
-
-**Evidence.** Synthetic body, no archive involved:
-
-```
-match_quote("ich habe die Miete fuer Juni am 05.06.2018 ueberwiesen",
-            "Ok.\n\nAm 07.06.2018 um 10:00 schrieb Anna:\n> ich habe die Miete fuer Juni\n"
-            "> am 05.06.2018 ueberwiesen.\n")
--> "near-miss"            (overlap 0.537, grade near_miss)
-```
-
-The same quote against the body with the markers removed, or with the sentence on one quoted line, returns `""`: verified. A shorter quote across the same two lines (`"Juni am 05.06"`, 13 characters) is under the near-miss floor of 24 characters, so it fails as plain `quote`, overlap 0.692, grade `unsupported`.
-
-**Effect.** A verbatim quote from quoted history that wraps is stored `verified: false` with reason `near-miss`, graded `near_miss` ("check the original"), or `unsupported` when short. It is not lost. It is dropped by `--verified-only` and by `query --unanswered`'s default floor (`--grade verified`), and shown marked `~` elsewhere. Plain-text mail wraps long lines, so every quoted sentence that wraps is affected. The index can say who said it (feature 40 locates the quote and names its author) while the verifier will not call it verbatim. The next prompt batch does not remove this: a quote whose original is not in the archive stays extractable (feature 40, decision 2), and that only copy fails to verify when it wraps.
-
-**Not a regression.** `verify.py` as of `f80dafa`, the commit before feature 40's first, loaded by path and called with the same arguments, returns `'near-miss'`. Feature 40's two changes to the file keep the rule: `e43fec2` factored `occurs_normalised` out of `match_quote`, and `d2b7787` made its word-boundary check a scan, which `test_the_boundary_scan_agrees_with_the_regex_rule_it_replaced` pins against the regex it replaced.
-
-**What it contradicts.** The verifier's own statement that a verbatim match on word boundaries verifies (`verify.py` module docstring, rule 1) is true of the text it is given and false of what a reader sees: the sentence is verbatim in the message. And [feature 40](../features/40-who-said-it-and-when.md) decision 2, which keeps the only copy of a quoted record shown and extractable.
-
-**Fix, as options.**
-
-- **Verify a mail body against its spans.** For a mail unit's `message_body.txt`, also try the `Span.searchable()` texts of `quoted_history.mail_spans` (each span's text and its `plain` form), the way `SpanIndex.holding` finds a quote. Each span is one author's text, so this cannot join a sentence of the replier's own to the first line of the history. Recommended: verification and attribution then ask one question of one reading.
-- **Strip a leading `>` run from every line before matching.** Smaller, does not reuse the cutter, and does join the last line of the replier's own text to the first quoted line into one "verbatim" quote. Not recommended.
-- Must not change: only a verbatim, word-boundary match verifies, and a near miss never does; the exporter keeps its `>` markers in `message_body.txt`, which the model reads and the cutter needs; `occurs_normalised` stays the one rule; the near-miss floor; `verify.py` stays language-neutral.
-
-**Acceptance check.** Tests in `tests/test_verify_strict.py` that assert, through `verify_analysis` over a mail unit with the body above: the event quoting `ich habe die Miete fuer Juni am 05.06.2018 ueberwiesen` is stored `verified=True, overlap=1.0`; the same quote with one character changed across the two lines stays unverified; and a quote that joins the last line of the replier's own text to the first quoted line does not verify. Run `uv run pytest -q tests/test_verify_strict.py tests/test_attribution.py`. An existing archive takes the fix with `corpus reverify`, then `render` and `index`: no model calls.
-
-**Pages to update when it is fixed.** This entry and the counts in [`README.md`](README.md); a wave. The root README's paragraph on how a quote verifies keeps its rules and gains one sentence on quoted lines. The prompt batch row for RV4 in [`DECISIONS.md`](../DECISIONS.md) needs nothing; fix this before that re-run.
-
-**Guardrail.** Reproduce with the call above and `make test`. Do not run `summarize` or `reverify` over a real archive for this.
 
 ## Partially fixed
 
@@ -112,6 +71,57 @@ the kind distribution. The figures to beat are `other` 10.3% and `statement` 47%
 comparable size — and record the sample size this time.
 
 ## Fixed
+
+### Medium
+
+#### 91. A quote that runs across two `>`-quoted lines verifies only as a near miss, because the verifier reads the markers
+
+**Severity:** Medium · **Status:** Fixed ([wave 104](../waves/104-the-text-the-model-read-was-not-the-text-that-was-there.md)) · **Location:** `src/email_to_disk/analysis/verify.py` — `_check` (line 600) calls `match_quote` (lines 234-256), which decides with `occurs_normalised` (lines 259-272) — found while building [feature 40](../features/40-who-said-it-and-when.md)'s attribution, which finds the same quote through `Span.plain` ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md))
+
+**Mechanism.** `_check` gives `match_quote` the file as `load_unit` read it, `>` markers included. `normalise_for_matching` folds Unicode form, hyphenation, typographic punctuation, whitespace and capitalisation, and does not remove quote markers. A quote that runs across two quoted lines is therefore not a substring of the file: the file has `> ` between "juni" and "am". So `occurs_normalised` is False and `needle in haystack` is False. Then `_near_miss_contains` aligns by `\w+` words, and a `>` is not a word, so the same words in the same order, with identical digits and a character ratio of at least 0.92, is `near-miss`.
+
+Attribution has the marker-free reading. `Span.plain` is a span's text "without what a mail client added to it - the `>` markers of a quoted block - so a quote that runs across two quoted lines is still found" (`archive/envelope.py`), and `SpanIndex.holding` (`analysis/attribution.py`) searches it. The verifier does not use it.
+
+**Evidence.** Synthetic body, no archive involved:
+
+```
+match_quote("ich habe die Miete fuer Juni am 05.06.2018 ueberwiesen",
+            "Ok.\n\nAm 07.06.2018 um 10:00 schrieb Anna:\n> ich habe die Miete fuer Juni\n"
+            "> am 05.06.2018 ueberwiesen.\n")
+-> "near-miss"            (overlap 0.537, grade near_miss)
+```
+
+The same quote against the body with the markers removed, or with the sentence on one quoted line, returns `""`: verified. A shorter quote across the same two lines (`"Juni am 05.06"`, 13 characters) is under the near-miss floor of 24 characters, so it fails as plain `quote`, overlap 0.692, grade `unsupported`.
+
+**Effect.** A verbatim quote from quoted history that wraps is stored `verified: false` with reason `near-miss`, graded `near_miss` ("check the original"), or `unsupported` when short. It is not lost. It is dropped by `--verified-only` and by `query --unanswered`'s default floor (`--grade verified`), and shown marked `~` elsewhere. Plain-text mail wraps long lines, so every quoted sentence that wraps is affected. The index can say who said it (feature 40 locates the quote and names its author) while the verifier will not call it verbatim. The next prompt batch does not remove this: a quote whose original is not in the archive stays extractable (feature 40, decision 2), and that only copy fails to verify when it wraps.
+
+**Not a regression.** `verify.py` as of `f80dafa`, the commit before feature 40's first, loaded by path and called with the same arguments, returns `'near-miss'`. Feature 40's two changes to the file keep the rule: `e43fec2` factored `occurs_normalised` out of `match_quote`, and `d2b7787` made its word-boundary check a scan, which `test_the_boundary_scan_agrees_with_the_regex_rule_it_replaced` pins against the regex it replaced.
+
+**What it contradicts.** The verifier's own statement that a verbatim match on word boundaries verifies (`verify.py` module docstring, rule 1) is true of the text it is given and false of what a reader sees: the sentence is verbatim in the message. And [feature 40](../features/40-who-said-it-and-when.md) decision 2, which keeps the only copy of a quoted record shown and extractable.
+
+**Fix, as options.**
+
+- **Verify a mail body against its spans.** For a mail unit's `message_body.txt`, also try the `Span.searchable()` texts of `quoted_history.mail_spans` (each span's text and its `plain` form), the way `SpanIndex.holding` finds a quote. Each span is one author's text, so this cannot join a sentence of the replier's own to the first line of the history. Recommended: verification and attribution then ask one question of one reading.
+- **Strip a leading `>` run from every line before matching.** Smaller, does not reuse the cutter, and does join the last line of the replier's own text to the first quoted line into one "verbatim" quote. Not recommended.
+- Must not change: only a verbatim, word-boundary match verifies, and a near miss never does; the exporter keeps its `>` markers in `message_body.txt`, which the model reads and the cutter needs; `occurs_normalised` stays the one rule; the near-miss floor; `verify.py` stays language-neutral.
+
+**Acceptance check.** Tests in `tests/test_verify_strict.py` that assert, through `verify_analysis` over a mail unit with the body above: the event quoting `ich habe die Miete fuer Juni am 05.06.2018 ueberwiesen` is stored `verified=True, overlap=1.0`; the same quote with one character changed across the two lines stays unverified; and a quote that joins the last line of the replier's own text to the first quoted line does not verify. Run `uv run pytest -q tests/test_verify_strict.py tests/test_attribution.py`. An existing archive takes the fix with `corpus reverify`, then `render` and `index`: no model calls.
+
+**Guardrail.** Reproduce with the call above and `make test`. Do not run `summarize` or `reverify` over a real archive for this.
+
+**Fixed** (13 November 2026), by the recommended option, one span at a time. `analysis/quoted_readings.py` gives, for a mail unit's `message_body.txt` only, the marker-free text (`Span.plain`) of each quoted block that `quoted_history.mail_spans` cuts, the cutter attribution uses. `_check` looks for a quote the file's text does not hold in each of those texts, by the same rule (`occurs_normalised`). Only the verdict can come from them: a quote found in none keeps the reason and overlap the file gives, so near-miss and partial-word grading, the digit rules and the near-miss floor are unchanged. Because each block is searched alone, a quote joining the replier's line to the quoted line below it still fails. The block's text begins with its attribution line ("Am … schrieb Anna:"), as the cutter assigns it, so a quote running from that line into the first quoted one verifies, as attribution already finds it. Summarize and `reverify` both pass the readings. So does every place that checks a quote a person added (`corpus correct --add`, `review`, `render`, `report` and `index`), through `verify.quote_occurs_in_file`, so the operator and the verifier cannot disagree. Pinned in `tests/test_verify_strict.py` (the acceptance check's three cases, plus a one-digit and an inserted-character change, a partial word, and `reverify` with a provider that fails if called) and `tests/test_verify_added_quotes.py`. An existing archive takes it with `corpus reverify`, then `render` and `index`; added records that cited a wrapped quote stop dangling at the next `render` and `index`.
+
+#### 100. A context marker's words inside a chat message moved the block the model may not extract from
+
+**Severity:** Medium · **Status:** Fixed ([wave 104](../waves/104-the-text-the-model-read-was-not-the-text-that-was-there.md)) · **Location:** `src/email_to_disk/analysis/context_block.py` — `split_context`; `src/email_to_disk/archive/chat_spans.py` — `_lifted` — found while escaping header-shaped lines for RC22
+
+**Mechanism.** A chat burst opens with the previous burst's last messages between two marker lines, `--- earlier context, for reference only ---` and `--- this segment begins here ---`, and the prompt tells the model to extract nothing above the second. `split_context` found both with `str.find`, anywhere: the first within 2,000 characters, the second anywhere after it. `chat_spans._lifted` did the same on its own. So a message whose text held a marker's words, on a line of their own or in the middle of one, was taken for a boundary.
+
+**Effect.** In a burst without context, such a message lifted a block that does not exist: everything above it was handed to the model as reference only, and its records were not extracted. In a burst with context, an end marker inside a context message ended the context early, so the rest of the context became extractable in a second burst (shown by the tests at prompt level; whether a model then recorded it twice was not measured).
+
+**Not a regression.** The substring search is as old as the context block.
+
+**Fixed** (13 November 2026). A marker counts only as a line of its own (trailing whitespace allowed, as every line reader of a body already strips it). `context_block.context_bounds` is the one locator, and both `split_context` and `chat_spans._lifted` take the block from it, so the text the model may not extract from and the spans marked reference-only are the same text. The importer escapes a marker line inside a message with a backslash (the RC22 escape), so a marker in a message is never a line of its own in a body written from now on. Pinned in `tests/test_context_block.py`: a frozen copy of the old function splits every body the current `render_segment` writes exactly as the new one does, and the old one gets the marker-in-a-message cases wrong where the new one gets them right. A body written before this wave keeps an unescaped marker line until `import-chat --refresh --reparse`.
 
 ### High
 

@@ -262,6 +262,7 @@ by the name of its folder, and matched to its conversation by fingerprint:
 ```
 ~/Exports/
   WhatsApp/Anna/_chat.txt             a WhatsApp export: a *_chat.txt, or else the folder's *.txt
+                                      (a folder holding two exports is refused; pass one file)
   WhatsApp/Dora/_chat.txt
   Telegram/Anna/messages.html         a Telegram export: a folder holding messages*.html
   Telegram/Familie/messages.html
@@ -858,7 +859,10 @@ code checks the quote actually occurs there and flags the ones that don't. A quo
 verifies only verbatim and on word boundaries, after folding case, whitespace, PDF
 hyphenation and typographic quotes and dashes. One that differs from the source by a
 single character — OCR noise, or "eine" for "keine" — is kept, graded near-miss and
-captioned "check the original", never verified. `corpus reverify`, then `render` and
+captioned "check the original", never verified. In a mail's quoted history the `>` markers
+are not part of the sentence: a quote is also looked for in each quoted block without them,
+one block at a time, so a sentence that wraps across two quoted lines verifies and one joining
+the reply to the quoted line below it does not. `corpus reverify`, then `render` and
 `index`, applies a verifier change to an archive with no model calls. That is a
 cheap mechanical hallucination filter, and it is the reason to prefer this over
 free-text summarization when a small local model is doing the reading. The drop rate

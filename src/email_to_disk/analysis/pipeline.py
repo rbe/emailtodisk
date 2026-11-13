@@ -45,6 +45,7 @@ from email_to_disk.analysis.attribution import (
 )
 from email_to_disk.analysis.knowledge import is_knowledge_unit, knowledge_analysis
 from email_to_disk.analysis.progress import SHOW_OUTPUT_NOTICE
+from email_to_disk.analysis.quoted_readings import marker_free_readings
 from email_to_disk.analysis.prompts import prompt_id
 from email_to_disk.analysis.render import WhoSaid, render_email_summary
 from email_to_disk.analysis.shards import write_timeline
@@ -695,11 +696,13 @@ def _analyze_one(
         print(f"❌ Error processing {shown_path(ctx.unit_dir, settings.output_dir)}: {e}")
         return None
 
+    readings = marker_free_readings(ctx)
     analysis = verify_analysis(
         analysis,
         ctx.source_documents(),
         min_confidence=settings.analysis.min_confidence,
         fuzzy_threshold=settings.analysis.fuzzy_threshold,
+        readings=readings,
     )
     # Persist before rendering: analysis.json is the artifact that makes a
     # re-run cheap, and it must exist even if rendering somehow fails. Stored
@@ -709,6 +712,7 @@ def _analyze_one(
         ctx.unit_dir,
         analysis,
         sources=ctx.source_documents(),
+        readings=readings,
         archive_root=settings.output_dir,
     ).analysis
     _write_rendered(
@@ -779,6 +783,7 @@ def reverify_mailbox(settings: PipelineSettings) -> int:
             ctx.source_documents(),
             min_confidence=settings.analysis.min_confidence,
             fuzzy_threshold=settings.analysis.fuzzy_threshold,
+            readings=marker_free_readings(ctx),
         )
         for record in (*checked.events, *checked.action_items):
             after[
@@ -839,6 +844,8 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
             unit_dir,
             stored,
             sources=unit.source_documents() if unit is not None else None,
+            # Only an added record is checked against them: cut no body for nothing.
+            readings=marker_free_readings(unit) if corrections_path(unit_dir).exists() else None,
             archive_root=storage.archive_root,
         ).analysis
         analyses.append(analysis)

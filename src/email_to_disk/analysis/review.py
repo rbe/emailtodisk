@@ -191,6 +191,7 @@ def review_unit(
     analysis: EmailAnalysis,
     *,
     sources: Mapping[str, str] | None = None,
+    readings: Mapping[str, Sequence[str]] | None = None,
     archive_root: str | Path | None = None,
 ) -> Review:
     """``apply`` with the unit's own corrections, read quietly.
@@ -199,7 +200,10 @@ def review_unit(
     file is relative to.
     """
     return apply(
-        analysis, correction_file.load(unit_dir, archive_root=archive_root), sources=sources
+        analysis,
+        correction_file.load(unit_dir, archive_root=archive_root),
+        sources=sources,
+        readings=readings,
     )
 
 
@@ -298,11 +302,14 @@ def apply(
     corrections: Iterable[Correction],
     *,
     sources: Mapping[str, str] | None = None,
+    readings: Mapping[str, Sequence[str]] | None = None,
 ) -> Review:
     """Apply every active correction. Withdrawn ones are skipped and get no outcome.
 
     ``sources`` (file name -> text) lets an ``add`` be checked against the
     text it cites again; without it the check made when it was written stands.
+    ``readings`` are the same files' marker-free quoted blocks
+    (`quoted_readings.marker_free_readings`), read as verification reads them.
     """
     numbered = [
         (number, item)
@@ -381,7 +388,7 @@ def apply(
                     )
 
     for number, item in additions:
-        record = _added_record(item, sources)
+        record = _added_record(item, sources, readings)
         if record is None:
             outcomes.append(Outcome(number, item, STATE_DANGLING))
             continue
@@ -532,19 +539,26 @@ def _as_record_fields(record_type: str, fields: Mapping[str, Any]) -> dict[str, 
     return converted
 
 
-def _added_record(correction: Correction, sources: Mapping[str, str] | None) -> Event | ActionItem | None:
+def _added_record(
+    correction: Correction,
+    sources: Mapping[str, str] | None,
+    readings: Mapping[str, Sequence[str]] | None = None,
+) -> Event | ActionItem | None:
     """The record an ``add`` puts in, or None when its quote is gone from ``sources``.
 
     It carries ``verified`` because its quote passed the matcher ``verify.py``
     uses, when it was written and again here when the text is to hand; that is
     all *verified* has ever meant. ``added`` says a human, not the model, made
-    the claim, and ``report`` counts it apart.
+    the claim, and ``report`` counts it apart. A quote that wraps across two
+    ``>``-quoted lines is found in ``readings``, as the verifier finds it.
     """
     if sources is not None:
-        from email_to_disk.analysis.verify import quote_occurs
+        from email_to_disk.analysis.verify import quote_occurs_in_file
 
         text = sources.get(correction.source_file)
-        if text is None or not quote_occurs(correction.quote, text):
+        if text is None or not quote_occurs_in_file(
+            correction.quote, text, (readings or {}).get(correction.source_file, ())
+        ):
             return None
     fields = _as_record_fields(correction.record, _amended_fields(correction))
     source = SourceRef(file=correction.source_file, quote=correction.quote)

@@ -156,3 +156,134 @@ def test_a_chunk_plus_its_context_fits_the_window(settings_for, tmp_path):
             f"prompt plus reserve is {used} tokens against num_ctx {settings.llm.num_ctx}"
         )
     assert context_overhead_tokens(context) > 0
+
+
+# ---------------------------------------------------------------------------
+# A marker is a line of its own, never words inside a message
+# ---------------------------------------------------------------------------
+
+from datetime import datetime, timedelta  # noqa: E402
+
+import pytest  # noqa: E402
+
+from email_to_disk.acquire.chat.importer import render_segment  # noqa: E402
+from email_to_disk.acquire.chat.messages import ChatMessage  # noqa: E402
+from email_to_disk.acquire.chat.segmentation import Segment  # noqa: E402
+from email_to_disk.analysis.context_block import context_bounds  # noqa: E402
+from email_to_disk.archive.chat_spans import chat_spans  # noqa: E402
+
+
+def split_context_before_lines(text: str) -> tuple[str, str]:
+    """``split_context`` as it was before it read markers by line: a frozen copy."""
+    if not text.startswith(CONTEXT_BEGIN) and CONTEXT_BEGIN not in text[:2000]:
+        return "", text
+    begin = text.find(CONTEXT_BEGIN)
+    if begin == -1:
+        return "", text
+    end = text.find(CONTEXT_END, begin)
+    if end == -1:
+        return "", text
+    context = text[begin + len(CONTEXT_BEGIN) : end].strip("\n")
+    before = text[:begin].rstrip("\n")
+    after = text[end + len(CONTEXT_END) :].lstrip("\n")
+    body = f"{before}\n{after}" if before else after
+    return context, body
+
+
+START = datetime(2024, 3, 12, 9, 0)
+
+
+def message(minute: int, sender: str, text: str) -> ChatMessage:
+    return ChatMessage(sent_at=START + timedelta(minutes=minute), sender=sender, text=text)
+
+
+def body(messages, context=(), conversation="Anna", index=2) -> str:
+    return render_segment(
+        conversation, Segment(messages=tuple(messages), context=tuple(context)), index
+    )
+
+
+ORDINARY = [
+    body([message(60, "Bob", "Ist raus")], [message(0, "Anna", "Rechnung?")]),
+    body(
+        [message(60, "Bob", "eins\nzwei"), message(61, "", "Anna joined"), message(62, "Anna", "")],
+        [message(0, "Anna", "a\n# b"), message(1, "Ralf", "c")],
+        conversation="Gruppe mit Hinweis",
+    ),
+    body([message(60, "Bob", "kein Kontext")], index=1),
+    body([message(60, "Bob", "x")], [message(0, "Anna", "y")], conversation="x" * 1980),
+    body([message(60, "Bob", "x")], [message(0, "Anna", "y")], conversation="x" * 2100),
+]
+
+
+@pytest.mark.parametrize("text", ORDINARY, ids=range(len(ORDINARY)))
+def test_a_body_render_segment_writes_splits_exactly_as_before(text):
+    assert split_context(text) == split_context_before_lines(text)
+
+
+def test_the_pinned_body_lifts_its_context_and_nothing_else():
+    context, rest = split_context(ORDINARY[0])
+
+    assert context == "[2024-03-12 09:00] Anna: Rechnung?"
+    assert rest == "# Anna\n# Segment 2: 2024-03-12 10:00 to 2024-03-12 10:00\n[2024-03-12 10:00] Bob: Ist raus\n"
+
+
+MID_LINE = f"siehe {CONTEXT_BEGIN} und dann {CONTEXT_END} fertig"
+OWN_LINES = f"Kopiert:\n{CONTEXT_BEGIN}\nalter Text\n{CONTEXT_END}\nEnde"
+
+
+@pytest.mark.parametrize("words", [MID_LINE, OWN_LINES], ids=["mid-line", "own-lines"])
+def test_markers_in_a_message_of_a_burst_without_context_lift_nothing(words):
+    text = body([message(60, "Anna", words), message(61, "Bob", "ok")], index=1)
+
+    assert split_context_before_lines(text) != ("", text), "the defect this pins"
+    assert split_context(text) == ("", text)
+    assert context_bounds(text) is None
+    assert not any(span.reference_only for span in chat_spans(text))
+
+
+@pytest.mark.parametrize(
+    "words",
+    [f"siehe {CONTEXT_END} und", f"Kopiert:\n{CONTEXT_END}\nnoch"],
+    ids=["mid-line", "own-line"],
+)
+def test_an_end_marker_in_a_context_message_does_not_end_the_context(words):
+    earlier = [message(0, "Anna", words), message(1, "Ralf", "danach")]
+    text = body([message(60, "Bob", "jetzt")], earlier)
+
+    context, rest = split_context(text)
+
+    assert split_context_before_lines(text)[0] != context, "the defect this pins"
+    assert "danach" in context and "danach" not in rest
+    assert "jetzt" in rest and "jetzt" not in context
+    lifted = "".join(span.text for span in chat_spans(text) if span.reference_only)
+    assert lifted.strip("\n") == context
+
+
+def test_the_model_is_not_told_it_may_extract_the_rest_of_the_context():
+    earlier = [message(0, "Anna", f"siehe {CONTEXT_END} und"), message(1, "Ralf", "Paket bezahlt")]
+    text = body([message(60, "Bob", "Ich auch nicht")], earlier)
+
+    prompt = build_extraction_prompt(Ctx(), "message_body.txt", text)
+
+    extractable = prompt.split("--- BEGIN message_body.txt ---")[1]
+    assert "Paket bezahlt" in prompt
+    assert "Paket bezahlt" not in extractable
+    assert "Ich auch nicht" in extractable
+
+
+@pytest.mark.parametrize(
+    "line, counts",
+    [
+        (CONTEXT_END, True),
+        (f"{CONTEXT_END}  ", True),
+        (f"{CONTEXT_END}\r", True),
+        (f"\\{CONTEXT_END}", False),
+        (f" {CONTEXT_END}", False),
+        (f"{CONTEXT_END} x", False),
+    ],
+)
+def test_what_counts_as_a_marker_line(line, counts):
+    text = f"# Anna\n\n{CONTEXT_BEGIN}\nfrüher\n{line}\njetzt\n"
+
+    assert (context_bounds(text) is not None) is counts

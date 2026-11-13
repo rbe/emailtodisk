@@ -30,6 +30,12 @@ every line after it attached to the fake instead of to the person who wrote it.
 A continuation line that does carry the full shape is still read as a header;
 that ambiguity is the format's, and no rule on this side can remove it.
 
+**A system note is recognised by its words, not by a missing colon.** A line
+whose body is ``Name: text`` names its sender, unless what stands before the
+colon is a system note's clause - "Anna hat den Gruppennamen geändert zu: X" -
+which ``SYSTEM_NOTE_PHRASES`` lists in German and English and is where another
+phrase is added.
+
 **Day and month order is a property of the file, not of a line.** The phone's
 locale writes one order throughout, so it is decided once, from the header
 dates that can only be read one way: whichever field is above 12 is the day.
@@ -78,10 +84,48 @@ _ANDROID_HEADER = re.compile(
     re.VERBOSE,
 )
 
-#: "Anna: text" - but only when the name is short enough to be a name. A system
-#: note like "Du hast diese Gruppe erstellt: Projekt" also contains a colon, and
-#: treating its first clause as a sender would invent a participant.
+#: "Anna: text" - but only when the name is short enough to be a name, and only
+#: when it is no system note's clause (``SYSTEM_NOTE_PHRASES``).
 _SENDER = re.compile(r"^(?P<sender>[^:\n]{1,60}?):\s(?P<text>.*)$", re.DOTALL)
+
+#: What a system note says where a message would name its sender (review RC18,
+#: A5-chat). "Anna hat den Gruppennamen geändert zu: X" holds ": ", and its
+#: first clause read as a sender invented a participant the export never had.
+#: Each entry is a regular expression, matched case-insensitively against the
+#: clause before the first ": " - never against a message's text, so a person
+#: who writes "Bob hat die Gruppe verlassen: schade" is still its sender. A
+#: name never says "hat ... geändert", which is what makes the list safe.
+#:
+#: **To recognise another note, add its phrase here**, in the language the
+#: exporting phone used, and a case to ``tests/test_chat_text_integrity.py``'s
+#: ``SYSTEM_NOTES``. An archive imported before the addition needs
+#: ``import-chat --refresh --reparse`` for that conversation.
+SYSTEM_NOTE_PHRASES: tuple[str, ...] = (
+    # German. "hat"/"hast": Anna hat ..., Du hast ...
+    r"\bha(?:t|st)\b.*\bge(?:ä|ae)ndert\b",  # Gruppenname, Betreff, Beschreibung, Bild, Einstellungen
+    r"\bha(?:t|st)\b.*\b(?:erstellt|hinzugef(?:ü|ue)gt|entfernt|verlassen|gewechselt|gel(?:ö|oe)scht)\b",
+    r"\b(?:ist|bist)\b.*\bbeigetreten\b",
+    r"\bSicherheitsnummer\b",
+    r"\bEnde-zu-Ende-verschl(?:ü|ue)sselt\b",
+    r"\b(?:ist|bist) jetzt (?:ein )?Admin\b",
+    # English.
+    r"\bchanged\b.*\b(?:group|subject|description|icon|settings|number)\b",
+    r"\bcreated\b.*\bgroup\b",
+    r"\b(?:added|removed)\b",
+    r"\bleft(?: the group)?$",
+    r"\bjoined\b",
+    r"\bsecurity code\b",
+    r"\bend-to-end encrypted\b",
+    r"\bdeleted this message\b",
+    r"\b(?:are|is) now an admin\b",
+)
+
+_SYSTEM_NOTE = re.compile("|".join(f"(?:{p})" for p in SYSTEM_NOTE_PHRASES), re.IGNORECASE)
+
+
+def is_system_clause(clause: str) -> bool:
+    """Is ``clause`` - what stands before a line's first ": " - a system note's words?"""
+    return _SYSTEM_NOTE.search(clause) is not None
 
 _ATTACHMENT = re.compile(
     r"<(?:angehängt|attached):\s*(?P<name>[^>]+)>"
@@ -119,6 +163,11 @@ def _header(line: str) -> _Header | None:
     if found is None:
         return None
     return _Header(line, *found.group("date", "time", "meridiem", "body"))
+
+
+def holds_a_header(raw: str) -> bool:
+    """Does any line of ``raw`` have a message header's shape? What tells an export from a text file."""
+    return any(_header(line.strip()) for line in raw.translate(_INVISIBLE).splitlines())
 
 
 def _date_formats(date_text: str, order: str | None) -> tuple[str, ...]:
@@ -278,7 +327,7 @@ def parse_chat(
         flush()
         stamp, pending = parsed, []
         who = _SENDER.match(header.body)
-        if who:
+        if who and not is_system_clause(who.group("sender")):
             sender, first = who.group("sender").strip(), who.group("text")
         else:
             sender, first = "", header.body

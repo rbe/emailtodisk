@@ -36,6 +36,7 @@ from email_to_disk.analysis.attribution import (
     conversation_members,
     unit_spans,
 )
+from email_to_disk.analysis.quoted_readings import marker_free_readings
 from email_to_disk.analysis.schema import EmailAnalysis, Participant
 from email_to_disk.analysis.verify import normalise_for_matching
 from email_to_disk.archive.envelope import SpanKind
@@ -152,19 +153,23 @@ def _sources_for_additions(
     unit_dir: Path,
     written: list[Correction],
     translation_languages: tuple[str, ...],
-) -> dict[str, str] | None:
+) -> tuple[dict[str, str] | None, dict[str, tuple[str, ...]]]:
     """The unit's texts when a correction adds a record, so its quote is checked again.
 
     Read only then: every other correction names a record the model made, and
     reading every unit's files twice to check nothing would double a build.
+    Returned with the body's marker-free quoted blocks, which verification
+    reads too (`quoted_readings.marker_free_readings`).
     """
     if not any(item.active and item.action == ACTION_ADD for item in written):
-        return None
+        return None, {}
     try:
         unit = storage.load_unit(unit_dir, translation_languages=translation_languages)
     except Exception:  # an unreadable unit checks nothing; the add then dangles
-        return {}
-    return unit.source_documents() if unit is not None else {}
+        return {}, {}
+    if unit is None:
+        return {}, {}
+    return unit.source_documents(), marker_free_readings(unit)
 
 
 def _load_read_only(unit_dir: Path) -> tuple[EmailAnalysis | None, bool]:
@@ -894,13 +899,10 @@ def build_index(
             written = correction_file.load(unit_dir, archive_root=storage.archive_root)
             outcomes: tuple[Outcome, ...] = ()
             if analysis is not None and written:
-                result = review.apply(
-                    analysis,
-                    written,
-                    sources=_sources_for_additions(
-                        storage, unit_dir, written, translation_languages
-                    ),
+                sources, readings = _sources_for_additions(
+                    storage, unit_dir, written, translation_languages
                 )
+                result = review.apply(analysis, written, sources=sources, readings=readings)
                 analysis, outcomes = result.analysis, result.outcomes
             if not readable:
                 state = STATE_UNREADABLE

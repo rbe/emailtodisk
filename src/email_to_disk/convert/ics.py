@@ -51,6 +51,7 @@ from zoneinfo import ZoneInfo
 
 from email_to_disk.archive.html_text import html_to_text
 from email_to_disk.archive.time_frame import DEFAULT_TIME_ZONE, load_zone
+from email_to_disk.archive.text_decoding import decode_text
 from email_to_disk.convert.base import Converter, ConversionResult
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -181,10 +182,8 @@ def _content_lines(data: bytes) -> list[_Property]:
 
 
 def _decode(raw: bytes) -> str:
-    try:
-        return raw.decode("utf-8")
-    except UnicodeDecodeError:
-        return raw.decode("latin-1")
+    """One content line, by ``archive.text_decoding``: UTF-8, its other bytes as Windows-1252."""
+    return decode_text(raw).text
 
 
 def _content_line(line: str) -> _Property | None:

@@ -160,12 +160,22 @@ def _destination(target_dir: Path, name: str, payload: bytes) -> tuple[Path, boo
     return candidate, False
 
 
-def write_attachment(part: Message, target_dir: Path, index: int) -> str | None:
+def attachment_payload(part: Message) -> bytes | None:
+    """The bytes stored for ``part``; None when it has none that can be decoded.
+
+    One rule for what is written and what ``imap.attachments_digest`` hashes,
+    so the digest describes the files that are actually in the folder.
+    """
     payload = part.get_payload(decode=True)
     if payload is None and part.get_content_maintype() == "message":
         inner = part.get_payload()
         if isinstance(inner, list) and inner:
             payload = inner[0].as_bytes()
+    return payload
+
+
+def write_attachment(part: Message, target_dir: Path, index: int) -> str | None:
+    payload = attachment_payload(part)
     # A zero-byte attachment is still an attachment: write the empty file so it
     # is visible on disk rather than vanishing. Only an undecodable part (None)
     # is skipped.

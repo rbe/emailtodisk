@@ -24,30 +24,67 @@ to change is which text the model is told it may extract from.
 
 from __future__ import annotations
 
+import re
+
 #: Written by the acquisition stage, matched by the analyzer. Exact strings, not
 #: a pattern: a fuzzy match here would silently turn a line of someone's
 #: correspondence into a boundary marker.
 CONTEXT_BEGIN = "--- earlier context, for reference only ---"
 CONTEXT_END = "--- this segment begins here ---"
 
+#: How far into a document the block may begin: it opens the document, below
+#: at most a few header lines.
+CONTEXT_WINDOW = 2000
+
+
+def _marker_line(marker: str) -> re.Pattern[str]:
+    """``marker`` as a line of its own: after a newline or at the start, and
+    followed only by trailing whitespace before the next newline or the end.
+
+    A line, not a substring. The marker words inside a message - mid-line, or
+    on a line the importer escaped with a backslash (``acquire/chat/body_lines``)
+    - are someone's text and never a boundary. Trailing whitespace is allowed
+    because every line reader of a chat body (``chat_spans``, the importer's
+    ``_rendered_messages``) strips it before comparing.
+    """
+    return re.compile(rf"(?:(?<=\n)|\A){re.escape(marker)}(?=[^\S\n]*(?:\n|\Z))")
+
+
+_BEGIN_LINE = _marker_line(CONTEXT_BEGIN)
+_END_LINE = _marker_line(CONTEXT_END)
+
+
+def context_bounds(text: str) -> tuple[int, int] | None:
+    """Where the block's two marker lines start, or None when there is no block.
+
+    The one place the markers are found; ``split_context`` and the chat span
+    reader (``archive/chat_spans``) both take the block from here, so the text
+    the model may not extract from and the spans marked reference-only are the
+    same text.
+    """
+    begin = _BEGIN_LINE.search(text)
+    if begin is None or begin.end() > CONTEXT_WINDOW:
+        return None
+    end = _END_LINE.search(text, begin.end())
+    if end is None:
+        return None
+    return begin.start(), end.start()
+
 
 def split_context(text: str) -> tuple[str, str]:
     """``(context, body)``. Context is empty unless the document opens with one.
 
-    Only a block at the *start* of the document counts, and only when both
-    markers are present in order. A document that happens to contain the end
-    marker in the middle of a conversation is left entirely alone, because the
-    alternative - treating everything above it as unextractable - would silently
-    drop real records.
+    Only a block at the *start* of the document counts (its first marker
+    within ``CONTEXT_WINDOW`` characters), only when both markers are present
+    in order, and only a marker that is a line of its own (``context_bounds``).
+    A document that happens to contain the end marker in the middle of a
+    conversation is left entirely alone, because the alternative - treating
+    everything above it as unextractable - would silently drop real records.
     """
-    if not text.startswith(CONTEXT_BEGIN) and CONTEXT_BEGIN not in text[:2000]:
+    bounds = context_bounds(text)
+    if bounds is None:
         return "", text
-    begin = text.find(CONTEXT_BEGIN)
-    if begin == -1:
-        return "", text
-    end = text.find(CONTEXT_END, begin)
-    if end == -1:
-        return "", text
+    begin, end = bounds
     context = text[begin + len(CONTEXT_BEGIN) : end].strip("\n")
     before = text[:begin].rstrip("\n")
     after = text[end + len(CONTEXT_END) :].lstrip("\n")

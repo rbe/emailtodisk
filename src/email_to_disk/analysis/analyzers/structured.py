@@ -59,6 +59,7 @@ from email_to_disk.analysis.schema import (
     ParticipantSource,
     SourceRef,
     event_kind_vocabulary_lines,
+    precision_for,
 )
 from email_to_disk.analysis.serde import (
     action_item_from_dict,
@@ -350,10 +351,17 @@ def event_key(event: Event) -> tuple[str, ...]:
     span verbatim into both chunks, so both records quote it identically. When
     that is not quite true the cost is a duplicate record, which the renderer
     can show and a reader can dismiss - unlike a deleted one.
+
+    ``precision`` is not part of the key (audit RV8). It is a claim about
+    ``date``, which is in the key, and verification replaces it with what the
+    date supports (`verify._with_corrected_precision`). Keyed on it, one fact
+    read from two chunks as ``day`` and ``month`` survived as two records that
+    verification then made identical, and the unit stayed an ``--only-repair``
+    target that no re-run could clear. ``merge_results`` decides which
+    precision the merged record keeps.
     """
     return (
         event.date or "",
-        event.precision,
         event.kind.value,
         normalise_for_matching(event.subtype),
         normalise_for_matching(event.description),
@@ -439,6 +447,7 @@ def merge_results(results: list[ChunkRecords]) -> ChunkRecords:
                 existing,
                 actors=_union(existing.actors, event.actors),
                 confidence=max(existing.confidence, event.confidence),
+                precision=_supported_precision(existing, event),
                 # Keep the first-seen source: it is as good as any, and keeping
                 # it stable is what makes the merge deterministic.
             )
@@ -452,6 +461,21 @@ def merge_results(results: list[ChunkRecords]) -> ChunkRecords:
         events=tuple(events.values()),
         action_items=tuple(actions.values()),
     )
+
+
+def _supported_precision(existing: Event, other: Event) -> str:
+    """The precision a merged record keeps: the one its date supports.
+
+    Both records share a date (it is in ``event_key``), so ``precision_for``
+    gives one answer for both. A copy that agrees with it wins, whichever came
+    first; when neither does, the first-seen one stays and verification
+    corrects it. Never "the finer one": a ``day`` on ``2024-07`` is a day no
+    text gave, and that is the claim verification exists to strip.
+    """
+    supported = precision_for(existing.date)
+    if existing.precision != supported and other.precision == supported:
+        return other.precision
+    return existing.precision
 
 
 def _union(first: tuple[str, ...], second: tuple[str, ...]) -> tuple[str, ...]:

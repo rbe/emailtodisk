@@ -6,17 +6,17 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 1 · Fixed: 9 · **Total: 10**
+**In this file:** Fixed: 11 · **Total: 11**
 
 ---
 
-## Open
+## Fixed
 
 ### Medium
 
 #### 90. The OpenDocument converter glues a note into the paragraph that anchors it, then repeats it
 
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/convert/opendocument.py` — `_inline_text` (lines 56-76) and `_render` (lines 133-157) — found while building [feature 40](../features/40-who-said-it-and-when.md)'s letter cues against the `letter.fodt` fixture, and filed rather than fixed there ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md))
+**Severity:** Medium · **Status:** Fixed ([wave 104](../waves/104-the-text-the-model-read-was-not-the-text-that-was-there.md)) · **Location:** `src/email_to_disk/convert/opendocument.py` — `_inline_text` (lines 56-76) and `_render` (lines 133-157) — found while building [feature 40](../features/40-who-said-it-and-when.md)'s letter cues against the `letter.fodt` fixture, and filed rather than fixed there ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md))
 
 **Mechanism.** Two functions each do the right thing for a paragraph and the wrong thing for a note:
 
@@ -59,7 +59,21 @@ The footnote, the comment and the endnote are each glued to their anchor and eac
 
 **Guardrail.** Reproduce with the fixture and `make test`. Do not run `convert` over a real archive for this.
 
-## Fixed
+**Fixed** (13 November 2026), by the recommended option. `_inline_text` leaves a `text:note` or an `office:annotation` as a mark (`[^1]` for a footnote, `[^e1]` for an endnote, `[^c1]` for a comment) and does not recurse into it; an empty note leaves no mark. `_render` skips every heading, paragraph, list and table inside a note or comment, and writes each note's text once at the end under `## Footnotes`, `## Endnotes` and `## Comments`. A comment keeps its author, as the RTF reader's does (`[^c1]: A. Prüfer: Bitte prüfen.`), so `letter.fodt` now ends as the `.doc` rendering of that letter does. The parent map is built once per document rather than once per paragraph. Pinned in `tests/test_opendocument.py` by `test_each_note_in_the_libreoffice_letter_is_read_once_and_apart_from_the_body` (the acceptance check), `test_the_letters_closing_is_read_so_a_name_under_it_is_its_author`, `test_a_note_is_marked_where_it_stands_in_a_heading_a_list_and_a_table` and `test_a_note_of_several_paragraphs_is_one_entry_and_an_empty_one_leaves_no_mark`. The archive re-run is as above: `convert --force --only odt`, then `summarize --redo-changed-sources`, both the owner's.
+
+#### 99. Text a tracked change deleted is read as body text in an OpenDocument file
+
+**Severity:** Medium · **Status:** Fixed ([wave 104](../waves/104-the-text-the-model-read-was-not-the-text-that-was-there.md)) · **Location:** `src/email_to_disk/convert/opendocument.py` — `_render` — found while fixing bug 90, the same mechanism in another container
+
+**Mechanism.** A document saved with change tracking keeps the text a deletion removed under `text:tracked-changes/…/text:deletion`, as `text:p` elements, and the change's comment under `office:change-info`. `_render` walked every `text:p` outside a list or a table, so it read both as paragraphs of the document.
+
+**Evidence.** A synthetic `.fodt` with one tracked deletion of "DELETED SENTENCE." and a body paragraph "Kept text." converted to `DELETED SENTENCE\n\nKept text.`.
+
+**Effect.** The model read, as part of the document, a sentence its author had deleted, with nothing to tell it apart.
+
+**Not a regression.** `_render`'s walk is unchanged since [feature 32](../features/32-opendocument-extraction.md), as bug 90 records.
+
+**Fixed** (13 November 2026). `_render` skips `text:tracked-changes` as it skips notes (`_NOT_BODY`). An insertion lives in the body between empty `text:change-start` and `text:change-end` marks and stays. Pinned by `tests/test_opendocument.py::test_text_a_tracked_change_deleted_is_not_read_and_inserted_text_is` (a deleted paragraph and list item, a change comment and an insertion; the output is exactly `Es gilt die neue Frist.`). Not checked against a document LibreOffice itself saved with change tracking; the test's XML follows the structure the ODF specification gives.
 
 ### High
 

@@ -20,7 +20,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from email_to_disk.convert.base import Converter, ConversionResult, read_text_file
+from email_to_disk.archive.text_decoding import decode_text
+from email_to_disk.convert.base import Converter, ConversionResult
 from email_to_disk.convert.engine import markitdown_engine
 from email_to_disk.archive.html_text import html_to_text
 
@@ -36,19 +37,21 @@ class PlainTextConverter(Converter):
     def to_markdown(self, path: Path, settings: "PipelineSettings") -> ConversionResult:
         suffix = path.suffix.lower()
 
+        detail = ""
         try:
             if suffix == ".csv":
                 text = self._extract_csv(path)
-            elif suffix in _HTML_SUFFIXES:
-                text = html_to_text(read_text_file(path))
             else:
-                text = read_text_file(path)
+                decoded = decode_text(path.read_bytes())
+                text = html_to_text(decoded.text) if suffix in _HTML_SUFFIXES else decoded.text
+                # A fallback is said on the progress line, never left silent.
+                detail = f"Direct, read as {decoded.note}" if decoded.note else ""
         except Exception as e:
             return ConversionResult.failure(self.name, f"Text extraction failed: {e}")
 
         if not text.strip():
             return ConversionResult.failure(self.name, "File contained no readable text")
-        return ConversionResult.success(text, self.name)
+        return ConversionResult.success(text, self.name, detail=detail)
 
     def _extract_csv(self, path: Path) -> str:
         result = markitdown_engine().convert(str(path))

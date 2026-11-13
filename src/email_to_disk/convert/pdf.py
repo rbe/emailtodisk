@@ -69,15 +69,34 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 COMMENTS_HEADING = "<!-- PDF comments (annotations, not page text) -->"
 
 
+#: Where PDFDocEncoding differs from latin-1 (ISO 32000-1, Annex D, table D.2):
+#: the accents at 0x18-0x1F, the typographic block at 0x80-0x9E, and the euro
+#: sign at 0xA0. Read as latin-1, `„` `“` `–` and `€` would arrive as control
+#: characters. 0x7F, 0x9F and 0xAD are undefined there and are left as latin-1
+#: reads them, as is every other byte.
+_PDFDOC_OVER_LATIN1 = {
+    0x18: "˘", 0x19: "ˇ", 0x1A: "ˆ", 0x1B: "˙",
+    0x1C: "˝", 0x1D: "˛", 0x1E: "˚", 0x1F: "˜",
+    0x80: "•", 0x81: "†", 0x82: "‡", 0x83: "…",
+    0x84: "—", 0x85: "–", 0x86: "ƒ", 0x87: "⁄",
+    0x88: "‹", 0x89: "›", 0x8A: "−", 0x8B: "‰",
+    0x8C: "„", 0x8D: "“", 0x8E: "”", 0x8F: "‘",
+    0x90: "’", 0x91: "‚", 0x92: "™", 0x93: "ﬁ",
+    0x94: "ﬂ", 0x95: "Ł", 0x96: "Œ", 0x97: "Š",
+    0x98: "Ÿ", 0x99: "Ž", 0x9A: "ı", 0x9B: "ł",
+    0x9C: "œ", 0x9D: "š", 0x9E: "ž", 0xA0: "€",
+}
+
+
 def _decode_pdf_text(value: object) -> str:
     """Decode one PDF text string, never raising.
 
-    PDF text strings are either UTF-16 with a byte-order mark or
-    PDFDocEncoding, and real files get this wrong: a truncated UTF-16 payload
-    (an odd trailing byte) is common enough to have cost a whole document's
-    comments in practice. ``errors="replace"`` keeps the readable part rather
-    than discarding a comment because its last character is damaged - the same
-    trade the body-text decoding already makes.
+    PDF text strings are UTF-16 with a byte-order mark, UTF-8 with one (PDF
+    2.0), or PDFDocEncoding, and real files get this wrong: a truncated UTF-16
+    payload (an odd trailing byte) is common enough to have cost a whole
+    document's comments in practice. ``errors="replace"`` keeps the readable
+    part rather than discarding a comment because its last character is
+    damaged - the same trade the body-text decoding already makes.
     """
     if isinstance(value, str):
         return value
@@ -88,8 +107,9 @@ def _decode_pdf_text(value: object) -> str:
         return raw[2:].decode("utf-16-be", errors="replace")
     if raw.startswith(b"\xff\xfe"):
         return raw[2:].decode("utf-16-le", errors="replace")
-    # PDFDocEncoding agrees with latin-1 over the range that matters here.
-    return raw.decode("latin-1", errors="replace")
+    if raw.startswith(b"\xef\xbb\xbf"):
+        return raw[3:].decode("utf-8", errors="replace")
+    return raw.decode("latin-1").translate(_PDFDOC_OVER_LATIN1)
 
 
 # Text-markup annotations declare the marked region as QuadPoints. A sticky

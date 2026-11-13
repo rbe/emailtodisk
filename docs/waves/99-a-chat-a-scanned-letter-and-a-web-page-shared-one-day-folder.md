@@ -413,6 +413,9 @@ reads one message too many back from a body, which leaves a chat in `chat/` rath
    `chat/` for `--platform`. A WhatsApp export splits such a line already when it is imported, so its
    bodies read back the same. The body parser is the same on `origin/main`; escaping such lines would
    change the body format, which is its own change.
+   *Since [wave 104](104-the-text-the-model-read-was-not-the-text-that-was-there.md) such a line is
+   escaped when the body is written, and the fingerprint from the bodies equals the export's; a
+   unit written before keeps its old value until `import-chat --refresh --reparse`.*
 
 ## What it deliberately left alone
 

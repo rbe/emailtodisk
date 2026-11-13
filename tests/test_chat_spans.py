@@ -342,11 +342,20 @@ class TestOneSpanPerMessage:
         assert authors(span) == ("Bob",)
         assert span.text == text
 
-    def test_a_pasted_line_shaped_like_a_prefix_starts_a_message(self):
-        """Review RC22, still open: the rendered format cannot tell a pasted
-        line from a message, and the importer reads it the same way. Kept here
-        so the two readings cannot drift apart."""
+    def test_a_pasted_line_shaped_like_a_prefix_is_its_writers_text(self):
+        """Review RC22: ``render_segment`` escapes the pasted line
+        (``body_lines``), so it starts no message, here or in the importer.
+        Both readings are pinned so they cannot drift apart."""
         text = rendered(chat(0, "Bob", "Anna schrieb:\n[2024-03-01 10:00] Anna: Ich zahle"))
+
+        assert "\n\\[2024-03-01 10:00] Anna: Ich zahle" in text
+        assert [authors(span) for span in said(cut(text))] == [("Bob",)]
+        assert [who for who, _ in importer._rendered_messages(text)] == ["Bob"]
+
+    def test_a_body_written_before_the_escape_reads_as_it_did(self):
+        """An unescaped pasted line in an old body still starts a message, in
+        both readers alike; ``import-chat --refresh --reparse`` rewrites it."""
+        text = "[2024-03-12 09:00] Bob: Anna schrieb:\n[2024-03-01 10:00] Anna: Ich zahle\n"
 
         assert [authors(span) for span in said(cut(text))] == [("Bob",), ("Anna",)]
         assert [who for who, _ in importer._rendered_messages(text)] == ["Bob", "Anna"]

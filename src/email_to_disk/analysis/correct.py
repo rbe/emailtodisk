@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from email_to_disk.analysis import review, store
+from email_to_disk.analysis.quoted_readings import marker_free_readings
 from email_to_disk.analysis.schema import EmailAnalysis
 from email_to_disk.archive import corrections
 from email_to_disk.archive.annotations import AnnotationError, find_unit_dir
@@ -65,6 +66,7 @@ def build_correction(
     pick: int | None = None,
     reason: str = "",
     sources: Mapping[str, str] | None = None,
+    readings: Mapping[str, Sequence[str]] | None = None,
 ) -> Correction:
     """A correction ready to write, or ``CorrectionError`` saying why not.
 
@@ -72,8 +74,9 @@ def build_correction(
     workshop); otherwise ``source_file`` and ``quote`` do, and ``pick``
     (1-based) chooses when several records cite them. An ``add`` needs
     ``sources`` to check its quote against, with the matcher ``verify.py``
-    uses; a hide or an amend needs a record that cites it, which is a stronger
-    test than the text containing it.
+    uses, and ``readings`` (a mail's quoted blocks without their ``>``
+    markers) where it has them; a hide or an amend needs a record that cites
+    it, which is a stronger test than the text containing it.
     """
     if record not in RECORDS:
         raise CorrectionError(f"--record is one of {', '.join(RECORDS)}, not {record!r}.")
@@ -90,9 +93,9 @@ def build_correction(
         if text is None:
             names = ", ".join(sorted(sources)) or "none"
             raise CorrectionError(f"{source_file!r} is not one of this unit's sources ({names}).")
-        from email_to_disk.analysis.verify import quote_occurs
+        from email_to_disk.analysis.verify import quote_occurs_in_file
 
-        if not quote_occurs(quote, text):
+        if not quote_occurs_in_file(quote, text, (readings or {}).get(source_file, ())):
             raise CorrectionError(
                 f"That quote is not in {source_file} word for word. An added record "
                 "needs a verbatim quote, as the model's do."
@@ -378,9 +381,11 @@ def run_correct(settings: PipelineSettings, args: argparse.Namespace | None = No
         return
 
     sources = None
+    readings = None
     if action == ACTION_ADD:
         unit = storage.load_unit(unit_dir)
         sources = unit.source_documents() if unit is not None else None
+        readings = marker_free_readings(unit)
     try:
         correction = build_correction(
             analysis,
@@ -392,6 +397,7 @@ def run_correct(settings: PipelineSettings, args: argparse.Namespace | None = No
             pick=getattr(args, "pick", None),
             reason=str(getattr(args, "reason", "") or ""),
             sources=sources,
+            readings=readings,
         )
         stored, number = corrections.add(unit_dir, correction)
     except CorrectionError as e:
