@@ -93,7 +93,9 @@ name the pipeline does not use itself, and says what it left out.
   body check and `find_markdown_files` take regular files only.
 - **The record.**
   - `DECISIONS.md` → Next holds the owner's decisions in the modules they govern; #11 (leave) and
-    #37 (leave: the archive has no `relations.json`) are settled.
+    #37 (leave: the archive has no `relations.json`) are settled. *Since 13 November #37 is (a):
+    the archive's `relations.json` holds 100 relations, so the move journal is queued in
+    module 7.*
   - The 22 August banner: the nine findings no page cited were checked against the code;
     A7-chat, A8-chat and A2-chat close here.
   - The 28 September banner: the RC findings above close, RC24 partly, and RW6 is partly closed.

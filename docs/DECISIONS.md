@@ -60,7 +60,7 @@ here.
 | Chat re-import identity (#33, [bug 86](bugs/index-and-chat.md), [review RC6](AUDIT-2026-09-28.md#rc6)) | **(a)**, the recommendation, built when the owner asked for the Next queue to be worked (29 Sept); its item 3 was this option. `--refresh --reparse` prints both digests and each burst's fate, rewrites in place, moves the rest aside with their analyses and replaces the digest; a burst is keyed on where it begins, not on "Segment i of N". [Wave 88](waves/88-a-re-import-copied-the-history-it-meant-to-correct.md) |
 | Where each import files its units | **Built, the owner's layout.** `<source>/<stream>/<YYYY-MM-DD>/<unit>/` for every kind: `whatsapp/<conversation>/`, `telegram/<chat>/`, `files/<directory imported from>/`, `web/<host asked for>/`, mail as before. A fifth tree, `chat/<conversation>/`, holds a chat whose platform nothing settles, because the owner used both messengers and assuming one would misfile the other's chats. A name never settles a platform; `nest` decides from stored evidence, `--exports` by fingerprint, then `--platform`, then a re-import. Every import refuses until `nest` has run. [Wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md) |
 | Separate derived artifacts from inputs on disk (#11) | **Leave**, the owner (9 November), as recommended. The index records the role of every file (`documents.role`), and the split is mechanical whenever it is wanted. `reorganize` (wave 48) did not do it, deliberately |
-| A move journal for `nest` and `reorganize` (#37) | **(b), leave**, the owner (9 November): the archive has no `relations.json`, so there are no verdicts for a power loss mid-move to strand, and an exception or Ctrl-C already rewrites the keys in a `finally`. The journal was worth building only to protect verdicts, which cost local inference. Revisit if `relate` is run on the archive and a `nest` or `reorganize` follows |
+| A move journal for `nest` and `reorganize` (#37) | **(a), build it**, the recommendation: the owner's `relations.json` holds 100 relations (13 November; on 9 November it had been reported missing, which was the wrong place or name). A power loss mid-`nest` would leave their keys naming folders that moved, and they cost local inference to redo. Write a journal of old → new before the first rename and remove it after `relations.json` and `reanalyze.json` are rewritten, so a run that finds one finishes the rewrite first. A journal is a new artifact and needs its row in [`artifacts.md`](artifacts.md). Queued in Next, module 7, before the owner's `nest` |
 
 ## Next
 
@@ -133,6 +133,9 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
      give `.md` attachments a rule.
    - [Wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md)'s known
      limits:
+     - A move journal for `nest` and `reorganize` (#37, decided (a) on 13 November): the owner's
+       `relations.json` holds 100 relations, and a power loss mid-move would leave their keys
+       naming folders that moved.
      - `import-chat` records `--from` as given, so a relative path leaves a `source_path` `nest`
        cannot use to find the export (not a refusal: the path is stored and unusable). Resolve it
        before recording, as `import-files` does.
