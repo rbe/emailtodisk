@@ -48,12 +48,18 @@ usually called *thinking* or *reasoning*, and this project's setting for it is
 It genuinely helps on hard questions. It also produces a lot of text that is **not** the answer.
 
 Now the important part: **where does the scribbling go?** Two designs exist, and this project's two
-backends differ:
+local backends differ:
 
 - **Ollama** hands back two separate things: a `thinking` field and a `response` field. Scrap paper
   and exam sheet.
 - **oMLX** has only one channel. The deliberation and the answer come back in the same stream,
   one after the other. Scribbling on the exam sheet.
+
+The third backend, **`openai`**, is hosted, and used only when a run passes `--remote openai`. It
+never asks for thinking: it always sends thinking off, whatever `llm.enable_thinking` says, and
+`budget` lists the setting as ignored. Its constrained decoding is `best_effort`: it sends the
+schema as `json_schema`, which some hosted models honour and some ignore, and the parser's fallbacks
+handle both.
 
 ## 4. Why the two settings cancel out on one backend
 
@@ -88,6 +94,7 @@ That is not a hypothetical. It ran for an hour over a real archive
 | **oMLX** | `true` | No grammar at all, silently. Deliberation can eat the whole budget. |
 | **Ollama** | `false` | Grammar in force. This project sends `"think": false` explicitly. |
 | **Ollama** | `true` | The same as `false`: the Ollama provider never receives the setting, still sends `"think": false`, and `budget` lists it as ignored. It does change `prompt_id`, so `--redo-changed-prompt` then reads every stored analysis as stale. |
+| **openai** (`--remote`) | either | Best effort: the schema is sent, and whether it binds depends on the hosted model. Thinking is always sent off; `budget` lists `true` as ignored and does not fail the grammar check over it. |
 
 Ollama itself can think: the `think` field asks for it, and the deliberation comes back in a
 `thinking` field of its own. What this project measured with thinking on *and* a schema
@@ -146,7 +153,7 @@ have to interpret by hand.
 
 ## 7. The rest of what `budget` tells you
 
-While you have it open, it checks four other things that are each set independently and have to
+While you have it open, it checks five other things that are each set independently and have to
 agree with each other:
 
 - **`schema fits num_predict`** — the answer format allows up to a certain size; `num_predict` caps
@@ -157,6 +164,10 @@ agree with each other:
   actually running at, measured rather than assumed.
 - **`context reserves room for the answer`** and **`context leaves room for a document`** — the
   context window has to hold the prompt, the document, and the answer. All three, at once.
+- **`context leaves room for a carried block`** — a chat burst carries the end of the burst before
+  it as a block of context. The window has to hold that too, so this repeats the document check
+  with that block added to the input: the largest one in the archive, or a representative chat
+  block when the archive has none.
 
 It also prints whether the machine is on mains power, because a laptop in energy-save mode is
 several times slower and that is not the model's fault. That line exists because two rounds of

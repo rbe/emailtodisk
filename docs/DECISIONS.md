@@ -92,7 +92,8 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
 6. **The workshop:** the open parts of [RW6](AUDIT-2026-09-28.md#rw6) to
    [RW11](AUDIT-2026-09-28.md#rw11), and [RC16](AUDIT-2026-09-28.md#rc16).
 7. **Small items.**
-   - [N12](AUDIT-2026-11-02.md#n12): `budget` misreports the hosted provider.
+   - [N12](AUDIT-2026-11-02.md#n12): done,
+     [wave 108](waves/108-the-hosted-provider-inherited-a-verdict-about-a-request-it-never-makes.md).
    - [C10](AUDIT-2026-08-22.md#c10), decided: an `IMAP_PASS` that `IMAP_USER` does not pin is
      ignored when more than one account is configured.
    - [L9](AUDIT-2026-08-22.md#l9)'s leftover: `threads` and `duplicates` import through

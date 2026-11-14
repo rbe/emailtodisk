@@ -739,6 +739,11 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     in a mail stream's directory, missing writers and readers, a chat's
     `message_body.txt`, and rows for `config.json`, `.index.sqlite3.building`
     and the store's `-wal` / `-shm`. Closes N11.
+109. [`108-the-hosted-provider-inherited-a-verdict-about-a-request-it-never-makes.md`](108-the-hosted-provider-inherited-a-verdict-about-a-request-it-never-makes.md)
+    — Wave 108: `OpenAIProvider` no longer inherits oMLX's "thinking
+    defeats the grammar" verdict, since it always sends thinking off, so
+    `budget --remote openai` stops failing a check about a request it never
+    makes; `docs/backends.md` names three backends and five checks. Closes N12.
 
 ## See also
 

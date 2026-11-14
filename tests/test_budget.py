@@ -534,6 +534,31 @@ def test_budget_is_quiet_about_the_grammar_when_it_really_is_in_force(tmp_path, 
     assert not any(c.name == "constrained decoding is in force" for c in checks)
 
 
+def test_the_hosted_provider_is_not_charged_with_a_thinking_switch_it_never_sends(
+    tmp_path, settings_for
+):
+    """Audit N12. `OpenAIProvider` inherited oMLX's verdict that thinking defeats
+    the grammar, while its own `from_settings` forces `enable_thinking=False` and
+    `unsupported_settings` says the switch is ignored. With thinking on in
+    config and `--remote openai`, `budget` failed a check that described a
+    request the run never makes."""
+    from email_to_disk.llm.openai_provider import OpenAIProvider
+
+    settings = settings_for(
+        tmp_path, **{"llm.provider": "openai", "llm.enable_thinking": True}
+    )
+
+    mode, why = OpenAIProvider.effective_constrained_decoding(settings.llm)
+    assert (mode, why) == (OpenAIProvider.constrained_decoding, "")
+    assert OpenAIProvider.from_settings(settings.llm).enable_thinking is False
+
+    checks, _needed = build_checks(
+        settings, event_tokens=TOKENS_PER_EVENT,
+        action_tokens=TOKENS_PER_ACTION_ITEM, tokens_per_second=None,
+    )
+    assert not any(c.name == "constrained decoding is in force" for c in checks)
+
+
 def test_a_provider_reports_its_declared_mode_when_nothing_defeats_it():
     from email_to_disk.llm.base import BaseLLMProvider
     from email_to_disk.settings import LLMSettings
