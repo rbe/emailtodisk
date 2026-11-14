@@ -136,7 +136,7 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    [wave 105](waves/105-the-indexes-kept-their-own-copies-of-the-log.md).
    The rest of N13 is
    [wave 106](waves/106-the-pages-still-named-what-the-code-had-left.md).
-   [N11](AUDIT-2026-11-02.md#n11) remains. Fold the dated registers into
+   N11 is [wave 107](waves/107-the-map-of-files-had-drifted-from-the-files.md). Fold the dated registers into
    [`docs/bugs/`](bugs/README.md), so that "Open" there means what it says (a docs-agent job).
 9. **The next prompt batch** ([below](#batched-a-prompt-change-next)), benched first
    (`bench-a-change`) on a machine with a local model. Then [bug 39](bugs/analysis.md) is

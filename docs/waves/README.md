@@ -733,6 +733,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     costs network, disk or inference, and `budget`'s one call, and stops
     stating an index version; `REFACTORING.md` lists `serve/` and `diag/`
     and the `mail_exporter` facade; features 02 and 04 link `archive/`.
+108. [`107-the-map-of-files-had-drifted-from-the-files.md`](107-the-map-of-files-had-drifted-from-the-files.md)
+    — Wave 107: `docs/artifacts.md` corrected against the code — sidecar
+    statuses, `export_metadata.json` rewritten in place, which files live
+    in a mail stream's directory, missing writers and readers, a chat's
+    `message_body.txt`, and rows for `config.json`, `.index.sqlite3.building`
+    and the store's `-wal` / `-shm`. Closes N11.
 
 ## See also
 
