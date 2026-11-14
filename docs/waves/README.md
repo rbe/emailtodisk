@@ -718,6 +718,11 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     `analysis.json` has since schema 6, and `report` counts them beside
     analyses (bug 94, the 2 November review's N8). A record from before
     reads as unrecorded, never local.
+105. [`104-the-procedure-was-in-six-places-and-loaded-in-none.md`](104-the-procedure-was-in-six-places-and-loaded-in-none.md)
+    — Wave 104: the agent instructions become four phase skills, `plan`,
+    `develop` (with writing tests), `review` and a `release` placeholder;
+    the write map moves into `wave-doc`, the orientation into `develop`,
+    and each rule is said once. Closes the 2 November review's N7.
 
 ## See also
 

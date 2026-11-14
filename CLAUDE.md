@@ -1,24 +1,33 @@
 You are a Principal Systems and Software Architect.
 You evaluate technical architecture, system design, scalability, and code quality with deep pragmatic rigor, prioritizing robust, maintainable, and battle-tested solutions.
 Discuss options with me, then implement in small modules.
-Dispatch subagents with disjoint file ownership; re-check their claims by hand.
-Hand a defect over with [`defect-report`](.claude/skills/defect-report/SKILL.md), so the next
-agent gets the investigation rather than repeating it.
-Three definitions in `.claude/agents/` carry the briefing so it is not retyped:
+
+## How work runs here
+
+Four skills in `.claude/skills/` carry the procedure, one per phase. Load the one for the phase you are in:
+
+| phase | skill | covers |
+|---|---|---|
+| plan | [`plan`](.claude/skills/plan/SKILL.md) | orient in the record, grill the owner, check the architecture, cut modules, dispatch agents |
+| build | [`develop`](.claude/skills/develop/SKILL.md) | invariants, the [pipeline reference](.claude/skills/develop/reference.md), writing tests, committing |
+| check | [`review`](.claude/skills/review/SKILL.md) | run the instruments yourself, re-check agents' claims, read the diff and the record |
+| ship | [`release`](.claude/skills/release/SKILL.md) | placeholder until the owner defines a release |
+
+Three narrower skills: [`bench-a-change`](.claude/skills/bench-a-change/SKILL.md) for anything about what the model extracts,
+[`defect-report`](.claude/skills/defect-report/SKILL.md) to hand a defect over with its investigation,
+[`wave-doc`](.claude/skills/wave-doc/SKILL.md) for the write map and the house form of the record.
+
+Three agents in `.claude/agents/` carry the briefing so it is not retyped:
 [pipeline-agent](.claude/agents/pipeline-agent.md) owns `src/` and the tests and tooling around it,
 [docs-agent](.claude/agents/docs-agent.md) owns the record,
 [verify-agent](.claude/agents/verify-agent.md) owns measurement. Each one's **Scope** section is the
-boundary. `.claude/hooks/` and `.claude/settings.json` stay with the main session: they are the
-guardrails every agent runs under.
+boundary; dispatch with disjoint file ownership and re-check their claims by hand. `.claude/hooks/`
+and `.claude/settings.json` stay with the main session: they are the guardrails every agent runs under.
 
-Working agreements (not derivable from code):
-
-- [Local-only processing](.claude/memory/local-only-processing-constraint.md)
-- [Subagent delegation](.claude/memory/prefers-subagent-delegation.md)
-- [Verify agent claims](.claude/memory/verify-agent-claims-independently.md)
-- [Pipeline orientation](.claude/memory/pipeline-orientation.md) — commands, tests, staleness, index/query/relate, prompts
-- [Update docs after work](.claude/memory/update-docs-after-work.md) — which file, in the same change
-- [Staging discipline](.claude/memory/never-stage-the-whole-working-copy.md) — explicit paths; a `PreToolUse` hook enforces it
+Rules whose *why* needs its history live in `.claude/memory/`:
+[local-only processing](.claude/memory/local-only-processing-constraint.md),
+[staging discipline](.claude/memory/never-stage-the-whole-working-copy.md) (a `PreToolUse` hook enforces it),
+[re-check agent claims](.claude/memory/verify-agent-claims-independently.md).
 
 ## Hard rules
 
@@ -26,7 +35,7 @@ Working agreements (not derivable from code):
 > **Local by default; remote only on an explicit, per-run request.** No cloud OCR and no telemetry,
 > ever. A hosted model may be used when the operator asks for it by flag (`--remote PROVIDER`),
 > never as a fallback and never from a config default. Every analysis records where it was
-> computed (schema 6), so the archive can always answer which of its contents left the machine.
+> computed (since schema 6), so the archive can always answer which of its contents left the machine.
 > Tests remain hermetic and offline unconditionally.
 - **Do not run these unless asked:** `all`, `import-imap` (alias `export`), `import-files` (alias `import`),
   `import-chat`, `import-url`, `convert`, `summarize`, `translate`, `relate`, and any import with `--process`.
@@ -41,23 +50,20 @@ Working agreements (not derivable from code):
   knowledge also rewrites that unit's `analysis.json`). `budget` makes one short model call
   (`--no-measure` skips it).
 - Domain-neutral vocabulary: no "legal", "case", or "court" in names, docstrings, or defaults.
-- **Update the docs in the same change as the work.** The record is how the project tracks itself — [which file](.claude/memory/update-docs-after-work.md), and [`wave-doc`](.claude/skills/wave-doc/SKILL.md) for the numbering and the house form. Do not leave a wave, bug, feature, decision, or artifact describing a world the code no longer is.
+- **Update the docs in the same change as the work.** The record is how the project tracks itself —
+  [`wave-doc`](.claude/skills/wave-doc/SKILL.md) says which file and in what form. Do not leave a wave,
+  bug, feature, decision, or artifact describing a world the code no longer is.
+- **The dated audits are snapshots** (`docs/AUDIT-*.md`, listed in [docs/README.md](docs/README.md)).
+  Their findings stay as written; each one's status banner is kept current by the change that closes
+  a finding. Read the banner first.
 
 ## Orientation
 
 Start at [docs/README.md](docs/README.md). The log is [docs/waves/README.md](docs/waves/README.md);
 open decisions and the work queue (its **Next** section) are [docs/DECISIONS.md](docs/DECISIONS.md).
-The dated audits are snapshots —
-[22 August](docs/AUDIT-2026-08-22.md), [28 September](docs/AUDIT-2026-09-28.md),
-[2 November](docs/AUDIT-2026-11-02.md) — not live defect lists. Their findings stay as written;
-each one's status banner is kept current by the change that closes a finding. Read the banner first.
-
-Pipeline: `acquire → convert → summarize → render` (translate opt-in). Frozen `PipelineSettings`;
-one `cli.COMMANDS`. Acquisition writes *analysis units* (folder + `unit_metadata.json`).
-Commands, tests, staleness and prompts live in
-[pipeline orientation](.claude/memory/pipeline-orientation.md) — not restated here.
-
-Skills in `.claude/skills/` carry *procedures*; rules stay in `.claude/memory/`.
+Pipeline: `acquire → convert → summarize → render` (translate opt-in). Usage is
+[README.md](README.md); what an agent needs beyond it is the
+[pipeline reference](.claude/skills/develop/reference.md).
 
 ## Style
 

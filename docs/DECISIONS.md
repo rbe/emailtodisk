@@ -152,7 +152,9 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
      - Splitting one conversation directory that holds two conversations is by hand, and so is
        rejoining blank segments of same-named conversations that do not overlap. Build a tool only
        if the owner's archive has one.
-8. **The record.** [N7](AUDIT-2026-11-02.md#n7), [N11](AUDIT-2026-11-02.md#n11),
+8. **The record.** N7 is done,
+   [wave 104](waves/104-the-procedure-was-in-six-places-and-loaded-in-none.md).
+   [N11](AUDIT-2026-11-02.md#n11),
    [N13](AUDIT-2026-11-02.md#n13), and the contradictions in
    [`features/README.md`](features/README.md). Fold the dated registers into
    [`docs/bugs/`](bugs/README.md), so that "Open" there means what it says (a docs-agent job).

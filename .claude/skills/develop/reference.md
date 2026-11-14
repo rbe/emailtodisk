@@ -1,39 +1,23 @@
----
-name: pipeline-orientation
-description: Commands, tests, staleness, index/query/relate, and prompt measurement
-type: project
----
+# Pipeline reference
+
+What an agent needs to know about the pipeline's behaviour that the code does
+not say at a glance. **Usage** — every command, flag and example — is
+[`README.md`](../../../README.md#commands), the operator's copy; this page does
+not repeat it. Read the section for the area you are changing, from
+[`develop`](SKILL.md).
 
 Pipeline: `acquire → convert → summarize → render` (translate is opt-in).
-Stages take one frozen `PipelineSettings`. Commands come from one
-`cli.COMMANDS` registry.
-
-Docs map: [docs/README.md](../../docs/README.md). The chronological log is
-[docs/waves/README.md](../../docs/waves/README.md) — read the entry for the
-area you are about to change. Open decisions and the ordered work queue
-(**Next**): [docs/DECISIONS.md](../../docs/DECISIONS.md). The dated audits
-(`docs/AUDIT-*.md`, each listed in [docs/README.md](../../docs/README.md)) are
-snapshots: treat their present tense as snapshot-day state, and read the status
-banner, which is the part kept current. Package layout:
-[docs/REFACTORING.md](../../docs/REFACTORING.md).
 
 ## Acquisition
 
-Four commands write the same thing: a tree of *analysis units* (a folder of
-related documents plus `unit_metadata.json` naming its `kind`). Everything
-after that is identical whichever ran.
-
-```bash
-uv run corpus import-imap [--process]                            # IMAP  (alias: export)
-uv run corpus import-files --from DIR [--knowledge] [--process]  # subdirectory = one unit  (alias: import)
-uv run corpus import-chat --from PATH [--process]                # WhatsApp _chat.txt or Telegram export
-uv run corpus import-chat --from PATH --date-order dmy|mdy       # a WhatsApp file whose slash dates never show their order
-uv run corpus import-chat --from PATH --refresh [--process]      # rewrite bursts in place
-uv run corpus import-chat --from PATH --refresh --reparse [--dry-run]  # a parser fix: prints the plan, moves stale bursts aside
-uv run corpus import-chat --from PATH --zone America/New_York    # an export made on a phone in another zone
-uv run corpus import-chat --backfill-fingerprints                # metadata-only; before --refresh on a pre-fingerprint archive
-uv run corpus import-url URL [--knowledge] [--process]           # one https:// page + its document links; never a crawl
-```
+Four commands — `import-imap` (alias `export`), `import-files` (alias
+`import`), `import-chat`, `import-url` — write the same thing: a tree of
+*analysis units* (a folder of related documents plus `unit_metadata.json`
+naming its `kind`). Everything after that is identical whichever ran.
+`import-chat --refresh --reparse` applies a parser fix by moving stale bursts
+aside; `--backfill-fingerprints` is metadata-only and precedes `--refresh` on a
+pre-fingerprint archive. `import-url` fetches one https:// page and its
+document links; it never crawls.
 
 Time: moments order by the instant, and days (folder names, `units.date`,
 month shards) belong to one declared `time_zone` setting, default
@@ -49,37 +33,21 @@ still walk the archive (they skip completed work, but they still visit
 every folder). Leftovers from an interrupted convert remain those
 commands without `--process`.
 
-## Tests
-
-```bash
-make test              # hermetic suite, ~15s (also: uv run pytest -q)
-make testdata          # synthetic mailbox in .bench/mailbox/
-make quote-stall       # one nested-quote unit in .bench/quote-stall/
-make test-ocr          # real Tesseract; opt-in, not auto-detected
-make test-model        # local model vs fact fixtures
-make test-relations    # tier 3 vs a known answer relation
-```
-
-Model-backed and OCR tests are marked and skipped by default: they need a local
-server or Tesseract and take minutes.
+## Diagnostics
 
 `make diag` writes a redacted bundle describing a run — send that rather than
-a pasted log ([feature 36](../../docs/features/36-a-diagnostic-bundle-instead-of-a-paste.md)).
+a pasted log ([feature 36](../../../docs/features/36-a-diagnostic-bundle-instead-of-a-paste.md)).
 `scripts/probe FILE` runs a throwaway script from the repo root whatever your
 current directory is, which is the only reason a scratch probe fails to import
 `email_to_disk` or `tests`.
 
 ## Operating a long run
 
-```bash
-uv run corpus budget
-uv run corpus control --pause / --resume / --stop
-uv run corpus dedupe        # dry run: same message, different UIDs
-uv run corpus reorganize --dry-run   # month folders → day folders; omit --dry-run to move
-uv run corpus nest --dry-run         # one-time (alias nest-mail): older units → their tree; every import refuses until it has run
-uv run corpus nest --dry-run --exports DIR [--date-order dmy|mdy]   # settle old chats from original exports, by fingerprint
-uv run corpus nest --platform "NAME=whatsapp|telegram"              # or "NAME#<id>=…"; what nothing settles waits in chat/
-```
+`budget` preflights a run; `control --pause / --resume / --stop` steers one in
+flight. `dedupe`, `reorganize` and `nest` (alias `nest-mail`) are dry runs
+until told otherwise: `reorganize` moves month folders to day folders, `nest`
+moves older units into their tree, settling old chats from the original
+exports by fingerprint (`--exports DIR`) or by `--platform "NAME=…"`.
 
 Each import files under its own tree (`archive/layout.py`): `<account>/<folder>/` for mail,
 `whatsapp/<conversation>/`, `telegram/<chat>/`, `files/<--from dir's name>/`, `web/<host asked for>/`,
@@ -89,10 +57,10 @@ reserved (an IMAP account that would take one is refused at config load), and no
 has anything to move, the guard (`refuse_until_nested`) refuses every import, dry runs included, with
 exit 1 (the workshop answers 409). `reorganize` has its own check and refuses only without `--dry-run`
 (its dry run prints the plan and exits 0); `import-chat --backfill-fingerprints` is not refused. A
-platform is never guessed from a conversation's name. [Wave 99](../../docs/waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md).
+platform is never guessed from a conversation's name. [Wave 99](../../../docs/waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md).
 
 `budget` is also how you check that constrained decoding is actually on
-([docs/backends.md](../../docs/backends.md)). On oMLX, `llm.enable_thinking`
+([docs/backends.md](../../../docs/backends.md)). On oMLX, `llm.enable_thinking`
 silently drops the grammar.
 
 `summarize --only-kind K` and `summarize --only-repair` are *restrictions*, not
@@ -123,7 +91,7 @@ correspondence or knowledge. `units.date` is the
 declared zone's wall clock, and `units.instant` (UTC) is what orders by send time.
 `serve` takes one process-wide lock for every writing POST.
 
-Who said each record is [feature 40](../../docs/features/40-who-said-it-and-when.md),
+Who said each record is [feature 40](../../../docs/features/40-who-said-it-and-when.md),
 derived at `index` time from the files and never stored in `analysis.json`: every
 cited file is cut into spans with one envelope (author, addressees, passed on by,
 when, each with its evidence) by `archive/{quoted_history,chat_spans,letter_cues,page_cues}.py`,
@@ -141,7 +109,7 @@ calls); `index` reads it; `query --unanswered` excludes a matching
 closed that way instead of listing them. A stale index after `annotate` is
 visible: rebuild with `index`.
 
-`corrections.json` is its sibling for records ([feature 41](../../docs/features/41-a-correction-a-re-run-cannot-erase.md)):
+`corrections.json` is its sibling for records ([feature 41](../../../docs/features/41-a-correction-a-re-run-cannot-erase.md)):
 `corpus correct` and the workshop write it, `analysis/review.py` applies it.
 **What writes `analysis.json` reads it raw; what shows records reads it
 reviewed** — `tests/test_review.py` lists every reader, and `store.save`
@@ -162,27 +130,6 @@ file does not undo an index; rebuild first, then draft again. The one
 thing a rebuild reads back. Feature 14a is why the read index shipped ahead of
 the state store; 14b (wave 48) is the write-path half. Feature 17 is what the
 person model refuses to do.
-
-```bash
-uv run corpus index
-uv run corpus query --person "..." --kind payment --since 2021-01
-uv run corpus query --said-by anna@example.test --said-since 2018-06-01   # records, not units
-uv run corpus annotate UNIT --quote "..." --note "..."
-uv run corpus correct UNIT --file F --quote "..." --set date=2026-03-15   # or --hide, --add, --list, --withdraw N
-uv run corpus query --corrections         # each correction's state; --include-hidden shows hidden records
-uv run corpus refile UNIT --register knowledge   # or --register correspondence
-uv run corpus query --unanswered
-uv run corpus query --says-attached       # claims_attachment=1 AND attachment_count=0
-uv run corpus query --unresolved-people   # list unknown/ambiguous strings, grouped by count
-uv run corpus people --draft              # write people.json stubs; revise, then index
-uv run corpus people --counts             # mention buckets over those stubs (including after index)
-uv run corpus people --ignore-below 5     # unedited low-count stubs → ignore
-uv run corpus serve                       # loopback queue + list + QuerySpec + import + redo
-uv run corpus query --kind payment --save payments
-uv run corpus query --register knowledge --text "…"
-uv run corpus query --load payments
-uv run corpus summarize --only-repair --force   # missing / duplicates / 100% drop only
-```
 
 `query` answers feature 17's four example queries from that index and opens
 **no socket**. `corpus serve` is the loopback UI over the same files; it is
@@ -230,25 +177,20 @@ overrides them without touching the repo.
 
 A prompt or schema edit changes `prompt_id` and marks **every** stored analysis
 stale. Batch those edits; measure, don't eyeball
-([docs/DECISIONS.md](../../docs/DECISIONS.md), "Batched: a prompt change").
-Bench first, with [`bench-a-change`](../skills/bench-a-change/SKILL.md).
+([docs/DECISIONS.md](../../../docs/DECISIONS.md), "Batched: a prompt change").
+Bench first, with [`bench-a-change`](../bench-a-change/SKILL.md).
 
 `prompt_id` covers five ingredients: the extraction JSON schema, the extraction
 template before substitution, the context instruction over a sentinel body
-([A5](../../docs/AUDIT-2026-08-22.md#a5) — landed as
-[wave 29](../../docs/waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md)),
+([A5](../../../docs/AUDIT-2026-08-22.md#a5) — landed as
+[wave 29](../../../docs/waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md)),
 the four chunking inputs and decoding switches
-([A6](../../docs/AUDIT-2026-08-22.md#a6) — same wave), and the rendered system
+([A6](../../../docs/AUDIT-2026-08-22.md#a6) — same wave), and the rendered system
 prompt. Inverting the context rule, changing `num_ctx`, or flipping
 `enable_thinking` now moves the hash. `--redo-changed-prompt` with `settings=`
 surfaces the staleness; `--redo-changed-model` still compares only the model
 name.
 
-```bash
-uv run python scripts/bench_prompt.py --label before-my-change   # local model, ~4 min
-uv run python scripts/bench_prompt.py --label after-my-change
-```
-
 The bench reports the *distribution* of `kind`, and stamps prompt id, schema id,
-and the settings that move a result. Two records under an identical stamp that
-disagree are nondeterminism, not an effect. Take a baseline first.
+and the settings that move a result; its commands and how to read a diff are in
+[`bench-a-change`](../bench-a-change/SKILL.md).

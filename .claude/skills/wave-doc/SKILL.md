@@ -9,13 +9,41 @@ description: >-
 ---
 
 The docs are how this project tracks itself, so an undocumented change is
-untracked work rather than tidy work. This skill is the *mechanics*: where the
-numbers come from, what shape each page takes, and what a test will reject.
+untracked work rather than tidy work. Update them **in the same change**, not
+as a follow-up. [`docs/README.md`](../../../docs/README.md) is the read map;
+this skill is the write map and the mechanics: where each change goes, where
+the numbers come from, what shape each page takes, and what a test will
+reject.
 
-**Route first.** [`.claude/memory/update-docs-after-work.md`](../../memory/update-docs-after-work.md)
-is the write map — which file for which kind of change. Read it and pick the
-destination before writing anything. Do not restate its table here or anywhere
-else; one copy is the rule.
+## Route first — the write map
+
+This table is the one copy. Do not restate it elsewhere; point here.
+
+| what you did | where it goes |
+|---|---|
+| A refactor, incident, or slice of work with a why | New `docs/waves/` file *and* an entry in `docs/waves/README.md`. Record what changed, why, and what it deliberately left alone. |
+| Closed, reopened, or re-scoped a numbered bug | The area file under `docs/bugs/` (status first) *and* the counts in `docs/bugs/README.md`. Numbers stay stable. |
+| Built, diverged from, or answered an idea | **What shipped** / **Decided:** on that `docs/features/` page. Add a row to the Built table in `docs/features/README.md` when it first ships. |
+| Settled an open decision | Move it off `docs/DECISIONS.md` onto the feature (or wave) page. Leave no second copy. |
+| Closed or partly closed a finding of a dated audit (`docs/AUDIT-*.md`) | The wave, bug or feature page that did it, *and* that audit's status banner, naming the wave. The findings themselves stay as written. |
+| Added, renamed, or stopped writing an archive file | A row in `docs/artifacts.md`, with its owning stage and what losing it costs. |
+| User-facing command or behaviour | `README.md`. |
+| Agent-facing rule | `CLAUDE.md` (hard rules and style), or `.claude/memory/` for a rule whose *why* needs its history — not both for the same prose. |
+| Agent-facing procedure or reference | `.claude/skills/` (pipeline facts: [`develop/reference.md`](../develop/reference.md)). A role's briefing and scope: `.claude/agents/`. Both point at a rule rather than restating it. |
+
+**Do not**
+
+- Invent a parallel log, or copy a settled decision into `DECISIONS.md`: it
+  lives on the page that made it.
+- Rewrite an old wave to match the present. Waves are history; write the next
+  one.
+- Rewrite a dated audit's findings. Each is a snapshot; a later audit gets its
+  own file. The **status banner** is the one part kept current.
+- Append a wave to `CLAUDE.md`, or restate the log in a skill,
+  `docs/README.md` or `DECISIONS.md`. The Timeline in `docs/waves/README.md` is
+  the one copy.
+- Restate a count in prose that a table or a banner already holds. Count from
+  the area files, not from the sentence above the table.
 
 ## Never guess a number — derive it
 
@@ -97,24 +125,7 @@ turned out to be wrong. A design question closed inside the page gets a
 ships, add a row to the Built table in `docs/features/README.md`.
 
 A page written after the fact, with no prior proposal, says so in its first line
-— see 19, 26 and 36.
-
-## The rest of the map
-
-- **A new or renamed file the pipeline reads or writes** → a row in
-  `docs/artifacts.md`, with its owning stage and what losing it costs. A new
-  artifact without a row is an incomplete change.
-- **User-facing command or behaviour** → `README.md`.
-- **A decision that is now settled** → move it off `docs/DECISIONS.md` onto the
-  page that settled it. Leave no second copy.
-- **Do not append a wave to `CLAUDE.md`**, nor restate the log in
-  `pipeline-orientation.md`, `docs/README.md`, or `DECISIONS.md`. The
-  Timeline in `docs/waves/README.md` is the one copy. The kernel changes
-  only when a hard rule or the style section does.
-- **Never rewrite a dated audit's findings** (`docs/AUDIT-*.md`). Each is a
-  snapshot; a later audit gets its own file. Record closures in waves, bugs or
-  features — and move the finding on that audit's **status banner**, naming the
-  wave, in the same change. The banner is the one part of an audit kept current.
+— see 26 and 36.
 
 ## Before you call it done
 

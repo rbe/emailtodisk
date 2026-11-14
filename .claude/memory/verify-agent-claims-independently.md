@@ -17,4 +17,4 @@ tend to test the code they wrote rather than the behaviour the user needs.
 **How to apply:** after any agent reports, run the suite personally, exercise the
 actual behaviour end-to-end (not just the unit under test), and cross-check
 agents' reports against each other — contradictions between two agents are the
-highest-value signal available. See [[prefers-subagent-delegation]].
+highest-value signal available. Delegation itself is in the [`plan`](../skills/plan/SKILL.md) skill; the checks are the [`review`](../skills/review/SKILL.md) skill.

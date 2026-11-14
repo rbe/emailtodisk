@@ -25,10 +25,9 @@ call per run, recorded on every analysis (schema 6), never a sticky default.
 - Do not add a config.json or env path that opens the gate. `--remote` is the
   only opener ([feature 35](../../docs/features/35-remote-models-on-explicit-request.md) /
   [wave 50](../../docs/waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md)).
-- Never point the pipeline at a real mailbox. Real exports live outside the
-  repo. Develop against `make testdata` (gitignored `.bench/mailbox/`) or the
-  `synthetic_mailbox` fixture. Do not `rm -rf .bench` — it also holds prompt-
-  benchmark records. `Organized_Mailbox/` in the repo root stays empty.
+- Real exports live outside the repo, so the first hard rule in CLAUDE.md
+  (never a real mailbox; `.bench/mailbox/` instead) is what keeps them there.
+  `.bench/` also holds the prompt-benchmark records.
 - Never run a command on CLAUDE.md's do-not-run list on the user's behalf without being
   asked: those commands hit live IMAP, the network, a local model, or real data. The list
   lives there only.
