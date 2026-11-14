@@ -247,7 +247,8 @@ never written by this code.
 
 **DECISIONS #11 (input/output split inside unit folders) was not done here.** `reorganize`
 exists and did not do it. The index already records `documents.role` for every file; the split
-is mechanical whenever it is wanted.
+is mechanical whenever it is wanted. **Decided** by the owner on 9 November, as recommended:
+leave it.
 
 `failed_uids` cannot be reconstructed after a rebuild (empty set after rebuild). Concurrent
 writers are still last-writer-wins; WAL journal mode does not make two export processes safe.

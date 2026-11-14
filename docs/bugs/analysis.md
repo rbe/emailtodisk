@@ -111,6 +111,10 @@ justified. The mechanism is closed; the rate is a claim only the next full run c
 the kind distribution. The figures to beat are `other` 10.3% and `statement` 47%, over a sample of
 comparable size — and record the sample size this time.
 
+**Decided:** a `statement` subtype was dropped by the owner. Tried, it regressed `other` on the
+fixture corpus, and [feature 30](../features/30-time-of-day-on-records.md)'s prompt work then took
+`other` from 6.2% to 4.8% with every fixture passing. Revisit only if a measurement says otherwise.
+
 ## Fixed
 
 ### High

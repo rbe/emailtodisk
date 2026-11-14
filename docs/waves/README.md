@@ -723,6 +723,11 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     `develop` (with writing tests), `review` and a `release` placeholder;
     the write map moves into `wave-doc`, the orientation into `develop`,
     and each rule is said once. Closes the 2 November review's N7.
+106. [`105-the-indexes-kept-their-own-copies-of-the-log.md`](105-the-indexes-kept-their-own-copies-of-the-log.md)
+    — Wave 105: `DECISIONS.md` drops its settled table for a lookup of
+    the numbers code cites; `features/README.md` and `bugs/README.md` stop
+    retelling the waves and the entries; `docs/README.md` points at the
+    audit banners; the 22 August audit's session log is deleted. Part of N13.
 
 ## See also
 

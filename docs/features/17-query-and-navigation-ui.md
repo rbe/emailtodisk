@@ -582,6 +582,9 @@ appears on every mailbox at the firm, which makes the domain the cheaper signal 
 names go into a `shared_names` table with their owner count, so a mention of one resolves to
 `shared` — *"this names an organisation or a role"* — instead of *"ambiguous between 26 people"*.
 
+**Decided:** `SHARED_NAME_THRESHOLD` stays a constant, not a setting, until a second archive
+disagrees with it.
+
 Measured on the same archive, before and after:
 
 | | before | after |
