@@ -33,8 +33,11 @@ working. `export` / `import` / `--dir` are aliases kept for one release.)
 More commands make **no model calls at all**: `report`,
 `reverify`, `threads`, `index`, `query`, `annotate`, `correct`, `refile` and `reorganize`. They
 are free to run repeatedly. `reorganize` moves folders — `--dry-run` first.
-Only `import-imap`, `convert`, `summarize`, `relate` and `translate` cost network,
-disk or local inference. (`export` is an alias of `import-imap` and costs the same.)
+What costs network, disk or local inference is `import-imap`, `import-url`, `convert`,
+`summarize`, `relate`, `translate` and `all`, plus any import with `--process`;
+`import-files` and `import-chat` copy their source into the archive; and `budget` makes one
+short model call (`--no-measure` skips it). (`export` is an alias of `import-imap` and costs the
+same.)
 
 ## Quick start
 
@@ -165,7 +168,8 @@ they skip completed work, but they still visit every folder. Combine with
 
 The six marked `[expensive]` hit IMAP, the network, the filesystem or a model, and
 `all` chains three of them. `import-* --process` is expensive in the same way.
-The rest make **no LLM calls**. `render`,
+The rest make **no LLM calls**, except `budget`, which makes one short call to measure the
+machine (`--no-measure` skips it). `render`,
 `report`, `reverify`, `threads`, `index`, `query`, `people`, `annotate`, `correct` and `refile` read what is
 already on disk. Of those, `render` rewrites summaries and the timeline, `index`
 writes a database of its own (never the mailbox), `people --draft` writes `people.json`
@@ -625,8 +629,9 @@ the record under the stretch its quote lies in. No model is called and nothing i
   addressees are known and by what, how many `about` people it found, how many quoted copies it
   hid, and how many records of mail with no plain-text part lie in quoted history. Counts only, no
   name.
-- An index built before this is refused by `query` until `corpus index` rebuilds it
-  (`INDEX_VERSION` 11).
+- An index built before this is refused by `query` until `corpus index` rebuilds it: `query`
+  refuses any index of another `INDEX_VERSION` ([`docs/artifacts.md`](docs/artifacts.md) gives
+  the current one).
 
 **`render` and the workshop say it too.** Under each event and action item in `unit_summary.md`,
 and under each event in the timeline shards, a `said:` line gives the author (and the signer of

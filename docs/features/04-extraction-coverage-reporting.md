@@ -43,7 +43,7 @@ not; see below for why it was left, which is not the same as forgetting it.
 **The open question is answered, and the answer changed the shape of the feature.** This page
 worried that a raw zero-body count "has a non-zero floor and risks being ignored as noise", and
 proposed classifying reasons. That was right, and it is the whole design:
-[`body_outcome.py`](../../src/email_to_disk/body_outcome.py) classifies every message into five
+[`body_outcome.py`](../../src/email_to_disk/archive/body_outcome.py) classifies every message into five
 outcomes rather than counting one. Four of them have a legitimate non-zero count in any real
 mailbox — a plain body, a body converted from HTML, attachments with no body (a bare forward, a
 calendar invite), and a message with nothing in it. One does not: **an HTML body that produced no

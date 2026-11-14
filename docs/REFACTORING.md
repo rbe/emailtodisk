@@ -111,14 +111,22 @@ email_to_disk/
     llm/                 providers, factory (privacy gate), chunking
     archive/             storage split, identity, timestamps, provenance, body_outcome
     prompts/             Markdown, not Python
+    serve/               the loopback workshop (added after this pass, wave 61)
+    diag/                the redacted diagnostic bundle (added after this pass, feature 36)
 ```
 
 `cli.py`, `settings.py`, and `secrets.py` are the kernel, not a third kind of leftover. Everything else is a
-package. `prompts/` is data and already honest.
+package. `prompts/` is data and already honest. `serve/` and `diag/` were added later on the same
+rule: a package at the top, never a module at the root.
 
-**Shims.** None. `convert-pdfs` and `summarize-timeline` point at `convert.driver:main` and
-`analysis.pipeline:main`. There is no `load_configuration`; `PipelineSettings.resolve()` is
-the only settings path. Do not add re-export modules at the package root.
+**Shims.** None at the package root. `convert-pdfs` and `summarize-timeline` point at
+`convert.driver:main` and `analysis.pipeline:main`. There is no `load_configuration`;
+`PipelineSettings.resolve()` is the only settings path. Do not add re-export modules at the
+package root. One facade remains inside a package: `acquire/mail_exporter.py` re-exports
+`acquire/imap.py`, `mime.py` and `attachments.py` for `cli.py`, `acquire/duplicates.py`,
+`analysis/threads.py` and `serve/importing.py`. Importing `threads` or `duplicates` through it
+loads the IMAP module — [audit L9](AUDIT-2026-08-22.md#l9)'s leftover, queued in
+[`DECISIONS.md` → Next](DECISIONS.md#next), module 7.
 
 **Not in this pass (feature 29):** `email_summary.md` → `unit_summary.md`,
 console script `email-pipeline` → `corpus`, command `export` → `import-imap`.

@@ -728,6 +728,11 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     the numbers code cites; `features/README.md` and `bugs/README.md` stop
     retelling the waves and the entries; `docs/README.md` points at the
     audit banners; the 22 August audit's session log is deleted. Part of N13.
+107. [`106-the-pages-still-named-what-the-code-had-left.md`](106-the-pages-still-named-what-the-code-had-left.md)
+    — Wave 106: the rest of N13. `README.md` names every command that
+    costs network, disk or inference, and `budget`'s one call, and stops
+    stating an index version; `REFACTORING.md` lists `serve/` and `diag/`
+    and the `mail_exporter` facade; features 02 and 04 link `archive/`.
 
 ## See also
 
