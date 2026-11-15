@@ -9,24 +9,13 @@ The workshop (`serve/`, and the `annotations.json` it writes) has no file of its
 here, beside the index it reads. Bugs 113–135 were folded in from the dated registers in
 [wave 110](../waves/110-the-tracker-said-open-and-meant-filed-here.md).
 
-**In this file:** Open: 16 · Partially fixed: 4 · Fixed: 10 · **Total: 30**
+**In this file:** Open: 13 · Partially fixed: 3 · Fixed: 14 · **Total: 30**
 
 ---
 
 ## Open
 
 ### High
-
-#### 113. `query` prints no people-coverage line when nothing matched
-
-**Severity:** High · **Status:** Open · **Location:** `src/email_to_disk/index/query.py` — the empty-result path — filed from the [22 August audit](../AUDIT-2026-08-22.md#i2) (I2)
-
-An empty answer is the one most likely to be believed, and it is the only one printed without a
-denominator: a query that found nothing does not say how many name mentions were resolved, so "no
-one said this" cannot be told from "this person was never resolved".
-[Wave 26](../waves/26-a-task-is-not-an-obligation.md) left it.
-
-**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
 
 #### 114. Tier 1 closes an obligation with any complementary record in any later reply, whoever wrote it
 
@@ -72,16 +61,6 @@ received" appears under `--unanswered`.
 **Queued:** decided (a) on 9 November: the model records which way the payment went, and every
 payment stays an obligation; the index then reads that field. It lands with module 9, the prompt
 batch, and nothing changes before then ([`DECISIONS.md`](../DECISIONS.md#next)).
-
-#### 120. The timeline files year-only and non-ISO dates under a fake month that becomes the default view
-
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/index/timeline.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rq7) (RQ7)
-
-Such records go under a month called `undated`. It sorts last, so it is what opens first, and its
-records cannot be reached from the real undated block. A month over `MONTH_CAP` (80) shows 80
-records with no note that more exist.
-
-**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
 
 #### 121. `--unanswered`'s notes count candidate edges as obligations, across the whole archive
 
@@ -158,15 +137,6 @@ stub, and no part of the UI calls `/api/people/restore`.
 
 ### Low
 
-#### 130. An unreadable model date is stored raw and compared as text
-
-**Severity:** Low · **Status:** Open · **Location:** `src/email_to_disk/analysis/serde.py`; `src/email_to_disk/index/query.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rq10) (RQ10)
-
-"unbekannt" and "Anfang März" are kept as they came and compared as strings, so they match
-`--since 2025-01`.
-
-**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
-
 #### 131. A person merged across three addresses on one domain can have their name demoted to an organisation's
 
 **Severity:** Low · **Status:** Open · **Location:** `src/email_to_disk/index/people.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rq11) (RQ11)
@@ -197,22 +167,6 @@ own.
 does not.
 
 **Queued:** module 5 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
-
-#### 133. A unit with no record is not found by a date filter, and `--verified-only` drops hits that have no records
-
-**Severity:** Medium · **Status:** Partially fixed ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)) · **Location:** `src/email_to_disk/index/query.py` — the date and `--verified-only` filters — filed from the [28 September review](../AUDIT-2026-09-28.md#rq9) (RQ9)
-
-The review found that date filters used only the event date, and that `--verified-only` meant "the
-unit has at least one verified record", so knowledge units and text hits without records vanished.
-
-**Fixed so far.** The date half, in wave 95.
-
-**Still open.** A unit with no record is still not found by a date filter, and no note says so; the
-`--verified-only` half is untouched.
-
-**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next), decided: a unit with no
-dated record is found by its send date, with a note saying so, and `--verified-only` keeps hits
-that have no records, labelled as such.
 
 #### 134. The Query UI leaves out the statements the CLI prints so an incomplete answer admits it
 
@@ -248,6 +202,78 @@ when both are absent; and there is no `frame-ancestors`.
 ---
 
 ## Fixed
+
+### High
+
+#### 113. `query` prints no people-coverage line when nothing matched
+
+**Severity:** High · **Status:** Fixed ([wave 113](../waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md)) · **Location:** `src/email_to_disk/index/query.py` — the empty-result path of `render_text` — filed from the [22 August audit](../AUDIT-2026-08-22.md#i2) (I2)
+
+An empty answer is the one most likely to be believed, and it was the only one printed without a
+denominator: a person query that found nothing did not say how many name mentions were resolved,
+so "no one said this" could not be told from "this person was never resolved".
+[Wave 26](../waves/26-a-task-is-not-an-obligation.md) left it.
+
+**Fix.** The empty answer prints the same `People: N of M name mentions resolved …` line
+(`_people_line`) as a full one, whenever the query names a person. Pinned in
+`tests/test_index_dates.py::test_an_empty_person_answer_prints_people_coverage`; checked by hand
+with `query --person Niemand` on a scratch copy of the synthetic mailbox.
+
+### Medium
+
+#### 120. The timeline files year-only and non-ISO dates under a fake month that becomes the default view
+
+**Severity:** Medium · **Status:** Fixed ([wave 113](../waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md)) · **Location:** `src/email_to_disk/index/timeline.py`; `src/email_to_disk/serve/static/timeline.js` — filed from the [28 September review](../AUDIT-2026-09-28.md#rq7) (RQ7)
+
+Such records went under a month called `undated`. It sorted last, so it was what opened first, and
+its records could not be reached from the real undated block. A month over `MONTH_CAP` (80) showed
+80 records with no note that more existed.
+
+**Fix.** The timeline groups by `index/dates.period_key` of the filed date: a year-only record is
+a group of its own, `2024 · month unknown`, at the start of its year, and a month-only record sits
+in its month marked as known to the month. A non-ISO or contradicted date
+([bug 107](analysis.md), [bug 130](index-and-chat.md)) goes to the real undated block, with its
+date shown as written. The default view opens the latest real month, never the undated block. A
+capped month says how many records it leaves out and gives the `corpus query --since … --until …`
+that lists them all. Pinned in `tests/test_index_dates.py` (the `timeline` tests from
+`test_a_non_iso_date_goes_to_the_real_undated_block` to
+`test_a_capped_month_says_how_many_more_and_how_to_see_them`).
+
+#### 133. A unit with no record is not found by a date filter, and `--verified-only` drops hits that have no records
+
+**Severity:** Medium · **Status:** Fixed ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md), [wave 113](../waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md)) · **Location:** `src/email_to_disk/index/query.py` — the date and `--verified-only` filters — filed from the [28 September review](../AUDIT-2026-09-28.md#rq9) (RQ9)
+
+The review found that date filters used only the event date, and that `--verified-only` meant "the
+unit has at least one verified record", so knowledge units and text hits without records vanished.
+Wave 95 fixed the date half for units with records.
+
+**Fix** (decided: a unit with no dated record is found by its send date, with a note saying so,
+and `--verified-only` keeps hits that have no records, labelled as such). When the only record
+filters are `--since`/`--until` or `--verified-only`, a unit holding no record is matched by its
+send date (`_recordless_units`); it is shown with `matched by its send date: no record in it is
+dated`, and a note counts such units. `--verified-only` narrows records and keeps a unit with none,
+shown as `no records: found by its own text or metadata`. Any other record filter (`--kind`,
+`--unanswered`, a role, `--date-check`) still needs a record. Pinned in
+`tests/test_index_dates.py`, from `test_a_unit_with_no_dated_record_is_found_by_its_send_date` to
+`test_verified_only_still_drops_a_unit_whose_records_all_failed`; checked by hand on a scratch
+copy of the synthetic mailbox.
+
+### Low
+
+#### 130. An unreadable model date is stored raw and compared as text
+
+**Severity:** Low · **Status:** Fixed ([wave 113](../waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md)) · **Location:** `src/email_to_disk/index/build.py`, `src/email_to_disk/index/query.py`; the rule is `src/email_to_disk/index/dates.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rq10) (RQ10)
+
+"unbekannt" and "Anfang März" were kept as they came and compared as strings, so they matched
+`--since 2025-01`.
+
+**Fix.** The index stores beside the raw `date` the date that files the record,
+`all_events.date_filed`: the date when it is one `parse_date` reads and its quote does not
+contradict it ([bug 107](analysis.md)), NULL otherwise. Every date filter, the sort, the overdue
+mark and the timeline read `date_filed`; `date` is still shown as written. A date filter says how
+many records count as undated and why. `analysis.json` keeps the model's text unchanged. Pinned in
+`tests/test_index_dates.py::test_an_unreadable_date_does_not_match_a_date_filter` and
+`::test_the_date_filter_note_counts_the_unreadable_dates`.
 
 ### High
 

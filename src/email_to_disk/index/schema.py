@@ -47,7 +47,7 @@ from email_to_disk.archive.time_frame import DEFAULT_TIME_ZONE
 #: Bumped when the DDL below changes. A database built under an older version is
 #: rebuilt rather than migrated: it is derived, so migration would be work done
 #: to preserve something that costs seconds to recreate.
-INDEX_VERSION = 12
+INDEX_VERSION = 13
 
 #: A dotfile, for the same reason `.sidecars.json` is one: `is_pipeline_output`
 #: excludes every name starting with a dot, so the index cannot be mistaken for
@@ -137,8 +137,16 @@ CREATE TABLE all_events (
     id                  INTEGER PRIMARY KEY,
     unit_id             INTEGER NOT NULL REFERENCES units (id),
     ordinal             INTEGER NOT NULL,    -- position in analysis.json
+    -- As the model wrote it, shown and never compared: "Anfang März" too.
     date                TEXT,
     date_precision      TEXT NOT NULL DEFAULT '',
+    -- What files the record in time (`index/dates.py`): `date` when it is ISO
+    -- and its quote does not contradict it, else NULL. Every date filter, the
+    -- timeline, overdue and the relation windows read this, never `date`.
+    date_filed          TEXT,
+    -- Whether the quote states the date (bug 107): confirmed | contradicted |
+    -- absent, or '' when never checked.
+    date_check          TEXT NOT NULL DEFAULT '',
     kind                TEXT NOT NULL,
     subtype             TEXT NOT NULL DEFAULT '',
     description         TEXT NOT NULL DEFAULT '',
@@ -155,7 +163,7 @@ CREATE TABLE all_events (
     review_was          TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX events_kind ON all_events (kind);
-CREATE INDEX events_date ON all_events (date);
+CREATE INDEX events_date ON all_events (date_filed);
 CREATE INDEX events_unit ON all_events (unit_id);
 CREATE VIEW events AS SELECT * FROM all_events WHERE review <> 'hidden';
 

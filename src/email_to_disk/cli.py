@@ -1290,6 +1290,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Only units filed this way (default: both)",
     )
     sub["query"].add_argument(
+        "--date-check",
+        dest="date_checks",
+        nargs="+",
+        default=None,
+        choices=["confirmed", "contradicted", "absent", "unchecked"],
+        help=(
+            "Only records whose quote confirms, contradicts or holds no date for "
+            "the record's date, or that were never checked. A contradicted date "
+            "files the record as undated"
+        ),
+    )
+    sub["query"].add_argument(
         "--verified-only",
         action="store_true",
         default=False,

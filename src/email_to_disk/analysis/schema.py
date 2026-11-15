@@ -343,6 +343,35 @@ class VerificationGrade(str, Enum):
 # index's SQL floor (index/query.py) compares against the same constant.
 NEAR_MISS_REASON = "near-miss"
 
+# `Event.date_check` (bug 107): what the event's quote says about its date.
+# Only a contradiction is acted on - most quotes state no date, because the
+# model takes it from the send date or the context, and a mark on most events
+# would stop meaning anything. `quote_dates.py` reads the quote; verify.py sets
+# the field on every event.
+DATE_CHECK_CONFIRMED = "confirmed"
+DATE_CHECK_CONTRADICTED = "contradicted"
+DATE_CHECK_ABSENT = "absent"
+DATE_CHECK_UNCHECKED = ""
+# Beside the model's date wherever it is shown and its quote contradicts it.
+# Here rather than in render.py because `conversations` lists such dates too.
+CONTRADICTED_DATE_MARKER = "⚠️ contradicts its quote"
+DATE_CHECK_VALUES = (
+    DATE_CHECK_CONFIRMED,
+    DATE_CHECK_CONTRADICTED,
+    DATE_CHECK_ABSENT,
+    DATE_CHECK_UNCHECKED,
+)
+
+
+def filed_date(event: "Event") -> str | None:
+    """The date an event is filed under: its own, unless its quote contradicts it.
+
+    A contradicted date is kept on the record and shown, marked; the timeline
+    and the date filters treat the event as undated (bug 107, decided 15
+    November).
+    """
+    return None if event.date_check == DATE_CHECK_CONTRADICTED else event.date
+
 
 def grade_for(
     verified: bool,
@@ -490,6 +519,11 @@ class Event:
     # Fraction of the quote found contiguously in the cited source; see
     # UNMEASURED_OVERLAP above. Only meaningful when `verified` is False.
     overlap: float = UNMEASURED_OVERLAP
+    # Whether the quote states `date`: confirmed | contradicted | absent, set
+    # by verify.py; "" on a record no verifier has checked (bug 107). See
+    # DATE_CHECK_* below. A contradicted date stays here, and stays verified:
+    # it is filed as undated and shown marked.
+    date_check: str = ""
     # Set only by `review.apply`, never stored: "" | amended | added | hidden,
     # the replaced values as JSON, and who a human said said it, to whom, as
     # JSON. `store.save` refuses a record carrying any, so a correction can

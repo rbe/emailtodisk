@@ -6,32 +6,69 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Partially fixed: 1 · Fixed: 12 · **Total: 13**
+**In this file:** Open: 1 · Fixed: 13 · **Total: 14**
 
 ---
 
-## Partially fixed
+## Open
+
+### Low
+
+#### 138. An imported Markdown document that is not UTF-8 loses its other bytes without a word
+
+**Severity:** Low · **Status:** Open · **Location:** `src/email_to_disk/archive/storage.py` — `analysable_inputs`, the `md_file.read_text(encoding="utf-8", errors="ignore")` line — found while checking [bug 104](extraction.md) ([wave 113](../waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md))
+
+**Mechanism.** A `.md` that `import-files` brought in is an input in its own right: `convert`
+writes no sidecar for Markdown, so the stages read the file itself, as UTF-8 with every byte that
+is not UTF-8 dropped. [Wave 111](../waves/111-the-text-the-model-read-was-not-the-text-that-was-there.md)'s
+decoder (`archive/text_decoding.py`), which reads a non-UTF-8 `.txt` or chat export and says so,
+is not used here.
+
+**Reproduction.** A unit holding only `Notizen.md` with the cp1252 bytes of "Größe: 12 €, fällig am
+3. März" gives `analysable_inputs` the text "Gre: 12 , fllig am 3. Mrz": the amount's currency and
+the month name are gone, and nothing is printed.
+
+**Not a regression.** The line has read this way since Markdown became an input
+([feature 12](../features/12-text-and-markdown-as-input.md)); wave 113 moved it into
+`analysable_inputs` unchanged. The body beside it reads the same way on purpose: the pipeline
+writes `message_body.txt` itself, always as UTF-8.
+
+**Fix options.** (a) Read an input `.md` through `text_decoding`, and print what it did, as
+`convert` does. It changes the text the model reads, so it lands before module 9's re-run, and an
+archive needs `summarize --redo-changed-sources` for the units it changes, which nothing detects
+today. (b) Leave the read and make `report` name the files that are not UTF-8. Undecided.
+
+**Acceptance.** The reproduction above reads "Größe: 12 €, fällig am 3. März", and the run says
+the file was read as cp1252.
+
+## Fixed
 
 ### Medium
 
 #### 104. `report` and `load_unit` disagree about whether a folder holds analysable text
 
-**Severity:** Medium · **Status:** Partially fixed ([wave 89](../waves/89-the-model-read-its-own-translation.md)) · **Location:** `src/email_to_disk/analysis/report.py` — `has_analysable_text`, whose docstring says it makes "the same test `load_unit` makes"; `src/email_to_disk/archive/storage.py` — `ArchiveStorage.load_unit` — filed from the [22 August audit](../AUDIT-2026-08-22.md#ext-3) (EXT-3)
+**Severity:** Medium · **Status:** Fixed ([wave 113](../waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md)) · **Location:** `src/email_to_disk/analysis/report.py` — `has_analysable_text`; `src/email_to_disk/archive/storage.py` — `analysable_inputs`, `ArchiveStorage.load_unit` — filed from the [22 August audit](../AUDIT-2026-08-22.md#ext-3) (EXT-3)
 
 The audit found that `has_analysable_text` left out the acquisition record that `load_unit`
-consults, so `report` and the stages could count a folder differently.
+consults, so `report` and the stages could count a folder differently. `report` was taught to read
+the record ([wave 89](../waves/89-the-model-read-its-own-translation.md), the 28 September
+review's RV3), and [bug 97](export.md), found while checking it, is fixed. The two still disagreed
+about a document named `NOTES.MD`, which `report` counted and `load_unit` did not read, and about
+a body with no UTF-8 in it, which `report` counted as text and `load_unit` read as empty.
 
-**Fixed so far.** `report` reads the acquisition record (the 28 September review's RV3).
-[Bug 97](export.md) was found while checking this, and is fixed.
+**Fix.** One definition: `storage.analysable_inputs(unit_dir, translation_languages, metadata)`
+yields every input a stage reads, lazily. `load_unit` collects all of it, and
+`has_analysable_text` asks only whether there is a first one, so they cannot disagree again. A
+`.md` is Markdown in any case (`storage.is_markdown_name`), and `find_markdown_files`, which
+`translate` walks, uses the same rule, so a `NOTES.MD` is analysed and translated; a directory
+named `*.md` is skipped. A name shaped like a translation in capitals (`Bericht_German.MD`) is a
+document, because this pipeline only writes a lowercase `.md`. Pinned in
+`tests/test_analysable_inputs.py` (`test_report_and_load_unit_agree`) and
+`tests/test_markdown_case.py`, which fail on the old code.
 
-**Still open.** The two still disagree about a document named `NOTES.MD` and about a body that does
-not decode.
-
-**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
-
-## Fixed
-
-### Medium
+**Left.** `index/build.py`'s `_document_role` keeps its own copy of the input rule, and
+`NOTES.md` beside `NOTES.MD` on a case-sensitive file system both translate to
+`NOTES_German.md`; see wave 113's "deliberately left alone".
 
 #### 90. The OpenDocument converter glues a note into the paragraph that anchors it, then repeats it
 

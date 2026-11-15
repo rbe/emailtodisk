@@ -64,17 +64,17 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    [wave 112](waves/112-a-system-note-had-a-name-and-a-late-message-stayed-late.md) (bug 116, and
    iOS system notes, both decided on 15 November). What the archive needs is in the archive run
    below.
-4. **Verification and dates.** These need `reverify` and `index`, no model.
-   - [RV5](AUDIT-2026-09-28.md#rv5), decided: the event stays, and its date is flagged unverified.
-   - [RQ9](AUDIT-2026-09-28.md#rq9)'s open parts, decided: a unit with no dated record is found by
-     its send date, with a note saying so, and `--verified-only` keeps hits that have no records,
-     labelled as such.
-   - [RV7](AUDIT-2026-09-28.md#rv7), [RV10](AUDIT-2026-09-28.md#rv10),
-     [RQ7](AUDIT-2026-09-28.md#rq7), [RQ10](AUDIT-2026-09-28.md#rq10),
-     [I2](AUDIT-2026-08-22.md#i2).
-   - `report` and `load_unit` disagree about a document named `NOTES.MD` and about an undecodable
-     body ([EXT-3](AUDIT-2026-08-22.md#ext-3)'s leftovers).
+4. **Verification and dates:** done,
+   [wave 113](waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md) (bugs 104, 107,
+   108, 110, 113, 120, 130 and 133; bug 107's three choices decided on 15 November). What the
+   archive needs is in the archive run below; [bug 138](bugs/extraction.md), found on the way, is
+   in module 7.
 5. **Relations: review Phase 2.**
+   - Decide which date `relate` uses. Wave 113 made the index's tier-1 and tier-2 relations read
+     the filed date (a contradicted one counts as undated), but `analysis/adjudicate.py` still
+     reads the model's raw date, for `_gap_days` and for what it shows the model. Recommended:
+     the filed date, with a contradicted one shown marked, so the adjudicator is not asked to
+     weigh a date the archive itself files as undated.
    - [RQ2](AUDIT-2026-09-28.md#rq2) and [RW5](AUDIT-2026-09-28.md#rw5), decided: an answer is
      `responded | fulfilled | refused`. A refusal closes the obligation and is reported as refused,
      never as answered. A note closes one only when it states its outcome.
@@ -114,6 +114,15 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
      the secret comes from (prompt or environment, never a config default, never the URL) are
      for the owner when this module starts. Whatever is chosen, the credential goes to the typed
      origin only and is never stored, printed or followed across a redirect to another origin.
+   - Left by [wave 113](waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md):
+     - [Bug 138](bugs/extraction.md): an imported `.md` that is not UTF-8 loses its other bytes
+       in silence. Choose between reading it through `text_decoding` (changes what the model
+       reads, so before module 9) and only reporting it.
+     - `index/build.py`'s `_document_role` keeps its own copy of the rule `analysable_inputs`
+       now owns. Make it call the shared one, or pin that the two agree.
+     - On a case-sensitive file system, `NOTES.md` and `NOTES.MD` in one folder both translate to
+       `NOTES_German.md`, and `translate --force` lets each overwrite the other. Refuse an
+       existing output whose record names a different source.
    - [Wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md)'s known
      limits:
      - A move journal for `nest` and `reorganize` (#37, decided (a) on 13 November): the owner's
@@ -181,7 +190,11 @@ first. In this order: each step reads what the one before it wrote.
      platform, and the next `nest` moves it. Read the dry run first: it says why each
      conversation is where it is.
    - `reverify`, and report how the unverified count moved. It is the first real-data
-     measurement of the stricter verifier, so it is taken before anything is re-analysed.
+     measurement of the stricter verifier, so it is taken before anything is re-analysed. Since
+     [wave 113](waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md) it also checks
+     every event's date against its quote and re-measures the verdicts the 2→3 migration carried
+     over (a run that loads one says so). `report` then counts the contradicted dates; report
+     that number too, because it is the first measurement of how often the model misreads a date.
    - If you corrected any sidecar by hand before
      [wave 97](waves/97-a-correction-lives-beside-the-analysis-it-corrects.md), run
      `convert --mark-edited PATH` for each one **first**. A sidecar `convert` has no digest for is
@@ -212,7 +225,9 @@ first. In this order: each step reads what the one before it wrote.
      [wave 90](waves/90-a-translation-made-its-unit-look-changed.md), a translation no longer
      counts as a changed source.
    - `render` and `index`, last. `render` writes a `said:` line under each record of every
-     `unit_summary.md` and timeline shard. The index rebuilds at version 12. It files send times in
+     `unit_summary.md` and timeline shard, and moves an event whose quote contradicts its date to
+     `timeline/undated.md`. The index rebuilds at version 13 (`query` refuses 12 until it has). It
+     files a record by a date that is ISO and not contradicted (wave 113), and send times in
      `time_zone`, reads "Nachname, Vorname" senders as one person (RC9), drops the units a
      re-parse moved aside, and says who said each record, to whom, about whom and when
      ([wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)).

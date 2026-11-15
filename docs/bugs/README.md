@@ -24,23 +24,23 @@ severity govern order, not the number.
 | area | file | Open | Partially fixed | Fixed | Closed | Total |
 |---|---|---|---|---|---|---|
 | Export (IMAP fetch, message parsing, attachment writing, `dedupe`; `import-files`, `import-url`) | [`export.md`](export.md) | 0 | 0 | 23 | 1 | **24** |
-| Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 1 | 12 | 0 | **13** |
-| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 3 | 3 | 23 | 2 | **31** |
+| Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 1 | 0 | 13 | 0 | **14** |
+| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 3 | 26 | 2 | **31** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 13 | 1 | **14** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 2 | 1 | 17 | 0 | **20** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 5 | 0 | **5** |
-| Index & chat acquisition (the derived index, the workshop, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 16 | 4 | 10 | 0 | **30** |
+| Index & chat acquisition (the derived index, the workshop, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 13 | 3 | 14 | 0 | **30** |
 
 ## Summary
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 3 | 14 | 4 | **21** |
-| **Partially fixed** | 0 | 2 | 6 | 1 | **9** |
-| **Fixed** | 10 | 34 | 47 | 12 | **103** |
+| **Open** | 0 | 2 | 11 | 3 | **16** |
+| **Partially fixed** | 0 | 2 | 4 | 1 | **7** |
+| **Fixed** | 10 | 35 | 52 | 14 | **111** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 1 | **3** |
-| **Total** | 10 | 39 | 70 | 18 | **137** |
+| **Total** | 10 | 39 | 70 | 19 | **138** |
 
 **The dated registers are folded in.** Since
 [wave 110](../waves/110-the-tracker-said-open-and-meant-filed-here.md), every finding the three
@@ -79,10 +79,10 @@ two-hour stall.
 
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
-against a table showing 39, which is what hand-counting buys. Current tally: **137** entries,
-**21** Open (all among bugs 99–135),
-**9** Partially fixed ([39](analysis.md) and 8 of bugs 99–135),
-**103** Fixed, **4** Closed, severity totals 10 Critical / 39 High / 70 Medium / 18 Low.
+against a table showing 39, which is what hand-counting buys. Current tally: **138** entries,
+**16** Open (15 among bugs 99–135, and [138](extraction.md)),
+**7** Partially fixed ([39](analysis.md) and 6 of bugs 99–135),
+**111** Fixed, **4** Closed, severity totals 10 Critical / 39 High / 70 Medium / 19 Low.
 
 ```bash
 grep -h '^\*\*Severity:\*\*' docs/bugs/*.md | sed 's/.*Severity:\*\* \([A-Za-z]*\).*/\1/' | sort | uniq -c

@@ -6,60 +6,9 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 3 · Partially fixed: 3 · Fixed: 23 · Closed: 2 · **Total: 31**
+**In this file:** Partially fixed: 3 · Fixed: 26 · Closed: 2 · **Total: 31**
 
 ---
-
-## Open
-
-### Medium
-
-#### 107. An event's date is never checked against its quote
-
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/analysis/verify.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv5) (RV5)
-
-Verification checks that the quote occurs in the source, and nothing checks the `date` the model
-attached to it. An event quoting "am 12.07.2024" with `date=2024-12-07` is verified, and is filed
-under December.
-
-**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next), decided: the event stays,
-and its date is flagged unverified. Needs `reverify` and `index`, no model.
-
-**Decided, 15 November** (the owner, all three as recommended):
-
-- **Only a contradiction is flagged.** A quote either confirms the event's date, contradicts it, or
-  holds none. Most quotes hold none (the model takes the date from the send date or the context),
-  and a flag on most events would stop meaning anything, so "none" is shown as *date not in
-  quote* and not flagged.
-- **A contradicted date files as undated.** The timeline and the date filters treat the event as
-  undated, and it is shown with the model's date marked as contradicting its quote. The event
-  stays, and stays verified: its quote is still in the source.
-- **The forms read:** digit dates (`12.07.2024`, `2024-07-12`, `12.07.` without a year) and month
-  names in German and English (`12. Juli 2024`, `July 12, 2024`), from lists that can be extended
-  and kept out of `verify.py`, which stays language-neutral. A slash date (`7/12/24`) is
-  ambiguous and never flags. A form the check does not read counts as no date, so a missed form
-  can only miss a contradiction, never invent one.
-
-#### 108. A partial date counts as overdue from the first day of its period
-
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/analysis/conversations.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv7) (RV7)
-
-With `as_of=2024-07-02`, both `2024-07` and `2024` are overdue, although neither period has ended.
-`schema.exclusive_after` already computes the right cut.
-
-**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
-
-### Low
-
-#### 110. The schema 2→3 migration stamps `overlap=1.0` on records the pre-bug-20 matcher verified, and nothing prompts `reverify`
-
-**Severity:** Low · **Status:** Open · **Location:** `src/email_to_disk/analysis/store.py` — the 2→3 migration — filed from the [28 September review](../AUDIT-2026-09-28.md#rv10) (RV10)
-
-A record verified by the fuzzy matcher that [bug 20](analysis.md) replaced is migrated as an exact
-match, and an archive that holds such records is not told to run `reverify`. The review marked
-this plausible from reading; it was not run.
-
-**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
 
 ## Partially fixed
 
@@ -163,6 +112,77 @@ fixture corpus, and [feature 30](../features/30-time-of-day-on-records.md)'s pro
 `other` from 6.2% to 4.8% with every fixture passing. Revisit only if a measurement says otherwise.
 
 ## Fixed
+
+### Medium
+
+#### 107. An event's date is never checked against its quote
+
+**Severity:** Medium · **Status:** Fixed ([wave 113](../waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md)) · **Location:** `src/email_to_disk/analysis/verify.py`; the forms of date read are in `src/email_to_disk/analysis/quote_dates.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv5) (RV5)
+
+Verification checked that the quote occurs in the source, and nothing checked the `date` the model
+attached to it. An event quoting "am 12.07.2024" with `date=2024-12-07` was verified, and was
+filed under December.
+
+**Decided, 15 November** (the owner, all three as recommended): only a contradiction is flagged; a
+contradicted date files as undated, and the event stays, verified; the forms read are digit dates
+and German and English month names, from lists kept out of `verify.py`, and a slash date never
+flags.
+
+**Fix.** `verify_analysis` sets `Event.date_check` on every event, verified or not, to
+`confirmed`, `contradicted` or `absent` (`""` means never checked: a file stored before the
+check). `quote_dates.date_check(date, quote)` reads the dates the quote states and compares them
+at the event's precision on the parts both state: a `2024-07` event is confirmed by "12.07.2024",
+and a `2024` event shares nothing with "12.07." and is `absent`. A date joined to another by a
+range or a list ("12.-14.07.2024", "3., 4. und 5. Juli") can confirm and never contradicts, and a
+two-digit year is read as no year. The verdict is never changed. `schema.filed_date(event)` is
+the date an event is filed under, `None` for a contradicted one, and every place that files or
+sorts uses it: the unit summary and the timeline (`render.py`), `report`'s unanswered and overdue
+obligations (`conversations.py`), and the index (`all_events.date_filed`, wave 113's
+`index/dates.py`). A contradicted date is shown with `⚠️ contradicts its quote`
+(`schema.CONTRADICTED_DATE_MARKER`), `query --date-check contradicted` lists them, and `report`
+counts them and the dates never checked. A date a human amended (`review.py`) resets the check to
+`""`, so the model's verdict is not shown on the human's date. `date_check` is in the stored
+schema (`ANALYSIS_JSON_SCHEMA`) and not in what the model answers in, so `prompt_id` is
+unchanged. Pinned in `tests/test_quote_dates.py`, `tests/test_index_dates.py` and
+`tests/test_report.py::test_dates_count_a_contradicted_date_and_one_never_checked`.
+
+**Not measured.** How often the owner's archive holds a contradicted date is not known; no real
+data was used. A quote that names a reference date beside the event's own ("on the letter of
+12.07.2024, the reply is due 14 days later", the model dating the deadline) is read as a
+contradiction, and is filed as undated.
+
+#### 108. A partial date counts as overdue from the first day of its period
+
+**Severity:** Medium · **Status:** Fixed ([wave 113](../waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md)) · **Location:** `src/email_to_disk/analysis/conversations.py`; `src/email_to_disk/index/query.py` — `_is_overdue` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv7) (RV7)
+
+With `as_of=2024-07-02`, both `2024-07` and `2024` were overdue, although neither period had
+ended. `query --unanswered` compared the same way.
+
+**Fix.** `conversations.period_over(date, today)` cuts at `schema.exclusive_after`: a month is
+overdue from the first day of the next, a year from the next 1 January, a day from the next day as
+before. `report`'s overdue obligations and `query`'s `⏰ overdue` both call it, so the two agree. A
+contradicted date ([bug 107](analysis.md)) is never overdue. Pinned in
+`tests/test_conversations.py::test_a_date_is_overdue_only_after_the_period_it_names` and
+`tests/test_index_dates.py::test_unanswered_marks_a_period_overdue_only_after_it_ends`, whose
+four mid-period cases fail on the old code.
+
+### Low
+
+#### 110. The schema 2→3 migration stamps `overlap=1.0` on records the pre-bug-20 matcher verified, and nothing prompts `reverify`
+
+**Severity:** Low · **Status:** Fixed ([wave 113](../waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md)) · **Location:** `src/email_to_disk/analysis/store.py` — the 2→3 migration — filed from the [28 September review](../AUDIT-2026-09-28.md#rv10) (RV10)
+
+A record verified by the fuzzy matcher that [bug 20](analysis.md) replaced was migrated as an
+exact match, and an archive holding such records was not told to run `reverify`.
+
+**Fix.** The migration marks every record's overlap unmeasured, so a verified one keeps its
+verdict and claims no exact match. Loading a file that holds a verified record with an unmeasured
+overlap prints, once per run, that `corpus reverify` re-checks them without the model. It is read
+from the content, not from the migration, because loading upgrades the file in place and the next
+run would otherwise never hear of it; `reverify` itself loads without the reminder, and the
+records it measures stop it. Pinned in
+`tests/test_analysis.py::test_loading_pre_bug_20_verdicts_says_once_per_run_to_reverify` and
+`::test_reverify_measures_migrated_verdicts_and_the_reminder_stops`.
 
 ### Medium
 

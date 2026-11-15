@@ -23,10 +23,10 @@ function timelineRecord(path, ordinal) {
   return null;
 }
 
-// The month a record sits in, as the server keys it (index/timeline.py _month_key).
-function monthOf(date) {
-  const text = String(date || "");
-  return text.length >= 7 && text[4] === "-" ? text.slice(0, 7) : "undated";
+// The group a record sits in, as the server keys it (index/dates.py period_key):
+// a month, a year-only group, or the undated block.
+function monthOf(record) {
+  return (record && record.period) || "undated";
 }
 
 // After a correction (feature 41). A hidden record is gone from the payload,
@@ -38,7 +38,7 @@ async function afterReview(body, where, write) {
   const centred = Boolean(focus && focus.path === where.path && Number(focus.ordinal) === where.ordinal);
   if (write.kind === "hide" && centred) {
     state.timelineFocus = null;
-    state.timelineMonth = monthOf(record && record.date);
+    state.timelineMonth = monthOf(record);
   } else if (write.kind === "amend") {
     const set = write.payload.set || {};
     const date = "date" in set ? set.date : record && record.date;
@@ -151,7 +151,7 @@ function renderTimeline(body) {
 
 function renderMonth(month) {
   const open = Boolean(month.open);
-  const label = month.key === "undated" ? "Undated" : month.key;
+  const label = month.label || (month.key === "undated" ? "Undated" : month.key);
   const records = (month.records || []).map(renderRecord).join("");
   return `<section class="month${open ? " open" : ""}">
     <button type="button" class="secondary month-toggle" data-month="${escapeHtml(month.key)}" aria-expanded="${open}">
@@ -159,6 +159,17 @@ function renderMonth(month) {
     </button>
     ${open ? `<div class="month-records">${records || "<p class=\"muted\">Nothing in this stretch.</p>"}</div>` : ""}
   </section>`;
+}
+
+// Why a date the record has does not file it (index/dates.py date_problem_text).
+function dateProblem(record) {
+  if (record.date_problem === "contradicted") {
+    return `<p class="muted">Date contradicts its quote — filed as undated.</p>`;
+  }
+  if (record.date_problem === "unreadable") {
+    return `<p class="muted">“${escapeHtml(record.date)}” is not a date this archive reads — filed as undated.</p>`;
+  }
+  return "";
 }
 
 function renderRecord(record) {
@@ -175,6 +186,7 @@ function renderRecord(record) {
     <p class="kind">${escapeHtml(label)}</p>
     <h3>${escapeHtml(mark + (record.description || "Record"))}</h3>
     ${when ? `<p class="stamp">${escapeHtml(when)}</p>` : ""}
+    ${dateProblem(record)}
     ${whoLine(record, { links: Boolean(record.center) })}
     ${reviewBadges(record)}
     <p class="caption">${escapeHtml(record.subject || record.path || "")}</p>

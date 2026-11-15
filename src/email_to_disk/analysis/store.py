@@ -145,10 +145,12 @@ def _migrate_2_to_3(data: dict[str, Any]) -> dict[str, Any]:
     """Version 2 -> 3: records carry the measured overlap behind their verdict.
 
     The measurement needs the source files, which a migration does not have -
-    it is handed a dict. So a verified record gets a full overlap (its quote
-    was found) and a failing one is marked unmeasured, which grades as
-    UNSUPPORTED: provisional, and wrong in the safe direction. Run `reverify`
-    to measure them properly; it needs no model.
+    it is handed a dict. So every record is marked unmeasured. A failing one
+    grades UNSUPPORTED: provisional, and wrong in the safe direction. A
+    verified one keeps its verdict, but that verdict may be the fuzzy
+    matcher's that bug 20 replaced, which certified altered amounts and dates;
+    stamping it 1.0 claimed an exact match nobody measured (bug 110). Loading
+    one says to run `reverify`, which needs no model (``_remind_reverify``).
     """
     upgraded = dict(data)
     upgraded["schema_version"] = 3
@@ -161,8 +163,7 @@ def _migrate_2_to_3(data: dict[str, Any]) -> dict[str, Any]:
             if not isinstance(record, dict):
                 continue
             record = dict(record)
-            if "overlap" not in record:
-                record["overlap"] = 1.0 if bool(record.get("verified", True)) else UNMEASURED_OVERLAP
+            record.setdefault("overlap", UNMEASURED_OVERLAP)
             migrated.append(record)
         upgraded[key] = migrated
     return upgraded
@@ -293,6 +294,7 @@ def load(
     *,
     upgrade_in_place: bool = True,
     archive_root: str | Path | None = None,
+    remind_reverify: bool = True,
 ) -> EmailAnalysis | None:
     """Load ``analysis.json``, upgrading an older file on the way.
 
@@ -303,6 +305,9 @@ def load(
 
     ``archive_root`` is what the file is named relative to in those errors, which
     a run prints as they are; without it they carry the path as given.
+
+    ``remind_reverify`` False keeps the bug-110 reminder quiet: for `reverify`
+    itself, which is what the reminder asks for.
     """
     target = analysis_path(unit_dir)
     if not target.exists():
@@ -358,11 +363,49 @@ def load(
         raise AnalysisReadError(f"Could not read {where}: {e}") from e
     if migrated and upgrade_in_place:
         save(unit_dir, analysis)
+    if remind_reverify:
+        _remind_reverify(analysis, where)
     return analysis
 
 
+# Whether this run has already said to run `reverify` (bug 110). Per process,
+# which is per run: every command is one.
+_reverify_reminded = False
+
+
+def _remind_reverify(analysis: EmailAnalysis, where: object) -> None:
+    """Say once per run to re-verify, when ``analysis`` holds a verdict nobody measured.
+
+    A record stored verified with an unmeasured overlap came through the 2->3
+    migration: verified before overlap existed, possibly by the fuzzy matcher
+    bug 20 replaced. ``verify_analysis`` stamps every verified record 1.0, so
+    nothing else writes that pair. Read from the content rather than from the
+    migration, because loading upgrades the file in place and the next run
+    would otherwise never hear of it.
+    """
+    global _reverify_reminded
+    if _reverify_reminded:
+        return
+    unmeasured = sum(
+        1
+        for record in (*analysis.events, *analysis.action_items)
+        if record.verified and record.overlap == UNMEASURED_OVERLAP
+    )
+    if not unmeasured:
+        return
+    _reverify_reminded = True
+    print(
+        f"⚠️  {where} holds {unmeasured} record(s) verified before quote matching "
+        "was made exact, and possibly more files like it. Run `corpus reverify` "
+        "to re-check them against their sources (no model call)."
+    )
+
+
 def load_quietly(
-    unit_dir: Path, *, archive_root: str | Path | None = None
+    unit_dir: Path,
+    *,
+    archive_root: str | Path | None = None,
+    remind_reverify: bool = True,
 ) -> EmailAnalysis | None:
     """``load`` that reports a problem and returns None instead of raising.
 
@@ -372,7 +415,7 @@ def load_quietly(
     which is not the same as "nothing is there".
     """
     try:
-        return load(unit_dir, archive_root=archive_root)
+        return load(unit_dir, archive_root=archive_root, remind_reverify=remind_reverify)
     except AnalysisStoreError as e:
         print(f"⚠️  Skipping stored analysis: {e}")
         return None

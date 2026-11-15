@@ -243,6 +243,42 @@ def test_date_classification_iso_partial_unparseable_absent(tmp_path):
     assert data.date_absent == 1
 
 
+def test_dates_count_a_contradicted_date_and_one_never_checked(tmp_path):
+    # Bug 107: the report is where the archive-wide count is seen, and an
+    # unchecked date says the file predates the check - `reverify` sets it.
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    events = [
+        event(date="2024-12-07", precision="day", date_check="contradicted"),
+        event(date="2024-07-12", precision="day", date_check="confirmed"),
+        event(date="2024-07", precision="month", date_check="absent"),
+        event(date="2024-07-13", precision="day"),  # stored before the check
+        event(date="15.07.2024", precision="day"),  # not ISO: neither count
+    ]
+    store.save(d, analysis(events=events, folder=d.name))
+
+    data = build_report([d])
+    assert (data.date_iso, data.date_contradicted, data.date_unchecked) == (4, 1, 1)
+    text = render_text(data)
+    assert "contradicted by its own quote      1  (filed as undated)" in text
+    assert "never checked against its quote    1  (run `corpus reverify`" in text
+    dates = render_json(data)["dates"]
+    assert (dates["contradicted"], dates["unchecked"]) == (1, 1)
+
+
+def test_dates_say_nothing_of_the_check_when_every_date_agrees(tmp_path):
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    store.save(
+        d,
+        analysis(
+            events=[event(date="2024-07-12", precision="day", date_check="confirmed")],
+            folder=d.name,
+        ),
+    )
+    text = render_text(build_report([d]))
+    assert "contradicted by its own quote" not in text
+    assert "never checked" not in text
+
+
 # ---------------------------------------------------------------------------
 # Empty mailbox
 # ---------------------------------------------------------------------------

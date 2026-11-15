@@ -242,7 +242,8 @@ def render_index(shards: Sequence[Shard], analyses: Sequence[EmailAnalysis]) -> 
     undated = next((s for s in shards if s.key == UNDATED_SHARD), None)
     if undated is not None and undated.events:
         lines.append(
-            f"{undated.events} event(s) carry no readable date and are in "
+            f"{undated.events} event(s) carry no readable date, or one their own quote "
+            f"contradicts, and are in "
             f"`{SHARD_DIRNAME}/{undated.filename}` rather than placed in an invented position."
         )
         lines.append("")

@@ -37,6 +37,11 @@ prints, per role, how many records in scope name nobody it could match. A
 quoted copy of a record whose original is in the archive is hidden unless asked
 for, and counted: the same sentence filed under every reply that quotes it
 would otherwise be counted once per reply.
+
+**A date filter compares the date that files a record** (`index/dates.py`):
+a date that is not ISO, or that its own quote contradicts, is undated and
+shown as written. A unit holding no dated record is compared by its send
+date instead, and says so (bug 133).
 """
 
 from __future__ import annotations
@@ -54,6 +59,7 @@ from email_to_disk.analysis.schema import (
 )
 from email_to_disk.archive import time_frame
 from email_to_disk.archive.display import shown_path
+from email_to_disk.index.dates import UNCHECKED, date_problem, date_problem_text
 from email_to_disk.index.people import normalise
 from email_to_disk.index.relations import OBLIGATION_KINDS
 from email_to_disk.index.schema import index_zone, show_hidden
@@ -80,6 +86,9 @@ class QuerySpec:
     said_until: str = ""
     source_kinds: tuple[str, ...] = ()
     registers: tuple[str, ...] = ()
+    #: Records whose date check (bug 107) is one of these: confirmed |
+    #: contradicted | absent | unchecked.
+    date_checks: tuple[str, ...] = ()
     verified_only: bool = False
     #: Also list records read from quoted history whose original is in the
     #: archive (decision 2). Like ``verified_only``, it is not a question alone.
@@ -119,6 +128,27 @@ class QuerySpec:
         return bool(self.said_since or self.said_until)
 
     @property
+    def uses_dates(self) -> bool:
+        return bool(self.since or self.until)
+
+    @property
+    def reaches_recordless_units(self) -> bool:
+        """Whether a unit with no records can still answer (bug 133).
+
+        Only the date filters (by the unit's send date) and ``verified_only``
+        (which narrows records, not the units a filter found) can be met by a
+        unit holding no records. Any other record filter asks something only
+        a record can answer.
+        """
+        return bool(self.uses_dates or self.verified_only) and not (
+            self.kinds
+            or self.unanswered
+            or self.uses_roles
+            or self.uses_said_at
+            or self.date_checks
+        )
+
+    @property
     def is_empty(self) -> bool:
         return not (
             self.person
@@ -135,6 +165,7 @@ class QuerySpec:
             or self.said_until
             or self.source_kinds
             or self.registers
+            or self.date_checks
             or self.unanswered
             or self.says_attached
             or self.unresolved_people
@@ -179,6 +210,7 @@ class PartyHit:
 
 @dataclass
 class EventHit:
+    #: As the model wrote it; `date_filed` is what compares and groups it.
     date: str
     kind: str
     subtype: str
@@ -219,6 +251,11 @@ class EventHit:
     review: str = ""
     review_was: dict = field(default_factory=dict)
     from_edited_text: bool = False
+    #: `index/dates.py`: the date that files it ('' = undated), the stored
+    #: date check, and why a date it has files it as undated.
+    date_filed: str = ""
+    date_check: str = ""
+    date_problem: str = ""
 
     def party(self, role: str) -> list[PartyHit]:
         return self.roles.get(role, [])
@@ -252,6 +289,10 @@ class UnitHit:
     attachment_claim: str = ""
     participants: list[ParticipantHit] = field(default_factory=list)
     thread_mates: list[str] = field(default_factory=list)
+    #: A date filter found it by its send date: no record in it is dated (bug 133).
+    matched_by_send_date: bool = False
+    #: It holds no record at all: a text hit, a knowledge unit, an unanalysed one.
+    no_records: bool = False
 
 
 @dataclass
@@ -324,6 +365,8 @@ class QueryResult:
     #: Records in the matched units a human correction hid, left out because
     #: ``include_hidden`` was not asked for (feature 41).
     hidden_left_out: int = 0
+    #: Matched units a date filter found by their send date (bug 133).
+    matched_by_send_date: int = 0
 
 
 def _people_for(conn: sqlite3.Connection, value: str) -> list[int]:
@@ -620,6 +663,92 @@ def _units_for_text(conn: sqlite3.Connection, text: str, notes: list[str]) -> se
     return {int(r[0]) for r in rows}
 
 
+#: Whether a record's unit holds a dated record (`events.date_filed`).
+_UNIT_HAS_DATED = (
+    "EXISTS (SELECT 1 FROM events dated WHERE dated.unit_id = events.unit_id "
+    "AND dated.date_filed IS NOT NULL)"
+)
+
+#: What ``--since``/``--until`` compare a record by: the date that files it,
+#: or, when no record of its unit is dated, the unit's send date (bug 133,
+#: decided). ``units.date`` is the declared zone's wall clock, the frame the
+#: unit's own day is filed in.
+_DATE_KEY = (
+    f"COALESCE(date_filed, CASE WHEN NOT {_UNIT_HAS_DATED} THEN "
+    "(SELECT u.date FROM units u WHERE u.id = events.unit_id) END)"
+)
+
+
+def _date_bounds(column: str, spec: QuerySpec) -> tuple[str, list]:
+    """``--since``/``--until`` against ``column``, which holds ISO text or NULL."""
+    bounds: list[str] = []
+    params: list = []
+    if spec.since:
+        bounds.append(f"{column} >= ?")
+        params.append(spec.since)
+    if spec.until:
+        # ``date <= "2024-12"`` excludes December: a full day sorts *after* the
+        # prefix. Cut at the start of the next period so the named one is in.
+        bound = exclusive_after(spec.until)
+        if bound is None:
+            bounds.append(f"{column} <= ?")
+            params.append(spec.until)
+        else:
+            bounds.append(f"{column} < ?")
+            params.append(bound)
+    return " AND ".join(bounds), params
+
+
+def _recordless_units(conn: sqlite3.Connection, spec: QuerySpec) -> set[int]:
+    """Units holding no record that the date filters, by send date, let through."""
+    where, params = _date_bounds("date", spec)
+    rows = conn.execute(
+        "SELECT id FROM units WHERE NOT EXISTS "
+        "(SELECT 1 FROM events WHERE events.unit_id = units.id)"
+        + (f" AND {where}" if where else ""),
+        params,
+    ).fetchall()
+    return {int(r[0]) for r in rows}
+
+
+def _note_undated(conn: sqlite3.Connection, result: QueryResult) -> None:
+    """How many records count as undated, why, and what a date filter did with them."""
+    row = conn.execute(
+        f"""
+        SELECT
+            count(*),
+            sum(trim(coalesce(date, '')) = ''),
+            sum(trim(coalesce(date, '')) <> '' AND date_check = 'contradicted'),
+            sum(NOT {_UNIT_HAS_DATED})
+        FROM events WHERE date_filed IS NULL
+        """
+    ).fetchone()
+    undated, absent, contradicted, by_send_date = (int(value or 0) for value in row)
+    if not undated:
+        return
+    unreadable = undated - absent - contradicted
+    why = ", ".join(
+        part
+        for count, part in (
+            (absent, f"{absent} with no date"),
+            (unreadable, f"{unreadable} with a date this archive cannot read"),
+            (contradicted, f"{contradicted} with a date their own quote contradicts"),
+        )
+        if count
+    )
+    rest = undated - by_send_date
+    if by_send_date and rest:
+        fate = (
+            f"{by_send_date} of them are in a unit with no dated record and were compared "
+            f"by its send date; the other {rest} cannot match a date filter."
+        )
+    elif by_send_date:
+        fate = "Each is in a unit with no dated record and was compared by its send date."
+    else:
+        fate = "They cannot match a date filter."
+    result.notes.append(f"{undated} record(s) in the archive count as undated ({why}). {fate}")
+
+
 def _event_clauses(
     spec: QuerySpec,
     roles: Mapping[str, Sequence[_RoleFilter]] | None = None,
@@ -643,23 +772,18 @@ def _event_clauses(
     if spec.kinds:
         clauses.append(f"kind IN ({','.join('?' * len(spec.kinds))})")
         params.extend(spec.kinds)
-    if spec.since:
+    date_sql, date_params = _date_bounds(_DATE_KEY, spec)
+    if date_sql:
         # A partial date sorts correctly against a full one as text ("2021-08" <
-        # "2021-08-11"), which is what ISO 8601 is for. An event whose date the
-        # model could not produce has NULL here and is excluded by any date
-        # filter - not silently: see the note added in `search`.
-        clauses.append("date >= ?")
-        params.append(spec.since)
-    if spec.until:
-        # ``date <= "2024-12"`` excludes December: a full day sorts *after* the
-        # prefix. Cut at the start of the next period so the named one is in.
-        bound = exclusive_after(spec.until)
-        if bound is None:
-            clauses.append("date <= ?")
-            params.append(spec.until)
-        else:
-            clauses.append("date < ?")
-            params.append(bound)
+        # "2021-08-11"), which is what ISO 8601 is for, and `_DATE_KEY` is only
+        # ever ISO. An undated record in a unit with a dated one has NULL here
+        # and is excluded by any date filter - not silently: see `_note_undated`.
+        clauses.append(date_sql)
+        params.extend(date_params)
+    if spec.date_checks:
+        checks = ["" if check == UNCHECKED else check for check in spec.date_checks]
+        clauses.append(f"date_check IN ({','.join('?' * len(checks))})")
+        params.extend(checks)
     if spec.verified_only:
         clauses.append("verified = 1")
     if spec.unanswered:
@@ -760,16 +884,17 @@ def _minimum_grade_clause(spec: QuerySpec) -> tuple[str, list]:
 
 
 def _is_overdue(date: str, as_of: str) -> bool:
-    """True only when both dates are readable and the record's date is already past.
+    """True only when both dates are readable and the record's whole period is past.
 
     Cannot-tell is not overdue: an unparseable `--as-of` marks nothing rather
     than everything, and an unreadable event date is excluded rather than guessed.
+    A partial date names a period (bug 108): ``2024-07`` is overdue from 1 August.
+    The cut is the analysis side's own, so `query` and `report` agree.
     """
+    from email_to_disk.analysis.conversations import period_over
+
     now = parse_date(as_of)
-    if now is None:
-        return False
-    stamp = parse_date(date)
-    return stamp is not None and stamp[:3] < now[:3]
+    return now is not None and period_over(date, now[:3])
 
 
 def _units_for_events(
@@ -1250,6 +1375,9 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     scope = set.intersection(*selections) if selections else None
     from_events = _units_for_events(conn, spec, roles, statements=statements)
     if from_events is not None:
+        if spec.reaches_recordless_units:
+            # A unit with no record has no record to fail these filters on.
+            from_events |= _recordless_units(conn, spec)
         selections.append(from_events)
 
     if selections:
@@ -1298,13 +1426,8 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
             f"--as-of {spec.as_of!r} is not a readable date, so nothing was marked overdue."
         )
 
-    if (spec.since or spec.until) and not spec.verified_only:
-        undated = conn.execute("SELECT count(*) FROM events WHERE date IS NULL").fetchone()[0]
-        if undated:
-            result.notes.append(
-                f"{undated} event(s) in the archive carry no readable date and "
-                "cannot match a date filter."
-            )
+    if spec.uses_dates:
+        _note_undated(conn, result)
 
     # The same note can come from two flags naming one string (--person Anna
     # --said-by Anna); it is one fact, said once.
@@ -1330,11 +1453,18 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     # Within a unit by the record's own date; an undated one by when it was
     # said, so it keeps its place in time instead of sorting first.
     order_by = (
-        "COALESCE(NULLIF(date, ''), (SELECT s.said_at FROM statements s "
+        "COALESCE(date_filed, (SELECT s.said_at FROM statements s "
         "WHERE s.record_kind = 'event' AND s.record_id = events.id), ''), ordinal"
         if statements
-        else "COALESCE(date, ''), ordinal"
+        else "COALESCE(date_filed, ''), ordinal"
     )
+    with_records = {
+        int(r[0])
+        for r in conn.execute(
+            f"SELECT DISTINCT unit_id FROM events WHERE unit_id IN ({','.join('?' * len(matched))})",
+            sorted(matched),
+        )
+    }
     uncertain_by_unit: dict[int, str] = {}
     if spec.unanswered:
         uncertain_by_unit = {
@@ -1373,12 +1503,15 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
                     verification_reason=e["verification_reason"],
                 ).value,
                 uncertain_because=uncertain_by_unit.get(int(row["id"]), ""),
-                overdue=spec.unanswered and _is_overdue(e["date"] or "", spec.as_of),
+                overdue=spec.unanswered and _is_overdue(e["date_filed"] or "", spec.as_of),
                 ordinal=int(e["ordinal"]),
                 quote=e["quote"] or "",
                 review=_column(e, "review"),
                 review_was=_json_object(_column(e, "review_was")),
                 from_edited_text=_column(e, "document_id", None) in edited_documents,
+                date_filed=e["date_filed"] or "",
+                date_check=e["date_check"] or "",
+                date_problem=date_problem(e["date"], e["date_check"] or ""),
             )
             if hit.uncertain_because:
                 result.uncertain += 1
@@ -1387,6 +1520,8 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
             hits.append(hit)
             located.append((int(e["id"]), hit))
         result.matched_events += len(hits)
+        by_send_date = spec.uses_dates and not any(hit.date_filed for hit in hits)
+        result.matched_by_send_date += by_send_date
         if shown:
             if statements:
                 _attach_statements(conn, located, zone)
@@ -1409,9 +1544,16 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
                     ),
                     participants=_participants_for_unit(conn, unit_id),
                     thread_mates=thread_mates(conn, row["path"]),
+                    matched_by_send_date=by_send_date,
+                    no_records=unit_id not in with_records,
                 )
             )
     result.shown_units = len(result.units)
+    if result.matched_by_send_date:
+        result.notes.append(
+            f"{result.matched_by_send_date} unit(s) hold no dated record and were matched "
+            "by their send date, not by a record's own date."
+        )
     if not spec.include_hidden:
         result.hidden_left_out = _count_hidden(conn, matched)
         if result.hidden_left_out:
@@ -1535,6 +1677,16 @@ def _role_coverage_line(flag: str, found: RoleCoverage) -> str:
     )
 
 
+def _people_line(c: Coverage) -> str:
+    """How much of the corpus a person query can reach: printed with every answer, empty too."""
+    share = 100.0 * c.resolved / c.mentions if c.mentions else 0.0
+    return (
+        f"People: {c.resolved} of {c.mentions} name mentions resolved ({share:.1f}%); "
+        f"{c.ambiguous} ambiguous, {c.shared} naming an organisation or role, "
+        f"{c.unresolved} unresolved and unreachable by this query."
+    )
+
+
 def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
     if not result.matched_units:
         if spec.unanswered:
@@ -1552,7 +1704,11 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
             ]
         else:
             lines = ["Nothing matched."]
-        # A record filter that found nothing says what it could not look at.
+        # A filter that found nothing says what it could not look at: "no one
+        # said this" and "this person was never resolved" read the same
+        # otherwise (bug 113).
+        if spec.uses_mentions:
+            lines.append(_people_line(result.coverage))
         lines += [_role_coverage_line(flag, found) for flag, found in result.role_coverage.items()]
         return "\n".join(lines + [""] + [f"note: {n}" for n in result.notes]).rstrip()
 
@@ -1567,6 +1723,11 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
             lines.append(f"             {unit.subject[:width - 13]}")
         if unit.attachment_claim:
             lines.append(f"             claims: \"{unit.attachment_claim}\" - nothing recorded")
+        if unit.matched_by_send_date:
+            lines.append("             matched by its send date: no record in it is dated")
+        if spec.verified_only and unit.no_records:
+            # Kept: --verified-only narrows records, and this hit has none.
+            lines.append("             no records: found by its own text or metadata")
         for hit in unit.events:
             # An unverified record is shown and marked. Dropping it would make
             # the corpus look emptier than it is.
@@ -1583,6 +1744,8 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
             lines.append(
                 f"  {mark} {hit.date[:10] or '?':<10} {label:<11} {body[:width - 28]}{extra}"
             )
+            if hit.date_problem:
+                lines.append(f"             {date_problem_text(hit.date, hit.date_problem)}")
             # Only where the index states it: an index built before records had
             # roles prints what it always printed.
             if hit.location or hit.roles:
@@ -1626,13 +1789,7 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
         lines.append("~ marks a record whose quote did not verify. --verified-only excludes them.")
 
     if spec.uses_mentions:
-        c = result.coverage
-        share = 100.0 * c.resolved / c.mentions if c.mentions else 0.0
-        lines.append(
-            f"People: {c.resolved} of {c.mentions} name mentions resolved ({share:.1f}%); "
-            f"{c.ambiguous} ambiguous, {c.shared} naming an organisation or role, "
-            f"{c.unresolved} unresolved and unreachable by this query."
-        )
+        lines.append(_people_line(result.coverage))
     for flag, found in result.role_coverage.items():
         lines.append(_role_coverage_line(flag, found))
     for note in result.notes:
@@ -1715,9 +1872,14 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
                     for person in unit.participants
                 ],
                 "thread_mates": list(unit.thread_mates),
+                "matched_by_send_date": unit.matched_by_send_date,
+                "no_records": unit.no_records,
                 "records": [
                     {
                         "date": hit.date,
+                        "date_filed": hit.date_filed,
+                        "date_check": hit.date_check,
+                        "date_problem": hit.date_problem,
                         "kind": hit.kind,
                         "subtype": hit.subtype,
                         "description": hit.description,
@@ -1755,6 +1917,7 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
         "quoted_copies_hidden": result.quoted_copies_hidden,
         "include_hidden": spec.include_hidden,
         "hidden_left_out": result.hidden_left_out,
+        "matched_by_send_date": result.matched_by_send_date,
     }
     if spec.uses_roles:
         payload["role_coverage"] = {
@@ -1944,6 +2107,7 @@ def spec_from_args(args, *, near_miss_threshold: float = 0.8) -> QuerySpec:
         said_until=str(getattr(args, "said_until", "") or ""),
         source_kinds=many("source_kinds"),
         registers=many("registers"),
+        date_checks=many("date_checks"),
         verified_only=bool(getattr(args, "verified_only", False)),
         with_quoted_copies=bool(getattr(args, "with_quoted_copies", False)),
         unanswered=bool(getattr(args, "unanswered", False)),

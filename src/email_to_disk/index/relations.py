@@ -228,7 +228,9 @@ def _unit_dates(conn: sqlite3.Connection) -> dict[int, str]:
 def _events_by_unit(conn: sqlite3.Connection) -> dict[int, list[sqlite3.Row]]:
     grouped: dict[int, list[sqlite3.Row]] = {}
     for row in conn.execute(
-        "SELECT id, unit_id, kind, date, ordinal FROM events ORDER BY unit_id, ordinal"
+        # The filed date (`index/dates.py`): one its quote contradicts opens no window.
+        "SELECT id, unit_id, kind, date_filed AS date, ordinal FROM events "
+        "ORDER BY unit_id, ordinal"
     ):
         grouped.setdefault(int(row["unit_id"]), []).append(row)
     return grouped

@@ -923,7 +923,54 @@ def test_schema_2_file_migrates_with_provisional_overlaps(tmp_path: Path):
 
     assert migrated.schema_version == SCHEMA_VERSION
     assert migrated.events[0].overlap == UNMEASURED_OVERLAP   # unmeasured, conservative
-    assert migrated.action_items[0].overlap == 1.0            # it verified, so it was found
+    # Bug 110: verified by the matcher bug 20 replaced, so "found exactly" is
+    # not known - it stays verified, and its overlap is not claimed as measured.
+    assert migrated.action_items[0].verified is True
+    assert migrated.action_items[0].overlap == UNMEASURED_OVERLAP
+
+
+def _schema_2_unit(unit_dir: Path) -> Path:
+    unit_dir.mkdir(parents=True)
+    payload = analysis_to_dict(make_analysis())
+    payload["schema_version"] = 2
+    for record in (*payload["events"], *payload["action_items"]):
+        del record["overlap"]
+    (unit_dir / "analysis.json").write_text(json.dumps(payload), encoding="utf-8")
+    return unit_dir
+
+
+def test_loading_pre_bug_20_verdicts_says_once_per_run_to_reverify(
+    tmp_path: Path, monkeypatch, capsys
+):
+    """Bug 110: an archive holding records the old fuzzy matcher verified is
+    told to run reverify - once, however many such files a run loads, and
+    again on the next run, until reverify has measured them."""
+    monkeypatch.setattr(store, "_reverify_reminded", False)
+    first = _schema_2_unit(tmp_path / "a")
+    second = _schema_2_unit(tmp_path / "b")
+
+    store.load_all([first, second], archive_root=tmp_path)
+    printed = capsys.readouterr().out
+    assert printed.count("corpus reverify") == 1
+    assert "a/analysis.json" in printed
+
+    # The next run: the files were upgraded in place, and still say so.
+    monkeypatch.setattr(store, "_reverify_reminded", False)
+    store.load_all([first, second], archive_root=tmp_path)
+    assert capsys.readouterr().out.count("corpus reverify") == 1
+
+
+def test_no_reminder_for_measured_records_or_when_asked_not_to(tmp_path: Path, monkeypatch, capsys):
+    monkeypatch.setattr(store, "_reverify_reminded", False)
+    measured = tmp_path / "measured"
+    measured.mkdir()
+    store.save(measured, verify_analysis(make_analysis(), {BODY: SOURCE}))
+    store.load(measured)
+    assert "reverify" not in capsys.readouterr().out
+
+    legacy = _schema_2_unit(tmp_path / "legacy")
+    store.load(legacy, remind_reverify=False)
+    assert "reverify" not in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------------------
@@ -1582,3 +1629,28 @@ def test_the_month_shard_key_is_unaffected_by_a_time():
     from email_to_disk.analysis.shards import shard_key
 
     assert shard_key("2024-07-15T14:30") == "2024-07"
+
+
+def test_reverify_measures_migrated_verdicts_and_the_reminder_stops(
+    tmp_path: Path, settings_for, monkeypatch, capsys
+):
+    """Bug 110: the reminder asks for reverify, reverify does not repeat it,
+    and once it has measured the records there is nothing left to remind of.
+    What reverify decides is unchanged: a quote still verbatim stays verified."""
+    from email_to_disk.analysis.pipeline import reverify_mailbox
+
+    monkeypatch.setattr(
+        "email_to_disk.analysis.pipeline.create_provider",
+        lambda *a, **k: pytest.fail("reverify must not create a provider"),
+    )
+    root = tmp_path / "mailbox"
+    unit_dir = _schema_2_unit(root / "2024-01" / "2024-01-15_0930_Rueckfrage_1001")
+    (unit_dir / BODY).write_text(SOURCE, encoding="utf-8")
+
+    monkeypatch.setattr(store, "_reverify_reminded", False)
+    assert reverify_mailbox(settings_for(root)) == 1
+    assert "corpus reverify" not in capsys.readouterr().out
+
+    reloaded = store.load(unit_dir)
+    assert all(r.verified and r.overlap == 1.0 for r in reloaded.action_items)
+    assert "corpus reverify" not in capsys.readouterr().out

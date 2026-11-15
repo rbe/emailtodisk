@@ -7,6 +7,13 @@ edges the index already stores.
 
 Event ids change when the index is rebuilt. A record is ``(path, ordinal)``.
 
+A record is filed by ``events.date_filed`` (`index/dates.py`). A month-only
+date sits in its month marked ``known_to: month``; a year-only date is a group
+of its own keyed ``2024``, which sorts at the start of its year, where
+`parse_date` orders a partial date and where the centred window already puts
+it. A date that is not ISO, or that its quote contradicts, is in the undated
+block with its text shown. A group over `MONTH_CAP` says how many it left out.
+
 Every record also says who said it, to whom, about whom and when
 ([feature 40](../../../docs/features/40-who-said-it-and-when.md)), read from
 ``statements`` and ``record_roles`` by event id. `record_statements` is that
@@ -23,6 +30,7 @@ import sqlite3
 from collections.abc import Iterable
 from pathlib import Path
 
+from email_to_disk.index.dates import date_problem, known_to, period_key
 from email_to_disk.index.query import HIT_ROLES, open_index, said_at_shown
 from email_to_disk.index.schema import index_zone
 
@@ -69,6 +77,16 @@ def timeline_window(
         conn.close()
 
 
+_RECORDS = """
+    SELECT e.id, e.ordinal, e.date, e.date_filed, e.date_check, e.kind, e.subtype,
+           e.description, e.verified, e.source_file, e.quote, e.unit_id,
+           e.review, e.review_was, e.document_id,
+           u.path, u.subject, u.source_kind
+    FROM events e
+    JOIN units u ON u.id = e.unit_id
+"""
+
+
 def _window(
     conn: sqlite3.Connection,
     *,
@@ -78,110 +96,135 @@ def _window(
     before: int,
     after: int,
 ) -> dict:
+    # Filed by `events.date_filed` (`index/dates.py`): a date that is not ISO,
+    # or that its quote contradicts, is in the undated block, shown as written.
     dated = list(
         conn.execute(
-            """
-            SELECT e.id, e.ordinal, e.date, e.kind, e.subtype, e.description,
-                   e.verified, e.source_file, e.quote, e.unit_id,
-                   e.review, e.review_was, e.document_id,
-                   u.path, u.subject, u.source_kind
-            FROM events e
-            JOIN units u ON u.id = e.unit_id
-            WHERE e.date IS NOT NULL AND e.date <> ''
-            ORDER BY e.date, u.path, e.ordinal
-            """
+            _RECORDS
+            + "WHERE e.date_filed IS NOT NULL ORDER BY e.date_filed, u.path, e.ordinal"
         )
     )
     undated_rows = list(
-        conn.execute(
-            """
-            SELECT e.id, e.ordinal, e.date, e.kind, e.subtype, e.description,
-                   e.verified, e.source_file, e.quote, e.unit_id,
-                   e.review, e.review_was, e.document_id,
-                   u.path, u.subject, u.source_kind
-            FROM events e
-            JOIN units u ON u.id = e.unit_id
-            WHERE e.date IS NULL OR e.date = ''
-            ORDER BY u.path, e.ordinal
-            """
-        )
+        conn.execute(_RECORDS + "WHERE e.date_filed IS NULL ORDER BY u.path, e.ordinal")
     )
     counts: dict[str, int] = {}
     for row in dated:
-        key = _month_key(row["date"])
+        key = period_key(row["date_filed"])
         counts[key] = counts.get(key, 0) + 1
 
     note = ""
     focus = None
-    chosen: list[sqlite3.Row]
-    open_keys: set[str]
-    if month == "undated":
+    chosen: list[sqlite3.Row] = []
+    open_keys: set[str] = set()
+    undated_open = False
+    if month == UNDATED:
         chosen = undated_rows[:MONTH_CAP]
-        open_keys = set()
+        undated_open = True
     elif month:
-        chosen = [row for row in dated if _month_key(row["date"]) == month][:MONTH_CAP]
+        chosen = _period_rows(dated, month)
         open_keys = {month} if chosen else set()
         if not chosen:
             note = f"No records in {month}."
     elif path and ordinal is not None:
-        index = next(
-            (
-                i
-                for i, row in enumerate(dated)
-                if row["path"] == path and int(row["ordinal"]) == int(ordinal)
-            ),
-            None,
-        )
-        if index is None:
-            note = "That record is not in the index."
-            chosen, open_keys = _latest_month(dated, counts)
+        focus = {"path": path, "ordinal": int(ordinal)}
+        index = _position(dated, path, ordinal)
+        if index is not None:
+            chosen = dated[max(0, index - before) : min(len(dated), index + after + 1)]
+            open_keys = {period_key(row["date_filed"]) for row in chosen}
+        elif (index := _position(undated_rows, path, ordinal)) is not None:
+            chosen = undated_rows[max(0, index - before) : index + after + 1]
+            undated_open = True
         else:
-            start = max(0, index - before)
-            stop = min(len(dated), index + after + 1)
-            chosen = dated[start:stop]
-            open_keys = {_month_key(row["date"]) for row in chosen}
-            focus = {"path": path, "ordinal": int(ordinal)}
+            focus = None
+            note = "That record is not in the index."
+            chosen, open_keys = _latest(dated, counts)
     else:
-        chosen, open_keys = _latest_month(dated, counts)
+        chosen, open_keys = _latest(dated, counts)
 
     records = _materialize(conn, chosen, focus)
-    by_month: dict[str, list[dict]] = {}
+    by_period: dict[str, list[dict]] = {}
     for record in records:
-        by_month.setdefault(_month_key(record["date"]), []).append(record)
+        by_period.setdefault(record["period"] or UNDATED, []).append(record)
 
     months = []
     for key in sorted(counts):
+        shown = by_period.get(key, []) if key in open_keys else []
         months.append(
             {
                 "key": key,
+                "label": _label(key),
                 "count": counts[key],
                 "open": key in open_keys,
-                "records": by_month.get(key, []) if key in open_keys else [],
+                "records": shown,
+                # Left out of an open group by the cap, not by the window.
+                "more": counts[key] - len(shown) if key in open_keys and not focus else 0,
             }
         )
-    undated_open = month == "undated"
-    undated_records = _materialize(conn, chosen, focus) if undated_open else []
-    return {
-        "focus": focus,
-        "note": note,
-        "months": months,
-        "undated": {
-            "key": "undated",
-            "count": len(undated_rows),
-            "open": undated_open,
-            "records": undated_records,
-        },
+    undated_records = by_period.get(UNDATED, []) if undated_open else []
+    undated = {
+        "key": UNDATED,
+        "label": "Undated",
+        "count": len(undated_rows),
+        "open": undated_open,
+        "records": undated_records,
+        "more": len(undated_rows) - len(undated_records) if undated_open and not focus else 0,
     }
+    capped = [group for group in (*months, undated) if group["more"]]
+    if capped and not note:
+        note = _cap_note(capped[0])
+    return {"focus": focus, "note": note, "months": months, "undated": undated}
 
 
-def _latest_month(
+#: The undated block's key. Never a period: `period_key` yields digits only.
+UNDATED = "undated"
+
+
+def _position(rows: list[sqlite3.Row], path: str, ordinal: int) -> int | None:
+    return next(
+        (
+            i
+            for i, row in enumerate(rows)
+            if row["path"] == path and int(row["ordinal"]) == int(ordinal)
+        ),
+        None,
+    )
+
+
+def _period_rows(dated: list[sqlite3.Row], key: str) -> list[sqlite3.Row]:
+    return [row for row in dated if period_key(row["date_filed"]) == key][:MONTH_CAP]
+
+
+def _latest(
     dated: list[sqlite3.Row], counts: dict[str, int]
 ) -> tuple[list[sqlite3.Row], set[str]]:
+    """The latest month, or the latest year-only group when no record names its month.
+
+    A month is preferred because it is what a reader expects to open on; a
+    year-only group is the coarser bucket and sorts before its year's months.
+    The undated block never opens by default.
+    """
     if not counts:
         return [], set()
-    key = sorted(counts)[-1]
-    rows = [row for row in dated if _month_key(row["date"]) == key][:MONTH_CAP]
-    return rows, {key}
+    months = [key for key in counts if len(key) == 7]
+    key = max(months) if months else max(counts)
+    return _period_rows(dated, key), {key}
+
+
+def _label(key: str) -> str:
+    """``2024-07``, or ``2024 · month unknown`` for the year-only group."""
+    return key if len(key) == 7 else f"{key} · month unknown"
+
+
+def _cap_note(group: dict) -> str:
+    """How many records the cap left out of an open group, and how to reach them."""
+    shown = len(group["records"])
+    text = (
+        f"{shown} of {group['count']} records in {group['label']} are shown. "
+        "Select the last one to move the window on"
+    )
+    if group["key"] == UNDATED:
+        return text + "."
+    return f"{text}, or list them all: corpus query --since {group['key']} --until {group['key']}"
 
 
 def _materialize(
@@ -210,6 +253,14 @@ def _materialize(
                 "path": row["path"],
                 "ordinal": int(row["ordinal"]),
                 "date": row["date"] or "",
+                # What files it (`index/dates.py`), how much of that is known,
+                # the group it sits in ('' = undated), and why a date it has
+                # does not file it.
+                "date_filed": row["date_filed"] or "",
+                "known_to": known_to(row["date_filed"]),
+                "period": period_key(row["date_filed"]),
+                "date_check": row["date_check"] or "",
+                "date_problem": date_problem(row["date"], row["date_check"] or ""),
                 "kind": row["kind"] or "",
                 "subtype": row["subtype"] or "",
                 "description": row["description"] or "",
@@ -448,13 +499,6 @@ def _edges_for(
                 }
             )
     return found
-
-
-def _month_key(value: str) -> str:
-    text = str(value or "")
-    if len(text) >= 7 and text[4] == "-":
-        return text[:7]
-    return "undated"
 
 
 def _clamp(value: int) -> int:

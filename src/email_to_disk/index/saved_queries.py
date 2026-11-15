@@ -39,6 +39,7 @@ _TUPLE_FIELDS = (
     "kinds",
     "source_kinds",
     "registers",
+    "date_checks",
 )
 _TEXT_FIELDS = ("text", "since", "until", "said_since", "said_until", "grade", "as_of")
 _FLAG_FIELDS = (
@@ -104,6 +105,7 @@ def spec_from_payload(
         said_until=str(payload.get("said_until") or ""),
         source_kinds=many("source_kinds"),
         registers=many("registers"),
+        date_checks=many("date_checks"),
         verified_only=flag("verified_only"),
         with_quoted_copies=flag("with_quoted_copies"),
         unanswered=flag("unanswered"),

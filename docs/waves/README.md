@@ -770,6 +770,15 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     export's own mark after that colon (bug 117), and WhatsApp messages
     are sorted by time, ties in file order, with the autumn's repeated
     hour read from file order (bug 116). Both heal with the same re-parse.
+114. [`113-a-date-its-own-quote-contradicted-was-filed-anyway.md`](113-a-date-its-own-quote-contradicted-was-filed-anyway.md)
+    — Wave 113, module 4: verification checks each event's date against
+    the dates its quote states, and a contradicted one is shown marked
+    and filed as undated (bug 107). A partial date is overdue only after
+    its period (108); an unreadable date never matches a filter (130);
+    the timeline has year groups and a real undated block (120); a unit
+    with no record is found by its send date (133); an empty person
+    query shows its coverage (113); migrated verdicts ask for `reverify`
+    (110); `report` and `load_unit` read one list of inputs (104).
 
 ## See also
 

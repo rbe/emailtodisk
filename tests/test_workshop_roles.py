@@ -82,6 +82,12 @@ TIMELINE_FIELDS = (
     "review",
     "review_was",
     "from_edited_text",
+    # Bugs 107, 120, 130: what files it in time, and why a date does not.
+    "date_filed",
+    "known_to",
+    "period",
+    "date_check",
+    "date_problem",
 )
 
 ROLES =("speaker", "signer", "addressee", "passed_on_by", "about")

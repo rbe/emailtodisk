@@ -586,7 +586,13 @@ message's, because a message sent in August routinely carries an event dated
 March and filing it under August breaks the chronology the timeline exists for.
 One message therefore appears in as many months as its events fall in; its own
 entry in *Messages* appears once, under the month it was sent. Events with no
-readable date get `timeline/undated.md` rather than an invented position.
+readable date get `timeline/undated.md` rather than an invented position, and so
+does an event whose own quote states a different date ("am 12.07.2024" dated
+`2024-12-07`): it keeps its record and its verdict, and its date is shown marked
+`⚠️ contradicts its quote`. Verification checks each event's date against the
+dates its quote states (digit dates and German and English month names; a slash
+date is never read), and flags only a contradiction. `report` counts them, and the
+dates stored before the check, which `corpus reverify` checks with no model call.
 
 All of it is derived: `render` rebuilds every shard with no model calls, and a
 shard that no longer has content is removed rather than left behind claiming
@@ -682,7 +688,16 @@ Unverified records are shown and marked (`~`) rather than hidden. That is a
 search reporting what is present. `query --unanswered` is the opposite kind of
 claim — what is *missing*, where an unconfirmed quote can invent a silence — so
 it defaults to verified records only. `--verified-only` is the presence-search
-flag; `--grade` lowers the unanswered floor.
+flag; it narrows records, and keeps a unit that holds none (a knowledge unit, a
+text hit), labelled `no records`. `--grade` lowers the unanswered floor. A
+partial date is overdue only once its period is over: `2024-07` from 1 August.
+
+`--since`/`--until` compare a record's own date when it is ISO and its quote does
+not contradict it; a note counts the records that therefore count as undated. A
+unit with no record at all is found by its send date and labelled so.
+`--date-check confirmed|contradicted|absent|unchecked` selects records by that
+check. In the workshop's timeline a year-only record is a `2024 · month unknown`
+group, and a month cut at 80 records gives the `corpus query` that lists the rest.
 
 `query --says-attached` reports units where the body or subject claims an
 attachment (`im Anhang`, `attached`, and similar) but acquisition recorded an

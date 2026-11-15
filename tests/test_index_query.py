@@ -196,7 +196,12 @@ def test_a_date_filter_says_how_many_records_it_cannot_reach(tmp_path):
 
     # An event the model could not date is not "before" or "after" anything, and
     # a query that silently omitted it would understate the archive.
-    assert any("no readable date" in note for note in result.notes)
+    # The unit holds a dated record, so its undated one has no send date to fall back on.
+    assert any(
+        "1 record(s) in the archive count as undated (1 with no date)" in note
+        and "cannot match a date filter" in note
+        for note in result.notes
+    )
 
 
 def test_until_a_partial_month_includes_that_month(tmp_path):

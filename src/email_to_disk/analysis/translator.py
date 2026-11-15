@@ -111,6 +111,9 @@ def _looks_like_translation(name: str, sibling_names: set[str], languages: tuple
     translation of a legacy ``summary.md`` read as a source and was translated
     a second time into ``summary_German_German.md``.
     """
+    # Case-sensitive on purpose: this stage only ever wrote ``.md``
+    # (``output_path_for``), so a ``NOTES_German.MD`` is somebody's document -
+    # a source here, and an input to ``load_unit`` by ``is_generated_markdown``.
     if not name.endswith(".md"):
         return False
     if name in ANALYSIS_OUTPUT_NAMES:

@@ -97,6 +97,7 @@ from email_to_disk.analysis.schema import (
     VerificationSummary,
     precision_for,
 )
+from email_to_disk.analysis.quote_dates import date_check
 
 _WHITESPACE_RE = re.compile(r"\s+")
 _WORD_RE = re.compile(r"\w+", re.UNICODE)
@@ -483,6 +484,11 @@ def verify_analysis(
     ``overlap=1.0`` is stamped on a verified record only, and only a verbatim
     match verifies, so the stamp is true. A near miss or a partial-word match
     fails like any other record and stores what was measured (audit RV1).
+
+    Every event also gets its ``date_check``: whether a date its quote states
+    agrees with ``date`` (bug 107). The forms of date read live in
+    ``quote_dates.py``, so this module stays language-neutral. The check never
+    changes the verdict - the quote is still in the source.
     """
     checked_events: list[Event] = []
     checked_items: list[ActionItem] = []
@@ -492,6 +498,9 @@ def verify_analysis(
     for event in analysis.events:
         total += 1
         event = _with_corrected_precision(event)
+        # On every event, verified or not, and never part of the verdict: a
+        # contradicted date stays on a verified record, filed as undated.
+        event = replace(event, date_check=date_check(event.date, event.source.quote))
         ok, reason = _check(
             event.source.file, event.source.quote, sources, fuzzy_threshold, missing, readings
         )

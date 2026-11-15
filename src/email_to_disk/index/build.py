@@ -41,6 +41,7 @@ from email_to_disk.analysis.schema import EmailAnalysis, Participant
 from email_to_disk.analysis.verify import normalise_for_matching
 from email_to_disk.archive.envelope import SpanKind
 from email_to_disk.index import record_roles
+from email_to_disk.index.dates import CONTRADICTED, UNREADABLE, date_problem, filed_date
 from email_to_disk.index.attachment_claim import attachment_claim
 from email_to_disk.index.people import (
     PeopleStats,
@@ -146,6 +147,26 @@ class IndexStats:
     corrections: Counter = field(default_factory=Counter)
     recheck: list[str] = field(default_factory=list)
     edited_documents: int = 0
+    #: Records with a date that files as undated (`index/dates.py`): not a
+    #: date this archive reads, or contradicted by the record's own quote.
+    dates_unreadable: int = 0
+    dates_contradicted: int = 0
+
+
+def _date_check(event) -> str:
+    """The stored date check (bug 107), as it bears on the date the record has now.
+
+    Read with ``getattr`` so an analysis written before the check, and an
+    ``Event`` without the field, read as never checked.
+    """
+    return _current_check(event, str(getattr(event, "date_check", "") or ""))
+
+
+def _current_check(event, check: str) -> str:
+    """A check of a date a correction has since replaced says nothing about the new one."""
+    if check and "date" in review.was_values(event):
+        return ""
+    return check
 
 
 def _sources_for_additions(
@@ -433,19 +454,23 @@ def _insert_analysis(
         attribution = review.with_said(
             attribute(event.source.quote, spans.get(event.source.file)), event
         )
+        check = _date_check(event)
         cursor = conn.execute(
             """
             INSERT INTO all_events (
-                unit_id, ordinal, date, date_precision, kind, subtype, description,
-                amount, currency, confidence, verified, verification_reason,
-                overlap, source_file, document_id, quote, review, review_was
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                unit_id, ordinal, date, date_precision, date_filed, date_check, kind,
+                subtype, description, amount, currency, confidence, verified,
+                verification_reason, overlap, source_file, document_id, quote, review,
+                review_was
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 unit_id,
                 ordinal,
                 event.date,
                 event.precision,
+                filed_date(event.date, check),
+                check,
                 event.kind.value,
                 event.subtype,
                 event.description,
@@ -468,6 +493,9 @@ def _insert_analysis(
             stats.hidden += 1
             continue
         stats.events += 1
+        problem = date_problem(event.date, check)
+        stats.dates_unreadable += problem == UNREADABLE
+        stats.dates_contradicted += problem == CONTRADICTED
         for actor in _actors_for(event, kind=kind, attribution=attribution):
             conn.execute(
                 "INSERT INTO event_actors (event_id, actor) VALUES (?, ?)",
@@ -1022,6 +1050,17 @@ def build_index(
 RECHECK_SHOWN = 10
 
 
+def _undated_lines(stats: IndexStats) -> list[str]:
+    """Records whose date is shown but files them as undated, and why."""
+    total = stats.dates_unreadable + stats.dates_contradicted
+    if not total:
+        return []
+    return [
+        f"    filed undated{total:>7}  ({stats.dates_unreadable} date(s) not ISO, "
+        f"{stats.dates_contradicted} contradicted by their own quote)"
+    ]
+
+
 def _review_lines(stats: IndexStats) -> list[str]:
     """Feature 41's coverage: what the corrections did, and what to look at again."""
     lines: list[str] = []
@@ -1063,6 +1102,7 @@ def format_stats(stats: IndexStats, destination: Path | str) -> str:
     lines += [
         f"  documents        {stats.documents:>6}",
         f"  events           {stats.events:>6}",
+        *_undated_lines(stats),
         f"  actor mentions   {stats.actors:>6}",
         f"  participants     {stats.participants:>6}",
         f"  action items     {stats.action_items:>6}",

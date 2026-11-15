@@ -119,6 +119,67 @@ def iter_unit_dirs(base_path: str | Path) -> Iterator[Path]:
         dirnames[:] = [d for d in dirnames if "_" not in d]
 
 
+def is_markdown_name(name: str) -> bool:
+    """Whether a file named ``name`` is Markdown: ``.md`` in any case.
+
+    ``is_pipeline_output``, which keeps ``convert`` off Markdown, and the index
+    lower the suffix too, and ``import-files`` brings a ``NOTES.MD`` in as a
+    document. Which Markdown is an *input* is ``is_generated_markdown``'s
+    question; this pipeline only ever writes a lowercase ``.md``.
+    """
+    return name.lower().endswith(".md")
+
+
+def analysable_inputs(
+    unit_dir: Path,
+    translation_languages: Iterable[str] = (),
+    metadata: dict | None = None,
+) -> Iterator[tuple[str, str]]:
+    """Every input a stage reads in this folder, as ``(name, text)``, lazily.
+
+    The one definition of "what the model reads" (bug 104): ``load_unit``
+    collects all of it, and ``report.has_analysable_text`` asks only whether
+    there is a first one, so the two cannot count a folder differently.
+
+    The body comes first, under ``BODY_FILENAME``, and only when its text is
+    not empty. It is read as UTF-8 and a byte that is not UTF-8 is dropped:
+    this pipeline writes the file itself, always as UTF-8 (``acquire/mime.py``,
+    the chat importer), so the shared decoder for files of unknown encoding
+    (``text_decoding``) is not the rule here, and a body with no UTF-8 in it
+    gives the model nothing.
+
+    Then each input Markdown file in name order, its text however short. A
+    ``.MD`` is Markdown as a ``.md`` is (``is_markdown_name``). Generated
+    Markdown and a translation that carries its record are left out
+    (``is_generated_markdown``, ``is_recorded_translation``).
+
+    ``metadata`` is the unit's, already loaded: it names what acquisition
+    brought in. A read that fails raises ``OSError``.
+    """
+    body_file = unit_dir / BODY_FILENAME
+    if body_file.is_file():
+        body_text = body_file.read_text(encoding="utf-8", errors="ignore")
+        if body_text:
+            yield BODY_FILENAME, body_text
+
+    entries = sorted(unit_dir.iterdir())
+    sibling_names = {p.name for p in entries}
+    recorded = written_sidecars(unit_dir)
+    brought_in = _recorded_input_names(metadata)
+    for md_file in entries:
+        # import-files keeps a folder's shape, so "notes.md" can be a directory.
+        if not is_markdown_name(md_file.name) or not md_file.is_file():
+            continue
+        if is_generated_markdown(
+            md_file.name, sibling_names, translation_languages, recorded, brought_in
+        ):
+            continue
+        text = md_file.read_text(encoding="utf-8", errors="ignore")
+        if is_recorded_translation(md_file.name, text, recorded, brought_in):
+            continue
+        yield md_file.name, text
+
+
 # ── ArchiveStorage ─────────────────────────────────────────────────────────
 
 
@@ -438,34 +499,17 @@ class ArchiveStorage:
         matter is recognised by that record whatever its name and whatever is
         configured now (``is_recorded_translation``, review RV3); the language
         list only matters for one written before the record existed.
+
+        What counts as an input is ``analysable_inputs``, which ``report``
+        asks too.
         """
         if not unit_dir.is_dir():
             return None
 
-        body_file = unit_dir / BODY_FILENAME
-        body_text = (
-            body_file.read_text(encoding="utf-8", errors="ignore")
-            if body_file.is_file()
-            else ""
-        )
-
-        sibling_names = {p.name for p in unit_dir.iterdir()}
-        recorded = written_sidecars(unit_dir)
         metadata = self.load_unit_metadata(unit_dir, archive_root=self.archive_root)
-        brought_in = _recorded_input_names(metadata)
-        documents = {}
-        for md_file in sorted(unit_dir.glob("*.md")):
-            # import-files keeps a folder's shape, so "notes.md" can be a directory.
-            if not md_file.is_file():
-                continue
-            if is_generated_markdown(
-                md_file.name, sibling_names, translation_languages, recorded, brought_in
-            ):
-                continue
-            text = md_file.read_text(encoding="utf-8", errors="ignore")
-            if is_recorded_translation(md_file.name, text, recorded, brought_in):
-                continue
-            documents[md_file.name] = text
+        documents = dict(analysable_inputs(unit_dir, translation_languages, metadata))
+        # A ``.md`` can never be named ``message_body.txt``.
+        body_text = documents.pop(BODY_FILENAME, "")
 
         if not body_text and not documents:
             return None
@@ -668,11 +712,15 @@ class ArchiveStorage:
         them; the asymmetry meant a UIDVALIDITY change quietly doubled the
         translate stage's work and wrote new output into a folder meant to be
         inert.
+
+        ``NOTES.MD`` is found as ``notes.md`` is (``is_markdown_name``, bug
+        104): ``rglob("*.md")`` is case-sensitive on every POSIX system, macOS
+        included, so ``translate`` passed over a document ``load_unit`` reads.
         """
         all_md = sorted(
             p.resolve()
-            for p in self.base_path.rglob("*.md")
-            if p.is_file() and not self._is_hidden(p)
+            for p in self.base_path.rglob("*")
+            if is_markdown_name(p.name) and p.is_file() and not self._is_hidden(p)
         )
         if not patterns and not exclude_patterns:
             return all_md

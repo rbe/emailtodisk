@@ -35,6 +35,7 @@ from email_to_disk.analysis.schema import (
 from email_to_disk.archive import time_frame
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index
+from email_to_disk.index.dates import filed_date
 from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME, normalise
 from email_to_disk.index.query import (
     QuerySpec,
@@ -133,11 +134,11 @@ class Index:
         self.ordinals[unit_id] = ordinal + 1
         cursor = self.conn.execute(
             """
-            INSERT INTO all_events (unit_id, ordinal, date, kind, description, verified,
-                                    source_file, quote)
-            VALUES (?, ?, ?, ?, ?, ?, 'message_body.txt', ?)
+            INSERT INTO all_events (unit_id, ordinal, date, date_filed, kind, description,
+                                    verified, source_file, quote)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'message_body.txt', ?)
             """,
-            (unit_id, ordinal, date, kind, description, int(verified), quote),
+            (unit_id, ordinal, date, filed_date(date), kind, description, int(verified), quote),
         )
         return int(cursor.lastrowid)
 

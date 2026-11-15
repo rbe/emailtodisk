@@ -756,7 +756,9 @@ def reverify_mailbox(settings: PipelineSettings) -> int:
     after: Counter[str] = Counter()
 
     for unit_dir in storage.list_unit_dirs():
-        analysis = store.load_quietly(unit_dir, archive_root=storage.archive_root)
+        analysis = store.load_quietly(
+            unit_dir, archive_root=storage.archive_root, remind_reverify=False
+        )
         if analysis is None:
             continue
         ctx = storage.load_unit(unit_dir, translation_languages=languages)

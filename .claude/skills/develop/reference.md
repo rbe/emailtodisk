@@ -86,7 +86,9 @@ Config and env cannot open the gate. Not a fallback.
 documents, events, actors, participants, reply edges, human off-channel notes,
 who said each record, FTS5. It reads and never
 writes the mailbox (asserted). Disposable: delete it and rebuild. `INDEX_VERSION`
-is 12, and `query` refuses an index of another version. `units.register` is
+is 13, and `query` refuses an index of another version. A record's `date` is
+shown as written; `date_filed` (ISO, and not contradicted by its own quote, or
+NULL) is what every date filter, sort, overdue mark and the timeline compare. `units.register` is
 correspondence or knowledge. `units.date` is the
 declared zone's wall clock, and `units.instant` (UTC) is what orders by send time.
 `serve` takes one process-wide lock for every writing POST.
@@ -137,8 +139,10 @@ refused on any non-loopback bind. Query opens onto the shelf: Documents,
 Records and Knowledge are the same filters (correspondence units, typed
 events, knowledge units). `corpus refile UNIT --register knowledge` files a
 unit that was imported as a letter; the workshop unit has the same control.
-Timeline (`/timeline`) centers on one event by event date; other months
-are counts. The centered record shows its note and one-hop relations,
+Timeline (`/timeline`) centers on one event by its filed date; other months
+are counts. A year-only record is a `YYYY · month unknown` group at the
+start of its year, and an undated, non-ISO or contradicted one is in the
+undated block, which the default view never opens. The centered record shows its note and one-hop relations,
 and Save note writes `annotations.json` against that quote.
 Filters intersect. Unverified records are shown and marked, not
 hidden — a search reports what is present. `query --unanswered` is an absence

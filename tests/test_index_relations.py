@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
+
+import pytest
 
 from email_to_disk.analysis import store
 from email_to_disk.analysis.schema import (
@@ -540,3 +543,79 @@ def test_a_deadline_is_answered_by_something_that_happens_before_it(tmp_path):
     )
 
     assert relations(indexed(tmp_path)) == [("deadline", "action-after", DERIVATION_REPLY)]
+
+
+# ---------------------------------------------------------------------------
+# Bug 107: a date its own quote contradicts is undated here too
+# ---------------------------------------------------------------------------
+
+
+def _checked(kind, date, check):
+    return replace(event(kind, date=date), date_check=check)
+
+
+@pytest.mark.parametrize(
+    ("check", "expected"),
+    [
+        ("contradicted", []),
+        ("confirmed", [("commitment", "fulfilment", DERIVATION_HEURISTIC)]),
+    ],
+)
+def test_a_contradicted_obligation_date_opens_no_tier_two_window(tmp_path, check, expected):
+    """Tiers read `events.date_filed`: a contradicted date is no window start."""
+    unit(tmp_path, "2024-01-15_0930_a_1001", [_checked(EventKind.COMMITMENT, "2024-01-15", check)])
+    unit(
+        tmp_path,
+        "2024-02-01_0930_b_1002",
+        [event(EventKind.PAYMENT, date="2024-02-01")],
+        date="2024-02-01T09:30:00",
+    )
+
+    assert relations(indexed(tmp_path)) == expected
+
+
+@pytest.mark.parametrize(
+    ("check", "expected"),
+    [
+        ("contradicted", []),
+        ("", [("commitment", "fulfilment", DERIVATION_HEURISTIC)]),
+    ],
+)
+def test_a_contradicted_answer_date_is_not_inside_a_tier_two_window(tmp_path, check, expected):
+    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date="2024-01-15")])
+    unit(
+        tmp_path,
+        "2024-02-01_0930_b_1002",
+        [_checked(EventKind.PAYMENT, "2024-02-01", check)],
+        date="2024-02-01T09:30:00",
+    )
+
+    assert relations(indexed(tmp_path)) == expected
+
+
+@pytest.mark.parametrize(
+    ("check", "expected"),
+    [
+        # Undated: the reply graph decides, as for any undated answer.
+        ("contradicted", [("request", "response", DERIVATION_REPLY)]),
+        # Readable and uncontradicted: still refused for predating the request.
+        ("confirmed", []),
+    ],
+)
+def test_tier_one_checks_only_a_date_its_quote_does_not_contradict(tmp_path, check, expected):
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.REQUEST, date="2024-01-15")],
+        message_id="<one@x>",
+    )
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [_checked(EventKind.DECISION, "2020-03-02", check)],
+        message_id="<two@x>",
+        in_reply_to=["<one@x>"],
+        date="2024-01-16T09:30:00",
+    )
+
+    assert relations(indexed(tmp_path)) == expected

@@ -536,6 +536,10 @@ def _as_record_fields(record_type: str, fields: Mapping[str, Any]) -> dict[str, 
             converted[name] = None if value is None else float(value)
         else:
             converted[name] = "" if value is None else str(value)
+    if record_type == RECORD_EVENT and "date" in fields:
+        # The stored check was of the model's date (bug 107); the human's
+        # replaces it, so no verdict is carried over.
+        converted["date_check"] = ""
     return converted
 
 

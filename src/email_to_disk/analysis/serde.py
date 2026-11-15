@@ -11,6 +11,8 @@ from __future__ import annotations
 from typing import Any
 
 from email_to_disk.analysis.schema import (
+    DATE_CHECK_UNCHECKED,
+    DATE_CHECK_VALUES,
     SCHEMA_VERSION,
     UNMEASURED_OVERLAP,
     ActionItem,
@@ -50,6 +52,7 @@ def event_to_dict(event: Event) -> dict[str, Any]:
         "verified": bool(event.verified),
         "verification_reason": str(event.verification_reason),
         "overlap": float(event.overlap),
+        "date_check": str(event.date_check),
     }
 
 
@@ -84,7 +87,18 @@ def event_from_dict(data: Any) -> Event:
         verified=bool(data.get("verified", True)),
         verification_reason=str(data.get("verification_reason", "") or ""),
         overlap=_as_float(data.get("overlap", UNMEASURED_OVERLAP), UNMEASURED_OVERLAP),
+        date_check=_date_check(data.get("date_check")),
     )
+
+
+def _date_check(value: Any) -> str:
+    """A stored ``date_check``; anything unrecognised, or missing, is "" - never checked.
+
+    Unrecognised is not read as ``absent``: that is a verdict, and a value no
+    verifier wrote is not one. ``reverify`` fills it in.
+    """
+    text = str(value or "").strip().lower()
+    return text if text in DATE_CHECK_VALUES else DATE_CHECK_UNCHECKED
 
 
 def participant_to_dict(participant: Participant) -> dict[str, Any]:

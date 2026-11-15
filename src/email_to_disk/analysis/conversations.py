@@ -37,11 +37,14 @@ from pathlib import Path
 from email_to_disk.analysis import review, store
 from email_to_disk.archive import time_frame
 from email_to_disk.analysis.schema import (
+    CONTRADICTED_DATE_MARKER,
     ActionItem,
     EmailAnalysis,
     Event,
     EventKind,
     VerificationGrade,
+    exclusive_after,
+    filed_date,
     grade_for,
     parse_date,
 )
@@ -91,13 +94,18 @@ class Finding:
     sent_at: str
     kind: str
     description: str
-    date: str
+    #: The date the obligation is filed under: None when it has none, or when
+    #: its own quote contradicts it (``schema.filed_date``, bug 107).
+    date: str | None
     amount: float | None
     currency: str
     grade: str
     uncertain_because: str = ""  # "" when the graph is intact here
     #: The archive's declared zone: the day ``sent_at`` is reported under.
     zone: str = time_frame.DEFAULT_TIME_ZONE
+    #: The model's date when its quote contradicts it: shown, marked, and
+    #: never used to file or to decide overdue. "" otherwise.
+    contradicted_date: str = ""
 
     @property
     def certain(self) -> bool:
@@ -223,7 +231,10 @@ def unanswered_obligations(
                         # "EventKind.PAYMENT" rather than "payment".
                         kind=EventKind.coerce(event.kind).value,
                         description=event.description,
-                        date=event.date,
+                        date=filed_date(event),
+                        contradicted_date=(
+                            (event.date or "") if filed_date(event) is None else ""
+                        ),
                         amount=event.amount,
                         currency=event.currency,
                         grade=grade.value,
@@ -252,12 +263,24 @@ def overdue_obligations(
     now = parse_date(as_of)
     if now is None:
         return []
-    overdue = []
-    for finding in findings:
-        stamp = parse_date(finding.date)
-        if stamp is not None and stamp[:3] < now[:3]:
-            overdue.append(finding)
-    return overdue
+    return [f for f in findings if period_over(f.date, now[:3])]
+
+
+def period_over(date: str | None, today: tuple[int, int, int]) -> bool:
+    """True once the whole period ``date`` names has ended by ``today`` (bug 108).
+
+    A partial date names a period, not its first day: ``2024-07`` is due by the
+    end of July, so it is overdue from 1 August, and ``2024`` from 1 January
+    2025. Compared by day, because ``as_of`` is a day: a time on the date does
+    not make it overdue the same afternoon.
+    """
+    stamp = parse_date(date)
+    if stamp is None:
+        return False
+    year, month, day, _ = stamp
+    period = f"{year:04d}" + (f"-{month:02d}" if month else "") + (f"-{day:02d}" if day else "")
+    after = parse_date(exclusive_after(period))
+    return after is not None and after[:3] <= today
 
 
 def summarise_absence(
@@ -327,6 +350,10 @@ def format_absence(findings: list[Finding], *, limit: int = 15, as_of: str = "")
         lines.append(f"     {finding.description[:70]}")
         if finding.date:
             lines.append(f"     due/dated: {finding.date}")
+        elif finding.contradicted_date:
+            lines.append(
+                f"     due/dated: {finding.contradicted_date} {CONTRADICTED_DATE_MARKER}"
+            )
         if not finding.certain:
             lines.append(f"     {finding.uncertain_because}")
     if len(findings) > limit:

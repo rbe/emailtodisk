@@ -40,7 +40,7 @@ from email_to_disk.archive.body_outcome import (
     classify_body,
     parse_outcome,
 )
-from email_to_disk.analysis.schema import VerificationGrade, grade_for
+from email_to_disk.analysis.schema import DATE_CHECK_CONTRADICTED, VerificationGrade, grade_for
 from email_to_disk.settings import AnalysisSettings
 from email_to_disk.analysis.schema import EmailAnalysis, EventKind, ParticipantSource, parse_date
 from email_to_disk.settings import PipelineSettings
@@ -51,9 +51,7 @@ from email_to_disk.archive.storage import (
     ArchiveStorage,
     UnitKind,
     _read_unit_kind,
-    _recorded_input_names,
-    carries_translation_record,
-    is_generated_markdown,
+    analysable_inputs,
 )
 from email_to_disk.archive.translation_record import read_provenance
 
@@ -102,6 +100,10 @@ class ReportData:
     date_iso: int = 0
     date_unparseable: int = 0
     date_absent: int = 0
+    #: Of the ISO dates: contradicted by their own quote (bug 107), and never
+    #: checked because the file predates the check (`reverify` sets it).
+    date_contradicted: int = 0
+    date_unchecked: int = 0
 
     source_kinds: Counter = field(default_factory=Counter)
 
@@ -242,32 +244,22 @@ def has_analysable_text(
     translation_languages: Iterable[str] = (),
     archive_root: str | Path | None = None,
 ) -> bool:
-    """Whether any stage would find text here - the same test `load_unit` makes.
+    """Whether any stage would find text here: `load_unit` would not return None.
 
-    Names, and no more of a file than its head: this runs over every folder in
-    the mailbox and the answer is "is there an input file", which the directory
-    listing nearly knows. `load_unit` reads those files because it needs their
-    text; this reads only the first few kilobytes of a Markdown file the names
-    call an input, to see whether the translator's own record says otherwise
-    (review RV3), and only for a folder with no body.
+    Not a copy of `load_unit`'s test but the same one, `analysable_inputs`,
+    stopped at the first input (bug 104: a copy kept by name and by file size
+    drifted on a `NOTES.MD`, on a body with no UTF-8 in it and on a directory
+    named `notes.md`). Lazy, so a folder with a body reads only the body, and
+    a folder without one reads its Markdown inputs until the first.
+
+    A folder that cannot be read counts as holding no text; `load_unit` raises
+    there, so no stage reads it either.
     """
-    body = unit_dir / BODY_FILENAME
+    metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root)
     try:
-        if body.is_file() and body.stat().st_size > 0:
-            return True
-        names = [p.name for p in unit_dir.iterdir()]
+        return next(analysable_inputs(unit_dir, translation_languages, metadata), None) is not None
     except OSError:
         return False
-    recorded = written_sidecars(unit_dir)
-    brought_in = _recorded_input_names(
-        ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root)
-    )
-    return any(
-        name.lower().endswith(".md")
-        and not is_generated_markdown(name, names, translation_languages, recorded, brought_in)
-        and not carries_translation_record(unit_dir / name, recorded, brought_in)
-        for name in names
-    )
 
 
 def build_report(
@@ -434,6 +426,10 @@ def _fold_analysis(
         bucket = _classify_date(event.date)
         if bucket == "iso":
             data.date_iso += 1
+            if event.date_check == DATE_CHECK_CONTRADICTED:
+                data.date_contradicted += 1
+            elif not event.date_check:
+                data.date_unchecked += 1
         elif bucket == "unparseable":
             data.date_unparseable += 1
         else:
@@ -661,6 +657,16 @@ def render_text(data: ReportData) -> str:
         lines.append(
             f"  ISO-parseable  {data.date_iso:>6}  ({_pct(data.date_iso, total_dates):5.1f}%)"
         )
+        if data.date_contradicted:
+            lines.append(
+                f"  -- contradicted by its own quote {data.date_contradicted:>6}"
+                "  (filed as undated)"
+            )
+        if data.date_unchecked:
+            lines.append(
+                f"  -- never checked against its quote {data.date_unchecked:>4}"
+                "  (run `corpus reverify`, no model call)"
+            )
         lines.append(
             f"  unparseable    {data.date_unparseable:>6}  "
             f"({_pct(data.date_unparseable, total_dates):5.1f}%)"
@@ -810,6 +816,8 @@ def render_json(data: ReportData) -> dict[str, Any]:
             "unparseable": data.date_unparseable,
             "absent": data.date_absent,
             "total": total_dates,
+            "contradicted": data.date_contradicted,
+            "unchecked": data.date_unchecked,
         },
         "sources": dict(data.source_kinds),
         "extraction": {

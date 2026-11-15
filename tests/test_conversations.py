@@ -305,6 +305,60 @@ def test_overdue_selects_only_dates_already_past(tmp_path):
     assert [f.date for f in overdue] == ["2024-02-01"]
 
 
+@pytest.mark.parametrize(
+    "date, as_of, overdue",
+    [
+        # Bug 108: a partial date is overdue only once its whole period has ended.
+        ("2024-07", "2024-07-02", False),
+        ("2024-07", "2024-07-31", False),
+        ("2024-07", "2024-08-01", True),
+        ("2024-12", "2025-01-01", True),
+        ("2024", "2024-07-02", False),
+        ("2024", "2024-12-31", False),
+        ("2024", "2025-01-01", True),
+        # A day is overdue the day after, as before - with or without a time.
+        ("2024-07-12", "2024-07-12", False),
+        ("2024-07-12", "2024-07-13", True),
+        ("2024-07-12T09:30", "2024-07-12", False),
+        ("2024-07-12T09:30", "2024-07-13", True),
+    ],
+)
+def test_a_date_is_overdue_only_after_the_period_it_names(tmp_path, date, as_of, overdue):
+    write_message(tmp_path, "msg_a", "id-a", events=(event(date=date),))
+    findings = findings_for(tmp_path)
+    assert len(findings) == 1
+    assert bool(overdue_obligations(findings, as_of=as_of)) is overdue
+
+
+def test_a_date_its_quote_contradicts_is_never_overdue_and_is_listed_marked(tmp_path):
+    """Bug 107, decided: a contradicted date is not trusted for filing. The
+    obligation stays listed, as an undated one is, with the model's date shown
+    marked - not dropped, and not overdue by a date its own quote denies."""
+    from dataclasses import replace
+
+    contradicted = replace(event(date="2024-02-01"), date_check="contradicted")
+    trusted = replace(
+        event(date="2024-02-01", description="Andere Frist"), date_check="confirmed"
+    )
+    write_message(tmp_path, "msg_a", "id-a", events=(contradicted,))
+    write_message(tmp_path, "msg_b", "id-b", events=(trusted,))
+    findings = findings_for(tmp_path)
+    assert len(findings) == 2
+
+    by_description = {f.description: f for f in findings}
+    shown = by_description["Frist zur Rueckmeldung"]
+    assert shown.date is None  # filed as undated, like an event with no date
+    assert shown.contradicted_date == "2024-02-01"
+    assert by_description["Andere Frist"].date == "2024-02-01"
+
+    overdue = overdue_obligations(findings, as_of="2024-06-01")
+    assert [f.description for f in overdue] == ["Andere Frist"]
+
+    text = format_absence(findings, as_of="2024-06-01")
+    assert "due/dated: 2024-02-01 ⚠️ contradicts its quote" in text
+    assert text.count("⏰ overdue") == 1
+
+
 def test_an_unreadable_date_is_not_overdue(tmp_path):
     """Cannot-tell is not overdue. An ambiguous date is exactly what this
     pipeline refuses to guess at, and an alarm is a poor place to start."""

@@ -51,6 +51,9 @@ from email_to_disk.analysis.schema import (
     ParticipantSource,
     SourceRef,
     VerificationGrade,
+    CONTRADICTED_DATE_MARKER,
+    DATE_CHECK_CONTRADICTED,
+    filed_date,
     grade_for,
     parse_date,
 )
@@ -77,7 +80,8 @@ MASTER_TIMELINE_TITLE = "Master Communication Timeline"
 
 UNDATED_SECTION_TITLE = "Undated Events"
 UNDATED_SECTION_NOTE = (
-    "_No date, or a date that is not ISO 8601 - the model's own text is shown as written._"
+    "_No date, a date that is not ISO 8601, or a date its own quote contradicts"
+    " - the model's own text is shown as written._"
 )
 UNREADABLE_DATE_MARKER = "⚠️ date not recognised"
 
@@ -115,7 +119,7 @@ def _date_sort_key(date: str | None) -> tuple[int, ...]:
 def _event_sort_key(entry: tuple[EmailAnalysis, Event]) -> tuple:
     analysis, event = entry
     return (
-        _date_sort_key(event.date),
+        _date_sort_key(filed_date(event)),
         event.kind.value,
         event.description,
         analysis.folder,
@@ -200,13 +204,15 @@ def _truncate(text: str, limit: int = 240) -> str:
     return _escaped(flat)
 
 
-def _date_bits(value: str | None) -> list[str]:
-    """The date as shown: bold, plus a marker when it could not be read."""
+def _date_bits(value: str | None, *, contradicted: bool = False) -> list[str]:
+    """The date as shown: bold, plus a marker when it could not be read or its quote says otherwise."""
     shown = _escaped(value)
     if not shown:
         return []
     if parse_date(value) is None:
         return [f"**{shown}**", UNREADABLE_DATE_MARKER]
+    if contradicted:
+        return [f"**{shown}**", CONTRADICTED_DATE_MARKER]
     return [f"**{shown}**"]
 
 
@@ -466,7 +472,9 @@ def format_event(
         label = f"other: {event.subtype}"
     bits = []
     if show_date and event.date:
-        bits.extend(_date_bits(event.date))
+        bits.extend(
+            _date_bits(event.date, contradicted=event.date_check == DATE_CHECK_CONTRADICTED)
+        )
     bits.append(_code_span(label))
     bits.append(_escaped(event.description) or "(no description)")
     line = f"- {' '.join(bits)}"
@@ -662,7 +670,7 @@ def render_email_summary(
     lines.append("## Events")
     lines.append("")
     if events:
-        for event in sorted(events, key=lambda e: (_date_sort_key(e.date), e.description)):
+        for event in sorted(events, key=lambda e: (_date_sort_key(filed_date(e)), e.description)):
             lines.append(
                 format_event(
                     event,
@@ -760,7 +768,8 @@ def collect_timeline_entries(
                 continue
             if wanted is not None and event.kind not in wanted:
                 continue
-            readable = parse_date(event.date) is not None
+            # A date its own quote contradicts files as undated (bug 107).
+            readable = parse_date(filed_date(event)) is not None
             (dated if readable else undated).append((analysis, event))
 
     dated.sort(key=_event_sort_key)
