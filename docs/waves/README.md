@@ -764,6 +764,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     `dedupe` (100, 101). An OpenDocument note is read once and a tracked
     deletion not at all (90, 136). One fact from two chunks merges (109),
     and a quote wrapped across two `>` lines verifies (91).
+113. [`112-a-system-note-had-a-name-and-a-late-message-stayed-late.md`](112-a-system-note-had-a-name-and-a-late-message-stayed-late.md)
+    — Wave 112, the rest of module 3: an iOS WhatsApp note filed under
+    the group's or the contact's name is a note, told apart by the
+    export's own mark after that colon (bug 117), and WhatsApp messages
+    are sorted by time, ties in file order, with the autumn's repeated
+    hour read from file order (bug 116). Both heal with the same re-parse.
 
 ## See also
 

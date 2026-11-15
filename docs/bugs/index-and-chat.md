@@ -9,7 +9,7 @@ The workshop (`serve/`, and the `annotations.json` it writes) has no file of its
 here, beside the index it reads. Bugs 113–135 were folded in from the dated registers in
 [wave 110](../waves/110-the-tracker-said-open-and-meant-filed-here.md).
 
-**In this file:** Open: 16 · Partially fixed: 5 · Fixed: 9 · **Total: 30**
+**In this file:** Open: 16 · Partially fixed: 4 · Fixed: 10 · **Total: 30**
 
 ---
 
@@ -180,27 +180,6 @@ headers treated as the domain's organisation name.
 
 ## Partially fixed
 
-### High
-
-#### 116. WhatsApp messages are kept in file order, and no page decides whether they should be sorted
-
-**Severity:** High · **Status:** Partially fixed ([wave 86](../waves/86-a-one-letter-change-was-still-a-verified-quote.md)) · **Location:** `src/email_to_disk/acquire/chat/whatsapp.py` — filed from the [22 August audit](../AUDIT-2026-08-22.md#a4-chat) (A4-chat)
-
-The audit found that day-first or month-first was decided per line, so one export was parsed in two
-calendars at once, and that WhatsApp messages were never sorted.
-
-**Fixed so far.** The date order is decided once per file (the 28 September review's RC4).
-
-**Still open.** Messages are still kept in file order.
-
-**Decided, 15 November:** WhatsApp messages are sorted by time. Messages with the same timestamp
-keep their order in the file, so the sort changes nothing an export already has in order.
-
-**Queued:** module 3 of [`DECISIONS.md` → Next](../DECISIONS.md#next). It changes the body files,
-so it lands in the same `import-chat --refresh --reparse` as bugs 117 and 129. The build checks
-what reads the order of a body: burst segmentation, and the opening that `--refresh` reconstructs
-to recognise a conversation.
-
 ### Medium
 
 #### 132. `index` and `query --unanswered` still count obligations differently
@@ -270,6 +249,22 @@ when both are absent; and there is no `frame-ancestors`.
 
 ## Fixed
 
+### High
+
+#### 116. WhatsApp messages are kept in file order, and no page decides whether they should be sorted
+
+**Severity:** High · **Status:** Fixed ([wave 86](../waves/86-a-one-letter-change-was-still-a-verified-quote.md), [wave 112](../waves/112-a-system-note-had-a-name-and-a-late-message-stayed-late.md)) · **Location:** `src/email_to_disk/acquire/chat/whatsapp.py` — filed from the [22 August audit](../AUDIT-2026-08-22.md#a4-chat) (A4-chat)
+
+The audit found that day-first or month-first was decided per line, so one export was parsed in two
+calendars at once, and that WhatsApp messages were never sorted.
+
+**Fixed so far.** The date order is decided once per file (the 28 September review's RC4).
+
+**Decided, 15 November:** WhatsApp messages are sorted by time. Messages with the same timestamp
+keep their order in the file, so the sort changes nothing an export already has in order.
+
+**Fixed** (15 November 2026), as decided. `whatsapp._in_time_order` sorts by the instant, not the wall clock, and Python's sort is stable, so ties keep file order and an export already in order comes back unchanged. The autumn's repeated hour needs one rule of its own (`_second_pass`): a WhatsApp time states no offset, so inside that hour a time earlier than one already seen marks it and every later time in the hour as the second pass. File order is the only evidence there; the cost is that a message genuinely written out of order inside that one hour is read an hour later. Pinned in `tests/test_chat_ios_notes_and_order.py` (`TestTimeOrder`), and `test_chat_whatsapp.py::test_a_german_export_reads_exactly_as_before`, whose input is out of order on purpose, now expects time order with every stamp, sender and text unchanged. Only an export that was out of order changes: its bodies, burst boundaries, anchors and fingerprint move, and one `import-chat --refresh --reparse` heals it (`test_an_archive_imported_before_is_healed_by_one_reparse`).
+
 ### Medium
 
 #### 117. A folder of several WhatsApp exports imports only the first, and a system note with a colon invents a sender
@@ -281,6 +276,8 @@ A system note containing ": " is read as a message, so "Anna hat den Gruppenname
 becomes a participant: the case the parser's own docstring says must not happen.
 
 **Fixed** (13 November 2026), as decided. A system note is recognised by German and English phrase lists, `whatsapp.SYSTEM_NOTE_PHRASES`, matched only against the words before a line's first ": ", never against a message's text, so "Anna: Bob hat die Gruppe verlassen: schade" stays Anna's. A phrase is added there with a case in `tests/test_chat_text_integrity.py`'s `SYSTEM_NOTES`. A folder holding several `.txt` files counts only those holding a WhatsApp header as exports; with more than one, `import-chat` refuses, names every one, and says how to import one (`SeveralExportsError`), so a text attachment beside an export is not a second export. A conversation whose first eight messages hold such a note gets a new fingerprint and needs `import-chat --refresh --reparse`.
+
+**And iOS** (15 November 2026, [wave 112](../waves/112-a-system-note-had-a-name-and-a-late-message-stayed-late.md), decided by the owner). An iOS export files some notes under the group's or the contact's name (`Projektgruppe: <U+200E>Anna hat die Gruppe erstellt`, and the end-to-end encryption note in a one-to-one chat). Such a line is a note when three things hold (`whatsapp._note_under_a_name`): the export's own U+200E mark straight after *that sender's* colon, a note's words, and neither an attachment nor a deleted message, which iOS marks too and which stay their sender's. A person who types a note's words has no mark and stays the sender. Pinned in `tests/test_chat_ios_notes_and_order.py` (`TestANoteUnderAName`). Nearly every iOS export opens with the encryption note, so nearly every one gets a new fingerprint, healed by the same re-parse. Not checked against real iOS exports in other locales.
 
 ### Low
 

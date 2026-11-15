@@ -256,17 +256,19 @@ class TestTheDateOrderIsAFileProperty:
         )
 
         # The wall clocks are the export's, digit for digit; the offsets are
-        # the ones Berlin had on each day (#32), summer time included.
+        # the ones Berlin had on each day (#32), summer time included. Since
+        # bug 116 they come back in time order, the two at 14:32:11 in the
+        # order the file gives them; every stamp is the one recorded before.
         assert [(m.sent_at.isoformat(), m.sender, m.text) for m in messages(raw)] == [
+            ("2023-12-13T00:00:00+01:00", "Ralf", "mitternacht"),
+            ("2024-02-01T09:05:07+01:00", "Anna", "februar"),
             ("2024-03-12T14:32:11+01:00", "Anna", "kurz"),
+            ("2024-03-12T14:32:11+01:00", "", "Nachrichten sind Ende-zu-Ende-verschluesselt."),
             ("2024-03-12T14:33:00+01:00", "Ralf", "lang\nzweite Zeile"),
             ("2024-03-12T14:40:00+01:00", "Anna", "android"),
             ("2024-03-12T23:59:00+01:00", "Ralf", "spaet"),
-            ("2024-02-01T09:05:07+01:00", "Anna", "februar"),
             ("2024-04-03T08:00:00+02:00", "Ralf", "april"),
             ("2024-06-05T07:05:00+02:00", "Anna", "einstellige Stunde"),
-            ("2023-12-13T00:00:00+01:00", "Ralf", "mitternacht"),
-            ("2024-03-12T14:32:11+01:00", "", "Nachrichten sind Ende-zu-Ende-verschluesselt."),
         ]
 
     def test_a_date_like_continuation_is_not_evidence(self):

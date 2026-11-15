@@ -34,7 +34,19 @@ that ambiguity is the format's, and no rule on this side can remove it.
 whose body is ``Name: text`` names its sender, unless what stands before the
 colon is a system note's clause - "Anna hat den Gruppennamen geändert zu: X" -
 which ``SYSTEM_NOTE_PHRASES`` lists in German and English and is where another
-phrase is added.
+phrase is added. iOS also files some notes *under a name*: a group's under the
+group's (``Projektgruppe: <U+200E>Anna hat die Gruppe erstellt``), a one-to-one
+chat's encryption note under the contact's. Those are told from a person's
+message by the export's own mark - U+200E straight after the colon, which a
+person typing never writes - together with a note's words; an attachment or a
+deleted message carries the mark too, and stays its sender's.
+
+**Messages are returned in time order** (bug 116), those with the same time in
+the order the file gives them, so an export already in order reads exactly as
+it always did. A phone that wrote a message late - sent offline, written on
+arrival - no longer puts it out of place in a burst. The autumn's repeated
+hour is read in file order first, since only the file says which pass a time
+belongs to.
 
 **Day and month order is a property of the file, not of a line.** The phone's
 locale writes one order throughout, so it is decided once, from the header
@@ -51,7 +63,8 @@ and reads exactly as it always did.
 
 from __future__ import annotations
 
-from datetime import datetime, tzinfo
+from dataclasses import replace
+from datetime import datetime, timezone, tzinfo
 from typing import NamedTuple
 import re
 
@@ -108,6 +121,7 @@ SYSTEM_NOTE_PHRASES: tuple[str, ...] = (
     r"\bSicherheitsnummer\b",
     r"\bEnde-zu-Ende-verschl(?:ü|ue)sselt\b",
     r"\b(?:ist|bist) jetzt (?:ein )?Admin\b",
+    r"\bwurde(?:st|n)?\b.*\b(?:hinzugef(?:ü|ue)gt|entfernt)\b",  # Du wurdest hinzugefügt
     # English.
     r"\bchanged\b.*\b(?:group|subject|description|icon|settings|number)\b",
     r"\bcreated\b.*\bgroup\b",
@@ -126,6 +140,40 @@ _SYSTEM_NOTE = re.compile("|".join(f"(?:{p})" for p in SYSTEM_NOTE_PHRASES), re.
 def is_system_clause(clause: str) -> bool:
     """Is ``clause`` - what stands before a line's first ": " - a system note's words?"""
     return _SYSTEM_NOTE.search(clause) is not None
+
+
+#: What an iOS export writes straight after the colon of a line it wrote
+#: itself: U+200E, LEFT-TO-RIGHT MARK. A person typing a message never puts
+#: one there. Stripped with the other invisible marks before a line is
+#: matched, so it is looked for in the line as the file has it.
+_EXPORT_MARK = re.compile(r":[^\S\n]*" + chr(0x200E))
+
+#: Lines the export marks that are still their sender's: a message its sender
+#: deleted is theirs, deleted ("Anna: <U+200E>Diese Nachricht wurde gelöscht.").
+_STILL_THEIRS = re.compile(
+    r"\bdeleted this message\b|\bmessage was deleted\b"
+    r"|\bNachricht wurde gel(?:ö|oe)scht\b|\bhast diese Nachricht gel(?:ö|oe)scht\b",
+    re.IGNORECASE,
+)
+
+
+def _note_under_a_name(raw_line: str, sender: str, text: str) -> bool:
+    """Is ``sender: text`` a system note iOS filed under a name?
+
+    iOS writes a group's notes under the group's name (``Projektgruppe: <U+200E>Anna
+    hat die Gruppe erstellt``) and a one-to-one chat's encryption note under
+    the contact's. All three must hold: the export's mark straight after this
+    sender's colon, the words of a note (``SYSTEM_NOTE_PHRASES``), and neither
+    an attachment nor a deleted message, which the export marks too and which
+    stay their sender's. A person who types a note's words has no mark, and
+    stays the sender.
+    """
+    mark = _EXPORT_MARK.search(raw_line)
+    if mark is None or not raw_line[: mark.start()].translate(_INVISIBLE).rstrip().endswith(sender):
+        return False
+    if _ATTACHMENT.search(text) or _STILL_THEIRS.search(text):
+        return False
+    return is_system_clause(text)
 
 _ATTACHMENT = re.compile(
     r"<(?:angehängt|attached):\s*(?P<name>[^>]+)>"
@@ -293,8 +341,13 @@ def parse_chat(
     export time, so they are read in ``zone`` - the archive's declared zone,
     or ``import-chat --zone`` for an export made elsewhere (DECISIONS #32) -
     and every ``sent_at`` returned is aware.
+
+    Messages are returned in time order, those with the same time in file
+    order (bug 116), after ``_second_pass`` has read the autumn's repeated
+    hour.
     """
-    lines = raw.translate(_INVISIBLE).splitlines()
+    marked = raw.splitlines()
+    lines = [line.translate(_INVISIBLE) for line in marked]
     headers = [_header(line.strip()) for line in lines]
     order = decide_date_order([h for h in headers if h is not None], date_order)
 
@@ -317,7 +370,7 @@ def parse_chat(
             )
         )
 
-    for line, header in zip(lines, headers):
+    for raw_line, line, header in zip(marked, lines, headers):
         parsed = _parse_stamp(header.date, header.time, header.meridiem, order) if header else None
         if parsed is None:
             if stamp is not None:
@@ -327,11 +380,52 @@ def parse_chat(
         flush()
         stamp, pending = parsed, []
         who = _SENDER.match(header.body)
-        if who and not is_system_clause(who.group("sender")):
-            sender, first = who.group("sender").strip(), who.group("text")
-        else:
+        if who is None or is_system_clause(who.group("sender")):
             sender, first = "", header.body
+        elif _note_under_a_name(raw_line, who.group("sender"), who.group("text")):
+            # The name is where iOS filed the note, not who said it: nobody did.
+            sender, first = "", who.group("text")
+        else:
+            sender, first = who.group("sender").strip(), who.group("text")
         pending.append(first)
 
     flush()
+    conversation.messages = _in_time_order(conversation.messages)
     return conversation
+
+
+def _second_pass(messages: list[ChatMessage]) -> list[ChatMessage]:
+    """The messages, with each one in the autumn's repeated hour's second pass marked so.
+
+    A WhatsApp time states no offset, and in the hour the clocks go back -
+    02:00 to 03:00 in Berlin - every wall time happens twice. Read without
+    help, all of them are the first pass, and sorting by time would put 02:05
+    after the change before 02:50 before it. The file order is the only
+    evidence: inside that hour, a time earlier than one already seen means the
+    clocks went back, and it and every later time in the hour are the second
+    pass (``fold=1``). Leaving the hour forgets it.
+    """
+    settled: list[ChatMessage] = []
+    latest: datetime | None = None
+    second = False
+    for message in messages:
+        moment = message.sent_at
+        if moment.replace(fold=0).utcoffset() == moment.replace(fold=1).utcoffset():
+            latest, second = None, False
+            settled.append(message)
+            continue
+        wall = moment.replace(tzinfo=None, fold=0)
+        second = second or (latest is not None and wall < latest)
+        latest = wall if latest is None else max(latest, wall)
+        settled.append(replace(message, sent_at=moment.replace(fold=1)) if second else message)
+    return settled
+
+
+def _in_time_order(messages: list[ChatMessage]) -> list[ChatMessage]:
+    """Sorted by the instant, ties in file order (bug 116).
+
+    By the instant, not the wall clock: two aware times in one zone compare by
+    their wall clocks, which is wrong in the repeated hour. Python's sort is
+    stable, so an export already in order is returned exactly as it was.
+    """
+    return sorted(_second_pass(messages), key=lambda m: m.sent_at.astimezone(timezone.utc))
