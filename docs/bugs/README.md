@@ -50,8 +50,8 @@ dated registers ([22 August](../AUDIT-2026-08-22.md), [28 September](../AUDIT-20
 filed here". Smaller limits a wave left on purpose are on that wave's page and in
 [`DECISIONS.md` → Next](../DECISIONS.md#next), module 7, not here. A register
 keeps its findings as written, and its status banner maps each folded finding to its bug. One
-finding was not folded, because it cannot be checked: the 22 August audit's L15 does not list its
-claims. How each entry was found and what closed it is on its area page and in the wave that
+finding was not folded: the 22 August audit's L15, which does not list its claims, was closed as
+superseded on 15 November, and its banner says why. How each entry was found and what closed it is on its area page and in the wave that
 closed it; this index does not retell it.
 
 **"Closed" is not "Fixed," and there are two kinds of it.** Both mean the entry is finished
