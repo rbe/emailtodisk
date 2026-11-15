@@ -6,7 +6,78 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 17 · **Total: 17**
+**In this file:** Open: 2 · Partially fixed: 1 · Fixed: 17 · **Total: 20**
+
+---
+
+## Open
+
+### Medium
+
+#### 99. The built-in defaults fail two of `budget`'s own checks
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/settings.py` — `LLMSettings.num_predict = 4096` and `AnalysisSettings.response_reserve_tokens = 1024` (and the same two values in the defaults table); the checks are in `src/email_to_disk/llm/budget.py` — found on 15 November while closing the 2 November review's N12 ([wave 108](../waves/108-the-hosted-provider-inherited-a-verdict-about-a-request-it-never-makes.md)), and filed from there
+
+With no `config.json`, `corpus budget --no-measure` against an empty archive (no model call) prints:
+
+```
+  ❌ schema fits num_predict: schema may produce ~5450 tokens, num_predict is 4096
+  ❌ context reserves room for the answer: analysis.response_reserve_tokens is 1024, num_predict is 4096
+```
+
+The first means a message rich enough to fill the schema is cut off at the cap by design, and its
+truncated JSON is thrown away. The comment beside `num_predict` reasons that the schema's 25-event
+bound needs roughly 3000 tokens; `budget`'s own estimate is now about 5450. The second means chunks
+are sized as if an answer fits in 1024 tokens while the model may write 4096: on Ollama a full chunk
+plus a long answer can overrun `num_ctx`.
+[Feature 27](../features/27-budget-do-the-numbers-agree.md) found the same mismatch (1024 against
+8192) when `budget` was first run. The [22 August audit](../AUDIT-2026-08-22.md#b1) worked with
+`num_predict = response_reserve_tokens = 6144`. A configured archive can set both, so this bites a
+fresh install, and anyone who trusts the defaults. Checked only on the default provider, Ollama.
+
+**Not fixed here, because the numbers are a measurement.** Raising `num_predict` costs wall clock
+on every message that uses it (the same comment: 4096 tokens is about 10 minutes on the machine it
+was measured on), and `timeout covers num_predict` then has to hold too. What the defaults should be is a
+`bench-a-change` question, not an edit.
+
+**Queued:** module 9 of [`DECISIONS.md` → Next](../DECISIONS.md#next), the session on a machine
+with a local model.
+
+### Low
+
+#### 111. Without `IMAP_USER`, `IMAP_PASS` still answers for every account, however many are configured
+
+**Severity:** Low · **Status:** Open · **Location:** `src/email_to_disk/secrets.py` — `EnvSecretProvider.get` — filed from the [22 August audit](../AUDIT-2026-08-22.md#c10) (C10); the half with `IMAP_USER` set is [bug 66](config-cli.md), fixed in [wave 41](../waves/41-the-password-was-filed-under-no-one.md)
+
+Bug 66 left this path on purpose, so a single-account script needs only `IMAP_PASS`. With several
+accounts configured and `IMAP_USER` unset, account A's password is still offered to account B.
+
+**Queued:** module 7 of [`DECISIONS.md` → Next](../DECISIONS.md#next), decided: an `IMAP_PASS`
+that `IMAP_USER` does not pin is ignored when more than one account is configured.
+
+---
+
+## Partially fixed
+
+### Medium
+
+#### 112. Commands import layers they do not use: `threads` and `duplicates` load the IMAP module
+
+**Severity:** Medium · **Status:** Partially fixed · **Location:** `src/email_to_disk/analysis/threads.py` and `src/email_to_disk/acquire/duplicates.py` import through `acquire/mail_exporter.py`; `src/email_to_disk/archive/storage.py` — filed from the [22 August audit](../AUDIT-2026-08-22.md#l9) (L9)
+
+The audit found four layering faults: `threads` and `duplicates` imported the IMAP module, `storage`
+lazily imported two layers above it, `index` imported the adjudicator, and `pdf_converter.py` was a
+dead shim.
+
+**Fixed so far.** `pdf_converter.py` is gone, and the adjudicator loads the model provider only
+when it runs.
+
+**Still open.** `threads` and `duplicates` still import through `mail_exporter`, which loads the
+IMAP module, and `storage` still imports `analysis` and `convert` inside functions.
+[`REFACTORING.md`](../REFACTORING.md) names the `mail_exporter` facade.
+
+**Queued:** the `mail_exporter` half is module 7 of
+[`DECISIONS.md` → Next](../DECISIONS.md#next). `storage`'s imports are not queued.
 
 ---
 

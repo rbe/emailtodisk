@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 1 · Partially fixed: 1 · Fixed: 20 · Closed: 2 · **Total: 24**
+**In this file:** Open: 5 · Partially fixed: 3 · Fixed: 20 · Closed: 2 · **Total: 30**
 
 ---
 
@@ -51,7 +51,87 @@ The same quote against the body with the markers removed, or with the sentence o
 
 **Guardrail.** Reproduce with the call above and `make test`. Do not run `summarize` or `reverify` over a real archive for this.
 
+#### 107. An event's date is never checked against its quote
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/analysis/verify.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv5) (RV5)
+
+Verification checks that the quote occurs in the source, and nothing checks the `date` the model
+attached to it. An event quoting "am 12.07.2024" with `date=2024-12-07` is verified, and is filed
+under December.
+
+**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next), decided: the event stays,
+and its date is flagged unverified. Needs `reverify` and `index`, no model.
+
+#### 108. A partial date counts as overdue from the first day of its period
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/analysis/conversations.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv7) (RV7)
+
+With `as_of=2024-07-02`, both `2024-07` and `2024` are overdue, although neither period has ended.
+`schema.exclusive_after` already computes the right cut.
+
+**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
+
+#### 109. The merge dedupe key includes the model's `precision`, so one fact from two chunks stays two records
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/analysis/analyzers/structured.py` — the merge's dedupe key — filed from the [28 September review](../AUDIT-2026-09-28.md#rv8) (RV8)
+
+The same fact extracted from two chunks with different `precision` survives the merge as two
+records. Verification then makes them identical, and the unit stays an `--only-repair` target
+indefinitely.
+
+**Queued:** module 3 of [`DECISIONS.md` → Next](../DECISIONS.md#next), with [bug 91](analysis.md)
+and [bug 90](extraction.md).
+
+### Low
+
+#### 110. The schema 2→3 migration stamps `overlap=1.0` on records the pre-bug-20 matcher verified, and nothing prompts `reverify`
+
+**Severity:** Low · **Status:** Open · **Location:** `src/email_to_disk/analysis/store.py` — the 2→3 migration — filed from the [28 September review](../AUDIT-2026-09-28.md#rv10) (RV10)
+
+A record verified by the fuzzy matcher that [bug 20](analysis.md) replaced is migrated as an exact
+match, and an archive that holds such records is not told to run `reverify`. The review marked
+this plausible from reading; it was not run.
+
+**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
+
 ## Partially fixed
+
+### High
+
+#### 105. The prompt's output example contradicts the schema
+
+**Severity:** High · **Status:** Partially fixed ([wave 86](../waves/86-a-one-letter-change-was-still-a-verified-quote.md)) · **Location:** `src/email_to_disk/prompts/structured_system.md` — `<output_format>`; `src/email_to_disk/analysis/extraction_schema.py`; `src/email_to_disk/analysis/serde.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv2) (RV2)
+
+The example shows a flat `quote`, no `actors`, no `confidence` and `due_date`, and says "Output
+ONLY the keys shown"; the grammar requires `actors`, `confidence` and `source{file,quote}`.
+Wherever constrained decoding is off (Ollama's fallback tiers, oMLX with `enable_thinking`,
+`--explain`), a response that follows the prompt parsed to `quote=""`, so every record was
+unverified and hidden. Nothing tells the model what `actors` means.
+
+**Fixed so far.** The parser accepts the flat shape.
+
+**Still open.** The prompt itself: what an unconstrained model is told.
+
+**Queued:** module 9 of [`DECISIONS.md` → Next](../DECISIONS.md#next), the next prompt batch,
+benched first.
+
+#### 106. A mail reply's quoted history is inside the extraction region
+
+**Severity:** High · **Status:** Partially fixed ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)) · **Location:** `src/email_to_disk/analysis/analyzers/structured.py`; `src/email_to_disk/analysis/context_block.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv4) (RV4)
+
+The other party's quoted sentence can be extracted from a reply, passes verification, and is filed
+under the replier's unit and date, then again under every later reply that quotes it. A chat
+carries the previous burst as a context block; mail had no equivalent. The review confirmed the
+boundary admits it; whether a given model takes the bait was not run.
+
+**Fixed so far.** The index attributes a record read from quoted history to its own author, and
+hides a copy whose original is in the archive
+([feature 40](../features/40-who-said-it-and-when.md)).
+
+**Still open.** What the model reads: the history is still extractable text.
+[Bug 91](analysis.md), the verifier reading `>` markers, is near this and is to be fixed first.
+
+**Queued:** module 9 of [`DECISIONS.md` → Next](../DECISIONS.md#next), the prompt batch.
 
 ### Medium
 

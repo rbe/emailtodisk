@@ -23,32 +23,36 @@ severity govern order, not the number.
 
 | area | file | Open | Partially fixed | Fixed | Closed | Total |
 |---|---|---|---|---|---|---|
-| Export (IMAP fetch, message parsing, attachment writing; `import-files`, `import-url`) | [`export.md`](export.md) | 0 | 0 | 21 | 0 | **21** |
-| Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 1 | 0 | 9 | 0 | **10** |
-| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 1 | 1 | 20 | 2 | **24** |
+| Export (IMAP fetch, message parsing, attachment writing, `dedupe`; `import-files`, `import-url`) | [`export.md`](export.md) | 2 | 1 | 21 | 0 | **24** |
+| Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 2 | 1 | 9 | 0 | **12** |
+| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 5 | 3 | 20 | 2 | **30** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 13 | 1 | **14** |
-| Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 0 | 17 | 0 | **17** |
+| Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 2 | 1 | 17 | 0 | **20** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 5 | 0 | **5** |
-| Index & chat acquisition (the derived index, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 0 | 0 | 7 | 0 | **7** |
+| Index & chat acquisition (the derived index, the workshop, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 18 | 5 | 7 | 0 | **30** |
 
 ## Summary
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 0 | 2 | 0 | **2** |
-| **Partially fixed** | 0 | 0 | 1 | 0 | **1** |
+| **Open** | 0 | 4 | 19 | 6 | **29** |
+| **Partially fixed** | 0 | 3 | 6 | 2 | **11** |
 | **Fixed** | 10 | 32 | 40 | 10 | **92** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
-| **Total** | 10 | 32 | 46 | 10 | **98** |
+| **Total** | 10 | 39 | 68 | 18 | **135** |
 
-**This tracker is not the whole list.** Three dated registers hold findings not yet folded in:
-[the 22 August audit](../AUDIT-2026-08-22.md), [the 28 September review](../AUDIT-2026-09-28.md)
-and [the 2 November review](../AUDIT-2026-11-02.md). Each one's status banner is kept current
-and lists what is closed, by which wave, and what is still open. Folding them is queued in
-[`DECISIONS.md` → Next](../DECISIONS.md#next). Until then, "0 open" in an area above means
-"none filed here", not "none known". How each entry was found and what closed it is on its area
-page and in the wave that closed it; this index does not retell it.
+**The dated registers are folded in.** Since
+[wave 110](../waves/110-the-tracker-said-open-and-meant-filed-here.md), every finding the three
+dated registers ([22 August](../AUDIT-2026-08-22.md), [28 September](../AUDIT-2026-09-28.md),
+[2 November](../AUDIT-2026-11-02.md)) still held open or partly closed is an entry here, bugs
+100–135, each naming the finding it came from, so "0 open" in an area above no longer means "none
+filed here". Smaller limits a wave left on purpose are on that wave's page and in
+[`DECISIONS.md` → Next](../DECISIONS.md#next), module 7, not here. A register
+keeps its findings as written, and its status banner maps each folded finding to its bug. One
+finding was not folded, because it cannot be checked: the 22 August audit's L15 does not list its
+claims. How each entry was found and what closed it is on its area page and in the wave that
+closed it; this index does not retell it.
 
 **"Closed" is not "Fixed," and there are two kinds of it.** Both mean the entry is finished
 without its reported behaviour having been repaired, and they are kept apart because they say
@@ -72,10 +76,10 @@ two-hour stall.
 
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
-against a table showing 39, which is what hand-counting buys. Current tally: **98** entries,
-**2** Open ([90](extraction.md), [91](analysis.md)),
-**1** Partially fixed ([39](analysis.md)),
-**92** Fixed, **3** Closed, severity totals 10 Critical / 32 High / 46 Medium / 10 Low.
+against a table showing 39, which is what hand-counting buys. Current tally: **135** entries,
+**29** Open ([90](extraction.md), [91](analysis.md) and 27 of bugs 99–135),
+**11** Partially fixed ([39](analysis.md) and 10 of bugs 99–135),
+**92** Fixed, **3** Closed, severity totals 10 Critical / 39 High / 68 Medium / 18 Low.
 
 ```bash
 grep -h '^\*\*Severity:\*\*' docs/bugs/*.md | sed 's/.*Severity:\*\* \([A-Za-z]*\).*/\1/' | sort | uniq -c

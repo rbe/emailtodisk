@@ -749,6 +749,11 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     run polling between a bare write's truncate and its write read a stop
     as `running` and resumed; the same race is the most likely cause of the
     review's flaky test. Closes N14.
+111. [`110-the-tracker-said-open-and-meant-filed-here.md`](110-the-tracker-said-open-and-meant-filed-here.md)
+    — Wave 110: the dated registers' open and partly closed findings
+    become bugs 100–135, and bug 99 files `budget` failing on the built-in
+    defaults; `docs/bugs/` counts 29 open and 11 partly fixed, and each
+    register's banner maps its findings to their bugs. Module 8.
 
 ## See also
 

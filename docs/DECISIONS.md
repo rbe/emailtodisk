@@ -138,11 +138,15 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    [wave 105](waves/105-the-indexes-kept-their-own-copies-of-the-log.md).
    The rest of N13 is
    [wave 106](waves/106-the-pages-still-named-what-the-code-had-left.md).
-   N11 is [wave 107](waves/107-the-map-of-files-had-drifted-from-the-files.md). Fold the dated registers into
-   [`docs/bugs/`](bugs/README.md), so that "Open" there means what it says (a docs-agent job).
+   N11 is [wave 107](waves/107-the-map-of-files-had-drifted-from-the-files.md). The dated
+   registers are folded into [`docs/bugs/`](bugs/README.md) as bugs 100–135,
+   [wave 110](waves/110-the-tracker-said-open-and-meant-filed-here.md). Done. The findings in the
+   modules above keep their register ids; each register's banner maps them to their bugs.
 9. **The next prompt batch** ([below](#batched-a-prompt-change-next)), benched first
    (`bench-a-change`) on a machine with a local model. Then [bug 39](bugs/analysis.md) is
-   re-measured.
+   re-measured. In the same session, [bug 99](bugs/config-cli.md): the built-in `num_predict`
+   and `response_reserve_tokens` fail two of `budget`'s own checks; choose the defaults from the
+   measured response sizes and `timeout covers num_predict`, not by editing the numbers.
 
 ### The owner's archive run: once, after module 9
 

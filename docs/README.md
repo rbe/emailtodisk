@@ -18,8 +18,10 @@ files that answer one question and need no index:
 
 Each dated audit is a snapshot: its findings and their present tense are audit-day state. Its
 **status banner** is the one part kept current — which findings are closed, by which wave, and
-which are open — so this map does not repeat it. None is folded into `bugs/` beyond the entries
-its banner names; folding them is queued in [`DECISIONS.md` → Next](DECISIONS.md#next).
+which are open — so this map does not repeat it. Every finding still open or partly closed is
+also a numbered entry in `bugs/` since
+[wave 110](waves/110-the-tracker-said-open-and-meant-filed-here.md), and the banner names its bug;
+the tracker carries its state from there.
 
 `backends.md` and `REFACTORING.md` are single files rather than directories: each answers one
 question and needs no index. The first is for running the pipeline; the second is for moving

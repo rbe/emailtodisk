@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 1 · Fixed: 9 · **Total: 10**
+**In this file:** Open: 2 · Partially fixed: 1 · Fixed: 9 · **Total: 12**
 
 ---
 
@@ -58,6 +58,37 @@ The footnote, the comment and the endnote are each glued to their anchor and eac
 **Pages to update when it is fixed.** This entry and the counts in [`README.md`](README.md); a wave. [Feature 32](../features/32-opendocument-extraction.md)'s *What shipped* only if the note rendering is a decision it should record. An archive already holding `.odt` sidecars keeps the glued text until `convert --force --only odt`, then `summarize --redo-changed-sources`, as bug 50's fix needed.
 
 **Guardrail.** Reproduce with the fixture and `make test`. Do not run `convert` over a real archive for this.
+
+#### 103. Encoding fallbacks corrupt text without saying so
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/convert/base.py` (the text reader's fallback); `src/email_to_disk/acquire/chat/importer.py` (`_chat.txt` read with `errors="ignore"`) — filed from the [28 September review](../AUDIT-2026-09-28.md#rc17) (RC17)
+
+A cp1252 `€` and `„“` come out as control characters; a UTF-16 `.txt` is read as text with a NUL
+between every character; and a WhatsApp `_chat.txt` is read with `errors="ignore"`, so bytes that
+do not decode are dropped. Each is text the model then reads, and nothing records that it was
+damaged.
+
+**Queued:** module 3 of [`DECISIONS.md` → Next](../DECISIONS.md#next): text integrity lands before
+the next prompt batch, because it changes what the model reads.
+
+## Partially fixed
+
+### Medium
+
+#### 104. `report` and `load_unit` disagree about whether a folder holds analysable text
+
+**Severity:** Medium · **Status:** Partially fixed ([wave 89](../waves/89-the-model-read-its-own-translation.md)) · **Location:** `src/email_to_disk/analysis/report.py` — `has_analysable_text`, whose docstring says it makes "the same test `load_unit` makes"; `src/email_to_disk/archive/storage.py` — `ArchiveStorage.load_unit` — filed from the [22 August audit](../AUDIT-2026-08-22.md#ext-3) (EXT-3)
+
+The audit found that `has_analysable_text` left out the acquisition record that `load_unit`
+consults, so `report` and the stages could count a folder differently.
+
+**Fixed so far.** `report` reads the acquisition record (the 28 September review's RV3).
+[Bug 97](export.md) was found while checking this, and is fixed.
+
+**Still open.** The two still disagree about a document named `NOTES.MD` and about a body that does
+not decode.
+
+**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
 
 ## Fixed
 
