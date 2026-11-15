@@ -100,7 +100,8 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
      `mail_exporter`, which loads the IMAP module.
    - The legacy console scripts go, decided: `email-pipeline`, `email-to-disk`, `convert-pdfs`,
      `summarize-timeline` and `translate-markdown`.
-   - [N14](AUDIT-2026-11-02.md#n14): the test that fails about once in a dozen runs.
+   - [N14](AUDIT-2026-11-02.md#n14): done,
+     [wave 109](waves/109-a-stop-sent-to-a-paused-run-could-read-as-a-resume.md).
    - Left by [wave 102](waves/102-an-import-took-whatever-its-source-pointed-at.md): mail compares
      a reserved attachment name without case, `import-files` and `import-url` exactly; and
      `import-url` keys `document_digests` by the copied name, `import-files` by the source name.

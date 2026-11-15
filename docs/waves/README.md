@@ -744,6 +744,11 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     defeats the grammar" verdict, since it always sends thinking off, so
     `budget --remote openai` stops failing a check about a request it never
     makes; `docs/backends.md` names three backends and five checks. Closes N12.
+110. [`109-a-stop-sent-to-a-paused-run-could-read-as-a-resume.md`](109-a-stop-sent-to-a-paused-run-could-read-as-a-resume.md)
+    — Wave 109: `control` writes `.run-control.json` atomically. A paused
+    run polling between a bare write's truncate and its write read a stop
+    as `running` and resumed; the same race is the most likely cause of the
+    review's flaky test. Closes N14.
 
 ## See also
 

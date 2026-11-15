@@ -104,6 +104,28 @@ class TestWaiting:
         state = control.wait_while_paused(tmp_path, poll_seconds=0.02)
         assert state.is_stopping
 
+    def test_a_reader_never_sees_a_state_nobody_wrote(self, tmp_path: Path):
+        """A torn read fails open to `running`, so a write the poll can catch
+        half-done turns a stop sent to a paused run into a resume. This was the
+        2 November review's flaky test (N14): the test above failed whenever
+        its 20 ms poll landed between the truncate and the write."""
+        control.write_state(tmp_path, control.PAUSED)
+        done = threading.Event()
+
+        def keep_writing():
+            for i in range(300):
+                control.write_state(tmp_path, control.STOPPING if i % 2 else control.PAUSED)
+            done.set()
+
+        writer = threading.Thread(target=keep_writing, daemon=True)
+        writer.start()
+        seen = set()
+        while not done.is_set():
+            seen.add(control.read_state(tmp_path).state)
+        writer.join()
+
+        assert control.RUNNING not in seen, "a read caught the file between truncate and write"
+
     def test_the_note_reaches_whoever_finds_it_paused(self, tmp_path: Path, capsys):
         control.write_state(tmp_path, control.PAUSED, "need the GPU for a build")
 
