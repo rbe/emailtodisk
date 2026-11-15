@@ -718,17 +718,52 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     `analysis.json` has since schema 6, and `report` counts them beside
     analyses (bug 94, the 2 November review's N8). A record from before
     reads as unrecorded, never local.
-105. [`104-the-text-the-model-read-was-not-the-text-that-was-there.md`](104-the-text-the-model-read-was-not-the-text-that-was-there.md)
-    — Wave 104, module 3: what reaches the model is the text that was
-    there. A file that is not UTF-8 keeps every byte and says how it was
-    read (RC17); a WhatsApp system note is not a sender, and two exports
-    in one folder are refused (RC18, A5-chat); a pasted message header
-    inside a message is escaped (RC22), and a context marker counts only
-    as a line (bug 100). Two mails that differ only by
-    attachment stay two, at export and in `dedupe` (ACQ-3, RC19). An
-    OpenDocument note is read once and a tracked deletion not at all
-    (bugs 90, 99). One fact from two chunks merges (RV8), and a quote
-    wrapped across two `>` lines verifies (bug 91).
+105. [`104-the-procedure-was-in-six-places-and-loaded-in-none.md`](104-the-procedure-was-in-six-places-and-loaded-in-none.md)
+    — Wave 104: the agent instructions become four phase skills, `plan`,
+    `develop` (with writing tests), `review` and a `release` placeholder;
+    the write map moves into `wave-doc`, the orientation into `develop`,
+    and each rule is said once. Closes the 2 November review's N7.
+106. [`105-the-indexes-kept-their-own-copies-of-the-log.md`](105-the-indexes-kept-their-own-copies-of-the-log.md)
+    — Wave 105: `DECISIONS.md` drops its settled table for a lookup of
+    the numbers code cites; `features/README.md` and `bugs/README.md` stop
+    retelling the waves and the entries; `docs/README.md` points at the
+    audit banners; the 22 August audit's session log is deleted. Part of N13.
+107. [`106-the-pages-still-named-what-the-code-had-left.md`](106-the-pages-still-named-what-the-code-had-left.md)
+    — Wave 106: the rest of N13. `README.md` names every command that
+    costs network, disk or inference, and `budget`'s one call, and stops
+    stating an index version; `REFACTORING.md` lists `serve/` and `diag/`
+    and the `mail_exporter` facade; features 02 and 04 link `archive/`.
+108. [`107-the-map-of-files-had-drifted-from-the-files.md`](107-the-map-of-files-had-drifted-from-the-files.md)
+    — Wave 107: `docs/artifacts.md` corrected against the code — sidecar
+    statuses, `export_metadata.json` rewritten in place, which files live
+    in a mail stream's directory, missing writers and readers, a chat's
+    `message_body.txt`, and rows for `config.json`, `.index.sqlite3.building`
+    and the store's `-wal` / `-shm`. Closes N11.
+109. [`108-the-hosted-provider-inherited-a-verdict-about-a-request-it-never-makes.md`](108-the-hosted-provider-inherited-a-verdict-about-a-request-it-never-makes.md)
+    — Wave 108: `OpenAIProvider` no longer inherits oMLX's "thinking
+    defeats the grammar" verdict, since it always sends thinking off, so
+    `budget --remote openai` stops failing a check about a request it never
+    makes; `docs/backends.md` names three backends and five checks. Closes N12.
+110. [`109-a-stop-sent-to-a-paused-run-could-read-as-a-resume.md`](109-a-stop-sent-to-a-paused-run-could-read-as-a-resume.md)
+    — Wave 109: `control` writes `.run-control.json` atomically. A paused
+    run polling between a bare write's truncate and its write read a stop
+    as `running` and resumed; the same race is the most likely cause of the
+    review's flaky test. Closes N14.
+111. [`110-the-tracker-said-open-and-meant-filed-here.md`](110-the-tracker-said-open-and-meant-filed-here.md)
+    — Wave 110: the dated registers' open and partly closed findings
+    become bugs 100–135, and bug 99 files `budget` failing on the built-in
+    defaults; `docs/bugs/` counts 29 open and 11 partly fixed, and each
+    register's banner maps its findings to their bugs. Module 8.
+112. [`111-the-text-the-model-read-was-not-the-text-that-was-there.md`](111-the-text-the-model-read-was-not-the-text-that-was-there.md)
+    — Wave 111, module 3: what reaches the model is the text that was
+    there. One decoder keeps every byte and says how it read them (bug
+    103); a WhatsApp system note is not a sender, and two exports in one
+    folder are refused (117); a pasted message header inside a message
+    is escaped (129), and a context marker counts only as a line (137).
+    Two mails that differ only by attachment stay two, at export and in
+    `dedupe` (100, 101). An OpenDocument note is read once and a tracked
+    deletion not at all (90, 136). One fact from two chunks merges (109),
+    and a quote wrapped across two `>` lines verifies (91).
 
 ## See also
 

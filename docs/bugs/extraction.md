@@ -6,9 +6,28 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 11 · **Total: 11**
+**In this file:** Partially fixed: 1 · Fixed: 12 · **Total: 13**
 
 ---
+
+## Partially fixed
+
+### Medium
+
+#### 104. `report` and `load_unit` disagree about whether a folder holds analysable text
+
+**Severity:** Medium · **Status:** Partially fixed ([wave 89](../waves/89-the-model-read-its-own-translation.md)) · **Location:** `src/email_to_disk/analysis/report.py` — `has_analysable_text`, whose docstring says it makes "the same test `load_unit` makes"; `src/email_to_disk/archive/storage.py` — `ArchiveStorage.load_unit` — filed from the [22 August audit](../AUDIT-2026-08-22.md#ext-3) (EXT-3)
+
+The audit found that `has_analysable_text` left out the acquisition record that `load_unit`
+consults, so `report` and the stages could count a folder differently.
+
+**Fixed so far.** `report` reads the acquisition record (the 28 September review's RV3).
+[Bug 97](export.md) was found while checking this, and is fixed.
+
+**Still open.** The two still disagree about a document named `NOTES.MD` and about a body that does
+not decode.
+
+**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
 
 ## Fixed
 
@@ -16,7 +35,7 @@ renumbered here; within a status/severity group they appear in numeric order.
 
 #### 90. The OpenDocument converter glues a note into the paragraph that anchors it, then repeats it
 
-**Severity:** Medium · **Status:** Fixed ([wave 104](../waves/104-the-text-the-model-read-was-not-the-text-that-was-there.md)) · **Location:** `src/email_to_disk/convert/opendocument.py` — `_inline_text` (lines 56-76) and `_render` (lines 133-157) — found while building [feature 40](../features/40-who-said-it-and-when.md)'s letter cues against the `letter.fodt` fixture, and filed rather than fixed there ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md))
+**Severity:** Medium · **Status:** Fixed ([wave 111](../waves/111-the-text-the-model-read-was-not-the-text-that-was-there.md)) · **Location:** `src/email_to_disk/convert/opendocument.py` — `_inline_text` (lines 56-76) and `_render` (lines 133-157) — found while building [feature 40](../features/40-who-said-it-and-when.md)'s letter cues against the `letter.fodt` fixture, and filed rather than fixed there ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md))
 
 **Mechanism.** Two functions each do the right thing for a paragraph and the wrong thing for a note:
 
@@ -61,9 +80,20 @@ The footnote, the comment and the endnote are each glued to their anchor and eac
 
 **Fixed** (13 November 2026), by the recommended option. `_inline_text` leaves a `text:note` or an `office:annotation` as a mark (`[^1]` for a footnote, `[^e1]` for an endnote, `[^c1]` for a comment) and does not recurse into it; an empty note leaves no mark. `_render` skips every heading, paragraph, list and table inside a note or comment, and writes each note's text once at the end under `## Footnotes`, `## Endnotes` and `## Comments`. A comment keeps its author, as the RTF reader's does (`[^c1]: A. Prüfer: Bitte prüfen.`), so `letter.fodt` now ends as the `.doc` rendering of that letter does. The parent map is built once per document rather than once per paragraph. Pinned in `tests/test_opendocument.py` by `test_each_note_in_the_libreoffice_letter_is_read_once_and_apart_from_the_body` (the acceptance check), `test_the_letters_closing_is_read_so_a_name_under_it_is_its_author`, `test_a_note_is_marked_where_it_stands_in_a_heading_a_list_and_a_table` and `test_a_note_of_several_paragraphs_is_one_entry_and_an_empty_one_leaves_no_mark`. The archive re-run is as above: `convert --force --only odt`, then `summarize --redo-changed-sources`, both the owner's.
 
-#### 99. Text a tracked change deleted is read as body text in an OpenDocument file
+#### 103. Encoding fallbacks corrupt text without saying so
 
-**Severity:** Medium · **Status:** Fixed ([wave 104](../waves/104-the-text-the-model-read-was-not-the-text-that-was-there.md)) · **Location:** `src/email_to_disk/convert/opendocument.py` — `_render` — found while fixing bug 90, the same mechanism in another container
+**Severity:** Medium · **Status:** Fixed ([wave 111](../waves/111-the-text-the-model-read-was-not-the-text-that-was-there.md)) · **Location:** `src/email_to_disk/convert/base.py` (the text reader's fallback); `src/email_to_disk/acquire/chat/importer.py` (`_chat.txt` read with `errors="ignore"`) — filed from the [28 September review](../AUDIT-2026-09-28.md#rc17) (RC17)
+
+A cp1252 `€` and `„“` come out as control characters; a UTF-16 `.txt` is read as text with a NUL
+between every character; and a WhatsApp `_chat.txt` is read with `errors="ignore"`, so bytes that
+do not decode are dropped. Each is text the model then reads, and nothing records that it was
+damaged.
+
+**Fixed** (13 November 2026). One decoder, `archive/text_decoding.decode_text`, reads every text file `convert` reads (`.txt`, `.md`, `.html`; `.ics` line by line) and every chat export. A byte-order mark decides (UTF-32 before UTF-16, whose mark it begins with); UTF-16 without one is recognised by its NUL pattern; otherwise strict UTF-8, and failing that UTF-8 where it is UTF-8 with only the bytes that are not read as cp1252, and cp1252's five undefined bytes written as a visible `\x81`. One stray byte costs only itself, never the lines around it. It never raises and says what it did: `convert` on the progress line (`read as cp1252 (fallback)`), `import-chat` as a warning naming the file, the byte count and the first line. PDF annotation strings are read as PDFDocEncoding (ISO 32000-1 table D.2, checked in a test against pdfminer's table) rather than latin-1. Pinned in `tests/test_convert_text_decoding.py` and `tests/test_chat_text_integrity.py`. Sidecars of such files change on the owner's next `convert --force`; a chat export that was not UTF-8 needs `import-chat --refresh --reparse`.
+
+#### 136. Text a tracked change deleted is read as body text in an OpenDocument file
+
+**Severity:** Medium · **Status:** Fixed ([wave 111](../waves/111-the-text-the-model-read-was-not-the-text-that-was-there.md)) · **Location:** `src/email_to_disk/convert/opendocument.py` — `_render` — found while fixing bug 90, the same mechanism in another container
 
 **Mechanism.** A document saved with change tracking keeps the text a deletion removed under `text:tracked-changes/…/text:deletion`, as `text:p` elements, and the change's comment under `office:change-info`. `_render` walked every `text:p` outside a list or a table, so it read both as paragraphs of the document.
 
@@ -73,7 +103,7 @@ The footnote, the comment and the endnote are each glued to their anchor and eac
 
 **Not a regression.** `_render`'s walk is unchanged since [feature 32](../features/32-opendocument-extraction.md), as bug 90 records.
 
-**Fixed** (13 November 2026). `_render` skips `text:tracked-changes` as it skips notes (`_NOT_BODY`). An insertion lives in the body between empty `text:change-start` and `text:change-end` marks and stays. Pinned by `tests/test_opendocument.py::test_text_a_tracked_change_deleted_is_not_read_and_inserted_text_is` (a deleted paragraph and list item, a change comment and an insertion; the output is exactly `Es gilt die neue Frist.`). Not checked against a document LibreOffice itself saved with change tracking; the test's XML follows the structure the ODF specification gives.
+**Fixed** (13 November 2026). `_render` skips `text:tracked-changes` as it skips notes (`_NOT_BODY`). An insertion lives in the body between empty `text:change-start` and `text:change-end` marks and stays. Pinned by `tests/test_opendocument.py::test_text_a_tracked_change_deleted_is_not_read_and_inserted_text_is`. Not checked against a document LibreOffice itself saved with change tracking; the test's XML follows the structure the ODF specification gives.
 
 ### High
 

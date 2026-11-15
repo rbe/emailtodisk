@@ -9,7 +9,7 @@ Part of the development log split described in
 `CLAUDE.md` Orientation was a running paragraph of every wave from 22
 onwards, plus the command cheat-sheet, the `make` targets, and where
 prompts live. The same paragraph sat in
-[pipeline-orientation](../../.claude/memory/pipeline-orientation.md),
+[pipeline-orientation](../../.claude/skills/develop/reference.md),
 in the `DECISIONS.md` and `AUDIT-*.md` cells of
 [`docs/README.md`](../README.md), in `DECISIONS.md` §Next, and again
 under See also on this index. Each new wave appended all five. The
@@ -19,7 +19,7 @@ write map already said not both for the same prose.
 
 - **`CLAUDE.md` is the kernel.** Hard rules, style, pointers. The log
   is this directory's Timeline. Commands, tests, staleness and prompts
-  are [pipeline-orientation](../../.claude/memory/pipeline-orientation.md)
+  are [pipeline-orientation](../../.claude/skills/develop/reference.md)
   only.
 - **`docs/README.md` is a map**, not a second log. `DECISIONS.md` §Next
   names the open row. See also here points at bugs, features and

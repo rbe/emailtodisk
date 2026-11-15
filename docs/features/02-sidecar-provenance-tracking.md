@@ -87,7 +87,7 @@ taste:
 answer a question about a *past* extraction, which is the only kind of question this idea asks.
 
 So the record is **a small merged manifest per directory**, `.sidecars.json`
-([`provenance.py`](../../src/email_to_disk/provenance.py)), naming each sidecar, its source
+([`provenance.py`](../../src/email_to_disk/archive/provenance.py)), naming each sidecar, its source
 attachment, the extractor that produced it, whether OCR was involved, and when. It travels with the
 folder if the folder is copied — the failure this page's cost section specifically worried about,
 and one a mailbox-root file cannot survive. Hidden, so `is_pipeline_output`'s existing dotfile rule

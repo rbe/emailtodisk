@@ -54,7 +54,7 @@ clean:
 # 6. Synthetic mailbox for a human dry-run (no network, no real mail).
 # Lives under .bench/ so there is one generated-data root, but in its own
 # subdirectory: `rm -rf .bench` would wipe prompt-benchmark records, and
-# `rm -rf .bench/mailbox` must not. See docs/DECISIONS.md #22.
+# `rm -rf .bench/mailbox` must not. See README.md, Development.
 testdata:
 	@echo "==> Building a synthetic mailbox into .bench/mailbox/ (fully local, no network)..."
 	@rm -rf .bench/mailbox

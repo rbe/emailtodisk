@@ -59,7 +59,9 @@ the archive's current speeds.
 
 **Reading fails open.** A corrupt file, an unknown state, no file at all: all read as `running`. A
 bad control file must not be able to halt a run that is otherwise fine, and "no file" is the
-overwhelmingly common truth.
+overwhelmingly common truth. That is also why the file is written atomically: a half-written
+file would fail open too, and a paused run that read one took a stop for a resume
+([wave 109](../waves/109-a-stop-sent-to-a-paused-run-could-read-as-a-resume.md)).
 
 **A stopped run still writes its timeline**, so `MASTER_TIMELINE.md` describes what is on disk
 rather than the run before this one.

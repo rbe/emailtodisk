@@ -123,6 +123,11 @@ class EmailTools:
         result = []
         for bytes_or_str, encoding in decoded_fragments:
             if isinstance(bytes_or_str, bytes):
+                # Dropping what does not decode is kept on purpose (bug 102,
+                # closed by decision): this also decodes the Message-ID behind
+                # the `mid:` identity and the forwarded headers in the content
+                # digest, so a change here re-identifies exported messages.
+                # The Subject is read from its raw bytes by `decode_subject`.
                 try:
                     result.append(bytes_or_str.decode(encoding or "utf-8", errors="ignore"))
                 except LookupError:

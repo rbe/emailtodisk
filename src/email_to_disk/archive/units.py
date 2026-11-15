@@ -34,9 +34,11 @@ BODY_FILENAME = "message_body.txt"
 #: is to a directory ([feature 11](../../../docs/features/11-directory-as-input-source.md)),
 #: so the file that records what either of them did is named after neither.
 UNIT_METADATA_FILENAME = "unit_metadata.json"
-#: The name every mail export wrote before there was anything but mail. Read,
-#: never written: renaming files in an existing archive would be a migration
-#: with nothing to gain, and this costs one `exists()` on a path already stat-ed.
+#: The name every mail export wrote before there was anything but mail. Never
+#: created: renaming files in an existing archive would be a migration with
+#: nothing to gain, and this costs one `exists()` on a path already stat-ed. Where
+#: it is a unit's only metadata, `ArchiveStorage.unit_metadata_path` returns it, so
+#: a rewrite (`refile`, `nest`, the threading backfill) keeps the old name.
 LEGACY_UNIT_METADATA_FILENAME = "export_metadata.json"
 
 ANALYSIS_FILENAME = "analysis.json"

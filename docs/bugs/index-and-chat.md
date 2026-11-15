@@ -5,12 +5,293 @@ areas that did not exist when the original audits ran. Part of the bug tracker s
 [`docs/bugs/README.md`](README.md). The first two entries were found the same way: by running a
 feature on the owner's archive and finding that the number that should have moved could not.
 Bug 73 is the 22 August audit's I3, folded here because `--until` lives on the derived index.
+The workshop (`serve/`, and the `annotations.json` it writes) has no file of its own and is filed
+here, beside the index it reads. Bugs 113–135 were folded in from the dated registers in
+[wave 110](../waves/110-the-tracker-said-open-and-meant-filed-here.md).
 
-**In this file:** Fixed: 7 · **Total: 7**
+**In this file:** Open: 16 · Partially fixed: 5 · Fixed: 9 · **Total: 30**
+
+---
+
+## Open
+
+### High
+
+#### 113. `query` prints no people-coverage line when nothing matched
+
+**Severity:** High · **Status:** Open · **Location:** `src/email_to_disk/index/query.py` — the empty-result path — filed from the [22 August audit](../AUDIT-2026-08-22.md#i2) (I2)
+
+An empty answer is the one most likely to be believed, and it is the only one printed without a
+denominator: a query that found nothing does not say how many name mentions were resolved, so "no
+one said this" cannot be told from "this person was never resolved".
+[Wave 26](../waves/26-a-task-is-not-an-obligation.md) left it.
+
+**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
+
+#### 114. Tier 1 closes an obligation with any complementary record in any later reply, whoever wrote it
+
+**Severity:** High · **Status:** Open · **Location:** `src/email_to_disk/index/relations.py` — tier 1 — filed from the [28 September review](../AUDIT-2026-09-28.md#rq2) (RQ2)
+
+The requester's own follow-up to their own request closes it, and a refusal (`decision`) counts as
+an answer.
+
+**Queued:** module 5 of [`DECISIONS.md` → Next](../DECISIONS.md#next), with bug 124, decided: an
+answer is `responded | fulfilled | refused`; a refusal closes the obligation and is reported as
+refused, never as answered.
+
+#### 115. Tier 2's "shared person" is true of every pair of mails, so an unrelated message closes a request
+
+**Severity:** High · **Status:** Open · **Location:** `src/email_to_disk/index/relations.py` — tier 2's shared-person predicate — filed from the [28 September review](../AUDIT-2026-09-28.md#rq3) (RQ3)
+
+The archive's owner is on every message, so "the two units share a resolved person" always holds
+on mail. In the review an unrelated message from a third party, 19 days later, closed a request
+(`heuristic, shared person, 19d later`), and `--unanswered` then hid the request and printed only a
+count. The code already accepts this argument for chat and skips chat pairs; it does not for mail
+(read on 15 November).
+
+**Queued:** module 5 of [`DECISIONS.md` → Next](../DECISIONS.md#next): unadjudicated candidates
+stop closing obligations.
+
+### Medium
+
+#### 118. Tier 2 opens its window at a deadline's due date, so an answer before it is missed and a late one accepted
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/index/relations.py` — tier 2's window — filed from the [28 September review](../AUDIT-2026-09-28.md#rq4) (RQ4)
+
+Tier 1 and `adjudicate._gap_days` already fixed this confusion; tier 2 still has it.
+
+**Queued:** module 5 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
+
+#### 119. A payment received is listed as unanswered
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/index/relations.py` (which kinds are obligations); `src/email_to_disk/analysis/schema.py` (`payment`) — filed from the [28 September review](../AUDIT-2026-09-28.md#rq6) (RQ6)
+
+`payment` covers amounts "owed, paid or falling due", and every payment is an obligation, so "fee
+received" appears under `--unanswered`.
+
+**Queued:** decided (a) on 9 November: the model records which way the payment went, and every
+payment stays an obligation; the index then reads that field. It lands with module 9, the prompt
+batch, and nothing changes before then ([`DECISIONS.md`](../DECISIONS.md#next)).
+
+#### 120. The timeline files year-only and non-ISO dates under a fake month that becomes the default view
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/index/timeline.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rq7) (RQ7)
+
+Such records go under a month called `undated`. It sorts last, so it is what opens first, and its
+records cannot be reached from the real undated block. A month over `MONTH_CAP` (80) shows 80
+records with no note that more exist.
+
+**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
+
+#### 121. `--unanswered`'s notes count candidate edges as obligations, across the whole archive
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/index/query.py` — the `--unanswered` notes — filed from the [28 September review](../AUDIT-2026-09-28.md#rq8) (RQ8)
+
+One obligation with three candidates printed "2 obligation(s)". The notes count the whole archive
+whatever the filters, and say the obligations of rejected edges "are listed" when nothing is.
+
+**Queued:** module 5 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
+
+#### 122. Full-text search is a literal phrase, and does not search message bodies
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/index/query.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rq12) (RQ12)
+
+There is no prefix matching or stemming: "Zahlung" misses "Zahlungen", and "Kosten Schule" misses
+"Kosten der Schule". It searches descriptions, quotes, subjects and gists, not the bodies.
+
+**Queued:** not in `DECISIONS.md` → Next. It is
+[feature 42](../features/42-voice-messages-and-every-sentence-findable.md)'s (proposed): its
+passages are the message bodies, so both parts close there except stemming.
+
+#### 123. `annotations.add` rewrites the file from the entries it parsed, so a hand-added field disappears
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/archive/annotations.py` — `add` — filed from the [28 September review](../AUDIT-2026-09-28.md#rc16) (RC16)
+
+A field added to `annotations.json` by hand, and a mistyped key, are dropped the next time the
+workshop writes a note.
+
+**Queued:** module 6 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
+
+#### 124. Any off-channel note closes the obligation it is attached to
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/index/query.py`; `src/email_to_disk/serve/static/timeline.js` — the note form — filed from the [28 September review](../AUDIT-2026-09-28.md#rw5) (RW5)
+
+The form has no outcome field, so "they refused" and "done" close an obligation alike. The note's
+date is free text and is not validated.
+
+**Queued:** module 5 of [`DECISIONS.md` → Next](../DECISIONS.md#next), with bug 114, decided: a
+note closes an obligation only when it states its outcome.
+
+#### 125. After a people edit, queries run on the stale index with no hint
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/serve/http.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rw7) (RW7)
+
+The workshop's JavaScript never sends `reindex`, and nothing tells the reader that the answer
+predates the edit.
+
+**Queued:** module 6 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
+
+#### 126. An out-of-order response in the people queue attaches an address to the wrong person
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/serve/static/people.js` — filed from the [28 September review](../AUDIT-2026-09-28.md#rw8) (RW8)
+
+A card's response carries no sequence check, so a slow response lands on whichever card is showing.
+
+**Queued:** module 6 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
+
+#### 127. Destructive people actions have no confirmation or undo
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/serve/static/people.js`; `src/email_to_disk/index/people_edit.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rw9) (RW9)
+
+Single-key shortcuts fire on key repeat. Setting a kept person to "ignore" and back leaves a bare
+stub, and no part of the UI calls `/api/people/restore`.
+
+**Queued:** module 6 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
+
+#### 128. The Query UI's date fields accept any text and say nothing when they cannot read it
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/serve/static/query.js` — filed from the [28 September review](../AUDIT-2026-09-28.md#rw10) (RW10)
+
+`05.03.2024` returned everything, unfiltered; `März 2024` returned nothing; neither showed a note.
+
+**Queued:** module 6 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
+
+### Low
+
+#### 130. An unreadable model date is stored raw and compared as text
+
+**Severity:** Low · **Status:** Open · **Location:** `src/email_to_disk/analysis/serde.py`; `src/email_to_disk/index/query.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rq10) (RQ10)
+
+"unbekannt" and "Anfang März" are kept as they came and compared as strings, so they match
+`--since 2025-01`.
+
+**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
+
+#### 131. A person merged across three addresses on one domain can have their name demoted to an organisation's
+
+**Severity:** Low · **Status:** Open · **Location:** `src/email_to_disk/index/people.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rq11) (RQ11)
+
+A person merged in `people.json` across three addresses on one domain can have the name from their
+headers treated as the domain's organisation name.
+
+**Queued:** module 5 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
+
+---
+
+## Partially fixed
+
+### High
+
+#### 116. WhatsApp messages are kept in file order, and no page decides whether they should be sorted
+
+**Severity:** High · **Status:** Partially fixed ([wave 86](../waves/86-a-one-letter-change-was-still-a-verified-quote.md)) · **Location:** `src/email_to_disk/acquire/chat/whatsapp.py` — filed from the [22 August audit](../AUDIT-2026-08-22.md#a4-chat) (A4-chat)
+
+The audit found that day-first or month-first was decided per line, so one export was parsed in two
+calendars at once, and that WhatsApp messages were never sorted.
+
+**Fixed so far.** The date order is decided once per file (the 28 September review's RC4).
+
+**Still open.** Messages are still kept in file order.
+
+**Decided, 15 November:** WhatsApp messages are sorted by time. Messages with the same timestamp
+keep their order in the file, so the sort changes nothing an export already has in order.
+
+**Queued:** module 3 of [`DECISIONS.md` → Next](../DECISIONS.md#next). It changes the body files,
+so it lands in the same `import-chat --refresh --reparse` as bugs 117 and 129. The build checks
+what reads the order of a body: burst segmentation, and the opening that `--refresh` reconstructs
+to recognise a conversation.
+
+### Medium
+
+#### 132. `index` and `query --unanswered` still count obligations differently
+
+**Severity:** Medium · **Status:** Partially fixed ([wave 32](../waves/32-the-older-absence-was-the-weaker-of-two-commands.md)) · **Location:** `src/email_to_disk/index/` — `index`'s summary line and `query --unanswered` — filed from the [22 August audit](../AUDIT-2026-08-22.md#l6) (L6)
+
+The audit found four overlapping surfaces answering "what went unanswered", each with its own
+notion of obligation.
+
+**Fixed so far.** Wave 32 folded the two absence commands into `query --unanswered` (DECISIONS #8),
+and relation tiers 1–2 and `relate`'s verdicts became inputs to it rather than surfaces of their
+own.
+
+**Still open.** `index`'s summary line counts obligations of every grade; `query --unanswered`
+does not.
+
+**Queued:** module 5 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
+
+#### 133. A unit with no record is not found by a date filter, and `--verified-only` drops hits that have no records
+
+**Severity:** Medium · **Status:** Partially fixed ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)) · **Location:** `src/email_to_disk/index/query.py` — the date and `--verified-only` filters — filed from the [28 September review](../AUDIT-2026-09-28.md#rq9) (RQ9)
+
+The review found that date filters used only the event date, and that `--verified-only` meant "the
+unit has at least one verified record", so knowledge units and text hits without records vanished.
+
+**Fixed so far.** The date half, in wave 95.
+
+**Still open.** A unit with no record is still not found by a date filter, and no note says so; the
+`--verified-only` half is untouched.
+
+**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next), decided: a unit with no
+dated record is found by its send date, with a note saying so, and `--verified-only` keeps hits
+that have no records, labelled as such.
+
+#### 134. The Query UI leaves out the statements the CLI prints so an incomplete answer admits it
+
+**Severity:** Medium · **Status:** Partially fixed · **Location:** `src/email_to_disk/serve/static/query.js` — filed from the [28 September review](../AUDIT-2026-09-28.md#rw6) (RW6)
+
+The review found the UI showed none of `people_coverage`, `uncertain`, `overdue`, `off_channel` and
+`grade`.
+
+**Fixed so far.** It shows the result's notes (off-channel, the absence denominator), role
+coverage, and the quoted copies it hid. No page records which change added the notes.
+
+**Still open.** People coverage, the uncertain and overdue counts, and the grade.
+
+**Queued:** module 6 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
+
+### Low
+
+#### 135. The workshop's HTTP layer needs hardening
+
+**Severity:** Low · **Status:** Partially fixed · **Location:** `src/email_to_disk/serve/http.py`; `src/email_to_disk/index/unit_view.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rw11) (RW11)
+
+The review listed eight: the body is read before the size cap and the Origin check; `text/html` was
+served without a charset; a CRLF in a filename splits `Content-Disposition`; malformed JSON values
+drop the connection; `HEAD` returns 404; a refused bind exits 0; the Origin/Referer gate fails open
+when both are absent; and there is no `frame-ancestors`.
+
+**Fixed so far.** The two body files declare UTF-8.
+
+**Still open.** The rest of the list.
+
+**Queued:** module 6 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
 
 ---
 
 ## Fixed
+
+### Medium
+
+#### 117. A folder of several WhatsApp exports imports only the first, and a system note with a colon invents a sender
+
+**Severity:** Medium · **Status:** Fixed ([wave 111](../waves/111-the-text-the-model-read-was-not-the-text-that-was-there.md)) · **Location:** `src/email_to_disk/acquire/chat/importer.py`; `src/email_to_disk/acquire/chat/whatsapp.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rc18) (RC18), whose second half is the [22 August audit](../AUDIT-2026-08-22.md#a5-chat)'s A5-chat
+
+A folder holding several WhatsApp `.txt` exports imports the first and says nothing of the rest.
+A system note containing ": " is read as a message, so "Anna hat den Gruppennamen geändert zu"
+becomes a participant: the case the parser's own docstring says must not happen.
+
+**Fixed** (13 November 2026), as decided. A system note is recognised by German and English phrase lists, `whatsapp.SYSTEM_NOTE_PHRASES`, matched only against the words before a line's first ": ", never against a message's text, so "Anna: Bob hat die Gruppe verlassen: schade" stays Anna's. A phrase is added there with a case in `tests/test_chat_text_integrity.py`'s `SYSTEM_NOTES`. A folder holding several `.txt` files counts only those holding a WhatsApp header as exports; with more than one, `import-chat` refuses, names every one, and says how to import one (`SeveralExportsError`), so a text attachment beside an export is not a second export. A conversation whose first eight messages hold such a note gets a new fingerprint and needs `import-chat --refresh --reparse`.
+
+### Low
+
+#### 129. A continuation line shaped like `[..] Name: …` makes `speaker_of_quote` name that person
+
+**Severity:** Low · **Status:** Fixed ([wave 111](../waves/111-the-text-the-model-read-was-not-the-text-that-was-there.md)) · **Location:** `src/email_to_disk/acquire/chat/importer.py` — `speaker_of_quote` — filed from the [28 September review](../AUDIT-2026-09-28.md#rc22) (RC22)
+
+A line inside someone else's message that looks like a message header is read as one, so the quote
+is attributed to the name on it.
+
+**Fixed** (13 November 2026), as decided, with [wave 99](../waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md)'s Telegram date line. When a body is written, a line of a message's text that begins with a bracketed minute (`[YYYY-MM-DD HH:MM]`), or is a context marker line, gets one more backslash in front, and every reader removes exactly one (`acquire/chat/body_lines.py`). It is reversible, visible and adds no invisible character, and a body that needed no escape is written byte for byte as before. `speaker_of_quote` takes no name from an escaped line, and a Telegram fingerprint computed from bodies now equals the export's. Pinned in `tests/test_chat_text_integrity.py` and `tests/test_chat_spans.py`. A body holding such a line changes once, in the same `--refresh --reparse` as bug 117. The marker half of the escape is what closes [bug 137](analysis.md).
 
 ### High
 

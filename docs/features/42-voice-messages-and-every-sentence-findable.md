@@ -1333,7 +1333,7 @@ builds on their recommendations unless the owner has decided otherwise.
        give identical text.
    - **Docs:**
      - `README.md`: install, the model download as an operator step, and the `config.json` keys;
-     - `pipeline-orientation.md`: `make test-asr`.
+     - `README.md`'s Development section: `make test-asr`.
 2. **The converter** (`convert/audio.py`) and its record.
    - The registry line; the new `ConversionResult`, `SidecarRecord` and `ConversionRecord` fields;
      `render_manifest` writing transcript keys only for transcripts.
@@ -1414,7 +1414,7 @@ builds on their recommendations unless the owner has decided otherwise.
      stay green. There are tests for an Outlook header block and for a wrapped attribution line.
    - **Docs:**
      - `artifacts.md` (`.index.sqlite3`);
-     - `pipeline-orientation.md` (`INDEX_VERSION` 13);
+     - `.claude/skills/develop/reference.md` (`INDEX_VERSION` 13);
      - feature 37's note on `source` rows.
 6. **Asking for text** (decision 3).
    - The query parser, row-level text selection, and role and said-at clauses parameterised by
@@ -1449,7 +1449,7 @@ builds on their recommendations unless the owner has decided otherwise.
 8. **Inside compounds** (decision 2). The trigram table and its second pass, if (a). Its size and
    build time go in the wave. It is `INDEX_VERSION` 14, unless decided before module 5, in which
    case it joins 13.
-   - **Docs:** `pipeline-orientation.md` and `artifacts.md` (the index version).
+   - **Docs:** `.claude/skills/develop/reference.md` and `artifacts.md` (the index version).
 9. **Other engines, on demand.** One module per engine the owner asks for, from §2's table. Each
    needs:
    - a local model path only;

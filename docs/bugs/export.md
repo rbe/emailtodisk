@@ -6,11 +6,37 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 21 · **Total: 21**
+**In this file:** Fixed: 23 · Closed: 1 · **Total: 24**
 
 ---
 
 ## Fixed
+
+### High
+
+#### 100. Two messages that share a Message-ID and a body but differ by attachment are filed as one, and the second `.eml` replaces the first
+
+**Severity:** High · **Status:** Fixed ([wave 111](../waves/111-the-text-the-model-read-was-not-the-text-that-was-there.md)) · **Location:** `src/email_to_disk/acquire/imap.py` — the content digest is `digest_text(body_text)` (line 585 on 15 November) — filed from the [22 August audit](../AUDIT-2026-08-22.md#acq-3) (ACQ-3)
+
+The digest that decides whether an arriving message is one already on disk covers the body text
+and not the attachments. Two invoices sent under one Message-ID with the same covering text land in
+one folder, and the second message's `.eml` overwrites the first's. The audit reproduced it; its
+register holds the reproduction. The digest was still the body alone when the audit's banner was
+checked on 9 November, and on 15 November.
+
+**Fixed** (13 November 2026), without changing what `content_digest` or `message_identity` mean: every export on disk stores them, and redefining either would make every re-export of an existing mail look like a different message and fork it. Instead `unit_metadata.json` gains `attachments_digest`, one digest over every attachment's declared name and decoded bytes, inline images included, in no particular order; a message with none records a value too (`archive/identity.digest_attachments`, `acquire/imap.attachments_digest`). A folder is reused only when both digests agree. For a folder exported before the field, the digest is read from that folder's own `email.eml` (`imap.folder_attachments_digest`), so it is protected too; a missing or unreadable `.eml` counts as unknown and keeps the reuse it always had. The payload rule is `acquire/attachments.attachment_payload`, shared by the writer and the digest. Pinned in `tests/test_imap_attachment_identity.py` (two invoices get two folders, both `.eml` byte-exact; an old folder is not overwritten by a different attachment; an old folder without its `.eml` and a genuine re-export are still reused) and `tests/test_identity.py`. Not recoverable: an `email.eml` already replaced before this fix; the attachment files may survive beside it with a `_2` suffix.
+
+### Low
+
+#### 101. `dedupe --apply` compares Message-ID and body only, so a copy with different attachments can be superseded
+
+**Severity:** Low · **Status:** Fixed ([wave 111](../waves/111-the-text-the-model-read-was-not-the-text-that-was-there.md)) · **Location:** `src/email_to_disk/acquire/duplicates.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rc19) (RC19)
+
+The same blind spot as bug 100, in `dedupe`: two folders whose Message-ID and body agree are
+treated as copies whatever their attachments, so `--apply` can supersede one that holds a
+document the other lacks. The review marked this plausible from reading; it was not run.
+
+**Fixed** (13 November 2026). A group is acted on only when bodies and attachments both agree. The attachments digest is the recorded `attachments_digest`, or read from the folder's `email.eml` (`imap.folder_attachments_digest`, the export's own fallback), so older exports are protected too; one that cannot be read counts as a disagreement. The report says why a group was left alone ("whose attachments DIFFER", "whose attachments could not be read for N copies"). Pinned in `tests/test_duplicates.py`.
 
 ### Critical
 
@@ -367,3 +393,24 @@ degenerate/unbounded HTML that legitimately yields no text:
 **Mechanism.** `attachment_urls` joined every `href` and `src` on the page with `urljoin`, which raises `ValueError` on a link no URL parser can read (`https://[oops/x.pdf`: "Invalid IPv6 URL"). Nothing caught it, so one malformed link stopped the import before anything was written.
 
 **Fixed.** A link that does not parse is dropped, like any other link that is not a document. Pinned by `test_a_link_no_parser_can_read_is_dropped_not_fatal` in `tests/test_import_url.py`.
+
+---
+
+## Closed — by decision
+
+### Low
+
+#### 102. A header in raw 8-bit latin-1 loses its non-ASCII letters
+
+**Severity:** Low · **Status:** Closed by decision, 15 November (the Subject was fixed in [wave 102](../waves/102-an-import-took-whatever-its-source-pointed-at.md)) · **Location:** `src/email_to_disk/archive/email_tools.py` — `decode_header_str` decodes with `errors="ignore"` — filed from the [28 September review](../AUDIT-2026-09-28.md#rc24) (RC24)
+
+A raw latin-1 `Subject` decoded to `K�ndigung`.
+
+**Fixed.** The Subject is read from its arriving bytes, so it is exported as written.
+
+**Kept, by decision.** `decode_header_str` still drops what it cannot decode. It also decodes the
+Message-ID behind the `mid:` identity and the forwarded headers inside the content digest, so
+changing it would change identities already on disk. A header other than the Subject read through
+it keeps the loss. The owner decided on 15 November to keep it as it is. Reopen only together with
+a plan for the identities it would move. A comment at the `errors="ignore"` in `decode_header_str`
+says so, where a reader would look.

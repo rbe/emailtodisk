@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.display import shown_path
+from email_to_disk.archive.units import atomic_write_text
 
 #: Hidden, so ``list_unit_dirs`` and every other scan skip it.
 CONTROL_FILENAME = ".run-control.json"
@@ -89,10 +90,11 @@ def write_state(output_dir, state: str, note: str = "") -> ControlState:
     path = control_path(output_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {"state": state, "note": note, "updated_at": timestamps.now()}
-    # Not atomic_write_text: this file is written from one terminal and read by
-    # one loop, a torn read fails open to `running`, and pulling storage into
-    # this module would make it importable from fewer places than it needs to be.
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    # Atomic, because a read fails open to `running`: a paused run polling
+    # between a bare write_text's truncate and its write read a stop as a
+    # resume (2 November review, N14). The temp file's name starts with this
+    # one's dot, so every scan of the archive skips it too.
+    atomic_write_text(path, json.dumps(payload, indent=2) + "\n")
     return ControlState(state=state, note=note)
 
 

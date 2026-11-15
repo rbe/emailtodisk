@@ -6,11 +6,84 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Partially fixed: 1 · Fixed: 22 · Closed: 2 · **Total: 25**
+**In this file:** Open: 3 · Partially fixed: 3 · Fixed: 23 · Closed: 2 · **Total: 31**
 
 ---
 
+## Open
+
+### Medium
+
+#### 107. An event's date is never checked against its quote
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/analysis/verify.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv5) (RV5)
+
+Verification checks that the quote occurs in the source, and nothing checks the `date` the model
+attached to it. An event quoting "am 12.07.2024" with `date=2024-12-07` is verified, and is filed
+under December.
+
+**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next), decided: the event stays,
+and its date is flagged unverified. Needs `reverify` and `index`, no model.
+
+#### 108. A partial date counts as overdue from the first day of its period
+
+**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/analysis/conversations.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv7) (RV7)
+
+With `as_of=2024-07-02`, both `2024-07` and `2024` are overdue, although neither period has ended.
+`schema.exclusive_after` already computes the right cut.
+
+**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
+
+### Low
+
+#### 110. The schema 2→3 migration stamps `overlap=1.0` on records the pre-bug-20 matcher verified, and nothing prompts `reverify`
+
+**Severity:** Low · **Status:** Open · **Location:** `src/email_to_disk/analysis/store.py` — the 2→3 migration — filed from the [28 September review](../AUDIT-2026-09-28.md#rv10) (RV10)
+
+A record verified by the fuzzy matcher that [bug 20](analysis.md) replaced is migrated as an exact
+match, and an archive that holds such records is not told to run `reverify`. The review marked
+this plausible from reading; it was not run.
+
+**Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
+
 ## Partially fixed
+
+### High
+
+#### 105. The prompt's output example contradicts the schema
+
+**Severity:** High · **Status:** Partially fixed ([wave 86](../waves/86-a-one-letter-change-was-still-a-verified-quote.md)) · **Location:** `src/email_to_disk/prompts/structured_system.md` — `<output_format>`; `src/email_to_disk/analysis/extraction_schema.py`; `src/email_to_disk/analysis/serde.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv2) (RV2)
+
+The example shows a flat `quote`, no `actors`, no `confidence` and `due_date`, and says "Output
+ONLY the keys shown"; the grammar requires `actors`, `confidence` and `source{file,quote}`.
+Wherever constrained decoding is off (Ollama's fallback tiers, oMLX with `enable_thinking`,
+`--explain`), a response that follows the prompt parsed to `quote=""`, so every record was
+unverified and hidden. Nothing tells the model what `actors` means.
+
+**Fixed so far.** The parser accepts the flat shape.
+
+**Still open.** The prompt itself: what an unconstrained model is told.
+
+**Queued:** module 9 of [`DECISIONS.md` → Next](../DECISIONS.md#next), the next prompt batch,
+benched first.
+
+#### 106. A mail reply's quoted history is inside the extraction region
+
+**Severity:** High · **Status:** Partially fixed ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)) · **Location:** `src/email_to_disk/analysis/analyzers/structured.py`; `src/email_to_disk/analysis/context_block.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv4) (RV4)
+
+The other party's quoted sentence can be extracted from a reply, passes verification, and is filed
+under the replier's unit and date, then again under every later reply that quotes it. A chat
+carries the previous burst as a context block; mail had no equivalent. The review confirmed the
+boundary admits it; whether a given model takes the bait was not run.
+
+**Fixed so far.** The index attributes a record read from quoted history to its own author, and
+hides a copy whose original is in the archive
+([feature 40](../features/40-who-said-it-and-when.md)).
+
+**Still open.** What the model reads: the history is still extractable text.
+[Bug 91](analysis.md), the verifier reading `>` markers, is near this and is to be fixed first.
+
+**Queued:** module 9 of [`DECISIONS.md` → Next](../DECISIONS.md#next), the prompt batch.
 
 ### Medium
 
@@ -70,13 +143,17 @@ justified. The mechanism is closed; the rate is a claim only the next full run c
 the kind distribution. The figures to beat are `other` 10.3% and `statement` 47%, over a sample of
 comparable size — and record the sample size this time.
 
+**Decided:** a `statement` subtype was dropped by the owner. Tried, it regressed `other` on the
+fixture corpus, and [feature 30](../features/30-time-of-day-on-records.md)'s prompt work then took
+`other` from 6.2% to 4.8% with every fixture passing. Revisit only if a measurement says otherwise.
+
 ## Fixed
 
 ### Medium
 
 #### 91. A quote that runs across two `>`-quoted lines verifies only as a near miss, because the verifier reads the markers
 
-**Severity:** Medium · **Status:** Fixed ([wave 104](../waves/104-the-text-the-model-read-was-not-the-text-that-was-there.md)) · **Location:** `src/email_to_disk/analysis/verify.py` — `_check` (line 600) calls `match_quote` (lines 234-256), which decides with `occurs_normalised` (lines 259-272) — found while building [feature 40](../features/40-who-said-it-and-when.md)'s attribution, which finds the same quote through `Span.plain` ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md))
+**Severity:** Medium · **Status:** Fixed ([wave 111](../waves/111-the-text-the-model-read-was-not-the-text-that-was-there.md)) · **Location:** `src/email_to_disk/analysis/verify.py` — `_check` (line 600) calls `match_quote` (lines 234-256), which decides with `occurs_normalised` (lines 259-272) — found while building [feature 40](../features/40-who-said-it-and-when.md)'s attribution, which finds the same quote through `Span.plain` ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md))
 
 **Mechanism.** `_check` gives `match_quote` the file as `load_unit` read it, `>` markers included. `normalise_for_matching` folds Unicode form, hyphenation, typographic punctuation, whitespace and capitalisation, and does not remove quote markers. A quote that runs across two quoted lines is therefore not a substring of the file: the file has `> ` between "juni" and "am". So `occurs_normalised` is False and `needle in haystack` is False. Then `_near_miss_contains` aligns by `\w+` words, and a `>` is not a word, so the same words in the same order, with identical digits and a character ratio of at least 0.92, is `near-miss`.
 
@@ -109,11 +186,21 @@ The same quote against the body with the markers removed, or with the sentence o
 
 **Guardrail.** Reproduce with the call above and `make test`. Do not run `summarize` or `reverify` over a real archive for this.
 
-**Fixed** (13 November 2026), by the recommended option, one span at a time. `analysis/quoted_readings.py` gives, for a mail unit's `message_body.txt` only, the marker-free text (`Span.plain`) of each quoted block that `quoted_history.mail_spans` cuts, the cutter attribution uses. `_check` looks for a quote the file's text does not hold in each of those texts, by the same rule (`occurs_normalised`). Only the verdict can come from them: a quote found in none keeps the reason and overlap the file gives, so near-miss and partial-word grading, the digit rules and the near-miss floor are unchanged. Because each block is searched alone, a quote joining the replier's line to the quoted line below it still fails. The block's text begins with its attribution line ("Am … schrieb Anna:"), as the cutter assigns it, so a quote running from that line into the first quoted one verifies, as attribution already finds it. Summarize and `reverify` both pass the readings. So does every place that checks a quote a person added (`corpus correct --add`, `review`, `render`, `report` and `index`), through `verify.quote_occurs_in_file`, so the operator and the verifier cannot disagree. Pinned in `tests/test_verify_strict.py` (the acceptance check's three cases, plus a one-digit and an inserted-character change, a partial word, and `reverify` with a provider that fails if called) and `tests/test_verify_added_quotes.py`. An existing archive takes it with `corpus reverify`, then `render` and `index`; added records that cited a wrapped quote stop dangling at the next `render` and `index`.
+**Fixed** (13 November 2026), by the recommended option, one span at a time. `analysis/quoted_readings.py` gives, for a mail unit's `message_body.txt` only, the marker-free text (`Span.plain`) of each quoted block that `quoted_history.mail_spans` cuts, the cutter attribution uses. `_check` looks for a quote the file's text does not hold in each of those texts, by the same rule (`occurs_normalised`). Only the verdict can come from them: a quote found in none keeps the reason and overlap the file gives, so near-miss and partial-word grading, the digit rules and the near-miss floor are unchanged. Because each block is searched alone, a quote joining the replier's line to the quoted line below it still fails. The block's text begins with its attribution line ("Am … schrieb Anna:"), as the cutter assigns it, so a quote running from that line into the first quoted one verifies, as attribution already finds it. Summarize and `reverify` both pass the readings. So does every place that checks a quote a person added (`corpus correct --add`, `review`, `render`, `report` and `index`), through `verify.quote_occurs_in_file`, so the operator and the verifier cannot disagree. Pinned in `tests/test_verify_strict.py` and `tests/test_verify_added_quotes.py`. An existing archive takes it with `corpus reverify`, then `render` and `index`.
 
-#### 100. A context marker's words inside a chat message moved the block the model may not extract from
+#### 109. The merge dedupe key includes the model's `precision`, so one fact from two chunks stays two records
 
-**Severity:** Medium · **Status:** Fixed ([wave 104](../waves/104-the-text-the-model-read-was-not-the-text-that-was-there.md)) · **Location:** `src/email_to_disk/analysis/context_block.py` — `split_context`; `src/email_to_disk/archive/chat_spans.py` — `_lifted` — found while escaping header-shaped lines for RC22
+**Severity:** Medium · **Status:** Fixed ([wave 111](../waves/111-the-text-the-model-read-was-not-the-text-that-was-there.md)) · **Location:** `src/email_to_disk/analysis/analyzers/structured.py` — the merge's dedupe key — filed from the [28 September review](../AUDIT-2026-09-28.md#rv8) (RV8)
+
+The same fact extracted from two chunks with different `precision` survives the merge as two
+records. Verification then makes them identical, and the unit stays an `--only-repair` target
+indefinitely.
+
+**Fixed** (13 November 2026). `precision` is no longer part of `event_key`: it is a claim about `date`, which is. The merged record keeps the precision its date supports (`precision_for(date)`), whichever chunk carried it, and never "the finer one": a `day` on `2024-07` is a day no text gave. Nothing stored is keyed on `event_key`: `relations.json` keys on unit path and ordinal. Pinned in `tests/test_structured_merge.py`, including `summarize --only-repair --force` clearing a stored pair. A unit already stored with such a pair stays a repair target until it is analysed again, which module 9's re-run does for every unit; `reverify` does not collapse it, because bug 51 keeps stored duplicates as the `--only-repair` signal.
+
+#### 137. A context marker's words inside a chat message moved the block the model may not extract from
+
+**Severity:** Medium · **Status:** Fixed ([wave 111](../waves/111-the-text-the-model-read-was-not-the-text-that-was-there.md)) · **Location:** `src/email_to_disk/analysis/context_block.py` — `split_context`; `src/email_to_disk/archive/chat_spans.py` — `_lifted` — found while escaping header-shaped lines for [bug 129](index-and-chat.md)
 
 **Mechanism.** A chat burst opens with the previous burst's last messages between two marker lines, `--- earlier context, for reference only ---` and `--- this segment begins here ---`, and the prompt tells the model to extract nothing above the second. `split_context` found both with `str.find`, anywhere: the first within 2,000 characters, the second anywhere after it. `chat_spans._lifted` did the same on its own. So a message whose text held a marker's words, on a line of their own or in the middle of one, was taken for a boundary.
 
@@ -121,7 +208,7 @@ The same quote against the body with the markers removed, or with the sentence o
 
 **Not a regression.** The substring search is as old as the context block.
 
-**Fixed** (13 November 2026). A marker counts only as a line of its own (trailing whitespace allowed, as every line reader of a body already strips it). `context_block.context_bounds` is the one locator, and both `split_context` and `chat_spans._lifted` take the block from it, so the text the model may not extract from and the spans marked reference-only are the same text. The importer escapes a marker line inside a message with a backslash (the RC22 escape), so a marker in a message is never a line of its own in a body written from now on. Pinned in `tests/test_context_block.py`: a frozen copy of the old function splits every body the current `render_segment` writes exactly as the new one does, and the old one gets the marker-in-a-message cases wrong where the new one gets them right. A body written before this wave keeps an unescaped marker line until `import-chat --refresh --reparse`.
+**Fixed** (13 November 2026). A marker counts only as a line of its own (trailing whitespace allowed, as every line reader of a body already strips it). `context_block.context_bounds` is the one locator, and both `split_context` and `chat_spans._lifted` take the block from it, so the text the model may not extract from and the spans marked reference-only are the same text. The importer escapes a marker line inside a message with a backslash (bug 129's escape), so a marker in a message is never a line of its own in a body written from now on. Pinned in `tests/test_context_block.py`: a frozen copy of the old function splits every body the current `render_segment` writes exactly as the new one does, and the old one gets the marker-in-a-message cases wrong where the new one gets them right. A body written before keeps an unescaped marker line until `import-chat --refresh --reparse`.
 
 ### High
 

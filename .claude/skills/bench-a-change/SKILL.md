@@ -81,11 +81,10 @@ uv run python scripts/bench_prompt.py --compare A B   # diff two stored records;
 Records live in `.bench/` and are untracked — measurements of a working tree, not
 of a commit. Never `rm -rf .bench`.
 
-`make test-model` (the **fact tests**) and `make test-relations` answer a
-different question: whether a known-correct fixture still passes. Both need a
-local model and are skipped by default. Run them *as their own command* — never
-chained after `make test`, because a probe that crashes behind a green suite
-reports the whole call as failed.
+The fact tests (`make test-model`) and `make test-relations` answer a different
+question — whether a known-correct fixture still passes; the
+[`review`](../review/SKILL.md#2-the-instruments) skill lists them with the other
+instruments.
 
 ## Then
 

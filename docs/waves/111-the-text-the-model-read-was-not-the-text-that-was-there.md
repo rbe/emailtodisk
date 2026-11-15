@@ -1,14 +1,15 @@
 # The text the model read was not the text that was there
 
-Wave 104: module 3 of the owner's 9 November queue, text integrity. Everything here changes what
-the model reads or what the archive keeps, so it lands before module 9's re-run. It closes the
-28 September review's [RC17](../AUDIT-2026-09-28.md#rc17), [RC18](../AUDIT-2026-09-28.md#rc18),
-[RC19](../AUDIT-2026-09-28.md#rc19), [RC22](../AUDIT-2026-09-28.md#rc22) and
-[RV8](../AUDIT-2026-09-28.md#rv8), the 22 August audit's [ACQ-3](../AUDIT-2026-08-22.md#acq-3)
-and [A5-chat](../AUDIT-2026-08-22.md#a5-chat), [bug 90](../bugs/extraction.md) and
-[bug 91](../bugs/analysis.md), and bugs [99](../bugs/extraction.md) and
-[100](../bugs/analysis.md), found on the way. Part of the
-development log split described in [`docs/waves/README.md`](README.md).
+Wave 111: module 3 of the owner's 9 November queue, text integrity. Everything here changes what
+the model reads or what the archive keeps, so it lands before module 9's re-run. It closes bugs
+[90](../bugs/extraction.md), [91](../bugs/analysis.md), [100](../bugs/export.md) (the 22 August
+audit's ACQ-3), [101](../bugs/export.md) (the 28 September review's RC19),
+[103](../bugs/extraction.md) (RC17), [109](../bugs/analysis.md) (RV8),
+[117](../bugs/index-and-chat.md) (RC18 with A5-chat) and [129](../bugs/index-and-chat.md) (RC22),
+and two found on the way, [136](../bugs/extraction.md) and [137](../bugs/analysis.md). It was
+built on a branch beside waves 104–110 and first written as "wave 104"; it took the next free
+numbers when it was merged. Part of the development log split described in
+[`docs/waves/README.md`](README.md).
 
 ---
 
@@ -36,7 +37,7 @@ Each defect here sat between a source and the reader of it, and each was silent:
 
 ## What changed
 
-- **One decoder** (`archive/text_decoding.py`, RC17). A byte-order mark decides (UTF-32 checked
+- **One decoder** (`archive/text_decoding.py`, bug 103). A byte-order mark decides (UTF-32 checked
   before UTF-16, whose mark it begins with). UTF-16 without a mark is recognised by its NUL
   pattern. Otherwise strict UTF-8, and failing that UTF-8 where it is UTF-8, with only the bytes
   that are not read as cp1252; cp1252's five undefined bytes are written as a visible `\x81`. One
@@ -49,26 +50,26 @@ Each defect here sat between a source and the reader of it, and each was silent:
   its typographic block (`„ “ ” – — • ™`) and `€` are what they are. A PDF 2.0 UTF-8 string is
   read as UTF-8. The table is checked against pdfminer's in a test, and differs only where the
   specification leaves a byte undefined.
-- **WhatsApp system notes** (RC18, A5-chat, decided by the owner) are recognised by German and
+- **WhatsApp system notes** (bug 117, decided by the owner) are recognised by German and
   English phrase lists, `whatsapp.SYSTEM_NOTE_PHRASES`, matched only against the words before a
   line's first ": ", never against a message's text, so "Anna: Bob hat die Gruppe verlassen:
   schade" stays Anna's. A phrase is added there, with a case in
   `tests/test_chat_text_integrity.py`.
-- **Two exports in one folder** (RC18) are refused, every one named, with how to import one. When
+- **Two exports in one folder** (bug 117) are refused, every one named, with how to import one. When
   a folder holds several `.txt` files, only those holding a WhatsApp header count, so a text
   attachment beside an export is not a second export.
-- **The escape** (RC22, decided by the owner, `acquire/chat/body_lines.py`). When a body is
+- **The escape** (bug 129, decided by the owner, `acquire/chat/body_lines.py`). When a body is
   written, a line of a message's text that begins with a bracketed minute, or that is exactly a
   context marker, gets one more backslash in front; a reader removes exactly one. It is
   reversible, visible and adds no invisible character, and a body that needed no escape is
   written byte for byte as before. `speaker_of_quote` takes no name from an escaped line, and the
   Telegram fingerprint from bodies now equals the export's.
-- **Context markers** (bug 100). A burst's context block is found only by marker *lines*, through
+- **Context markers** (bug 137). A burst's context block is found only by marker *lines*, through
   one locator, `context_block.context_bounds`, which both `split_context` (the model's prompt,
   `budget`) and `chat_spans` use. Before, a marker's words anywhere in a message moved the block
   the model may not extract from. A frozen copy of the old function in the tests shows every body
   the current writer produces splits exactly as before.
-- **A mail's attachments** (ACQ-3, RC19). `unit_metadata.json` gains `attachments_digest`, one
+- **A mail's attachments** (bugs 100 and 101). `unit_metadata.json` gains `attachments_digest`, one
   digest over every attachment's declared name and decoded bytes, inline images included, in no
   particular order. `content_digest` and `message_identity` keep their meaning, because every
   export on disk stores them and redefining either would fork every re-export. A folder is reused
@@ -79,8 +80,8 @@ Each defect here sat between a source and the reader of it, and each was silent:
 - **OpenDocument notes** (bug 90). A note or comment is a mark where it stands (`[^1]`, `[^e1]`,
   `[^c1]`) and its text appears once at the end under `## Footnotes`, `## Endnotes` and
   `## Comments`, as the `.doc` and RTF readers already did; a comment keeps its author.
-  **Tracked deletions** (bug 99) are not read; inserted text stays.
-- **RV8.** `precision` is no longer part of `event_key`: it is a claim about `date`, which is.
+  **Tracked deletions** (bug 136) are not read; inserted text stays.
+- **Bug 109.** `precision` is no longer part of `event_key`: it is a claim about `date`, which is.
   The merged record keeps the precision its date supports, whichever chunk carried it, and never
   "the finer one".
 - **Bug 91.** For a mail's `message_body.txt`, a quote the file does not hold verbatim is also
@@ -114,7 +115,7 @@ All of it is the owner's run, after module 9 ([`DECISIONS.md` → Next](../DECIS
   fingerprint or a burst's body changes, so a plain refresh reports it as changed; the re-parse
   rewrites it. Until then `nest --exports` will not match such a chat.
 - `reverify`, `render` and `index` apply bug 91 without the model; added records citing a wrapped
-  quote stop dangling. A unit already stored with an RV8 pair stays an `--only-repair` target
+  quote stop dangling. A unit already stored with a bug-109 pair stays an `--only-repair` target
   until it is analysed again, which module 9's re-run does for every unit.
 - Mail exported from now on records `attachments_digest`; nothing backfills it, and nothing needs
   to.
@@ -126,12 +127,14 @@ All of it is the owner's run, after module 9 ([`DECISIONS.md` → Next](../DECIS
 - **One folder per identity.** The identity index points at the last folder of an identity, so if
   the first of two invoices is fetched again under a new UID it is compared with the second,
   refused, and given a third folder: an extra copy, never a loss, and `dedupe` reports it.
-- **`reverify` does not collapse a stored RV8 pair.** Bug 51 keeps stored duplicates as the
+- **`reverify` does not collapse a stored bug-109 pair.** Bug 51 keeps stored duplicates as the
   `--only-repair` signal, and a stored pair cannot be told apart from a repetition that crowded
   out other facts.
 - **iOS system notes** written under the group's or the contact's name still read as that name's
-  messages. Recognising them would change the fingerprint of nearly every iOS export, so it is
-  the owner's choice (DECISIONS → Next, module 3).
+  messages. Recognising them changes the fingerprint of nearly every iOS export, so it was put to
+  the owner, who decided on 15 November to recognise them. That, with [bug 116](../bugs/index-and-chat.md)
+  (WhatsApp messages sorted by time, decided the same day), is the rest of module 3, in the same
+  re-parse.
 - **`plain.py` ignores an HTML `<meta charset>`**, and CSV is decoded by MarkItDown. The `.doc`,
   RTF and Word 97 readers mark an unreadable byte with U+FFFD, which is visible, and were left.
 - **Not checked on real files.** No real Windows text file, phone export, LibreOffice document
