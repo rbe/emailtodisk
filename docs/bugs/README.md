@@ -71,7 +71,7 @@ different things about what a future reader should do:
   where `overlap` is a measurement, and `overlap` is on both record types already.
   [Entry 102](export.md) was partly fixed first (its Subject is read from the arriving bytes); the
   rest was kept on 15 November, because the function that drops the bytes also builds message
-  identities. Its reasoning is on the entry only: `decode_header_str` carries no comment yet.
+  identities. The comment is at the `errors="ignore"` in `decode_header_str`.
 
 The distinction earns its keep in exactly the case entry 31 is: an Open entry is an instruction to
 a future reader, and leaving that one Open would have been an instruction to reintroduce a

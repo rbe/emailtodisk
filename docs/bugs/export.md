@@ -416,4 +416,5 @@ A raw latin-1 `Subject` decoded to `K�ndigung`.
 Message-ID behind the `mid:` identity and the forwarded headers inside the content digest, so
 changing it would change identities already on disk. A header other than the Subject read through
 it keeps the loss. The owner decided on 15 November to keep it as it is. Reopen only together with
-a plan for the identities it would move.
+a plan for the identities it would move. A comment at the `errors="ignore"` in `decode_header_str`
+says so, where a reader would look.
