@@ -25,6 +25,21 @@ under December.
 **Queued:** module 4 of [`DECISIONS.md` → Next](../DECISIONS.md#next), decided: the event stays,
 and its date is flagged unverified. Needs `reverify` and `index`, no model.
 
+**Decided, 15 November** (the owner, all three as recommended):
+
+- **Only a contradiction is flagged.** A quote either confirms the event's date, contradicts it, or
+  holds none. Most quotes hold none (the model takes the date from the send date or the context),
+  and a flag on most events would stop meaning anything, so "none" is shown as *date not in
+  quote* and not flagged.
+- **A contradicted date files as undated.** The timeline and the date filters treat the event as
+  undated, and it is shown with the model's date marked as contradicting its quote. The event
+  stays, and stays verified: its quote is still in the source.
+- **The forms read:** digit dates (`12.07.2024`, `2024-07-12`, `12.07.` without a year) and month
+  names in German and English (`12. Juli 2024`, `July 12, 2024`), from lists that can be extended
+  and kept out of `verify.py`, which stays language-neutral. A slash date (`7/12/24`) is
+  ambiguous and never flags. A form the check does not read counts as no date, so a missed form
+  can only miss a contradiction, never invent one.
+
 #### 108. A partial date counts as overdue from the first day of its period
 
 **Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/analysis/conversations.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv7) (RV7)
