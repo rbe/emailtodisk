@@ -217,8 +217,13 @@ calendars at once, and that WhatsApp messages were never sorted.
 
 **Still open.** Messages are still kept in file order.
 
-**Not queued.** `DECISIONS.md` → Next does not schedule it: whether they should be sorted is a
-decision nobody has made.
+**Decided, 15 November:** WhatsApp messages are sorted by time. Messages with the same timestamp
+keep their order in the file, so the sort changes nothing an export already has in order.
+
+**Queued:** module 3 of [`DECISIONS.md` → Next](../DECISIONS.md#next). It changes the body files,
+so it lands in the same `import-chat --refresh --reparse` as bugs 117 and 129. The build checks
+what reads the order of a body: burst segmentation, and the opening that `--refresh` reconstructs
+to recognise a conversation.
 
 ### Medium
 

@@ -65,6 +65,9 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
      imports need one `import-chat --refresh --reparse`.
    - [RC22](AUDIT-2026-09-28.md#rc22) with wave 99's Telegram date line, decided: such a line is
      escaped when the body is written. That changes the body format once, in the same re-parse.
+   - [A4-chat](AUDIT-2026-08-22.md#a4-chat)'s remainder ([bug 116](bugs/index-and-chat.md)),
+     decided on 15 November: WhatsApp messages are sorted by time, ties in file order, in the same
+     re-parse.
    - [ACQ-3](AUDIT-2026-08-22.md#acq-3) (two messages that differ only by attachment merge) and
      [RC19](AUDIT-2026-09-28.md#rc19).
    - [RV8](AUDIT-2026-09-28.md#rv8), [bug 91](bugs/analysis.md), [bug 90](bugs/extraction.md).

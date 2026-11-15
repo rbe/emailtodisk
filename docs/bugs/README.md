@@ -23,7 +23,7 @@ severity govern order, not the number.
 
 | area | file | Open | Partially fixed | Fixed | Closed | Total |
 |---|---|---|---|---|---|---|
-| Export (IMAP fetch, message parsing, attachment writing, `dedupe`; `import-files`, `import-url`) | [`export.md`](export.md) | 2 | 1 | 21 | 0 | **24** |
+| Export (IMAP fetch, message parsing, attachment writing, `dedupe`; `import-files`, `import-url`) | [`export.md`](export.md) | 2 | 0 | 21 | 1 | **24** |
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 2 | 1 | 9 | 0 | **12** |
 | Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 5 | 3 | 20 | 2 | **30** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 13 | 1 | **14** |
@@ -36,10 +36,10 @@ severity govern order, not the number.
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
 | **Open** | 0 | 4 | 19 | 6 | **29** |
-| **Partially fixed** | 0 | 3 | 6 | 2 | **11** |
+| **Partially fixed** | 0 | 3 | 6 | 1 | **10** |
 | **Fixed** | 10 | 32 | 40 | 10 | **92** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
-| **Closed by decision** | 0 | 0 | 2 | 0 | **2** |
+| **Closed by decision** | 0 | 0 | 2 | 1 | **3** |
 | **Total** | 10 | 39 | 68 | 18 | **135** |
 
 **The dated registers are folded in.** Since
@@ -64,11 +64,14 @@ different things about what a future reader should do:
   because there was none. One entry: [entry 36](analysis.md), the German-date risk.
 - **Closed by decision** — the entry's recommended fix was considered on the merits and refused,
   with the reasoning recorded in the code at the point where a future reader would look for it.
-  Two entries. [Entry 31](llm.md) is the stronger case: its recommendation was *implemented*,
+  Three entries. [Entry 31](llm.md) is the stronger case: its recommendation was *implemented*,
   measured in production, found to make a single slow message cost two hours, and withdrawn — the
   entry now records the opposite advice. [Entry 30](analysis.md) is the quieter one: `confidence`
   was deliberately not added to `ActionItem`, because it is the model's opinion of its own output
   where `overlap` is a measurement, and `overlap` is on both record types already.
+  [Entry 102](export.md) was partly fixed first (its Subject is read from the arriving bytes); the
+  rest was kept on 15 November, because the function that drops the bytes also builds message
+  identities. Its reasoning is on the entry only: `decode_header_str` carries no comment yet.
 
 The distinction earns its keep in exactly the case entry 31 is: an Open entry is an instruction to
 a future reader, and leaving that one Open would have been an instruction to reintroduce a
@@ -78,8 +81,8 @@ The tables above are recounted mechanically from the `**Severity:**` / `**Status
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
 against a table showing 39, which is what hand-counting buys. Current tally: **135** entries,
 **29** Open ([90](extraction.md), [91](analysis.md) and 27 of bugs 99–135),
-**11** Partially fixed ([39](analysis.md) and 10 of bugs 99–135),
-**92** Fixed, **3** Closed, severity totals 10 Critical / 39 High / 68 Medium / 18 Low.
+**10** Partially fixed ([39](analysis.md) and 9 of bugs 99–135),
+**92** Fixed, **4** Closed, severity totals 10 Critical / 39 High / 68 Medium / 18 Low.
 
 ```bash
 grep -h '^\*\*Severity:\*\*' docs/bugs/*.md | sed 's/.*Severity:\*\* \([A-Za-z]*\).*/\1/' | sort | uniq -c

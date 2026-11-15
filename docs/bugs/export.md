@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 2 · Partially fixed: 1 · Fixed: 21 · **Total: 24**
+**In this file:** Open: 2 · Fixed: 21 · Closed: 1 · **Total: 24**
 
 ---
 
@@ -37,28 +37,6 @@ treated as copies whatever their attachments, so `--apply` can supersede one tha
 document the other lacks. The review marked this plausible from reading; it was not run.
 
 **Queued:** module 3 of [`DECISIONS.md` → Next](../DECISIONS.md#next), with bug 100.
-
----
-
-## Partially fixed
-
-### Low
-
-#### 102. A header in raw 8-bit latin-1 loses its non-ASCII letters
-
-**Severity:** Low · **Status:** Partially fixed ([wave 102](../waves/102-an-import-took-whatever-its-source-pointed-at.md)) · **Location:** `src/email_to_disk/archive/email_tools.py` — `decode_header_str` decodes with `errors="ignore"` — filed from the [28 September review](../AUDIT-2026-09-28.md#rc24) (RC24)
-
-A raw latin-1 `Subject` decoded to `K�ndigung`.
-
-**Fixed so far.** The Subject is read from its arriving bytes, so it is exported as written.
-
-**Still open.** `decode_header_str` still drops what it cannot decode, deliberately: it also
-decodes the Message-ID behind the `mid:` identity and the forwarded headers inside the content
-digest, so changing it changes identities already on disk. A header other than the Subject read
-through it keeps the loss.
-
-**Not queued.** `DECISIONS.md` → Next does not schedule the remainder; whether it should change is
-the owner's call.
 
 ---
 
@@ -419,3 +397,23 @@ degenerate/unbounded HTML that legitimately yields no text:
 **Mechanism.** `attachment_urls` joined every `href` and `src` on the page with `urljoin`, which raises `ValueError` on a link no URL parser can read (`https://[oops/x.pdf`: "Invalid IPv6 URL"). Nothing caught it, so one malformed link stopped the import before anything was written.
 
 **Fixed.** A link that does not parse is dropped, like any other link that is not a document. Pinned by `test_a_link_no_parser_can_read_is_dropped_not_fatal` in `tests/test_import_url.py`.
+
+---
+
+## Closed — by decision
+
+### Low
+
+#### 102. A header in raw 8-bit latin-1 loses its non-ASCII letters
+
+**Severity:** Low · **Status:** Closed by decision, 15 November (the Subject was fixed in [wave 102](../waves/102-an-import-took-whatever-its-source-pointed-at.md)) · **Location:** `src/email_to_disk/archive/email_tools.py` — `decode_header_str` decodes with `errors="ignore"` — filed from the [28 September review](../AUDIT-2026-09-28.md#rc24) (RC24)
+
+A raw latin-1 `Subject` decoded to `K�ndigung`.
+
+**Fixed.** The Subject is read from its arriving bytes, so it is exported as written.
+
+**Kept, by decision.** `decode_header_str` still drops what it cannot decode. It also decodes the
+Message-ID behind the `mid:` identity and the forwarded headers inside the content digest, so
+changing it would change identities already on disk. A header other than the Subject read through
+it keeps the loss. The owner decided on 15 November to keep it as it is. Reopen only together with
+a plan for the identities it would move.
