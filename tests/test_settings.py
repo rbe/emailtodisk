@@ -670,7 +670,7 @@ def test_default_config_document_covers_every_configurable_setting():
     }
     flattened |= {key for key, value in document.items() if not isinstance(value, dict)}
 
-    expected = {key for key in _default_layer() if "." in key} | {"output_dir", "time_zone"}
+    expected = {key for key in _default_layer() if "." in key} | {"output_dir", "time_zone", "owner_addresses"}
     assert flattened == expected
 
 
@@ -770,6 +770,7 @@ NON_DEFAULT_VALUES = {
     "imap.accounts": [],
     "output_dir": "./Somewhere_Else",
     "time_zone": "America/New_York",
+    "owner_addresses": ("me@example.invalid",),
     "imap.server": "imap.example.invalid",
     "imap.username": "someone@example.invalid",
     "imap.use_ssl": False,
@@ -806,7 +807,11 @@ NON_DEFAULT_VALUES = {
 def _flatten(settings: PipelineSettings) -> dict:
     from dataclasses import asdict
 
-    flat = {"output_dir": str(settings.output_dir), "time_zone": settings.time_zone}
+    flat = {
+        "output_dir": str(settings.output_dir),
+        "time_zone": settings.time_zone,
+        "owner_addresses": settings.owner_addresses,
+    }
     for name, section in (
         ("imap", settings.imap),
         ("llm", settings.llm),
@@ -1451,3 +1456,45 @@ def test_the_refusal_is_an_exit_message_not_a_traceback(tmp_path):
 
     with pytest.raises(SystemExit, match="reserved for import-files"):
         resolve_or_exit(config_file=config_file, env={})
+
+
+# ---------------------------------------------------------------------------
+# The archive's owner (module 5, review RQ3)
+# ---------------------------------------------------------------------------
+
+
+def test_the_owner_is_every_account_username_that_is_an_address_plus_owner_addresses(tmp_path):
+    """Decided 16 November: tier 2 drops the owner from "shared person" on mail."""
+    config_file = write_config(
+        tmp_path,
+        {
+            "owner_addresses": ["Me@Private.example", "first@example.org"],
+            "imap": {
+                "server": "s",
+                "username": "first@example.org",
+                "accounts": [{"username": "jdoe"}, {"username": "second@example.org"}],
+            },
+        },
+    )
+
+    settings = PipelineSettings.resolve(config_file=config_file, env={})
+
+    # A login name that is not an address names no header; a repeat is one owner.
+    assert settings.archive_owner_addresses == (
+        "first@example.org",
+        "second@example.org",
+        "Me@Private.example",
+    )
+
+
+def test_no_owner_is_known_by_default():
+    assert PipelineSettings.resolve(config_file=None, env={}).archive_owner_addresses == ()
+
+
+def test_an_owner_address_that_is_not_one_is_named_and_left_out(tmp_path, capsys):
+    config_file = write_config(tmp_path, {"owner_addresses": ["me@example.org", "not an address"]})
+
+    settings = PipelineSettings.resolve(config_file=config_file, env={})
+
+    assert settings.owner_addresses == ("me@example.org",)
+    assert "'not an address' is not an email address" in capsys.readouterr().out

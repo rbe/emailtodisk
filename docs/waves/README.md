@@ -779,6 +779,15 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     with no record is found by its send date (133); an empty person
     query shows its coverage (113); migrated verdicts ask for `reverify`
     (110); `report` and `load_unit` read one list of inputs (104).
+115. [`114-a-refusal-was-counted-as-an-answer.md`](114-a-refusal-was-counted-as-an-answer.md)
+    — Wave 114, module 5: an answer is responded, fulfilled or refused,
+    and a refusal is reported apart (bug 114). A candidate closes
+    nothing until `relate` confirms it, and the owner is no shared
+    person (115); one's own follow-up answers nothing (114); tier 2's
+    window opens when the obligation was stated (118). A note closes
+    an obligation only when it says how it ended (124). The notes
+    count obligations in scope (121), `index` and `query` count alike
+    (132), and a merged person keeps their name (131).
 
 ## See also
 

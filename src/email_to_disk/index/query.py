@@ -23,6 +23,16 @@ where an unconfirmed quote can invent a silence, so it defaults to verified
 records only ([feature 19](../../../docs/features/19-absence-queries.md)).
 `--grade` lowers that floor; `--as-of` marks the ones already past their date.
 
+**An obligation is closed by an answer, never by a guess, and a refusal is not
+an answer** (review Phase 2, decided 9 and 16 November). A reply edge or a
+candidate `relate` confirmed closes it; an unadjudicated candidate does not, and
+the obligation is listed *possibly answered* with the candidate beside it. The
+owner's note closes it only when it states its outcome, and then outranks any
+relation; a note that states none is shown beside the obligation, *outcome not
+stated*. An obligation closed with ``refused`` is neither listed nor counted as
+answered: it is reported under Refused, with what refused it. Every count about
+them is of obligations inside the query's own filters (RQ8).
+
 **Each absence question is asked alone.** `--unanswered`, `--says-attached` and
 `--unresolved-people` are computed against three different denominators, and one
 list of units printed under two sets of notes is a report nobody can read. Two of
@@ -61,7 +71,17 @@ from email_to_disk.archive import time_frame
 from email_to_disk.archive.display import shown_path
 from email_to_disk.index.dates import UNCHECKED, date_problem, date_problem_text
 from email_to_disk.index.people import normalise
-from email_to_disk.index.relations import OBLIGATION_KINDS
+from email_to_disk.index.relations import (
+    CLOSING_DERIVATIONS,
+    DERIVATION_HEURISTIC,
+    DERIVATION_MODEL,
+    DERIVATION_REJECTED,
+    DERIVATION_REPLY,
+    OBLIGATION_KINDS,
+    OUTCOME_REFUSED,
+    closed_by_note_sql,
+    closed_by_relation_sql,
+)
 from email_to_disk.index.schema import index_zone, show_hidden
 
 
@@ -209,6 +229,62 @@ class PartyHit:
 
 
 @dataclass
+class RecordRef:
+    """Another record, named the way a reader can find it: ``<unit path>#<ordinal>``.
+
+    Used for a candidate beside an open obligation and for the record that
+    closed one. ``detail`` is the relation's own: what tier 2 saw ("shared
+    person, 12d later"), the reply depth, or the reason `relate` gave.
+    """
+
+    path: str
+    ordinal: int
+    kind: str
+    subtype: str
+    description: str
+    date: str
+    detail: str = ""
+
+    @property
+    def record(self) -> str:
+        return f"{self.path}#{self.ordinal}"
+
+    @property
+    def label(self) -> str:
+        return self.subtype if self.kind == "other" and self.subtype else self.kind
+
+
+@dataclass
+class NoteHit:
+    """An off-channel note on a record (`annotations.json`), as the owner wrote it."""
+
+    note: str
+    on: str = ""
+    medium: str = ""
+    #: responded | fulfilled | refused; '' when the note does not say how it
+    #: ended, and then it closes nothing (RW5, decided 16 November).
+    outcome: str = ""
+    created_at: str = ""
+
+
+@dataclass
+class ClosedBy:
+    """What closed an obligation, and how it ended.
+
+    ``source`` is ``note`` (the owner's, which outranks any relation) or
+    ``record`` (a relation whose derivation closes: a reply edge or a
+    candidate `relate` confirmed). ``outcome`` is '' only on a relation an
+    older index wrote without one.
+    """
+
+    source: str
+    outcome: str
+    note: NoteHit | None = None
+    record: RecordRef | None = None
+    derivation: str = ""
+
+
+@dataclass
 class EventHit:
     #: As the model wrote it; `date_filed` is what compares and groups it.
     date: str
@@ -256,9 +332,19 @@ class EventHit:
     date_filed: str = ""
     date_check: str = ""
     date_problem: str = ""
+    #: `--unanswered` only. An open obligation's unadjudicated candidates (it
+    #: is *possibly answered*) and its notes that state no outcome; a refused
+    #: one's closure.
+    candidates: list[RecordRef] = field(default_factory=list)
+    notes: list[NoteHit] = field(default_factory=list)
+    closed_by: ClosedBy | None = None
 
     def party(self, role: str) -> list[PartyHit]:
         return self.roles.get(role, [])
+
+    @property
+    def possibly_answered(self) -> bool:
+        return bool(self.candidates)
 
 
 @dataclass
@@ -345,6 +431,17 @@ class RoleCoverage:
 
 
 @dataclass
+class RefusedHit:
+    """An obligation closed by a refusal: reported apart, never as answered."""
+
+    path: str
+    #: The unit's date (``units.date``), as a listed unit shows it.
+    date: str
+    source_kind: str
+    hit: EventHit
+
+
+@dataclass
 class QueryResult:
     units: list[UnitHit] = field(default_factory=list)
     matched_units: int = 0
@@ -367,6 +464,17 @@ class QueryResult:
     hidden_left_out: int = 0
     #: Matched units a date filter found by their send date (bug 133).
     matched_by_send_date: int = 0
+    #: `--unanswered`, each counted in obligations inside the query's scope.
+    #: ``answered``: closed by a relation that answered (responded or
+    #: fulfilled); ``off_channel``, above: by a note that did. ``refused``: closed
+    #: by a refusal, listed apart. ``possibly_answered``, ``outcome_not_stated``
+    #: and ``rejected_open``: open, and carrying a candidate, a note that states
+    #: no outcome, or a candidate `relate` rejected.
+    answered: int = 0
+    refused: list[RefusedHit] = field(default_factory=list)
+    possibly_answered: int = 0
+    outcome_not_stated: int = 0
+    rejected_open: int = 0
 
 
 def _people_for(conn: sqlite3.Connection, value: str) -> list[int]:
@@ -753,11 +861,15 @@ def _event_clauses(
     spec: QuerySpec,
     roles: Mapping[str, Sequence[_RoleFilter]] | None = None,
     *,
-    exclude_annotated: bool = True,
+    open_only: bool = True,
     shown: bool = False,
     statements: bool = True,
 ) -> tuple[str, list]:
     """The event-level filters, shared by selection and by what gets displayed.
+
+    With ``unanswered``, ``open_only`` keeps the obligations nothing closed;
+    False keeps every obligation in scope at the grade floor, which is what
+    `_obligations_in_scope` sorts into answered, refused and open.
 
     ``roles`` holds each record filter's values already resolved
     (`_role_filters`), read only for the flags ``spec`` sets. ``shown`` adds
@@ -787,27 +899,22 @@ def _event_clauses(
     if spec.verified_only:
         clauses.append("verified = 1")
     if spec.unanswered:
-        # An obligation with no outgoing edge. Restricted to the four kinds that
-        # create an expectation, for feature 19's reason: nobody owes a reply to
-        # a statement.
+        # Restricted to the four kinds that create an expectation, for feature
+        # 19's reason: nobody owes a reply to a statement.
         kinds = ",".join("?" * len(OBLIGATION_KINDS))
-        clauses.append(
-            f"kind IN ({kinds}) AND id NOT IN ("
-            "SELECT from_event FROM relations WHERE derivation <> 'rejected')"
-        )
+        clauses.append(f"kind IN ({kinds})")
         params.extend(sorted(OBLIGATION_KINDS))
         grade_sql, grade_params = _minimum_grade_clause(spec)
         if grade_sql:
             clauses.append(grade_sql)
             params.extend(grade_params)
-        if exclude_annotated:
-            clauses.append(
-                "NOT EXISTS ("
-                "SELECT 1 FROM annotations a "
-                "WHERE a.unit_id = events.unit_id "
-                "AND a.source_file = events.source_file "
-                "AND a.quote = events.quote)"
-            )
+        if open_only:
+            # Closed by an answer or a refusal: a reply edge or a candidate
+            # `relate` confirmed, never an unadjudicated one (RQ3); or the
+            # owner's note, only when it says how it ended (RW5). The rule is
+            # `relations`'s, so `index`'s count and this list agree (bug 132).
+            clauses.append(f"NOT {closed_by_relation_sql()}")
+            clauses.append(f"NOT {closed_by_note_sql()}")
     if not statements:
         if spec.uses_roles or spec.uses_said_at:
             clauses.append("0")
@@ -835,28 +942,153 @@ def _event_clauses(
     return (" AND ".join(clauses), params)
 
 
-def _count_off_channel(
+@dataclass
+class _Obligation:
+    """One obligation in scope, and what `--unanswered` says about it."""
+
+    event_id: int
+    closed_by: ClosedBy | None = None
+    candidates: list[RecordRef] = field(default_factory=list)
+    #: Notes that state no outcome: shown beside it, closing nothing.
+    notes: list[NoteHit] = field(default_factory=list)
+    rejected: int = 0
+
+
+def _obligations_in_scope(
     conn: sqlite3.Connection,
     spec: QuerySpec,
-    roles: Mapping[str, Sequence[_RoleFilter]] | None = None,
+    roles: Mapping[str, Sequence[_RoleFilter]],
+    units: set[int] | None,
     *,
     statements: bool = True,
-) -> int:
-    """Obligations at this grade floor that a human note closed."""
+) -> dict[int, _Obligation]:
+    """Every obligation the query selects at its grade floor, by event id, and how it stands.
+
+    In scope is what the list itself is drawn from: the same event clauses,
+    the same unit filters (``units``), so a count printed beside the list is
+    a count of what the list could hold (RQ8). Where the outcome comes from,
+    first source that has one (decided 16 November): the owner's note, then
+    a closing relation. A note that states none closes nothing; of several
+    that state one, the last written stands. Of several closing relations a
+    refusal stands, so a refusal is never filed as an answer; otherwise the
+    first, which is the reply edge where there is one.
+    """
     where, params = _event_clauses(
-        spec, roles, exclude_annotated=False, statements=statements
+        spec, roles, open_only=False, shown=True, statements=statements
     )
-    if not where:
-        return 0
-    row = conn.execute(
-        f"SELECT count(*) FROM events WHERE {where} AND EXISTS ("
-        "SELECT 1 FROM annotations a "
-        "WHERE a.unit_id = events.unit_id "
-        "AND a.source_file = events.source_file "
-        "AND a.quote = events.quote)",
-        params,
-    ).fetchone()
-    return int(row[0])
+    found = {
+        int(row[1]): _Obligation(int(row[1]))
+        for row in _in_scope(conn, where, params, units, extra=", id")
+    }
+    relations: dict[int, list[tuple[str, str, RecordRef]]] = {}
+    notes: dict[int, list[NoteHit]] = {}
+    for chunk in _chunks(sorted(found)):
+        marks = ",".join("?" * len(chunk))
+        for row in conn.execute(
+            f"""
+            SELECT r.from_event, r.derivation, r.outcome, r.detail,
+                   u.path, e.ordinal, e.kind, e.subtype, e.description, e.date
+            FROM relations r
+            JOIN main.all_events e ON e.id = r.to_event
+            JOIN units u ON u.id = e.unit_id
+            WHERE r.from_event IN ({marks})
+            ORDER BY r.id
+            """,
+            chunk,
+        ):
+            relations.setdefault(int(row[0]), []).append(
+                (
+                    row[1],
+                    row[2] or "",
+                    RecordRef(
+                        path=row[4],
+                        ordinal=int(row[5]),
+                        kind=row[6],
+                        subtype=row[7] or "",
+                        description=row[8] or "",
+                        date=row[9] or "",
+                        detail=row[3] or "",
+                    ),
+                )
+            )
+        for row in conn.execute(
+            f"""
+            SELECT o.id, a.note, a.on_date, a.medium, a.outcome, a.created_at
+            FROM events o
+            JOIN annotations a ON a.unit_id = o.unit_id
+                AND a.source_file = o.source_file AND a.quote = o.quote
+            WHERE o.id IN ({marks})
+            ORDER BY a.created_at, a.id
+            """,
+            chunk,
+        ):
+            notes.setdefault(int(row[0]), []).append(
+                NoteHit(
+                    note=row[1] or "",
+                    on=row[2] or "",
+                    medium=row[3] or "",
+                    outcome=row[4] or "",
+                    created_at=row[5] or "",
+                )
+            )
+    for event_id, obligation in found.items():
+        written = notes.get(event_id, [])
+        stated = [note for note in written if note.outcome]
+        if stated:
+            obligation.closed_by = ClosedBy("note", stated[-1].outcome, note=stated[-1])
+            continue
+        edges = relations.get(event_id, [])
+        closing = [edge for edge in edges if edge[0] in CLOSING_DERIVATIONS]
+        if closing:
+            refusing = [edge for edge in closing if edge[1] == OUTCOME_REFUSED]
+            derivation, outcome, record = (refusing or closing)[0]
+            obligation.closed_by = ClosedBy(
+                "record", outcome, record=record, derivation=derivation
+            )
+            continue
+        obligation.candidates = [ref for kind, _, ref in edges if kind == DERIVATION_HEURISTIC]
+        obligation.rejected = sum(1 for kind, _, _ in edges if kind == DERIVATION_REJECTED)
+        obligation.notes = written
+    return found
+
+
+def _tally_obligations(result: QueryResult, obligations: Mapping[int, _Obligation]) -> None:
+    """Count the obligations in scope by how they stand, and say so, in obligations."""
+    for obligation in obligations.values():
+        closed = obligation.closed_by
+        if closed is None:
+            result.possibly_answered += bool(obligation.candidates)
+            result.outcome_not_stated += bool(obligation.notes)
+            result.rejected_open += bool(obligation.rejected)
+        elif closed.outcome == OUTCOME_REFUSED:
+            continue
+        elif closed.source == "note":
+            result.off_channel += 1
+        else:
+            result.answered += 1
+    if result.off_channel:
+        result.notes.append(
+            f"{result.off_channel} obligation(s) were closed by an off-channel note "
+            "that says they were answered, and are therefore not listed here."
+        )
+    if result.possibly_answered:
+        result.notes.append(
+            f"{result.possibly_answered} obligation(s) in this answer are possibly "
+            "answered: an unadjudicated candidate stands beside each. They are guesses "
+            "and close nothing; `relate` asks the model about them (`corpus relate`)."
+        )
+    if result.rejected_open:
+        result.notes.append(
+            f"{result.rejected_open} obligation(s) in this answer had a candidate that "
+            "`relate` rejected, and nothing else closed them, so they count as unanswered."
+        )
+    if result.outcome_not_stated:
+        result.notes.append(
+            f"{result.outcome_not_stated} obligation(s) in this answer carry an "
+            "off-channel note that does not say how it ended, and a note closes an "
+            "obligation only when it does: "
+            "`corpus annotate --outcome responded|fulfilled|refused` sets it."
+        )
 
 
 def _minimum_grade_clause(spec: QuerySpec) -> tuple[str, list]:
@@ -1105,23 +1337,6 @@ def _note_absence_denominator(conn: sqlite3.Connection, result: QueryResult) -> 
         result.notes.append(
             f"{share:.0f}% of name mentions resolve to a person; the candidate tier "
             "cannot follow an answer through the rest."
-        )
-    heuristics = conn.execute(
-        "SELECT count(*) FROM relations WHERE derivation = 'heuristic'"
-    ).fetchone()[0]
-    if heuristics:
-        result.notes.append(
-            f"{heuristics} obligation(s) were closed by an *unadjudicated* candidate edge "
-            "rather than a reply edge, and are therefore not listed here. They are guesses; "
-            "`relate` asks the model about them."
-        )
-    rejected = conn.execute(
-        "SELECT count(*) FROM relations WHERE derivation = 'rejected'"
-    ).fetchone()[0]
-    if rejected:
-        result.notes.append(
-            f"{rejected} candidate edge(s) were adjudicated and rejected, so the "
-            "obligations they pointed at are listed here as unanswered."
         )
 
 
@@ -1408,13 +1623,18 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
                     "there rather than here. --with-quoted-copies shows them."
                 )
 
+    obligations: dict[int, _Obligation] = {}
     if spec.unanswered:
         _note_absence_denominator(conn, result)
-        result.off_channel = _count_off_channel(conn, spec, roles, statements=statements)
-        if result.off_channel:
+        obligations = _obligations_in_scope(conn, spec, roles, scope, statements=statements)
+        _tally_obligations(result, obligations)
+        result.refused = _refused_hits(
+            conn, spec, obligations, edited_documents, statements=statements
+        )
+        if result.refused:
             result.notes.append(
-                f"{result.off_channel} obligation(s) were closed by an off-channel "
-                "note and are therefore not listed here."
+                f"{len(result.refused)} obligation(s) were refused: closed, and not "
+                "counted as answered. Each is reported under Refused with what refused it."
             )
     elif spec.grade or spec.as_of:
         result.notes.append(
@@ -1487,32 +1707,13 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
         hits: list[EventHit] = []
         located: list[tuple[int, EventHit]] = []
         for e in events:
-            hit = EventHit(
-                date=e["date"] or "",
-                kind=e["kind"],
-                subtype=e["subtype"],
-                description=e["description"],
-                amount=e["amount"],
-                currency=e["currency"],
-                verified=bool(e["verified"]),
-                source_file=e["source_file"],
-                grade=grade_for(
-                    bool(e["verified"]),
-                    float(e["overlap"]),
-                    spec.near_miss_threshold,
-                    verification_reason=e["verification_reason"],
-                ).value,
-                uncertain_because=uncertain_by_unit.get(int(row["id"]), ""),
-                overdue=spec.unanswered and _is_overdue(e["date_filed"] or "", spec.as_of),
-                ordinal=int(e["ordinal"]),
-                quote=e["quote"] or "",
-                review=_column(e, "review"),
-                review_was=_json_object(_column(e, "review_was")),
-                from_edited_text=_column(e, "document_id", None) in edited_documents,
-                date_filed=e["date_filed"] or "",
-                date_check=e["date_check"] or "",
-                date_problem=date_problem(e["date"], e["date_check"] or ""),
-            )
+            hit = _event_hit(e, spec, edited_documents)
+            hit.uncertain_because = uncertain_by_unit.get(int(row["id"]), "")
+            hit.overdue = spec.unanswered and _is_overdue(hit.date_filed, spec.as_of)
+            obligation = obligations.get(int(e["id"]))
+            if obligation is not None:
+                hit.candidates = list(obligation.candidates)
+                hit.notes = list(obligation.notes)
             if hit.uncertain_because:
                 result.uncertain += 1
             if hit.overdue:
@@ -1562,6 +1763,80 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
                 "correction and are left out. --include-hidden shows them."
             )
     return result
+
+
+def _event_hit(e: sqlite3.Row, spec: QuerySpec, edited_documents: set[int]) -> EventHit:
+    """One `events` row as a hit, without what only the listing knows (uncertain, overdue)."""
+    return EventHit(
+        date=e["date"] or "",
+        kind=e["kind"],
+        subtype=e["subtype"],
+        description=e["description"],
+        amount=e["amount"],
+        currency=e["currency"],
+        verified=bool(e["verified"]),
+        source_file=e["source_file"],
+        grade=grade_for(
+            bool(e["verified"]),
+            float(e["overlap"]),
+            spec.near_miss_threshold,
+            verification_reason=e["verification_reason"],
+        ).value,
+        ordinal=int(e["ordinal"]),
+        quote=e["quote"] or "",
+        review=_column(e, "review"),
+        review_was=_json_object(_column(e, "review_was")),
+        from_edited_text=_column(e, "document_id", None) in edited_documents,
+        date_filed=e["date_filed"] or "",
+        date_check=e["date_check"] or "",
+        date_problem=date_problem(e["date"], e["date_check"] or ""),
+    )
+
+
+def _refused_hits(
+    conn: sqlite3.Connection,
+    spec: QuerySpec,
+    obligations: Mapping[int, _Obligation],
+    edited_documents: set[int],
+    *,
+    statements: bool = True,
+) -> list[RefusedHit]:
+    """The refused obligations in scope, newest unit first, as the list orders units.
+
+    All of them, not a page: until module 9 a refusal comes only from the
+    owner's note or from `relate`, so there are few, and each is a thing to act on.
+    """
+    refused = {
+        event_id: obligation.closed_by
+        for event_id, obligation in obligations.items()
+        if obligation.closed_by is not None and obligation.closed_by.outcome == OUTCOME_REFUSED
+    }
+    if not refused:
+        return []
+    found: list[tuple[str, str, int, RefusedHit, int]] = []
+    for chunk in _chunks(sorted(refused)):
+        for e in conn.execute(
+            f"""
+            SELECT events.*, u.path AS unit_path, u.date AS unit_date,
+                   u.source_kind AS unit_source_kind, COALESCE(u.instant, '') AS unit_instant
+            FROM events JOIN units u ON u.id = events.unit_id
+            WHERE events.id IN ({','.join('?' * len(chunk))})
+            """,
+            chunk,
+        ):
+            hit = _event_hit(e, spec, edited_documents)
+            hit.closed_by = refused[int(e["id"])]
+            item = RefusedHit(
+                path=e["unit_path"],
+                date=e["unit_date"] or "",
+                source_kind=e["unit_source_kind"],
+                hit=hit,
+            )
+            found.append((e["unit_instant"], e["unit_path"], -hit.ordinal, item, int(e["id"])))
+    found.sort(key=lambda entry: entry[:3], reverse=True)
+    if statements:
+        _attach_statements(conn, [(entry[4], entry[3].hit) for entry in found], index_zone(conn))
+    return [entry[3] for entry in found]
 
 
 def _count_hidden(conn: sqlite3.Connection, unit_ids: set[int]) -> int:
@@ -1710,6 +1985,8 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
         if spec.uses_mentions:
             lines.append(_people_line(result.coverage))
         lines += [_role_coverage_line(flag, found) for flag, found in result.role_coverage.items()]
+        if result.refused:
+            lines += [""] + _refused_lines(result, width)
         return "\n".join(lines + [""] + [f"note: {n}" for n in result.notes]).rstrip()
 
     lines: list[str] = []
@@ -1741,6 +2018,8 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
                     extra += "  ⚠️ uncertain"
                 if hit.overdue:
                     extra += "  ⏰ overdue"
+                if hit.possibly_answered:
+                    extra += "  · possibly answered"
             lines.append(
                 f"  {mark} {hit.date[:10] or '?':<10} {label:<11} {body[:width - 28]}{extra}"
             )
@@ -1757,10 +2036,19 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
                 lines.append(f"             \"{quote[:width - 28]}\"")
             if spec.unanswered and hit.uncertain_because:
                 lines.append(f"             {hit.uncertain_because}")
+            for candidate in hit.candidates:
+                lines.append(
+                    f"             candidate, not adjudicated: {_record_ref_text(candidate, width)}"
+                )
+            for written in hit.notes:
+                lines.append(f"             {_note_text(written)} - outcome not stated")
             marks = _review_marks(hit)
             if marks:
                 lines.append(f"             {marks[:width - 13]}")
         lines.append("")
+
+    if result.refused:
+        lines += _refused_lines(result, width) + [""]
 
     summary = f"{result.matched_units} unit(s) matched"
     if result.shown_units < result.matched_units:
@@ -1785,7 +2073,9 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
         lines.append(
             f"{result.uncertain} marked uncertain because the thread graph is incomplete."
         )
-    if any(not hit.verified for unit in result.units for hit in unit.events):
+    if any(not hit.verified for unit in result.units for hit in unit.events) or any(
+        not item.hit.verified for item in result.refused
+    ):
         lines.append("~ marks a record whose quote did not verify. --verified-only excludes them.")
 
     if spec.uses_mentions:
@@ -1795,6 +2085,56 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
     for note in result.notes:
         lines.append(f"note: {note}")
     return "\n".join(lines).rstrip()
+
+
+#: Where a refusal was found, by the derivation of the relation that carries it.
+_REFUSED_WORDS = {DERIVATION_REPLY: "refused in a reply", DERIVATION_MODEL: "refused, `relate` judged"}
+
+
+def _record_ref_text(ref: RecordRef, width: int) -> str:
+    """``<unit path>#<ordinal> kind "description" (detail)``, the description cut to fit."""
+    head = f"{ref.record} {ref.label} "
+    tail = f" ({ref.detail})" if ref.detail else ""
+    room = max(width - 13 - 28 - len(head) - len(tail), 24)
+    description = " ".join(ref.description.split())
+    if len(description) > room:
+        description = description[: room - 3] + "..."
+    return f'{head}"{description}"{tail}'
+
+
+def _note_text(written: NoteHit) -> str:
+    """``note (on, medium): "text"``, whole: the owner's words are what an outcome is judged from."""
+    when = ", ".join(value for value in (written.on, written.medium) if value)
+    head = f"note ({when}): " if when else "note: "
+    return f'{head}"{" ".join(written.note.split())}"'
+
+
+def _closed_by_text(closed: ClosedBy, width: int) -> str:
+    """What refused an obligation: the owner's note, or the record a closing relation names."""
+    if closed.note is not None:
+        return f"refused in an off-channel {_note_text(closed.note)}"
+    words = _REFUSED_WORDS.get(closed.derivation, f"refused ({closed.derivation})")
+    if closed.record is None:
+        return words
+    return f"{words}: {_record_ref_text(closed.record, width)}"
+
+
+def _refused_lines(result: QueryResult, width: int) -> list[str]:
+    """Refused obligations, apart from the list: closed, and never answered."""
+    lines = [f"Refused - closed by a refusal, not answered: {len(result.refused)} obligation(s)"]
+    for item in result.refused:
+        hit = item.hit
+        lines.append(f"{item.date[:10] or '(undated)':<12} {item.source_kind:<9} {item.path}")
+        mark = " " if hit.verified else "~"
+        label = hit.subtype if hit.kind == "other" and hit.subtype else hit.kind
+        money = _amount(hit)
+        body = f"{hit.description} ({money})" if money else hit.description
+        lines.append(f"  {mark} {hit.date[:10] or '?':<10} {label:<11} {body[:width - 28]}")
+        if hit.location or hit.roles:
+            lines.append(f"             {_who_line(hit)}")
+        if hit.closed_by is not None:
+            lines.append(f"             {_closed_by_text(hit.closed_by, width)}")
+    return lines
 
 
 def _review_marks(hit: EventHit) -> str:
@@ -1833,6 +2173,86 @@ def _roles_json(hit: EventHit) -> dict[str, list[dict]]:
         ]
         for role in names
     }
+
+
+def _record_ref_json(ref: RecordRef) -> dict:
+    return {
+        "record": ref.record,
+        "path": ref.path,
+        "ordinal": ref.ordinal,
+        "kind": ref.kind,
+        "subtype": ref.subtype,
+        "description": ref.description,
+        "date": ref.date,
+        "detail": ref.detail,
+    }
+
+
+def _note_json(written: NoteHit) -> dict:
+    return {
+        "note": written.note,
+        "on": written.on,
+        "medium": written.medium,
+        "outcome": written.outcome,
+        "created_at": written.created_at,
+    }
+
+
+def _closed_by_json(closed: ClosedBy | None) -> dict | None:
+    if closed is None:
+        return None
+    payload: dict = {"source": closed.source, "outcome": closed.outcome}
+    if closed.note is not None:
+        payload["note"] = _note_json(closed.note)
+    if closed.record is not None:
+        payload.update(_record_ref_json(closed.record))
+        payload["derivation"] = closed.derivation
+    return payload
+
+
+def _record_json(hit: EventHit, spec: QuerySpec) -> dict:
+    record = {
+        "date": hit.date,
+        "date_filed": hit.date_filed,
+        "date_check": hit.date_check,
+        "date_problem": hit.date_problem,
+        "kind": hit.kind,
+        "subtype": hit.subtype,
+        "description": hit.description,
+        "amount": hit.amount,
+        "currency": hit.currency,
+        "verified": hit.verified,
+        "grade": hit.grade,
+        "source": hit.source_file,
+        "uncertain_because": hit.uncertain_because,
+        "overdue": hit.overdue,
+        "ordinal": hit.ordinal,
+        "quote": hit.quote,
+        "roles": _roles_json(hit),
+        "said_at": hit.said_at,
+        "said_at_shown": hit.said_at_shown,
+        "said_at_original": hit.said_at_original,
+        "said_at_precision": hit.said_at_precision,
+        "said_at_evidence": hit.said_at_evidence,
+        "passed_on_at": hit.passed_on_at,
+        "location": hit.location,
+        "span_kind": hit.span_kind,
+        "quoted_from": hit.quoted_from,
+        "quoted_copy": hit.quoted_copy,
+        "copy_of": hit.copy_of,
+        "review": hit.review,
+        "review_was": dict(hit.review_was),
+        "from_hand_corrected_text": hit.from_edited_text,
+    }
+    if spec.unanswered:
+        # Only on an absence answer: elsewhere an empty list would read as
+        # "no note, no candidate" for a question that never looked.
+        record["possibly_answered"] = hit.possibly_answered
+        record["candidates"] = [_record_ref_json(ref) for ref in hit.candidates]
+        record["notes"] = [_note_json(written) for written in hit.notes]
+        record["outcome"] = hit.closed_by.outcome if hit.closed_by else ""
+        record["closed_by"] = _closed_by_json(hit.closed_by)
+    return record
 
 
 def render_json(result: QueryResult, spec: QuerySpec) -> dict:
@@ -1874,42 +2294,7 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
                 "thread_mates": list(unit.thread_mates),
                 "matched_by_send_date": unit.matched_by_send_date,
                 "no_records": unit.no_records,
-                "records": [
-                    {
-                        "date": hit.date,
-                        "date_filed": hit.date_filed,
-                        "date_check": hit.date_check,
-                        "date_problem": hit.date_problem,
-                        "kind": hit.kind,
-                        "subtype": hit.subtype,
-                        "description": hit.description,
-                        "amount": hit.amount,
-                        "currency": hit.currency,
-                        "verified": hit.verified,
-                        "grade": hit.grade,
-                        "source": hit.source_file,
-                        "uncertain_because": hit.uncertain_because,
-                        "overdue": hit.overdue,
-                        "ordinal": hit.ordinal,
-                        "quote": hit.quote,
-                        "roles": _roles_json(hit),
-                        "said_at": hit.said_at,
-                        "said_at_shown": hit.said_at_shown,
-                        "said_at_original": hit.said_at_original,
-                        "said_at_precision": hit.said_at_precision,
-                        "said_at_evidence": hit.said_at_evidence,
-                        "passed_on_at": hit.passed_on_at,
-                        "location": hit.location,
-                        "span_kind": hit.span_kind,
-                        "quoted_from": hit.quoted_from,
-                        "quoted_copy": hit.quoted_copy,
-                        "copy_of": hit.copy_of,
-                        "review": hit.review,
-                        "review_was": dict(hit.review_was),
-                        "from_hand_corrected_text": hit.from_edited_text,
-                    }
-                    for hit in unit.events
-                ],
+                "records": [_record_json(hit, spec) for hit in unit.events],
             }
             for unit in result.units
         ],
@@ -1936,6 +2321,22 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
     if spec.unanswered:
         payload["minimum_grade"] = VerificationGrade.coerce(spec.grade or "verified").value
         payload["off_channel"] = result.off_channel
+        payload["answered"] = result.answered
+        payload["possibly_answered"] = result.possibly_answered
+        payload["outcome_not_stated"] = result.outcome_not_stated
+        payload["rejected"] = result.rejected_open
+        payload["refused"] = {
+            "total": len(result.refused),
+            "obligations": [
+                {
+                    "path": item.path,
+                    "date": item.date,
+                    "source_kind": item.source_kind,
+                    "record": _record_json(item.hit, spec),
+                }
+                for item in result.refused
+            ],
+        }
     if spec.says_attached:
         payload["says_attached"] = {
             "units_with_a_recorded_list": result.attachments.recorded,

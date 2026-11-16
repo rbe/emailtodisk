@@ -439,6 +439,11 @@ def _demoted(
     firm are the signal, and a ``people.json`` row with no address must not
     push a name over the line. Address-less identities are ignored for both
     thresholds.
+
+    Either rule needs the name to be shared: a string only one identity
+    answers to is that identity's name, however many mailboxes ``people.json``
+    merged into it (RQ11, bug 131). Three addresses on one domain under one
+    person are that person's mailboxes, not three people at a firm.
     """
     owners: dict[str, set[int]] = {}
     written_as: dict[str, str] = {}
@@ -452,6 +457,8 @@ def _demoted(
 
     demoted: dict[str, tuple[str, int, str]] = {}
     for key, people in owners.items():
+        if len(people) < 2:
+            continue
         addrs = {a for pid in people for a in addresses.get(pid, [])}
         if len(addrs) < SHARED_NAME_DOMAIN_THRESHOLD:
             continue

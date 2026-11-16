@@ -47,7 +47,7 @@ from email_to_disk.archive.time_frame import DEFAULT_TIME_ZONE
 #: Bumped when the DDL below changes. A database built under an older version is
 #: rebuilt rather than migrated: it is derived, so migration would be work done
 #: to preserve something that costs seconds to recreate.
-INDEX_VERSION = 13
+INDEX_VERSION = 14
 
 #: A dotfile, for the same reason `.sidecars.json` is one: `is_pipeline_output`
 #: excludes every name starting with a dot, so the index cannot be mistaken for
@@ -246,7 +246,10 @@ CREATE TABLE annotations (
     participants TEXT NOT NULL DEFAULT '[]',  -- JSON array
     note         TEXT NOT NULL DEFAULT '',
     created_at   TEXT NOT NULL DEFAULT '',
-    dangling     INTEGER NOT NULL DEFAULT 0
+    dangling     INTEGER NOT NULL DEFAULT 0,
+    -- responded | fulfilled | refused; '' when the note states none, and then
+    -- it closes nothing (review RW5, decided 16 November).
+    outcome      TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX annotations_unit ON annotations (unit_id);
 CREATE INDEX annotations_quote ON annotations (unit_id, source_file, quote);
@@ -331,8 +334,12 @@ CREATE TABLE relations (
     from_event INTEGER NOT NULL REFERENCES all_events (id),
     to_event   INTEGER NOT NULL REFERENCES all_events (id),
     type       TEXT NOT NULL,        -- response | fulfilment | action-after
-    derivation TEXT NOT NULL,        -- reply-edge | heuristic
+    derivation TEXT NOT NULL,        -- reply-edge | heuristic | model | rejected
     detail     TEXT NOT NULL DEFAULT '',
+    -- How a closing edge (reply-edge, model) discharged the obligation:
+    -- responded | fulfilled | refused (`relations.relation_outcome`). '' on a
+    -- heuristic or rejected row, which closes nothing.
+    outcome    TEXT NOT NULL DEFAULT '',
     UNIQUE (from_event, to_event, type)
 );
 CREATE INDEX relations_from ON relations (from_event);

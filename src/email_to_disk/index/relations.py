@@ -32,15 +32,19 @@ into 13.9 million combinations, and the only reason this is tractable is that
 each tier hands the next a much smaller field.
 
 **A heuristic edge is a candidate, and every reader is told which tier made it.**
-`derivation` is on the row, printed by `query`, and never averaged away.
+`derivation` is on the row, printed by `query`, and never averaged away. Since
+review Phase 2 a candidate closes nothing until `relate` confirms it
+(`CLOSING_DERIVATIONS`); it is shown as *possibly answered*.
+
+**Every closing edge says how it closed** (`outcome`: responded, fulfilled or
+refused, `relation_outcome`), and neither tier pairs a record with one its own
+speaker said: a follow-up to one's own request is not its answer.
 """
 
 from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass, field
-
-from email_to_disk.index.adjudicate import verdict_holds_for
 
 #: Kinds that create an expectation - the same four
 #: [feature 19](../../../docs/features/19-absence-queries.md) restricts itself
@@ -104,8 +108,19 @@ DERIVATION_MODEL = "model"
 #: row, which is indistinguishable from never having asked.
 DERIVATION_REJECTED = "rejected"
 
-#: Derivations that actually close an obligation. A rejected candidate does not.
-ANSWERING_DERIVATIONS = (DERIVATION_REPLY, DERIVATION_HEURISTIC, DERIVATION_MODEL)
+#: Derivations that close an obligation. A `heuristic` candidate no longer does
+#: (review RQ3, decided: unadjudicated candidates stop closing obligations): it
+#: is a shared person and a date window, and on mail the owner is the shared
+#: person of every pair. It is listed as *possibly answered* until `relate`
+#: decides it. A rejected candidate never closed anything.
+CLOSING_DERIVATIONS = (DERIVATION_REPLY, DERIVATION_MODEL)
+
+#: How an answer discharged its obligation (review RQ2 and RW5, decided). A
+#: refusal closes the obligation and is reported as refused, never as answered.
+OUTCOME_RESPONDED = "responded"
+OUTCOME_FULFILLED = "fulfilled"
+OUTCOME_REFUSED = "refused"
+OUTCOMES = (OUTCOME_RESPONDED, OUTCOME_FULFILLED, OUTCOME_REFUSED)
 
 #: How far after an obligation a heuristic candidate may sit. Days, compared as
 #: ISO text prefixes rather than parsed - a partial date ("2021-08") still sorts
@@ -119,20 +134,102 @@ HEURISTIC_WINDOW_DAYS = 90
 MAX_HEURISTIC_CANDIDATES = 3
 
 
+def relation_outcome(*, derivation: str, answer_kind: str, verdict_outcome: str = "") -> str:
+    """How one relation discharged its obligation; '' when it closes nothing.
+
+    The first source that has one (decided 16 November): `relate`'s verdict on
+    the pair; then the answering record's kind - a payment fulfils, anything
+    else responded. A note's outcome outranks all of these, but a note is not a
+    relation, so `query` applies that precedence. After module 9 a `decision`
+    record states its own yes or no, and that source goes between the verdict
+    and the kind, here; until then a refusal inside a reply shows as responded.
+    """
+    if derivation not in CLOSING_DERIVATIONS:
+        return ""
+    if derivation == DERIVATION_MODEL and verdict_outcome in OUTCOMES:
+        return verdict_outcome
+    return OUTCOME_FULFILLED if answer_kind == "payment" else OUTCOME_RESPONDED
+
+
+# The closing rule as SQL, for every reader that counts open obligations: the
+# summary `index` prints and `query --unanswered`. One copy, so the two cannot
+# drift apart again (bug 132). ``event`` names the table or alias whose `id`,
+# `unit_id`, `source_file` and `quote` are the obligation's.
+
+
+def closed_by_relation_sql(event: str = "events") -> str:
+    """True when a reply edge or a confirmed verdict closes the obligation."""
+    derivations = ", ".join(f"'{d}'" for d in CLOSING_DERIVATIONS)
+    return (
+        "EXISTS (SELECT 1 FROM relations r "
+        f"WHERE r.from_event = {event}.id AND r.derivation IN ({derivations}))"
+    )
+
+
+def closed_by_note_sql(event: str = "events") -> str:
+    """True when a note on the obligation's quote states its outcome.
+
+    A note written before the outcome field states none, and closes nothing
+    (decided 16 November).
+    """
+    return (
+        "EXISTS (SELECT 1 FROM annotations a "
+        f"WHERE a.unit_id = {event}.unit_id AND a.source_file = {event}.source_file "
+        f"AND a.quote = {event}.quote AND a.outcome <> '')"
+    )
+
+
+def possibly_answered_sql(event: str = "events") -> str:
+    """True when a tier-2 candidate nobody has adjudicated points at an answer."""
+    return (
+        "EXISTS (SELECT 1 FROM relations r "
+        f"WHERE r.from_event = {event}.id AND r.derivation = '{DERIVATION_HEURISTIC}')"
+    )
+
+
+@dataclass
+class OpenCounts:
+    """Obligations at `query --unanswered`'s default floor, by what closed them.
+
+    Each obligation is counted once, in the first of: a note that states its
+    outcome, a reply edge, a confirmed verdict - the order `query` reads an
+    outcome in. ``unanswered`` is what is left, and ``possibly_answered`` is the
+    part of it with an undecided candidate beside it, still listed.
+    ``quoted_copies`` are verified obligations that repeat an original in the
+    archive; `query` lists the original instead, and so does this count.
+    """
+
+    verified: int = 0
+    quoted_copies: int = 0
+    by_note: int = 0
+    by_reply: int = 0
+    by_model: int = 0
+    unanswered: int = 0
+    possibly_answered: int = 0
+
+
 @dataclass
 class RelationStats:
     """Counted per *obligation* and per *edge*, because they differ a lot.
 
     One obligation can collect three candidate edges, so an edge count read as
     an obligation count overstates how much of the corpus is accounted for -
-    and, worse, hides how much of it rests on a guess. `answered_by_reply` and
-    `answered_by_candidate` are the numbers that answer "how much of this can I
-    trust", and they are what gets printed.
+    and, worse, hides how much of it rests on a guess. The per-obligation
+    counts are the numbers that answer "how much of this can I trust", and
+    they are what gets printed.
+
+    Two sets of them. The first is over every obligation, whatever its grade.
+    ``floor`` is over the ones `query --unanswered` starts from - verified, and
+    not a quoted copy - closed by the same rule, so the summary's
+    ``unanswered`` is the count that query lists (bug 132).
     """
 
     obligations: int = 0
     answered_by_reply: int = 0
-    answered_by_candidate: int = 0
+    #: Confirmed by `relate` and not already answered by a reply edge.
+    answered_by_model: int = 0
+    #: Open, with a tier-2 candidate nobody has adjudicated beside it.
+    possibly_answered: int = 0
     edges_reply: int = 0
     edges_candidate: int = 0
     confirmed_by_model: int = 0
@@ -140,7 +237,18 @@ class RelationStats:
     #: Stored verdicts whose kind/quote no longer match the records under
     #: those ordinals. Not applied, and counted so a reshuffle is visible.
     stale_verdicts: int = 0
+    #: Pairs refused because the answer's speaker is the obligation's own
+    #: (review RQ2): a requester's follow-up repeats a request, it does not
+    #: answer it. Counted per pair considered, in either tier.
+    same_speaker: int = 0
+    #: The owner's addresses known to this build, and the people they resolved
+    #: to, whom tier 2 does not count as a shared person (review RQ3).
+    owner_addresses: int = 0
+    owner_people: int = 0
+    #: Obligations tier 2 could not open a window for: their unit has no date.
+    no_window: int = 0
     by_type: dict[str, int] = field(default_factory=dict)
+    floor: OpenCounts = field(default_factory=OpenCounts)
 
     @property
     def total(self) -> int:
@@ -148,7 +256,7 @@ class RelationStats:
 
     @property
     def answered(self) -> int:
-        return self.answered_by_reply + self.answered_by_candidate
+        return self.answered_by_reply + self.answered_by_model
 
     @property
     def unanswered(self) -> int:
@@ -258,6 +366,62 @@ def _people_by_unit(conn: sqlite3.Connection) -> dict[int, set[int]]:
     return people
 
 
+def _speakers(conn: sqlite3.Connection) -> dict[int, int]:
+    """The one resolved person who said each event, where exactly one is known.
+
+    From `record_roles`, resolved before relations are derived. An event with no
+    speaker row, an unresolved one, or two different ones (a disputed role) is
+    left out: unknown, which the speaker rule lets through, as `_may_answer`
+    lets an undated pair through to the graph.
+    """
+    found: dict[int, set[int | None]] = {}
+    for record_id, person_id in conn.execute(
+        "SELECT record_id, person_id FROM record_roles "
+        "WHERE record_kind = 'event' AND role = 'speaker'"
+    ):
+        found.setdefault(int(record_id), set()).add(
+            None if person_id is None else int(person_id)
+        )
+    return {
+        record_id: next(iter(people))
+        for record_id, people in found.items()
+        if len(people) == 1 and None not in people
+    }
+
+
+def _same_speaker(speakers: dict[int, int], obligation: int, answer: int) -> bool:
+    """True only when both records resolve to the same person (review RQ2).
+
+    The requester's own follow-up repeats a request; it does not answer it.
+    Unknown on either side is not "the same", so the pair stays possible.
+    """
+    said = speakers.get(obligation)
+    return said is not None and said == speakers.get(answer)
+
+
+def _owner_people(conn: sqlite3.Connection, addresses: tuple[str, ...]) -> set[int]:
+    """The people the owner's addresses resolved to in this build (review RQ3).
+
+    Read from the address aliases the people model already resolved, compared
+    by its own join key, so a `people.json` entry that gathers the owner's
+    addresses into one person drops that one person.
+    """
+    from email_to_disk.index.people import normalise
+
+    keys = sorted({normalise(a) for a in addresses if normalise(a)})
+    if not keys:
+        return set()
+    marks = ",".join("?" * len(keys))
+    return {
+        int(row[0])
+        for row in conn.execute(
+            f"SELECT DISTINCT person_id FROM aliases WHERE kind = 'address' "
+            f"AND normalised IN ({marks})",
+            keys,
+        )
+    }
+
+
 def _answering(
     kind: str, candidates: list[sqlite3.Row], vocabulary: dict | None = None
 ) -> list[sqlite3.Row]:
@@ -272,16 +436,24 @@ def _insert(
     from_event: int,
     to_event: int,
     kind: str,
+    answer_kind: str,
     derivation: str,
     detail: str,
 ) -> None:
     relation_type = OBLIGATION_KINDS[kind]
     conn.execute(
         """
-        INSERT OR IGNORE INTO relations (from_event, to_event, type, derivation, detail)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT OR IGNORE INTO relations (from_event, to_event, type, derivation, detail, outcome)
+        VALUES (?, ?, ?, ?, ?, ?)
         """,
-        (from_event, to_event, relation_type, derivation, detail),
+        (
+            from_event,
+            to_event,
+            relation_type,
+            derivation,
+            detail,
+            relation_outcome(derivation=derivation, answer_kind=answer_kind),
+        ),
     )
     stats.by_type[relation_type] = stats.by_type.get(relation_type, 0) + 1
     if derivation == DERIVATION_REPLY:
@@ -304,6 +476,9 @@ def apply_verdicts(conn: sqlite3.Connection, verdicts: dict) -> tuple[int, int, 
     """
     if not verdicts:
         return (0, 0, 0)
+    # Imported here: tier 3 is built on this module and imports it at the top.
+    from email_to_disk.index.adjudicate import verdict_holds_for
+
     rows = conn.execute(
         """
         SELECT r.id AS id, fu.path AS from_path, fe.ordinal AS from_ordinal,
@@ -333,9 +508,14 @@ def apply_verdicts(conn: sqlite3.Connection, verdicts: dict) -> tuple[int, int, 
             stale += 1
             continue
         derivation = DERIVATION_MODEL if verdict.answers else DERIVATION_REJECTED
+        outcome = relation_outcome(
+            derivation=derivation,
+            answer_kind=str(row["to_kind"] or ""),
+            verdict_outcome=getattr(verdict, "outcome", ""),
+        )
         conn.execute(
-            "UPDATE relations SET derivation = ?, detail = ? WHERE id = ?",
-            (derivation, verdict.reason[:300], row["id"]),
+            "UPDATE relations SET derivation = ?, detail = ?, outcome = ? WHERE id = ?",
+            (derivation, verdict.reason[:300], outcome, row["id"]),
         )
         if verdict.answers:
             confirmed += 1
@@ -351,18 +531,24 @@ def _count_outcomes(conn: sqlite3.Connection, stats: RelationStats) -> None:
     rejection can turn an answered obligation back into an unanswered one, and a
     counter incremented on the way past cannot be un-incremented.
     """
-    placeholders = ",".join("?" * len(ANSWERING_DERIVATIONS))
+    placeholders = ",".join("?" * len(CLOSING_DERIVATIONS))
     stats.answered_by_reply = conn.execute(
-        f"""
-        SELECT count(DISTINCT from_event) FROM relations WHERE derivation = ?
-        """,
+        "SELECT count(DISTINCT from_event) FROM relations WHERE derivation = ?",
         (DERIVATION_REPLY,),
     ).fetchone()[0]
     answered_any = conn.execute(
         f"SELECT count(DISTINCT from_event) FROM relations WHERE derivation IN ({placeholders})",
-        ANSWERING_DERIVATIONS,
+        CLOSING_DERIVATIONS,
     ).fetchone()[0]
-    stats.answered_by_candidate = answered_any - stats.answered_by_reply
+    stats.answered_by_model = answered_any - stats.answered_by_reply
+    stats.possibly_answered = conn.execute(
+        f"""
+        SELECT count(DISTINCT from_event) FROM relations
+        WHERE derivation = ? AND from_event NOT IN (
+            SELECT from_event FROM relations WHERE derivation IN ({placeholders}))
+        """,
+        (DERIVATION_HEURISTIC, *CLOSING_DERIVATIONS),
+    ).fetchone()[0]
     stats.edges_reply = conn.execute(
         "SELECT count(*) FROM relations WHERE derivation = ?", (DERIVATION_REPLY,)
     ).fetchone()[0]
@@ -370,16 +556,81 @@ def _count_outcomes(conn: sqlite3.Connection, stats: RelationStats) -> None:
         "SELECT count(*) FROM relations WHERE derivation IN (?, ?)",
         (DERIVATION_HEURISTIC, DERIVATION_MODEL),
     ).fetchone()[0]
+    stats.floor = count_open(conn)
 
 
-def derive_relations(conn: sqlite3.Connection, verdicts: dict | None = None) -> RelationStats:
-    """Link every obligation to what answered it, cheapest evidence first."""
+def count_open(conn: sqlite3.Connection) -> OpenCounts:
+    """Obligations at `query --unanswered`'s default floor, closed by its rule.
+
+    The floor is `verified = 1` (feature 19's default grade) and not a quoted
+    copy of an original the archive holds; the kinds are `OBLIGATION_KINDS`;
+    hidden records are not in the `events` view. Kept beside the closing rule
+    rather than in `query` so the summary `index` prints and the list `query`
+    prints are two readings of one definition (bug 132).
+    """
+    kinds = sorted(OBLIGATION_KINDS)
+    marks = ",".join("?" * len(kinds))
+    copy = (
+        "EXISTS (SELECT 1 FROM statements s WHERE s.record_kind = 'event' "
+        "AND s.record_id = events.id AND s.duplicate_of IS NOT NULL)"
+    )
+    note = closed_by_note_sql()
+    reply = (
+        "EXISTS (SELECT 1 FROM relations r WHERE r.from_event = events.id "
+        f"AND r.derivation = '{DERIVATION_REPLY}')"
+    )
+    closed = closed_by_relation_sql()
+    row = conn.execute(
+        f"""
+        SELECT
+            count(*),
+            coalesce(sum({copy}), 0),
+            coalesce(sum(NOT {copy} AND {note}), 0),
+            coalesce(sum(NOT {copy} AND NOT {note} AND {reply}), 0),
+            coalesce(sum(NOT {copy} AND NOT {note} AND NOT {reply} AND {closed}), 0),
+            coalesce(sum(NOT {copy} AND NOT {note} AND NOT {closed}), 0),
+            coalesce(sum(NOT {copy} AND NOT {note} AND NOT {closed}
+                         AND {possibly_answered_sql()}), 0)
+        FROM events
+        WHERE kind IN ({marks}) AND verified = 1
+        """,
+        kinds,
+    ).fetchone()
+    total, copies, by_note, by_reply, by_model, unanswered, possibly = (int(v) for v in row)
+    return OpenCounts(
+        verified=total - copies,
+        quoted_copies=copies,
+        by_note=by_note,
+        by_reply=by_reply,
+        by_model=by_model,
+        unanswered=unanswered,
+        possibly_answered=possibly,
+    )
+
+
+def derive_relations(
+    conn: sqlite3.Connection,
+    verdicts: dict | None = None,
+    *,
+    owner_addresses: tuple[str, ...] = (),
+) -> RelationStats:
+    """Link every obligation to what answered it, cheapest evidence first.
+
+    ``owner_addresses`` are the archive owner's (`PipelineSettings.
+    archive_owner_addresses`): the person they resolve to is on every mail, so
+    tier 2 does not count them as a shared person. None known drops no one,
+    and the summary says so.
+    """
     conn.row_factory = sqlite3.Row
     stats = RelationStats()
+    owners = _owner_people(conn, owner_addresses)
+    stats.owner_addresses = len({a.casefold() for a in owner_addresses if a})
+    stats.owner_people = len(owners)
 
     children = _reply_children(conn)
     events = _events_by_unit(conn)
     unit_dates = _unit_dates(conn)
+    speakers = _speakers(conn)
     obligations = [
         row
         for rows in events.values()
@@ -388,6 +639,7 @@ def derive_relations(conn: sqlite3.Connection, verdicts: dict | None = None) -> 
     ]
     stats.obligations = len(obligations)
     if not obligations:
+        stats.floor = count_open(conn)
         return stats
 
     # Tier 1: the reply graph. One edge per obligation - the first record that
@@ -412,6 +664,9 @@ def derive_relations(conn: sqlite3.Connection, verdicts: dict | None = None) -> 
             ):
                 if not _may_answer(stated_on, _date_of(row["date"])):
                     continue
+                if _same_speaker(speakers, int(obligation["id"]), int(row["id"])):
+                    stats.same_speaker += 1
+                    continue
                 key = (depth, row["date"] or "9999", int(row["id"]))
                 if best is None or key < best[0]:
                     best = (key, row)
@@ -422,6 +677,7 @@ def derive_relations(conn: sqlite3.Connection, verdicts: dict | None = None) -> 
                 from_event=int(obligation["id"]),
                 to_event=int(best[1]["id"]),
                 kind=obligation["kind"],
+                answer_kind=best[1]["kind"],
                 derivation=DERIVATION_REPLY,
                 detail=f"reply depth {best[0][0]}",
             )
@@ -431,16 +687,34 @@ def derive_relations(conn: sqlite3.Connection, verdicts: dict | None = None) -> 
     # Tier 2: only what tier 1 left. Same resolved person, complementary kind,
     # inside a bounded window afterwards - and capped, because an obligation in
     # a busy month otherwise pairs with everything that follows it.
-    people = _people_by_unit(conn)
+    #
+    # The owner is not a shared person (review RQ3): they are on every mail
+    # they sent or received, so "both units name the owner" is true of every
+    # pair and carries no information - the argument chat already won, below.
+    # Removed from every unit's set rather than only from mail's, because the
+    # chat-to-chat pairs are skipped anyway and a mail-to-chat pair that shares
+    # only the owner shares nothing either.
+    people = {
+        unit_id: found - owners for unit_id, found in _people_by_unit(conn).items()
+    }
     chat_units = _chat_units(conn)
     dated_units = sorted(events)
     for obligation in obligations:
         if int(obligation["id"]) in answered:
             continue
-        start = _date_of(obligation["date"])
+        # The window opens when the obligation was *stated* - its unit's date -
+        # as tier 1's `_may_answer` and `adjudicate._gap_days` measure (review
+        # RQ4). Opening it at the event date opened a deadline's window on the
+        # day it falls due: the answer before it, which is what a deadline
+        # asks for, was missed, and one up to 90 days late was accepted.
+        start = _date_of(unit_dates.get(int(obligation["unit_id"])))
         if start is None:
-            # An obligation the model could not date has no window, and
-            # inventing one would be the fabrication this project refuses.
+            # A unit with no date gives no moment the obligation was stated.
+            # The event date is not a substitute - for a deadline it is the
+            # due date, the confusion this replaced - and inventing a window
+            # would be the fabrication this project refuses. Counted, so the
+            # obligations this tier never looked at are visible.
+            stats.no_window += 1
             continue
         shared_with = people.get(int(obligation["unit_id"]), set())
         if not shared_with:
@@ -469,18 +743,19 @@ def derive_relations(conn: sqlite3.Connection, verdicts: dict | None = None) -> 
                     continue
                 if (when - start).days > HEURISTIC_WINDOW_DAYS:
                     continue
+                if _same_speaker(speakers, int(obligation["id"]), int(row["id"])):
+                    stats.same_speaker += 1
+                    continue
                 _insert(
                     conn,
                     stats,
                     from_event=int(obligation["id"]),
                     to_event=int(row["id"]),
                     kind=obligation["kind"],
+                    answer_kind=row["kind"],
                     derivation=DERIVATION_HEURISTIC,
-                    detail=f"shared person, {(when - start).days}d later",
+                    detail=f"shared person, {(when - start).days}d after it was stated",
                 )
-                if found == 0:
-                    stats.answered_by_candidate += 1
-                answered.add(int(obligation["id"]))
                 found += 1
                 if found >= MAX_HEURISTIC_CANDIDATES:
                     break

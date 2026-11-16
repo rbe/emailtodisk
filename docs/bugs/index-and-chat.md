@@ -9,47 +9,13 @@ The workshop (`serve/`, and the `annotations.json` it writes) has no file of its
 here, beside the index it reads. Bugs 113–135 were folded in from the dated registers in
 [wave 110](../waves/110-the-tracker-said-open-and-meant-filed-here.md).
 
-**In this file:** Open: 13 · Partially fixed: 3 · Fixed: 14 · **Total: 30**
+**In this file:** Open: 7 · Partially fixed: 2 · Fixed: 21 · **Total: 30**
 
 ---
 
 ## Open
 
-### High
-
-#### 114. Tier 1 closes an obligation with any complementary record in any later reply, whoever wrote it
-
-**Severity:** High · **Status:** Open · **Location:** `src/email_to_disk/index/relations.py` — tier 1 — filed from the [28 September review](../AUDIT-2026-09-28.md#rq2) (RQ2)
-
-The requester's own follow-up to their own request closes it, and a refusal (`decision`) counts as
-an answer.
-
-**Queued:** module 5 of [`DECISIONS.md` → Next](../DECISIONS.md#next), with bug 124, decided: an
-answer is `responded | fulfilled | refused`; a refusal closes the obligation and is reported as
-refused, never as answered.
-
-#### 115. Tier 2's "shared person" is true of every pair of mails, so an unrelated message closes a request
-
-**Severity:** High · **Status:** Open · **Location:** `src/email_to_disk/index/relations.py` — tier 2's shared-person predicate — filed from the [28 September review](../AUDIT-2026-09-28.md#rq3) (RQ3)
-
-The archive's owner is on every message, so "the two units share a resolved person" always holds
-on mail. In the review an unrelated message from a third party, 19 days later, closed a request
-(`heuristic, shared person, 19d later`), and `--unanswered` then hid the request and printed only a
-count. The code already accepts this argument for chat and skips chat pairs; it does not for mail
-(read on 15 November).
-
-**Queued:** module 5 of [`DECISIONS.md` → Next](../DECISIONS.md#next): unadjudicated candidates
-stop closing obligations.
-
 ### Medium
-
-#### 118. Tier 2 opens its window at a deadline's due date, so an answer before it is missed and a late one accepted
-
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/index/relations.py` — tier 2's window — filed from the [28 September review](../AUDIT-2026-09-28.md#rq4) (RQ4)
-
-Tier 1 and `adjudicate._gap_days` already fixed this confusion; tier 2 still has it.
-
-**Queued:** module 5 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
 
 #### 119. A payment received is listed as unanswered
 
@@ -61,15 +27,6 @@ received" appears under `--unanswered`.
 **Queued:** decided (a) on 9 November: the model records which way the payment went, and every
 payment stays an obligation; the index then reads that field. It lands with module 9, the prompt
 batch, and nothing changes before then ([`DECISIONS.md`](../DECISIONS.md#next)).
-
-#### 121. `--unanswered`'s notes count candidate edges as obligations, across the whole archive
-
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/index/query.py` — the `--unanswered` notes — filed from the [28 September review](../AUDIT-2026-09-28.md#rq8) (RQ8)
-
-One obligation with three candidates printed "2 obligation(s)". The notes count the whole archive
-whatever the filters, and say the obligations of rejected edges "are listed" when nothing is.
-
-**Queued:** module 5 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
 
 #### 122. Full-text search is a literal phrase, and does not search message bodies
 
@@ -90,16 +47,6 @@ A field added to `annotations.json` by hand, and a mistyped key, are dropped the
 workshop writes a note.
 
 **Queued:** module 6 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
-
-#### 124. Any off-channel note closes the obligation it is attached to
-
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/index/query.py`; `src/email_to_disk/serve/static/timeline.js` — the note form — filed from the [28 September review](../AUDIT-2026-09-28.md#rw5) (RW5)
-
-The form has no outcome field, so "they refused" and "done" close an obligation alike. The note's
-date is free text and is not validated.
-
-**Queued:** module 5 of [`DECISIONS.md` → Next](../DECISIONS.md#next), with bug 114, decided: a
-note closes an obligation only when it states its outcome.
 
 #### 125. After a people edit, queries run on the stale index with no hint
 
@@ -135,38 +82,11 @@ stub, and no part of the UI calls `/api/people/restore`.
 
 **Queued:** module 6 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
 
-### Low
-
-#### 131. A person merged across three addresses on one domain can have their name demoted to an organisation's
-
-**Severity:** Low · **Status:** Open · **Location:** `src/email_to_disk/index/people.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rq11) (RQ11)
-
-A person merged in `people.json` across three addresses on one domain can have the name from their
-headers treated as the domain's organisation name.
-
-**Queued:** module 5 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
-
 ---
 
 ## Partially fixed
 
 ### Medium
-
-#### 132. `index` and `query --unanswered` still count obligations differently
-
-**Severity:** Medium · **Status:** Partially fixed ([wave 32](../waves/32-the-older-absence-was-the-weaker-of-two-commands.md)) · **Location:** `src/email_to_disk/index/` — `index`'s summary line and `query --unanswered` — filed from the [22 August audit](../AUDIT-2026-08-22.md#l6) (L6)
-
-The audit found four overlapping surfaces answering "what went unanswered", each with its own
-notion of obligation.
-
-**Fixed so far.** Wave 32 folded the two absence commands into `query --unanswered` (DECISIONS #8),
-and relation tiers 1–2 and `relate`'s verdicts became inputs to it rather than surfaces of their
-own.
-
-**Still open.** `index`'s summary line counts obligations of every grade; `query --unanswered`
-does not.
-
-**Queued:** module 5 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
 
 #### 134. The Query UI leaves out the statements the CLI prints so an incomplete answer admits it
 
@@ -205,6 +125,45 @@ when both are absent; and there is no `frame-ancestors`.
 
 ### High
 
+#### 114. Tier 1 closes an obligation with any complementary record in any later reply, whoever wrote it
+
+**Severity:** High · **Status:** Fixed ([wave 114](../waves/114-a-refusal-was-counted-as-an-answer.md)) · **Location:** `src/email_to_disk/index/relations.py` — tier 1 and tier 2 — filed from the [28 September review](../AUDIT-2026-09-28.md#rq2) (RQ2)
+
+The requester's own follow-up to their own request closed it, and a refusal (`decision`) counted as
+an answer.
+
+**Decided** (9 and 16 November): an answer is `responded | fulfilled | refused`; a refusal closes
+the obligation and is reported as refused, never as answered. The outcome comes from the first
+source that has one: the owner's note, `relate`'s verdict on the pair, after module 9 a
+`decision`'s own yes or no, otherwise the kind.
+
+**Fix.** Neither tier pairs a record with one its own speaker said, when both resolve to the same
+person through `record_roles`; unknown on either side lets the pair through, as an undated pair is
+let through to the graph, and `index` counts the pairs it did not make (`same speaker`). Every
+relation row carries `outcome` (`relations.relation_outcome`): a confirmed verdict's own, else a
+payment fulfils and anything else responded. `query --unanswered` reports a refused obligation in a
+**Refused** section with what refused it, never among the answered or the unanswered; a note's
+outcome outranks a relation's, and among relations a refusal outranks an answer. Until module 9 a
+refusal inside a reply edge shows as responded. Pinned in `tests/test_relations_phase2.py` and
+`tests/test_query_outcomes.py`.
+
+#### 115. Tier 2's "shared person" is true of every pair of mails, so an unrelated message closes a request
+
+**Severity:** High · **Status:** Fixed ([wave 114](../waves/114-a-refusal-was-counted-as-an-answer.md)) · **Location:** `src/email_to_disk/index/relations.py` — tier 2's shared-person predicate; `src/email_to_disk/index/query.py` — what closes an obligation — filed from the [28 September review](../AUDIT-2026-09-28.md#rq3) (RQ3)
+
+The archive's owner is on every message, so "the two units share a resolved person" always held on
+mail. In the review an unrelated message from a third party, 19 days later, closed a request, and
+`--unanswered` then hid it and printed only a count.
+
+**Fix.** Two parts. A candidate closes nothing until `relate` confirms it
+(`relations.CLOSING_DERIVATIONS` is reply edges and confirmed verdicts): `query --unanswered` lists
+the obligation marked **possibly answered**, with its candidates beside it. And tier 2 drops the
+owner from "shared person" (decided 16 November): every IMAP account username that is an address,
+plus the optional `owner_addresses` in `config.json` (`PipelineSettings.archive_owner_addresses`),
+resolved to people through the address aliases. With no address known it drops no one, and `index`
+says so on its `owner:` line. Pinned in `tests/test_relations_phase2.py` and
+`tests/test_query_outcomes.py`.
+
 #### 113. `query` prints no people-coverage line when nothing matched
 
 **Severity:** High · **Status:** Fixed ([wave 113](../waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md)) · **Location:** `src/email_to_disk/index/query.py` — the empty-result path of `render_text` — filed from the [22 August audit](../AUDIT-2026-08-22.md#i2) (I2)
@@ -220,6 +179,65 @@ so "no one said this" could not be told from "this person was never resolved".
 with `query --person Niemand` on a scratch copy of the synthetic mailbox.
 
 ### Medium
+
+#### 118. Tier 2 opens its window at a deadline's due date, so an answer before it is missed and a late one accepted
+
+**Severity:** Medium · **Status:** Fixed ([wave 114](../waves/114-a-refusal-was-counted-as-an-answer.md)) · **Location:** `src/email_to_disk/index/relations.py` — tier 2's window — filed from the [28 September review](../AUDIT-2026-09-28.md#rq4) (RQ4)
+
+Tier 1 and `adjudicate._gap_days` had already fixed this confusion; tier 2 still opened its window
+at the obligation's event date, which for a deadline is when it falls due.
+
+**Fix.** The window opens at the obligation's *unit* date, when it was stated, and keeps its 90 days
+and its cap of three. A unit with no date gets no window and is counted (`no window`); the event
+date is not used in its place, because for a deadline it is the due date this bug was about. An
+obligation whose own date is missing or contradicted now gets a window when its unit has a date.
+Pinned in `tests/test_relations_phase2.py` and `tests/test_index_relations.py`.
+
+#### 121. `--unanswered`'s notes count candidate edges as obligations, across the whole archive
+
+**Severity:** Medium · **Status:** Fixed ([wave 114](../waves/114-a-refusal-was-counted-as-an-answer.md)) · **Location:** `src/email_to_disk/index/query.py` — the `--unanswered` notes — filed from the [28 September review](../AUDIT-2026-09-28.md#rq8) (RQ8)
+
+One obligation with three candidates printed "2 obligation(s)". The notes counted the whole archive
+whatever the filters, and said the obligations of rejected edges "are listed" when nothing was.
+
+**Fix.** The notes count obligations, once each, inside the query's own scope (the list's filters,
+the unit filters included), and say only what the answer shows: how many are possibly answered,
+how many had a candidate `relate` rejected and are therefore unanswered, how many carry a note
+that states no outcome, and how many were refused. Pinned in `tests/test_query_outcomes.py`; the
+old code's wording was probed against the same fixtures.
+
+#### 124. Any off-channel note closes the obligation it is attached to
+
+**Severity:** Medium · **Status:** Fixed ([wave 114](../waves/114-a-refusal-was-counted-as-an-answer.md)) · **Location:** `src/email_to_disk/archive/annotations.py`; `src/email_to_disk/index/query.py`; `src/email_to_disk/serve/static/timeline.js` — the note form — filed from the [28 September review](../AUDIT-2026-09-28.md#rw5) (RW5)
+
+The form had no outcome field, so "they refused" and "done" closed an obligation alike. The note's
+date was free text and not validated.
+
+**Fix** (decided: a note closes an obligation only when it states its outcome; 16 November: notes
+written before stop closing). A note carries `outcome`, `responded`, `fulfilled` or `refused`
+(`annotations.OUTCOMES`), and `outcome_at`; `annotations.json` is schema 2 and a version-1 file
+reads as stating none. `corpus annotate --outcome` gives one to a new note, or sets it on an
+existing one found by unit, file and quote (`--on` narrows), keeping its text; the workshop's form
+and each stored note have the same choice. A note with no outcome closes nothing: `--unanswered`
+lists its obligation with the note, marked *outcome not stated*. The date (`--on`, the form) must be
+`YYYY`, `YYYY-MM` or `YYYY-MM-DD`, checked on write by the CLI and by the server; a stored note with
+another date still loads. Pinned in `tests/test_annotation_outcomes.py`.
+
+#### 132. `index` and `query --unanswered` still count obligations differently
+
+**Severity:** Medium · **Status:** Fixed ([wave 32](../waves/32-the-older-absence-was-the-weaker-of-two-commands.md), [wave 114](../waves/114-a-refusal-was-counted-as-an-answer.md)) · **Location:** `src/email_to_disk/index/build.py` — `index`'s summary; `src/email_to_disk/index/relations.py` — `count_open` — filed from the [22 August audit](../AUDIT-2026-08-22.md#l6) (L6)
+
+The audit found four overlapping surfaces answering "what went unanswered". Wave 32 folded them into
+`query --unanswered`; `index`'s summary still counted obligations of every grade, by a different
+closing rule.
+
+**Fix.** The summary prints the all-grade total, then, at `query --unanswered`'s floor (verified,
+quoted copies counted at their original), what closed each obligation (a note, a reply edge,
+`relate`), how many are unanswered, and how many of those are possibly answered.
+`relations.count_open` and `query` read one closing rule (`closed_by_relation_sql`,
+`closed_by_note_sql`), and `test_count_open_agrees_with_query_unanswered` pins that the two
+numbers are equal. The summary says *closed by*, not *answered*, and does not split refusals out;
+`query --unanswered` does.
 
 #### 120. The timeline files year-only and non-ISO dates under a fake month that becomes the default view
 
@@ -259,6 +277,19 @@ shown as `no records: found by its own text or metadata`. Any other record filte
 copy of the synthetic mailbox.
 
 ### Low
+
+#### 131. A person merged across three addresses on one domain can have their name demoted to an organisation's
+
+**Severity:** Low · **Status:** Fixed ([wave 114](../waves/114-a-refusal-was-counted-as-an-answer.md)) · **Location:** `src/email_to_disk/index/people.py` — `_demoted` — filed from the [28 September review](../AUDIT-2026-09-28.md#rq11) (RQ11)
+
+A person merged in `people.json` across three addresses on one domain could have the name from their
+headers treated as the domain's organisation name.
+
+**Mechanism and fix.** The domain rule counted addresses even when one identity alone used the
+name, so one person's three addresses read as three people sharing a name. Both demotion rules now
+need at least two identities to share it; the domain rule still counts addresses once they do, as
+[wave 26](../waves/26-a-task-is-not-an-obligation.md) intended. Pinned in
+`tests/test_index_people.py`, reproduced there before the fix.
 
 #### 130. An unreadable model date is stored raw and compared as text
 

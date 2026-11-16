@@ -512,7 +512,8 @@ Telegram states each message's offset, and that offset is used.
 
 ```bash
 uv run corpus threads              # add --json for the machine-readable form
-uv run corpus annotate UNIT --quote "..." --note "Resolved by phone."
+uv run corpus annotate UNIT --quote "..." --note "Resolved by phone." --on 2024-06-03 --outcome fulfilled
+uv run corpus annotate UNIT --quote "..." --outcome refused   # an outcome for a note already written
 uv run corpus refile UNIT --register knowledge
 uv run corpus index                # so --unanswered sees the note
 uv run corpus query --unanswered   # obligations nothing later answers
@@ -573,10 +574,13 @@ keep it honest — a finding may not rest on a record whose quote could not be
 confirmed (`--grade` defaults to `verified`; lowering it trades precision for
 recall), and a thread the archive knows is incomplete produces findings marked
 *uncertain* and counted separately rather than dropped or asserted. `--as-of DATE`
-additionally marks the ones already past their own date. An off-channel note
-(`annotate`, then `index`) closes a matching obligation: `query --unanswered`
-excludes that `(source_file, quote)` and reports how many were closed that way
-instead of listing them. `threads` itself stays a
+additionally marks the ones already past their own date. An answer is
+*responded*, *fulfilled* or *refused*, and a refusal is reported in its own
+**Refused** section with what refused it, never counted as answered. An
+off-channel note (`annotate`, then `index`) closes a matching obligation only
+when it says how it ended (`--outcome responded|fulfilled|refused`; its `--on` is
+`YYYY`, `YYYY-MM` or `YYYY-MM-DD`). A note without one is shown beside the
+obligation, which stays listed, marked *outcome not stated*. `threads` itself stays a
 header scan: who replied to whom, with no join to the extracted facts.
 
 **The timeline is sharded.** `MASTER_TIMELINE.md` is an index — how many events
@@ -744,8 +748,19 @@ afternoon's messages simultaneous.
 commitment, deadline or payment — to what came after it, in two tiers that cost
 nothing: a reply edge from the threading headers or a chat export, and, only for what that leaves
 undecided, a structural heuristic (a shared resolved person, complementary
-kinds, a bounded window). The second tier *generates candidates and does not
-decide them*, so its edges are reported as guesses.
+kinds, a bounded window opening when the obligation was written). The second
+tier *generates candidates and does not decide them*: a candidate closes
+nothing, and `query --unanswered` lists its obligation as *possibly answered*
+with the candidate beside it. Neither tier pairs a record with one its own
+speaker said. On mail every message shares one person, the archive's owner, so
+tier 2 does not count the owner as a shared person: every IMAP account username
+that is an address, plus any listed in `config.json`:
+
+```json
+{ "owner_addresses": ["ich@example.test", "alt@example.test"] }
+```
+
+`index` prints an `owner:` line saying whom it dropped, or that it knew no one.
 
 `relate` is the third tier and the only part that costs model calls: it asks the
 local model whether a candidate really answers its obligation.
@@ -757,7 +772,9 @@ uv run corpus query --unanswered
 ```
 
 Unsure is a no — anything that is not an explicit yes is recorded as a
-rejection, so a malformed answer cannot close an obligation.
+rejection, so a malformed answer cannot close an obligation. A yes says how the
+record answered: responded, fulfilled or refused. A verdict stored before that
+field takes it from the kind (a payment fulfils, anything else responded).
 
 Worth knowing before spending inference on it: on the owner's archive `relate`
 confirmed **none** of 260 candidate pairs, and a fixture with a known correct

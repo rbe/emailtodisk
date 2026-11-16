@@ -44,23 +44,36 @@ from pathlib import Path
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.storage import atomic_write_text
+from email_to_disk.index.dates import CONTRADICTED
+from email_to_disk.index.relations import OUTCOME_REFUSED, OUTCOMES
 
 #: User-visible, hand-editable, and read back by every later `index`. Not a
 #: dotfile: unlike the index this is a durable artifact a person may want to
 #: read, correct, or delete a wrong verdict from.
 RELATIONS_FILENAME = "relations.json"
 
+#: Not bumped for ``outcome``: a verdict without one reads as "" and `index`
+#: falls back to the kind rule, so an old file means what it meant, and an older
+#: reader ignores the extra key.
 FILE_VERSION = 1
 
-#: What the model is allowed to say. Two fields, both bounded - the same
-#: discipline [bug 54](../../../docs/bugs/analysis.md) imposed on extraction.
+#: What the model says when its answer is no: it closes nothing, so it has no
+#: outcome. Never stored; read as "".
+NO_OUTCOME = "none"
+
+#: What the model is allowed to say. Every field bounded - the same discipline
+#: [bug 54](../../../docs/bugs/analysis.md) imposed on extraction. ``outcome``
+#: is required rather than conditional on ``answers``: an if/then is not
+#: something every constrained-decoding backend honours, and a field the model
+#: may skip is one it skips. With a false answer it is ``none`` and ignored.
 ADJUDICATION_SCHEMA: dict = {
     "type": "object",
     "properties": {
         "answers": {"type": "boolean"},
+        "outcome": {"type": "string", "enum": [*OUTCOMES, NO_OUTCOME]},
         "reason": {"type": "string", "maxLength": 300},
     },
-    "required": ["answers", "reason"],
+    "required": ["answers", "outcome", "reason"],
 }
 
 
@@ -97,6 +110,11 @@ class Verdict:
     inference_provider: str = ""
     inference_host: str = ""
     inference_local: bool | None = None
+    #: How a "yes" discharged the obligation: responded | fulfilled | refused
+    #: (review RQ2, decided 16 November). "" on a no, and on every verdict
+    #: decided before the field: `index` then reads the answer's kind instead
+    #: (`relations.relation_outcome`), and nothing is re-asked.
+    outcome: str = ""
 
     def has_descriptor(self) -> bool:
         return bool(self.from_kind or self.to_kind)
@@ -108,6 +126,8 @@ class AdjudicationStats:
     asked: int = 0
     confirmed: int = 0
     rejected: int = 0
+    #: Confirmed, and answered by a refusal: closed, and never "answered".
+    refused: int = 0
     reused: int = 0
     failed: int = 0
     candidates_remaining: int = 0
@@ -191,6 +211,7 @@ def read_verdicts(archive_root) -> dict[tuple[str, str], Verdict]:
             inference_provider=str(row.get("inference_provider") or ""),
             inference_host=str(row.get("inference_host") or ""),
             inference_local=_recorded_locality(row.get("inference_local")),
+            outcome=_stated_outcome(row.get("outcome")) if row.get("answers") else "",
         )
     return verdicts
 
@@ -198,6 +219,12 @@ def read_verdicts(archive_root) -> dict[tuple[str, str], Verdict]:
 def _recorded_locality(value) -> bool | None:
     """A stored ``inference_local``: only a real boolean counts; anything else is unrecorded."""
     return value if isinstance(value, bool) else None
+
+
+def _stated_outcome(value) -> str:
+    """One of `relations.OUTCOMES`, or "" for anything else - ``none``, a typo, absent."""
+    text = str(value or "").strip().lower()
+    return text if text in OUTCOMES else ""
 
 
 def write_verdicts(archive_root, verdicts: dict[tuple[str, str], Verdict]) -> Path:
@@ -209,6 +236,7 @@ def write_verdicts(archive_root, verdicts: dict[tuple[str, str], Verdict]) -> Pa
                 "from": v.from_key,
                 "to": v.to_key,
                 "answers": v.answers,
+                "outcome": v.outcome,
                 "reason": v.reason,
                 "model": v.model,
                 "decided_at": v.decided_at,
@@ -237,12 +265,16 @@ CANDIDATE_SQL = """
         fe.ordinal      AS from_ordinal,
         fe.kind         AS from_kind,
         fe.date         AS from_date,
+        fe.date_filed   AS from_date_filed,
+        fe.date_check   AS from_date_check,
         fe.description  AS from_description,
         fe.quote        AS from_quote,
         tu.path         AS to_path,
         te.ordinal      AS to_ordinal,
         te.kind         AS to_kind,
         te.date         AS to_date,
+        te.date_filed   AS to_date_filed,
+        te.date_check   AS to_date_check,
         te.description  AS to_description,
         te.quote        AS to_quote,
         r.detail        AS detail
@@ -306,12 +338,45 @@ def _gap_days(stated_on: str | None, answer_date: str | None) -> str:
     return str((b - a).days)
 
 
-def _unit_date_of(row) -> str | None:
-    """The obligation's unit date when the row carries one, else its event date."""
+def _column(row, name: str, default=None):
+    """``row[name]``, or ``default`` for a row built before the column existed."""
     try:
-        return row["from_unit_date"] or row["from_date"]
+        return row[name]
     except (IndexError, KeyError):
-        return row["from_date"]
+        return default
+
+
+def _filed(row, side: str) -> str | None:
+    """The date that files one side of the pair (`index/dates.py`), or None.
+
+    A row without the filed column - one built by hand, or before wave 113 -
+    falls back to the raw date, which is what it showed before.
+    """
+    return _column(row, f"{side}_date_filed", row[f"{side}_date"])
+
+
+def _unit_date_of(row) -> str | None:
+    """The obligation's unit date when the row carries one, else its filed event date."""
+    return _column(row, "from_unit_date") or _filed(row, "from")
+
+
+def shown_date(raw: str | None, filed: str | None, check: str = "") -> str:
+    """A record's date as `relate` shows it: the filed date, a problem marked.
+
+    Decided for module 5 (recommended, adopted): the model is shown the date
+    the archive files, so it is not asked to weigh one the archive itself
+    files as undated. A date that does not file is still shown, marked, rather
+    than hidden: "Anfang März" is information, and a contradicted date says the
+    record's own quote names another day.
+    """
+    if filed:
+        return filed
+    text = str(raw or "").strip()
+    if not text:
+        return "undated"
+    if check == CONTRADICTED:
+        return f"{text}, which its own quote contradicts, so treat it as undated"
+    return f"\"{text}\" as written, not a date the archive can file"
 
 
 def build_prompt(row, prompt_dir: str | None = None) -> str:
@@ -321,14 +386,20 @@ def build_prompt(row, prompt_dir: str | None = None) -> str:
         "relation_adjudication",
         prompt_dir,
         first_kind=row["from_kind"],
-        first_date=row["from_date"] or "undated",
+        first_date=shown_date(
+            row["from_date"], _filed(row, "from"), _column(row, "from_date_check", "")
+        ),
         first_description=row["from_description"],
         first_quote=row["from_quote"],
         second_kind=row["to_kind"],
-        second_date=row["to_date"] or "undated",
+        second_date=shown_date(
+            row["to_date"], _filed(row, "to"), _column(row, "to_date_check", "")
+        ),
         second_description=row["to_description"],
         second_quote=row["to_quote"],
-        gap=_gap_days(_unit_date_of(row), row["to_date"]),
+        # From the unit date, as tier 1 and tier 2 measure; to the answer's
+        # filed date, so a date its quote contradicts gives no number.
+        gap=_gap_days(_unit_date_of(row), _filed(row, "to")),
     )
 
 
@@ -380,12 +451,16 @@ def adjudicate(
             stats.errors.append(f"model returned {type(answer).__name__}, not an object")
             continue
 
+        # Anything that is not an explicit true is a no. The prompt says to
+        # say false when unsure; this makes a malformed answer say it too.
+        answers = answer.get("answers") is True
         verdict = Verdict(
             from_key=key[0],
             to_key=key[1],
-            # Anything that is not an explicit true is a no. The prompt says to
-            # say false when unsure; this makes a malformed answer say it too.
-            answers=answer.get("answers") is True,
+            answers=answers,
+            # A yes without a usable outcome stores "", and `index` reads the
+            # answer's kind instead - the same as a verdict from before the field.
+            outcome=_stated_outcome(answer.get("outcome")) if answers else "",
             reason=str(answer.get("reason") or "")[:300],
             model=model,
             decided_at=timestamps.now(),
@@ -402,6 +477,7 @@ def adjudicate(
         stats.asked += 1
         if verdict.answers:
             stats.confirmed += 1
+            stats.refused += verdict.outcome == OUTCOME_REFUSED
         else:
             stats.rejected += 1
         write_verdicts(archive_root, verdicts)
@@ -416,7 +492,9 @@ def format_stats(stats: AdjudicationStats, path: Path | str | None) -> str:
         f"  candidates       {stats.considered:>6}",
         f"    already decided{stats.reused:>5}",
         f"    asked          {stats.asked:>5}  "
-        f"({stats.confirmed} confirmed, {stats.rejected} rejected)",
+        f"({stats.confirmed} confirmed"
+        f"{f', {stats.refused} of them by a refusal' if stats.refused else ''}, "
+        f"{stats.rejected} rejected)",
     ]
     if stats.failed:
         lines.append(f"    failed         {stats.failed:>5}")

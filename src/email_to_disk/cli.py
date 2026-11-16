@@ -23,6 +23,7 @@ from email_to_disk.settings import (
     default_config_document,
     resolve_or_exit,
 )
+from email_to_disk.archive.annotations import OUTCOMES as ANNOTATION_OUTCOMES
 from email_to_disk.archive.refile import run_refile
 from email_to_disk.archive.storage import ArchiveStorage, BODY_FILENAME, atomic_write_text
 from email_to_disk.archive.units import REGISTERS
@@ -356,13 +357,21 @@ def run_config(settings: PipelineSettings, args: argparse.Namespace | None = Non
 
 
 def run_annotate(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
-    """``corpus annotate``. Writes annotations.json; no model calls."""
+    """``corpus annotate``. Writes annotations.json; no model calls.
+
+    With ``--note`` it writes a note (``--outcome`` optional). With
+    ``--outcome`` and no ``--note`` it sets the outcome of the note already
+    against that quote, found by unit, ``--file`` and ``--quote`` and narrowed
+    by ``--on``, so a note written before outcomes existed is not retyped.
+    """
     from email_to_disk.archive.annotations import (
         AnnotationError,
         add,
         find_unit_dir,
         is_dangling,
+        set_outcome,
     )
+    from email_to_disk.archive.display import shown_path
 
     token = str(getattr(args, "unit", "") or "") if args is not None else ""
     source_file = (
@@ -372,7 +381,9 @@ def run_annotate(settings: PipelineSettings, args: argparse.Namespace | None = N
     )
     quote = str(getattr(args, "quote", "") or "") if args is not None else ""
     note = str(getattr(args, "note", "") or "") if args is not None else ""
-    on = str(getattr(args, "on", "") or "") if args is not None else ""
+    given_on = getattr(args, "on", None) if args is not None else None
+    on = str(given_on or "")
+    outcome = str(getattr(args, "outcome", "") or "") if args is not None else ""
     medium = str(getattr(args, "medium", None) or "phone") if args is not None else "phone"
     with_people = (
         tuple(
@@ -389,30 +400,59 @@ def run_annotate(settings: PipelineSettings, args: argparse.Namespace | None = N
     if not quote:
         print("annotate needs --quote (the verbatim span the note attaches to).")
         return
-    if not note:
-        print("annotate needs --note (what was resolved off-channel).")
+    if not note and not outcome:
+        print(
+            "annotate needs --note (what was resolved off-channel), "
+            "or --outcome to say how a note already written ended."
+        )
+        return
+    if not note and with_people:
+        print(
+            "--with describes a new note; setting the outcome of one already "
+            "written changes nothing else about it. Give --note to write a new one."
+        )
         return
 
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     try:
         unit_dir = find_unit_dir(storage, token)
-        add(
-            unit_dir,
-            source_file=source_file,
-            quote=quote,
-            note=note,
-            on=on,
-            medium=medium,
-            participants=with_people,
-        )
+        if note:
+            written = add(
+                unit_dir,
+                source_file=source_file,
+                quote=quote,
+                note=note,
+                on=on,
+                medium=medium,
+                participants=with_people,
+                outcome=outcome,
+            )
+        else:
+            written = set_outcome(
+                unit_dir,
+                source_file=source_file,
+                quote=quote,
+                outcome=outcome,
+                on=None if given_on is None else on,
+            )
     except AnnotationError as e:
         print(str(e))
         return
 
-    relative = storage.relative_dir(unit_dir)
-    print(f"Noted against {relative}.")
+    shown = shown_path(unit_dir, settings.output_dir)
+    if note:
+        print(f"Noted against {shown}.")
+    else:
+        print(f"Set the outcome of the note against {shown}.")
+    if written.outcome:
+        print(f"Outcome: {written.outcome}.")
+    else:
+        print(
+            "Outcome not stated: the note is shown, but it does not close the "
+            "obligation until `annotate --outcome` says how it ended."
+        )
     print("`query --unanswered` will see it after `corpus index`.")
-    if is_dangling(unit_dir, source_file, quote):
+    if is_dangling(unit_dir, source_file, quote, archive_root=settings.output_dir):
         print("⚠️  No event or action item cites that quote; the note is stored anyway.")
 
 
@@ -1556,7 +1596,16 @@ def build_parser() -> argparse.ArgumentParser:
         dest="on",
         default=None,
         metavar="ISO",
-        help="Date of the off-channel resolution",
+        help="Date of the off-channel resolution: YYYY, YYYY-MM or YYYY-MM-DD. "
+        "With --outcome and no --note, picks which note to set",
+    )
+    sub["annotate"].add_argument(
+        "--outcome",
+        dest="outcome",
+        choices=ANNOTATION_OUTCOMES,
+        default=None,
+        help="How it ended. A note closes its obligation only when it says. "
+        "Without --note, sets it on the note already against --quote",
     )
     sub["annotate"].add_argument(
         "--medium",

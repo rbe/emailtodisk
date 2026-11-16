@@ -373,6 +373,7 @@ label { display: grid; gap: 0.2rem; font-size: 0.95rem; color: var(--muted); }
   border: 1px solid var(--ink);
 }
 .record .note { margin: 0.45rem 0 0; }
+.record .note p { margin: 0; }
 .edges { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.45rem; }
 .note-form { display: grid; gap: 0.45rem; margin-top: 0.7rem; }
 .note-form textarea { width: 100%; }

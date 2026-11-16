@@ -712,8 +712,8 @@ def _insert_annotations(
             """
             INSERT INTO annotations (
                 unit_id, source_file, quote, on_date, medium, participants,
-                note, created_at, dangling
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                note, created_at, dangling, outcome
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 unit_id,
@@ -725,6 +725,8 @@ def _insert_annotations(
                 note.note,
                 note.created_at,
                 int(dangling),
+                # "" when the note states none, and then it closes nothing.
+                note.outcome,
             ),
         )
         stats.annotations += 1
@@ -894,6 +896,7 @@ def build_index(
     *,
     translation_languages: tuple[str, ...] = (),
     destination: Path | None = None,
+    owner_addresses: tuple[str, ...] = (),
 ) -> IndexStats:
     """Rebuild the whole index from the tree, atomically.
 
@@ -902,6 +905,10 @@ def build_index(
     the name everything queries. Wholesale rather than incremental on purpose:
     the archive is the source of truth and a full rebuild is seconds, so there
     is no stale-row problem to solve and no second code path to get wrong.
+
+    ``owner_addresses`` is `PipelineSettings.archive_owner_addresses`, passed
+    as `translation_languages` is: the archive owner, whom tier 2 does not
+    count as a shared person.
     """
     destination = destination or index_path(storage.base_path)
     building = destination.with_name(destination.name + ".building")
@@ -1017,7 +1024,9 @@ def build_index(
         record_roles.link_quoted_copies(conn, storage, stats.attribution)
         record_roles.finish(conn, stats.attribution)
         stats.attribution.failed_units = len(failed)
-        stats.relations = derive_relations(conn, read_verdicts(storage.base_path))
+        stats.relations = derive_relations(
+            conn, read_verdicts(storage.base_path), owner_addresses=owner_addresses
+        )
 
         conn.executemany(
             "INSERT INTO meta (key, value) VALUES (?, ?)",
@@ -1148,28 +1157,7 @@ def format_stats(stats: IndexStats, destination: Path | str) -> str:
             )
     lines += record_roles.format_attribution(stats.attribution)
 
-    rel = stats.relations
-    if rel.obligations:
-        lines.append(f"  obligations      {rel.obligations:>6}")
-        # Split by evidence, not totalled: only the first line rests on a header
-        # fact, and a reader who sees one "answered" number will trust all of it.
-        # Not "deterministic". The reply *edge* is a header fact; choosing which
-        # event in that reply answers which obligation is a kind rule applied to
-        # it, and a kind rule is a guess. Calling the result deterministic is the
-        # kind of over-claim this pipeline exists to avoid making.
-        lines.append(f"    by reply edge{rel.answered_by_reply:>7}  (header edge, paired by kind)")
-        lines.append(f"    by candidate {rel.answered_by_candidate:>7}  (a guess, from {rel.edges_candidate} edges)")
-        lines.append(f"    nothing after{rel.unanswered:>7}")
-    if rel.confirmed_by_model or rel.rejected_by_model:
-        lines.append(
-            f"    adjudicated  {rel.confirmed_by_model + rel.rejected_by_model:>7}  "
-            f"({rel.confirmed_by_model} confirmed, {rel.rejected_by_model} rejected)"
-        )
-    if rel.stale_verdicts:
-        lines.append(
-            f"    stale        {rel.stale_verdicts:>7}  "
-            "(verdict kind/quote no longer match the records under those keys)"
-        )
+    lines += _relation_lines(stats.relations)
     if stats.fts_available:
         lines.append(f"  searchable text  {stats.fts_rows:>6}")
     else:
@@ -1184,6 +1172,104 @@ def format_stats(stats: IndexStats, destination: Path | str) -> str:
     return "\n".join(lines)
 
 
+def _relation_line(label: str, count: int, note: str) -> str:
+    """One line under ``obligations``, its count in that line's column."""
+    return f"    {label:<13}{count:>8}  ({note})"
+
+
+def _relation_lines(rel: RelationStats) -> list[str]:
+    """What answered the obligations, at the floor `query --unanswered` reads.
+
+    Bug 132: this summary counted obligations of every grade while `query
+    --unanswered` lists only verified ones, so the two disagreed on any archive
+    with an unverified request. The breakdown is now at query's floor and by
+    its closing rule (`relations.count_open`), so ``unanswered`` here is the
+    count query lists; the all-grade total stays on the first line, so nothing
+    leaves the summary in silence.
+
+    Split by evidence, not totalled: a reply edge rests on a header fact, a
+    confirmed candidate on a model's verdict, and a reader who sees one
+    "answered" number will trust all of it. Not "deterministic" either: the
+    reply *edge* is a header fact, but which event in that reply answers which
+    obligation is a kind rule, and a kind rule is a guess.
+    """
+    lines: list[str] = []
+    if rel.obligations:
+        floor = rel.floor
+        below = rel.obligations - floor.verified - floor.quoted_copies
+        lines.append(f"  obligations      {rel.obligations:>6}  (every grade)")
+        copies = f"; {floor.quoted_copies} quoted copies listed at their original" if floor.quoted_copies else ""
+        lines.append(
+            _relation_line(
+                "verified",
+                floor.verified,
+                f"query --unanswered's floor; {below} below it, --grade lowers it{copies}",
+            )
+        )
+        if floor.by_note:
+            lines.append(_relation_line("by a note", floor.by_note, "a note that states its outcome"))
+        lines.append(_relation_line("by reply edge", floor.by_reply, "header edge, paired by kind"))
+        lines.append(_relation_line("by relate", floor.by_model, "a candidate the model confirmed"))
+        lines.append(_relation_line("unanswered", floor.unanswered, "what query --unanswered lists"))
+        if floor.possibly_answered:
+            lines.append(
+                _relation_line(
+                    "  possibly",
+                    floor.possibly_answered,
+                    "of those, beside a candidate nobody decided: relate asks the model",
+                )
+            )
+    if rel.confirmed_by_model or rel.rejected_by_model:
+        lines.append(
+            _relation_line(
+                "adjudicated",
+                rel.confirmed_by_model + rel.rejected_by_model,
+                f"{rel.confirmed_by_model} confirmed, {rel.rejected_by_model} rejected",
+            )
+        )
+    if rel.stale_verdicts:
+        lines.append(
+            _relation_line(
+                "stale",
+                rel.stale_verdicts,
+                "verdict kind/quote no longer match the records under those keys",
+            )
+        )
+    if rel.same_speaker:
+        lines.append(
+            _relation_line(
+                "same speaker",
+                rel.same_speaker,
+                "pair(s) not made: the answer's speaker also said the obligation",
+            )
+        )
+    if rel.no_window:
+        lines.append(
+            _relation_line("no window", rel.no_window, "no candidate sought: the unit has no date")
+        )
+    if rel.obligations:
+        lines.append(_owner_line(rel))
+    return lines
+
+
+def _owner_line(rel: RelationStats) -> str:
+    """Whom tier 2 does not count as a shared person, or that it drops no one (RQ3)."""
+    if not rel.owner_addresses:
+        return (
+            "    owner: no address known, so tier 2 drops no one from \"shared person\" "
+            "(IMAP usernames that are addresses count; or set owner_addresses in config.json)"
+        )
+    if not rel.owner_people:
+        return (
+            f"    owner: {rel.owner_addresses} address(es) known, none of them in this "
+            "archive, so tier 2 drops no one from \"shared person\""
+        )
+    return (
+        f"    owner: {rel.owner_people} person(s) from {rel.owner_addresses} address(es), "
+        "not counted as a shared person by tier 2"
+    )
+
+
 def run_index(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
     """``corpus index``. Reads the archive, writes one database, no model calls."""
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
@@ -1192,5 +1278,6 @@ def run_index(settings: PipelineSettings, args: argparse.Namespace | None = None
         storage,
         translation_languages=(settings.translation.target_language,),
         destination=destination,
+        owner_addresses=settings.archive_owner_addresses,
     )
     print(format_stats(stats, shown_path(destination, storage.archive_root)))

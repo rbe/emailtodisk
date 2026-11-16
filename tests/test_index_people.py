@@ -413,6 +413,43 @@ def test_a_manual_entry_does_not_inflate_domain_demotion(tmp_path):
     assert conn.execute("SELECT count(*) FROM shared_names").fetchone()[0] == 0
 
 
+def test_one_person_merged_across_three_addresses_on_one_domain_keeps_their_name(tmp_path):
+    """RQ11 / bug 131: three mailboxes are a firm's signal only when they are three people.
+
+    people.json merges them into one identity without restating the name. The
+    header name is then answered to by one person, so it is not shared at all,
+    and the domain rule must not demote it to an organisation's.
+    """
+    shared_corpus(tmp_path, "Andrea Mueller", 3)
+    unit(
+        tmp_path,
+        "2024-02-01_0930_z_2001",
+        [Participant("Bob", "bob@example.test", "sender")],
+        [event(actors=("Andrea Mueller",))],
+    )
+    manual(tmp_path, [{"aliases": [f"person{i}@firma.test" for i in range(3)]}])
+
+    conn = indexed(tmp_path)
+
+    assert conn.execute("SELECT count(*) FROM shared_names").fetchone()[0] == 0
+    person = conn.execute(
+        "SELECT id, display_name FROM people WHERE address = 'person0@firma.test'"
+    ).fetchone()
+    assert person["display_name"] == "Andrea Mueller"
+    assert mentions(conn)["Andrea Mueller"] == ("name", person["id"])
+
+
+def test_a_merge_leaving_two_people_on_one_domain_still_counts_their_mailboxes(tmp_path):
+    """The domain rule still counts addresses once two identities share the name."""
+    shared_corpus(tmp_path, "Buchhaltung", 3)
+    manual(tmp_path, [{"aliases": ["person0@firma.test", "person1@firma.test"]}])
+
+    conn = indexed(tmp_path)
+
+    row = conn.execute("SELECT owners, domain FROM shared_names").fetchone()
+    assert (row["owners"], row["domain"]) == (3, "firma.test")
+
+
 def test_people_json_reports_when_it_costs_a_unique_name(tmp_path):
     """I6: a new identity that claims an already-unique name is counted, not silent."""
     unit(tmp_path, "2024-01-15_0930_a_1001", [Participant("Anna", "anna@a.test", "sender")])

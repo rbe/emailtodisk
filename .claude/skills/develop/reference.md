@@ -86,7 +86,7 @@ Config and env cannot open the gate. Not a fallback.
 documents, events, actors, participants, reply edges, human off-channel notes,
 who said each record, FTS5. It reads and never
 writes the mailbox (asserted). Disposable: delete it and rebuild. `INDEX_VERSION`
-is 13, and `query` refuses an index of another version. A record's `date` is
+is 14, and `query` refuses an index of another version. A record's `date` is
 shown as written; `date_filed` (ISO, and not contradicted by its own quote, or
 NULL) is what every date filter, sort, overdue mark and the timeline compare. `units.register` is
 correspondence or knowledge. `units.date` is the
@@ -106,9 +106,15 @@ mentions. `index` prints a coverage block, the owner's first measurement. A
 quote from someone else's text is attributed to its own author or to nobody.
 
 `annotations.json` is human-authored per unit. `annotate` writes it (no model
-calls); `index` reads it; `query --unanswered` excludes a matching
-`(source_file, quote)` on the same unit and reports how many obligations were
-closed that way instead of listing them. A stale index after `annotate` is
+calls); `index` reads it. A note closes the obligation with its
+`(source_file, quote)` on the same unit only when it states an `outcome`
+(`responded`, `fulfilled`, `refused`; `annotate --outcome`); one without is
+shown beside the still-listed obligation. What closes an obligation is one rule
+in `index/relations.py` (`CLOSING_DERIVATIONS`, `closed_by_relation_sql`,
+`closed_by_note_sql`), read by `query --unanswered` and by `index`'s summary
+alike: a reply edge, a verdict `relate` confirmed, or such a note. A tier-2
+candidate closes nothing; it is shown as *possibly answered*. A refusal closes
+and is reported apart, never as answered. A stale index after `annotate` is
 visible: rebuild with `index`.
 
 `corrections.json` is its sibling for records ([feature 41](../../../docs/features/41-a-correction-a-re-run-cannot-erase.md)):

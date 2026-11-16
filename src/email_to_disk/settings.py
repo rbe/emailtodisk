@@ -445,6 +445,34 @@ def _extra_accounts(raw: object, layer: dict) -> tuple["ImapSettings", ...]:
     return tuple(built)
 
 
+_ADDRESS = re.compile(r"[^@\s]+@[^@\s]+")
+
+
+def _looks_like_address(value: str) -> bool:
+    """One ``local@domain`` with no whitespace: the shape a header address has."""
+    return bool(_ADDRESS.fullmatch(value or ""))
+
+
+def _owner_addresses(raw: object) -> tuple[str, ...]:
+    """``owner_addresses`` from config.json: a list of addresses, or one as a string.
+
+    An entry that is not an address can never match a header, so it is named
+    and left out rather than refusing the run: a typo in a knob only `index`
+    reads must not stop an import.
+    """
+    values = [raw] if isinstance(raw, str) else list(raw) if isinstance(raw, (list, tuple)) else []
+    kept: list[str] = []
+    for value in values:
+        text = str(value or "").strip()
+        if not text:
+            continue
+        if not _looks_like_address(text):
+            print(f"Warning: owner_addresses: {text!r} is not an email address (ignored)")
+            continue
+        kept.append(text)
+    return tuple(kept)
+
+
 _SLUG_UNSAFE = re.compile(r"[^A-Za-z0-9.-]+")
 
 
@@ -516,6 +544,11 @@ class PipelineSettings:
     extraction: ExtractionSettings = field(default_factory=ExtractionSettings)
     translation: TranslationSettings = field(default_factory=TranslationSettings)
     analysis: AnalysisSettings = field(default_factory=AnalysisSettings)
+    #: The archive owner's addresses beyond the IMAP usernames, for an owner
+    #: who also writes from an address no account here logs in as. Top-level in
+    #: config.json because it is about the archive, not one account. Read by
+    #: ``archive_owner_addresses``; nothing else reads it.
+    owner_addresses: tuple[str, ...] = ()
 
     @property
     def zone(self) -> ZoneInfo:
@@ -526,6 +559,26 @@ class PipelineSettings:
     def mail_accounts(self) -> tuple[ImapSettings, ...]:
         """Every configured account, primary first."""
         return (self.imap, *self.accounts)
+
+    @property
+    def archive_owner_addresses(self) -> tuple[str, ...]:
+        """Who the archive belongs to: every account username that is an address,
+        then ``owner_addresses``; repeats (without case) dropped, order kept.
+
+        Decided 16 November (module 5): the owner is on every mail, so `index`'s
+        tier 2 must not count them as the person two mails share (review RQ3).
+        A username that is not an address (``jdoe`` on a server that logs in by
+        name) names no one a header could carry, and is left out.
+        """
+        found: list[str] = []
+        seen: set[str] = set()
+        for value in (*(a.username for a in self.mail_accounts), *self.owner_addresses):
+            address = str(value or "").strip()
+            if not _looks_like_address(address) or address.casefold() in seen:
+                continue
+            seen.add(address.casefold())
+            found.append(address)
+        return tuple(found)
 
     def tree_for(self, account: "ImapSettings", folder: str) -> Path:
         """Where one account's exported units live: ``output_dir/<account>/<folder>/``.
@@ -640,6 +693,7 @@ def _default_layer() -> dict[str, Any]:
     return {
         "output_dir": "./Organized_Mailbox",
         "time_zone": DEFAULT_TIME_ZONE,
+        "owner_addresses": (),
         "imap.server": "",
         "imap.username": "",
         "imap.folders": (),
@@ -716,7 +770,7 @@ def default_config_document() -> dict[str, Any]:
 
 #: Undotted layer keys that are settings rather than per-run CLI flags: they sit
 #: at the top of ``config.json``, outside any section.
-_TOP_LEVEL_CONFIG_KEYS = frozenset({"output_dir", "time_zone"})
+_TOP_LEVEL_CONFIG_KEYS = frozenset({"output_dir", "time_zone", "owner_addresses"})
 
 _LEGACY_FLAT_CONFIG_KEYS = frozenset(
     {
@@ -891,6 +945,8 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
         layer["output_dir"] = data["output_dir"]
     if "time_zone" in data:
         layer["time_zone"] = data["time_zone"]
+    if "owner_addresses" in data:
+        layer["owner_addresses"] = data["owner_addresses"]
     if "server" in imap_section:
         layer["imap.server"] = imap_section["server"]
     if "username" in imap_section:
@@ -1171,6 +1227,7 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
             response_reserve_tokens=parse_token_count(layer["analysis.response_reserve_tokens"], name="analysis.response_reserve_tokens"),
             chunk_overlap_tokens=parse_token_count(layer["analysis.chunk_overlap_tokens"], name="analysis.chunk_overlap_tokens"),
         ),
+        owner_addresses=_owner_addresses(layer["owner_addresses"]),
         force=bool(layer["force"]),
         verbose=bool(layer["verbose"]),
         retry_failed=bool(layer["retry_failed"]),

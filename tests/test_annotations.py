@@ -61,9 +61,9 @@ def test_annotations_filename_is_pipeline_output_not_analysis_output():
     assert ANNOTATIONS_FILENAME not in ANALYSIS_OUTPUT_NAMES
 
 
-def test_index_version_is_thirteen():
-    assert INDEX_VERSION == 13
-    assert ANNOTATIONS_SCHEMA == 1
+def test_index_version_is_fourteen():
+    assert INDEX_VERSION == 14
+    assert ANNOTATIONS_SCHEMA == 2
 
 
 # ---------------------------------------------------------------------------
@@ -300,6 +300,8 @@ def test_unanswered_excludes_a_matching_quote_not_a_different_one(tmp_path):
         note="Resolved by telephone.",
         on="2024-08-14",
         medium="phone",
+        # Decided 16 November: a note closes its obligation only when it says how.
+        outcome="responded",
     )
     add(
         tmp_path / "2024-01-16_0930_b_1002",

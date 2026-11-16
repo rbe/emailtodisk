@@ -10,11 +10,19 @@ SECOND (${second_kind}, dated ${second_date}, ${gap} days after the first was wr
 ${second_description}
 Quoted from its source: "${second_quote}"
 
-"Answers" means the second record is the response, fulfilment, or action the
-first one called for - the thing that discharges it. It is NOT enough that both
-mention the same topic, the same people, or the same amount: two invoices about
-one project do not answer each other, and a reminder about a request repeats it
-rather than answering it.
+"Answers" means the second record discharges the first: it is the response,
+fulfilment or action the first one called for, or a clear refusal of it. A
+refusal answers: the obligation is settled, though not as asked. It is NOT
+enough that both mention the same topic, the same people, or the same amount:
+two invoices about one project do not answer each other, and a reminder about a
+request repeats it rather than answering it.
+
+When the answer is true, say how it discharged the first:
+- "fulfilled": the second does what was asked, promised or owed - a payment
+  made, a document sent, the action taken.
+- "refused": the second declines or rejects what the first asked for.
+- "responded": the second replies to it in any other way that settles it.
+When the answer is false, the outcome is "none".
 
 Say false when you are unsure. An obligation left open is a question the reader
 can still look at; one closed wrongly is a question they will never ask again.

@@ -67,6 +67,14 @@ export function bindTimeline() {
   if (!root || root.dataset.bound) return;
   root.dataset.bound = "1";
   root.addEventListener("submit", (event) => reviewSubmit(event, reviewCtx));
+  root.addEventListener("change", (event) => {
+    const select = event.target.closest("[data-set-outcome]");
+    if (!select) return;
+    select.disabled = true;
+    saveOutcome(select)
+      .catch((err) => showError(err.message))
+      .finally(() => { select.disabled = false; });
+  });
   root.addEventListener("click", (event) => {
     if (reviewClick(event, reviewCtx)) return;
     const save = event.target.closest("[data-save-note]");
@@ -77,7 +85,7 @@ export function bindTimeline() {
       whileBusy(save, () => saveNote(form)).catch((err) => showError(err.message));
       return;
     }
-    if (event.target.closest("form")) return;
+    if (event.target.closest("form, [data-note-outcome]")) return;
     const month = event.target.closest("[data-month]");
     if (month) {
       const key = month.dataset.month;
@@ -176,7 +184,7 @@ function renderRecord(record) {
   const mark = record.verified === false ? "~ " : "";
   const label = record.subtype && record.kind === "other" ? record.subtype : (record.kind || "record");
   const when = formatWhen(record.date);
-  const notes = record.center ? (record.notes || []).map(renderNote).join("") : "";
+  const notes = record.center ? (record.notes || []).map((note) => renderNote(note, record)).join("") : "";
   const edges = record.center ? (record.edges || []).map(renderEdge).join("") : "";
   // Correct and Hide sit beside a card that is itself a button, not in it:
   // a control inside one is unreachable. The centre card is not a button.
@@ -200,7 +208,7 @@ function renderRecord(record) {
   </div>`;
 }
 
-function renderNoteForm(record) {
+export function renderNoteForm(record) {
   if (!record.quote) {
     return `<p class="muted">This record has no quote to attach a note to.</p>`;
   }
@@ -214,12 +222,16 @@ function renderNoteForm(record) {
     </label>
     <div class="grid">
       <label>When
-        <input name="on" type="text" placeholder="2024-06-03" autocomplete="off">
+        <input name="on" type="text" placeholder="2024-06-03" pattern="${NOTE_DATE.source}" title="YYYY, YYYY-MM or YYYY-MM-DD" autocomplete="off">
       </label>
       <label>How
         <input name="medium" type="text" value="phone" autocomplete="off">
       </label>
+      <label>How it ended
+        <select name="outcome">${outcomeOptions("")}</select>
+      </label>
     </div>
+    <p class="caption">A note closes the obligation only when it says how it ended.</p>
     <label>With
       <input name="with" type="text" placeholder="names, comma separated" autocomplete="off">
     </label>
@@ -227,10 +239,39 @@ function renderNoteForm(record) {
   </form>`;
 }
 
+// The note's date as the server takes it (archive/annotations.py check_date):
+// YYYY, YYYY-MM or YYYY-MM-DD. The server re-checks the calendar.
+const NOTE_DATE = /\d{4}(?:-\d{2}(?:-\d{2})?)?/;
+
+// archive/annotations.py OUTCOMES; "" is a note that does not say.
+const OUTCOMES = [
+  ["", "not stated"],
+  ["responded", "responded"],
+  ["fulfilled", "fulfilled"],
+  ["refused", "refused"],
+];
+
+function outcomeOptions(current) {
+  return OUTCOMES.map(([value, label]) =>
+    `<option value="${value}"${value === (current || "") ? " selected" : ""}>${label}</option>`
+  ).join("");
+}
+
+export function badNoteDate(value) {
+  const on = (value || "").trim();
+  if (!on || new RegExp(`^(?:${NOTE_DATE.source})$`).test(on)) return "";
+  return `“${on}” is not a date this archive reads. Write YYYY, YYYY-MM or YYYY-MM-DD (for example 2024-06-03).`;
+}
+
 async function saveNote(form) {
   if (!form) return;
   const data = new FormData(form);
   showError("");
+  const problem = badNoteDate(data.get("on"));
+  if (problem) {
+    showError(problem);
+    return;
+  }
   await postJson("/api/annotate", {
     path: data.get("path"),
     source_file: data.get("source_file"),
@@ -239,20 +280,55 @@ async function saveNote(form) {
     on: data.get("on"),
     medium: data.get("medium") || "phone",
     with: data.get("with"),
+    outcome: data.get("outcome") || "",
   });
   await loadTimeline();
 }
 
-function renderNote(note) {
-  const when = formatWhen(note.on);
-  const medium = note.medium ? ` · ${note.medium}` : "";
-  return `<p class="note"><span class="kind">off-channel${escapeHtml(medium)}</span> ${when ? escapeHtml(when) + " " : ""}${escapeHtml(note.note || "")}</p>`;
+// Sets how an existing note ended, named by everything the timeline gave it.
+async function saveOutcome(select) {
+  const holder = select.closest("[data-note-outcome]");
+  if (!holder) return;
+  showError("");
+  await postJson("/api/annotate", {
+    set_outcome: true,
+    path: holder.dataset.path,
+    source_file: holder.dataset.sourceFile,
+    quote: holder.dataset.quote,
+    on: holder.dataset.on,
+    note: holder.dataset.note,
+    outcome: select.value,
+  });
+  await loadTimeline();
 }
 
-function renderEdge(edge) {
+export function renderNote(note, record) {
+  const when = formatWhen(note.on);
+  const medium = note.medium ? ` · ${note.medium}` : "";
+  // Only an index that carries the outcome can say a note has none.
+  const known = record && "outcome" in note;
+  const ended = known
+    ? `<label class="caption" data-note-outcome data-path="${escapeHtml(record.path)}" data-source-file="${escapeHtml(record.source_file || "")}" data-quote="${escapeHtml(record.quote || "")}" data-on="${escapeHtml(note.on || "")}" data-note="${escapeHtml(note.note || "")}">How it ended
+        <select data-set-outcome>${outcomeOptions(note.outcome)}</select>
+      </label>`
+    : "";
+  const unstated = known && !note.outcome ? ` <span class="muted">outcome not stated</span>` : "";
+  return `<div class="note"><p><span class="kind">off-channel${escapeHtml(medium)}</span> ${when ? escapeHtml(when) + " " : ""}${escapeHtml(note.note || "")}${unstated}</p>${ended}</div>`;
+}
+
+// How the edge is known, as `query --unanswered` says it: a candidate closes
+// nothing until `relate` decides it, and a refusal is never shown as an answer.
+const EDGE_EVIDENCE = {
+  "reply-edge": " · in a reply",
+  model: " · confirmed by relate",
+  heuristic: " · candidate, not adjudicated",
+};
+
+export function renderEdge(edge) {
   const way = edge.direction === "in" ? "from" : "to";
-  const guessed = edge.derivation && edge.derivation !== "reply-edge" ? " · guessed" : "";
+  const label = edge.outcome === "refused" ? "refused" : edge.type || "relation";
+  const how = EDGE_EVIDENCE[edge.derivation] || "";
   return `<button type="button" class="secondary edge" data-edge-path="${escapeHtml(edge.path)}" data-edge-ordinal="${edge.ordinal}">
-    ${escapeHtml(edge.type || "relation")} ${way}${escapeHtml(guessed)}: ${escapeHtml(edge.description || edge.path || "")}
+    ${escapeHtml(label)} ${way}${escapeHtml(how)}: ${escapeHtml(edge.description || edge.path || "")}
   </button>`;
 }

@@ -256,7 +256,7 @@ def test_a_rejected_candidate_reopens_the_obligation(tmp_path):
     # edge, which is why the commitment's return is what this checks.
     listed = {u.path for u in result.units}
     assert "2024-01-15_0930_a_1001" in listed
-    assert any("adjudicated and rejected" in note for note in result.notes)
+    assert any("rejected" in note for note in result.notes)
 
 
 def test_a_verdict_survives_a_rebuild_that_renumbers_every_row(tmp_path):

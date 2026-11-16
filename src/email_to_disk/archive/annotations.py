@@ -11,13 +11,23 @@ so a reworded description does not orphan the note. They never become events,
 never enter the verified set, and never look like a cited source when
 rendered. A note whose quote matches nothing is stored anyway and reported
 as dangling.
+
+A note closes its obligation only when it states an **outcome** (decided 16
+November, bug 124): ``responded``, ``fulfilled`` or ``refused``. A note written
+before the field existed has none and reads as ``""``; ``set_outcome`` gives it
+one without retyping it. An outcome outside ``OUTCOMES`` is refused on write;
+found in the file it loads as ``""`` with a warning, and a write to that file is
+refused until it is fixed by hand, so a hand-edited value is never silently
+dropped. The note's date (``on``) must be ``YYYY``, ``YYYY-MM`` or
+``YYYY-MM-DD`` on write; a note already stored with another date still loads.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -32,7 +42,17 @@ if TYPE_CHECKING:
     # cycle that stopped the `convert-pdfs` console script from starting.
     from email_to_disk.analysis.schema import SourceRef
 
-SCHEMA_VERSION = 1
+#: 2 added ``outcome`` and ``outcome_at``. A version-1 file reads as notes
+#: with no outcome; the version is not checked on read.
+SCHEMA_VERSION = 2
+
+#: How an off-channel resolution ended. The index's relation outcomes
+#: (``index.relations.OUTCOMES``) use the same three words; this module is the
+#: archive's copy because ``archive`` does not import ``index``.
+OUTCOMES = ("responded", "fulfilled", "refused")
+
+# The calendar shapes a note's date may take; parse_date then rejects 2024-02-30.
+_NOTE_DATE = re.compile(r"\d{4}(?:-\d{2}(?:-\d{2})?)?")
 
 
 class AnnotationError(Exception):
@@ -50,9 +70,42 @@ class Annotation:
     medium: str = ""
     participants: tuple[str, ...] = ()
     created_at: str = ""
+    #: "" (not stated) or one of ``OUTCOMES``.
+    outcome: str = ""
+    #: When the outcome was last set or cleared; "" when it never was.
+    outcome_at: str = ""
 
     def matches(self, source: SourceRef) -> bool:
         return self.source_file == source.file and self.quote == source.quote
+
+
+def check_outcome(value: str | None) -> str:
+    """The outcome as stored, or ``AnnotationError`` when it is not one of ``OUTCOMES``."""
+    outcome = str(value or "").strip().lower()
+    if outcome and outcome not in OUTCOMES:
+        raise AnnotationError(
+            f"{str(value).strip()!r} is not an outcome: say {', '.join(OUTCOMES)}, "
+            "or leave it out when the note does not say how it ended."
+        )
+    return outcome
+
+
+def check_date(value: str | None) -> str:
+    """The note's date as stored, or ``AnnotationError`` when it is not ISO.
+
+    ``YYYY``, ``YYYY-MM`` or ``YYYY-MM-DD``, read by the rule every record date
+    is (``analysis.schema.parse_date``). Empty is allowed: a note need not say
+    when.
+    """
+    from email_to_disk.analysis.schema import parse_date
+
+    on = str(value or "").strip()
+    if on and (_NOTE_DATE.fullmatch(on) is None or parse_date(on) is None):
+        raise AnnotationError(
+            f"{on!r} is not a date this archive reads. Write the note's date as "
+            "YYYY, YYYY-MM or YYYY-MM-DD (for example 2024-06-03)."
+        )
+    return on
 
 
 def annotations_path(unit_dir: Path) -> Path:
@@ -67,23 +120,35 @@ def load(unit_dir: Path, *, archive_root: str | Path | None = None) -> list[Anno
     ``add`` / ``save`` must not use this path: they refuse to overwrite
     corruption rather than clobber a human note. ``archive_root`` is what the
     warning names the file relative to; without it, the bare file name.
+
+    An outcome outside ``OUTCOMES`` warns and reads as not stated; the rest of
+    that note, and the file, still load.
     """
     path = annotations_path(unit_dir)
     if not path.exists():
         return []
+    where = shown_path(path, archive_root) if archive_root is not None else ANNOTATIONS_FILENAME
     try:
-        return _read_strict(path)
+        notes, problems = _read_file(path)
     except AnnotationError as e:
-        where = shown_path(path, archive_root) if archive_root is not None else ANNOTATIONS_FILENAME
         print(f"⚠️  Ignoring {where}: {e}")
         return []
+    for problem in problems:
+        print(f"⚠️  {where}: {problem}; read as outcome not stated.")
+    return notes
 
 
 def save(unit_dir: Path, annotations: Sequence[Annotation]) -> Path:
-    """Replace the file. Refuses when the existing file is corrupt."""
+    """Replace the file. Refuses when the existing file is corrupt.
+
+    Also refuses a note whose outcome is not in ``OUTCOMES``. A stored date is
+    not re-checked here: notes written before dates were validated keep theirs.
+    """
     path = annotations_path(unit_dir)
     if path.exists():
         _read_strict(path)
+    for item in annotations:
+        check_outcome(item.outcome)
     payload = {
         "schema_version": SCHEMA_VERSION,
         "annotations": [_to_dict(item) for item in annotations],
@@ -103,18 +168,24 @@ def add(
     medium: str = "",
     participants: Sequence[str] = (),
     created_at: str = "",
+    outcome: str = "",
 ) -> Annotation:
     """Append a note, or return the existing identical one.
 
     Identity is ``(source_file, quote, on, note)``. The same quote with a
-    different note is a second entry. Empty quote or note is refused. A
+    different note is a second entry. Empty quote or note is refused, as is a
+    date that is not ``YYYY[-MM[-DD]]`` and an outcome outside ``OUTCOMES``. A
     corrupt file is refused rather than overwritten.
+
+    Adding an identical note again with an outcome sets that outcome on the
+    stored note; without one it leaves the stored note as it is.
     """
     source_file = str(source_file or "").strip()
     quote = str(quote or "").strip()
     note = str(note or "").strip()
-    on = str(on or "").strip()
+    on = check_date(on)
     medium = str(medium or "").strip()
+    outcome = check_outcome(outcome)
     people = tuple(str(p).strip() for p in participants if str(p).strip())
     if not quote:
         raise AnnotationError("An annotation needs a quote to attach to.")
@@ -123,15 +194,18 @@ def add(
 
     path = annotations_path(unit_dir)
     existing = _read_strict(path) if path.exists() else []
-    for item in existing:
+    for position, item in enumerate(existing):
         if (item.source_file, item.quote, item.on, item.note) == (
             source_file,
             quote,
             on,
             note,
         ):
-            return item
+            if not outcome or outcome == item.outcome:
+                return item
+            return _replace_outcome(unit_dir, existing, position, outcome)
 
+    created = str(created_at or "").strip() or timestamps.now()
     annotation = Annotation(
         source_file=source_file,
         quote=quote,
@@ -139,19 +213,85 @@ def add(
         on=on,
         medium=medium,
         participants=people,
-        created_at=str(created_at or "").strip() or timestamps.now(),
+        created_at=created,
+        outcome=outcome,
+        outcome_at=created if outcome else "",
     )
     save(unit_dir, (*existing, annotation))
     return annotation
 
 
-def is_dangling(unit_dir: Path, source_file: str, quote: str) -> bool:
+def set_outcome(
+    unit_dir: Path,
+    *,
+    source_file: str,
+    quote: str,
+    outcome: str,
+    on: str | None = None,
+    note: str | None = None,
+) -> Annotation:
+    """Set (or, with ``""``, clear) the outcome of one stored note, in place.
+
+    The note is found the way ``add`` keys it: ``(source_file, quote)``,
+    narrowed by its date and its exact text when given. No match, or more than
+    one, is refused and nothing is written. Its text, date, medium,
+    participants and ``created_at`` are kept; ``outcome_at`` records the
+    change. Setting the outcome it already has writes nothing.
+    """
+    source_file = str(source_file or "").strip()
+    quote = str(quote or "").strip()
+    outcome = check_outcome(outcome)
+    if not quote:
+        raise AnnotationError("Name the note by the quote it is attached to.")
+    path = annotations_path(unit_dir)
+    existing = _read_strict(path) if path.exists() else []
+    found = [
+        position
+        for position, item in enumerate(existing)
+        if item.source_file == source_file
+        and item.quote == quote
+        and (on is None or item.on == str(on).strip())
+        and (note is None or item.note == str(note).strip())
+    ]
+    if not found:
+        raise AnnotationError(
+            "No note against that quote in this unit"
+            + (" with that date or text" if on is not None or note is not None else "")
+            + ". Give the note's text to write a new one."
+        )
+    if len(found) > 1:
+        dates = ", ".join(existing[p].on or "undated" for p in found)
+        raise AnnotationError(
+            f"{len(found)} notes are against that quote ({dates}). "
+            "Name one by its date, or by its exact text."
+        )
+    position = found[0]
+    if existing[position].outcome == outcome:
+        return existing[position]
+    return _replace_outcome(unit_dir, existing, position, outcome)
+
+
+def _replace_outcome(
+    unit_dir: Path, existing: list[Annotation], position: int, outcome: str
+) -> Annotation:
+    changed = replace(existing[position], outcome=outcome, outcome_at=timestamps.now())
+    updated = list(existing)
+    updated[position] = changed
+    save(unit_dir, updated)
+    return changed
+
+
+def is_dangling(
+    unit_dir: Path, source_file: str, quote: str, *, archive_root: str | Path | None = None
+) -> bool:
     """True when no event or action item cites this ``(file, quote)``.
 
     No analysis, or one that cannot be read without rewriting it, counts as
     dangling. The note is still stored; this is a warning, not a refusal.
+    ``archive_root`` is what a warning from reading the analysis names its
+    file relative to.
     """
-    cited = _cited_pairs(unit_dir)
+    cited = _cited_pairs(unit_dir, archive_root=archive_root)
     if cited is None:
         return True
     return (source_file, quote) not in cited
@@ -211,7 +351,9 @@ def find_unit_dir(storage: ArchiveStorage, token: str) -> Path:
     raise AnnotationError(f"No unit named {needle!r} in this archive.")
 
 
-def _cited_pairs(unit_dir: Path) -> set[tuple[str, str]] | None:
+def _cited_pairs(
+    unit_dir: Path, *, archive_root: str | Path | None = None
+) -> set[tuple[str, str]] | None:
     """Pairs an analysis cites, or None when there is no usable analysis.
 
     Reads with ``upgrade_in_place=False`` so annotate never migrates
@@ -222,7 +364,7 @@ def _cited_pairs(unit_dir: Path) -> set[tuple[str, str]] | None:
     if not store.analysis_path(unit_dir).exists():
         return None
     try:
-        analysis = store.load(unit_dir, upgrade_in_place=False)
+        analysis = store.load(unit_dir, upgrade_in_place=False, archive_root=archive_root)
     except store.AnalysisStoreError:
         return None
     if analysis is None:
@@ -233,6 +375,18 @@ def _cited_pairs(unit_dir: Path) -> set[tuple[str, str]] | None:
 
 
 def _read_strict(path: Path) -> list[Annotation]:
+    """The notes, for a writer: any problem refuses, so nothing is clobbered."""
+    notes, problems = _read_file(path)
+    if problems:
+        raise AnnotationError(
+            f"{ANNOTATIONS_FILENAME}: {problems[0]}. Fix it by hand "
+            f"({', '.join(OUTCOMES)}, or remove the field); nothing was written."
+        )
+    return notes
+
+
+def _read_file(path: Path) -> tuple[list[Annotation], list[str]]:
+    """The notes, and what was read past: an outcome outside ``OUTCOMES``."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except OSError as e:
@@ -245,11 +399,21 @@ def _read_strict(path: Path) -> list[Annotation]:
     if not isinstance(rows, list):
         raise AnnotationError("no 'annotations' list in it")
     notes: list[Annotation] = []
+    problems: list[str] = []
     for entry in rows:
         parsed = _from_dict(entry)
-        if parsed is not None:
-            notes.append(parsed)
-    return notes
+        if parsed is None:
+            continue
+        raw = str(entry.get("outcome") or "").strip()
+        try:
+            check_outcome(raw)
+        except AnnotationError:
+            problems.append(
+                f"the note against {parsed.quote[:40]!r} has outcome {raw!r}, "
+                f"which is not one of {', '.join(OUTCOMES)}"
+            )
+        notes.append(parsed)
+    return notes, problems
 
 
 def _from_dict(entry: object) -> Annotation | None:
@@ -264,6 +428,7 @@ def _from_dict(entry: object) -> Annotation | None:
         people = tuple(str(p).strip() for p in raw_people if str(p).strip())
     else:
         people = ()
+    outcome = str(entry.get("outcome") or "").strip().lower()
     return Annotation(
         source_file=str(entry.get("source_file") or "").strip(),
         quote=quote,
@@ -272,6 +437,8 @@ def _from_dict(entry: object) -> Annotation | None:
         medium=str(entry.get("medium") or "").strip(),
         participants=people,
         created_at=str(entry.get("created_at") or "").strip(),
+        outcome=outcome if outcome in OUTCOMES else "",
+        outcome_at=str(entry.get("outcome_at") or "").strip(),
     )
 
 
@@ -284,4 +451,6 @@ def _to_dict(item: Annotation) -> dict:
         "participants": list(item.participants),
         "note": item.note,
         "created_at": item.created_at,
+        "outcome": item.outcome,
+        "outcome_at": item.outcome_at,
     }

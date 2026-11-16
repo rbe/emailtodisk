@@ -242,7 +242,23 @@ def test_a_candidate_outside_the_window_is_not_made(tmp_path):
     assert HEURISTIC_WINDOW_DAYS < 366
 
 
-def test_an_obligation_with_no_readable_date_gets_no_window_invented(tmp_path):
+def test_an_obligation_whose_unit_has_no_date_gets_no_window_invented(tmp_path):
+    """Review RQ4: the window opens when the obligation was stated - its unit's
+    date. A unit with no date states no moment, and the event date is no
+    substitute: for a deadline it is the due date, the confusion RQ4 removed."""
+    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date="2024-01-15")], date="")
+    unit(
+        tmp_path,
+        "2024-02-01_0930_b_1002",
+        [event(EventKind.PAYMENT, date="2024-02-01")],
+        date="2024-02-01T09:30:00",
+    )
+
+    assert relations(indexed(tmp_path)) == []
+
+
+def test_an_undated_obligation_in_a_dated_unit_still_gets_its_window(tmp_path):
+    """The model not dating the record does not move when it was said."""
     unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date=None)])
     unit(
         tmp_path,
@@ -251,9 +267,7 @@ def test_an_obligation_with_no_readable_date_gets_no_window_invented(tmp_path):
         date="2024-02-01T09:30:00",
     )
 
-    # An unreadable date is not "early" or "late". Feature 19 made the same
-    # refusal for overdue deadlines.
-    assert relations(indexed(tmp_path)) == []
+    assert relations(indexed(tmp_path)) == [("commitment", "fulfilment", DERIVATION_HEURISTIC)]
 
 
 def test_no_shared_person_means_no_candidate(tmp_path):
@@ -557,12 +571,14 @@ def _checked(kind, date, check):
 @pytest.mark.parametrize(
     ("check", "expected"),
     [
-        ("contradicted", []),
+        ("contradicted", [("commitment", "fulfilment", DERIVATION_HEURISTIC)]),
         ("confirmed", [("commitment", "fulfilment", DERIVATION_HEURISTIC)]),
     ],
 )
-def test_a_contradicted_obligation_date_opens_no_tier_two_window(tmp_path, check, expected):
-    """Tiers read `events.date_filed`: a contradicted date is no window start."""
+def test_the_obligation_date_does_not_open_the_tier_two_window(tmp_path, check, expected):
+    """Review RQ4: the window opens at the unit date, so the obligation's own
+    date - contradicted or not - no longer decides it (wave 113 read the filed
+    event date here; the unit date replaced it)."""
     unit(tmp_path, "2024-01-15_0930_a_1001", [_checked(EventKind.COMMITMENT, "2024-01-15", check)])
     unit(
         tmp_path,

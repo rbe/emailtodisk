@@ -35,6 +35,7 @@ from email_to_disk.archive.annotations import (
     add as add_annotation,
     find_unit_dir,
     resolve_unit_dirs,
+    set_outcome as set_annotation_outcome,
 )
 from email_to_disk.archive.refile import RefileError, refile_unit
 from email_to_disk.serve.corrections import correct as correct_record
@@ -672,21 +673,39 @@ def _handle_timeline_post(root: Path, payload: dict) -> ServeResponse:
 
 
 def _handle_annotate_post(root: Path, payload: dict, settings=None) -> ServeResponse:
+    """Write a note, or with ``set_outcome`` set the outcome of a stored one.
+
+    The date and the outcome are checked here by the same rule as
+    ``corpus annotate`` (``archive.annotations``), whatever the form checked.
+    ``set_outcome`` names the note by the path, file, quote, date and text the
+    timeline handed the page, so it changes that one note and nothing else.
+    """
     token = str(payload.get("path") or "")
     people = payload.get("with") or []
     if isinstance(people, str):
         people = [part.strip() for part in people.replace(";", ",").split(",")]
     try:
         unit_dir = find_unit_dir(_archive(root, settings), token)
-        note = add_annotation(
-            unit_dir,
-            source_file=str(payload.get("source_file") or ""),
-            quote=str(payload.get("quote") or ""),
-            note=str(payload.get("note") or ""),
-            on=str(payload.get("on") or ""),
-            medium=str(payload.get("medium") or "phone"),
-            participants=[str(person) for person in people],
-        )
+        if payload.get("set_outcome"):
+            note = set_annotation_outcome(
+                unit_dir,
+                source_file=str(payload.get("source_file") or ""),
+                quote=str(payload.get("quote") or ""),
+                outcome=str(payload.get("outcome") or ""),
+                on=str(payload["on"]) if payload.get("on") is not None else None,
+                note=str(payload["note"]) if payload.get("note") is not None else None,
+            )
+        else:
+            note = add_annotation(
+                unit_dir,
+                source_file=str(payload.get("source_file") or ""),
+                quote=str(payload.get("quote") or ""),
+                note=str(payload.get("note") or ""),
+                on=str(payload.get("on") or ""),
+                medium=str(payload.get("medium") or "phone"),
+                participants=[str(person) for person in people],
+                outcome=str(payload.get("outcome") or ""),
+            )
     except AnnotationError as exc:
         message = str(exc)
         status = 404 if message.startswith("No unit") else 400
@@ -700,6 +719,7 @@ def _handle_annotate_post(root: Path, payload: dict, settings=None) -> ServeResp
             "note": note.note,
             "on": note.on,
             "medium": note.medium,
+            "outcome": note.outcome,
         }
     )
 

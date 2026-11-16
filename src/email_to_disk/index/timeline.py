@@ -425,7 +425,8 @@ def _notes_for(
     placeholders = ",".join("?" * len(unit_ids))
     stored = conn.execute(
         f"""
-        SELECT unit_id, source_file, quote, on_date, medium, note, dangling, participants
+        SELECT unit_id, source_file, quote, on_date, medium, note, dangling, participants,
+               outcome
         FROM annotations
         WHERE unit_id IN ({placeholders})
         """,
@@ -444,6 +445,8 @@ def _notes_for(
                 "note": note["note"] or "",
                 "dangling": bool(note["dangling"]),
                 "participants": people if isinstance(people, list) else [],
+                # "" is a note that does not say how it ended, and closes nothing.
+                "outcome": note["outcome"] or "",
             }
         )
     return found
@@ -457,7 +460,7 @@ def _edges_for(
     found: dict[int, list[dict]] = {event_id: [] for event_id in ids}
     stored = conn.execute(
         f"""
-        SELECT r.type, r.derivation, r.from_event, r.to_event,
+        SELECT r.type, r.derivation, r.outcome, r.from_event, r.to_event,
                ef.ordinal AS from_ordinal, ef.description AS from_description,
                ef.date AS from_date, uf.path AS from_path,
                et.ordinal AS to_ordinal, et.description AS to_description,
@@ -480,6 +483,7 @@ def _edges_for(
                     "direction": "out",
                     "type": edge["type"] or "",
                     "derivation": edge["derivation"] or "",
+                    "outcome": edge["outcome"] or "",
                     "path": edge["to_path"],
                     "ordinal": int(edge["to_ordinal"]),
                     "description": edge["to_description"] or "",
@@ -492,6 +496,7 @@ def _edges_for(
                     "direction": "in",
                     "type": edge["type"] or "",
                     "derivation": edge["derivation"] or "",
+                    "outcome": edge["outcome"] or "",
                     "path": edge["from_path"],
                     "ordinal": int(edge["from_ordinal"]),
                     "description": edge["from_description"] or "",

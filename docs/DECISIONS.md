@@ -69,32 +69,12 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    108, 110, 113, 120, 130 and 133; bug 107's three choices decided on 15 November). What the
    archive needs is in the archive run below; [bug 138](bugs/extraction.md), found on the way, is
    in module 7.
-5. **Relations: review Phase 2.**
-   - Decide which date `relate` uses. Wave 113 made the index's tier-1 and tier-2 relations read
-     the filed date (a contradicted one counts as undated), but `analysis/adjudicate.py` still
-     reads the model's raw date, for `_gap_days` and for what it shows the model. Recommended:
-     the filed date, with a contradicted one shown marked, so the adjudicator is not asked to
-     weigh a date the archive itself files as undated.
-   - [RQ2](AUDIT-2026-09-28.md#rq2) and [RW5](AUDIT-2026-09-28.md#rw5), decided: an answer is
-     `responded | fulfilled | refused`. A refusal closes the obligation and is reported as refused,
-     never as answered. A note closes one only when it states its outcome.
-   - Decided 16 November, where the outcome comes from, first source that has one: the owner's
-     note; `relate`'s verdict on the pair, which gains an outcome (asked of tier-2 candidates
-     only, in the same call); after module 9, a `decision` record's own yes or no
-     ([below](#batched-a-prompt-change-next)); otherwise the kind (a payment fulfils, anything
-     else responded). Until module 9 a refusal inside a reply shows as responded.
-   - Decided 16 November: notes written before the outcome field stop closing their
-     obligations; `--unanswered` lists them with the note, marked *outcome not stated*, and
-     `annotate --outcome` sets one on an existing note.
-   - Decided 16 November: the owner, whom tier 2 drops from "shared person" on mail, is every
-     IMAP account username that is an address, plus an optional `owner_addresses` list.
-   - [RQ3](AUDIT-2026-09-28.md#rq3), [RQ4](AUDIT-2026-09-28.md#rq4),
-     [RQ8](AUDIT-2026-09-28.md#rq8), [RQ11](AUDIT-2026-09-28.md#rq11). Unadjudicated candidates
-     stop closing obligations.
-   - `index`'s summary counts obligations of every grade, `query --unanswered` does not
-     ([L6](AUDIT-2026-08-22.md#l6)'s leftover).
-   - [RQ6](AUDIT-2026-09-28.md#rq6) is decided (a) and lands with module 9. Every payment stays an
-     obligation; nothing changes here before then.
+5. **Relations: review Phase 2:** done,
+   [wave 114](waves/114-a-refusal-was-counted-as-an-answer.md) (bugs 114, 115, 118, 121, 124, 131
+   and 132), with the owner's decisions of 9 and 16 November written there. Two parts wait for
+   module 9: [RQ6](AUDIT-2026-09-28.md#rq6), decided (a), every payment stays an obligation; and a
+   `decision`'s own yes or no as the third source of an outcome
+   ([below](#batched-a-prompt-change-next)).
 6. **The workshop:** the open parts of [RW6](AUDIT-2026-09-28.md#rw6) to
    [RW11](AUDIT-2026-09-28.md#rw11), and [RC16](AUDIT-2026-09-28.md#rc16).
 7. **Small items.**
@@ -169,7 +149,11 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    modules above keep their register ids; each register's banner maps them to their bugs.
 9. **The next prompt batch** ([below](#batched-a-prompt-change-next)), benched first
    (`bench-a-change`) on a machine with a local model. Then [bug 39](bugs/analysis.md) is
-   re-measured. In the same session, [bug 99](bugs/config-cli.md): the built-in `num_predict`
+   re-measured. In the same session, measure `relate` too: wave 114 gave its answer a required
+   `outcome` and changed its prompt (a refusal answers; the filed date is shown) without a local
+   model to bench it, and one more required field can cost the adjudicator recall. Run its
+   relation fixtures and the reply-edge calibration (decision 29) before and after. In the same
+   session, [bug 99](bugs/config-cli.md): the built-in `num_predict`
    and `response_reserve_tokens` fail two of `budget`'s own checks; choose the defaults from the
    measured response sizes and `timeout covers num_predict`, not by editing the numbers.
 
@@ -236,7 +220,7 @@ first. In this order: each step reads what the one before it wrote.
      counts as a changed source.
    - `render` and `index`, last. `render` writes a `said:` line under each record of every
      `unit_summary.md` and timeline shard, and moves an event whose quote contradicts its date to
-     `timeline/undated.md`. The index rebuilds at version 13 (`query` refuses 12 until it has). It
+     `timeline/undated.md`. The index rebuilds at version 14 (`query` refuses an older one). It
      files a record by a date that is ISO and not contradicted (wave 113), and send times in
      `time_zone`, reads "Nachname, Vorname" senders as one person (RC9), drops the units a
      re-parse moved aside, and says who said each record, to whom, about whom and when
@@ -244,6 +228,15 @@ first. In this order: each step reads what the one before it wrote.
      Read the coverage block it prints: it is the first measurement of
      [feature 40](features/40-who-said-it-and-when.md), and its HTML-only line is the number that
      feature's decision 6 waits on.
+   - Obligations ([wave 114](waves/114-a-refusal-was-counted-as-an-answer.md)). Before `index`,
+     add to `config.json`'s `owner_addresses` any address you send from that is not an IMAP
+     account's username; `index`'s `owner:` line says whom it drops. Expect "answered" to fall:
+     a tier-2 candidate no longer closes anything, and is listed as *possibly answered*. Every
+     note written before wave 114 now closes nothing until it says how it ended:
+     `query --unanswered` lists each such obligation with the note, and
+     `annotate UNIT --quote "…" --outcome responded|fulfilled|refused` (or the workshop's
+     per-note choice) sets it; `index` again afterwards. `relate` re-asks nothing; it is worth a
+     run on the possibly answered after module 9, which also measures it.
    - Parts with no name that an earlier export dropped come back only with a re-export
      (`import-imap --full`). That is the owner's call, not a step here.
 ### After that: features
