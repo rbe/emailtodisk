@@ -76,7 +76,16 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    `decision`'s own yes or no as the third source of an outcome
    ([below](#batched-a-prompt-change-next)).
 6. **The workshop:** the open parts of [RW6](AUDIT-2026-09-28.md#rw6) to
-   [RW11](AUDIT-2026-09-28.md#rw11), and [RC16](AUDIT-2026-09-28.md#rc16).
+   [RW11](AUDIT-2026-09-28.md#rw11), and [RC16](AUDIT-2026-09-28.md#rc16). Decided 16 November:
+   - [RW7](AUDIT-2026-09-28.md#rw7): a stale index is shown, not rebuilt behind the owner's back.
+     Every page says when `people.json` changed after the index was built, with a Rebuild
+     button, so a batch of edits costs one rebuild. Detected from `people.json` itself, so an
+     edit made with `corpus people` is caught too.
+   - [RW9](AUDIT-2026-09-28.md#rw9): Undo, no dialogs. Every destructive people action offers an
+     Undo that puts the entry back exactly as it was, from a snapshot; key repeat is ignored.
+   - [RW11](AUDIT-2026-09-28.md#rw11)'s open gate stays open: the owner calls the workshop's API
+     from scripts, so a write carrying neither Origin nor Referer is still accepted, and the gap
+     is recorded as accepted. The workshop listens on loopback only.
 7. **Small items.**
    - [N12](AUDIT-2026-11-02.md#n12): done,
      [wave 108](waves/108-the-hosted-provider-inherited-a-verdict-about-a-request-it-never-makes.md).
