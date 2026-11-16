@@ -78,6 +78,16 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    - [RQ2](AUDIT-2026-09-28.md#rq2) and [RW5](AUDIT-2026-09-28.md#rw5), decided: an answer is
      `responded | fulfilled | refused`. A refusal closes the obligation and is reported as refused,
      never as answered. A note closes one only when it states its outcome.
+   - Decided 16 November, where the outcome comes from, first source that has one: the owner's
+     note; `relate`'s verdict on the pair, which gains an outcome (asked of tier-2 candidates
+     only, in the same call); after module 9, a `decision` record's own yes or no
+     ([below](#batched-a-prompt-change-next)); otherwise the kind (a payment fulfils, anything
+     else responded). Until module 9 a refusal inside a reply shows as responded.
+   - Decided 16 November: notes written before the outcome field stop closing their
+     obligations; `--unanswered` lists them with the note, marked *outcome not stated*, and
+     `annotate --outcome` sets one on an existing note.
+   - Decided 16 November: the owner, whom tier 2 drops from "shared person" on mail, is every
+     IMAP account username that is an address, plus an optional `owner_addresses` list.
    - [RQ3](AUDIT-2026-09-28.md#rq3), [RQ4](AUDIT-2026-09-28.md#rq4),
      [RQ8](AUDIT-2026-09-28.md#rq8), [RQ11](AUDIT-2026-09-28.md#rq11). Unadjudicated candidates
      stop closing obligations.
@@ -273,6 +283,7 @@ to a single table here — one archive re-run, not several.
 | Define `actors` as "about" | Nothing the model reads says what belongs in `actors`: the speaker, the person acted on, or anyone named. Say it is **the people the record is about**, never who said it: who said it is derived without the model (feature 40). Then `index` adds `actors` as a third source of `about`, with its own evidence value (decision 5 of feature 40). That index change is not built; it waits on this row |
 | The document roles, stated plainly | The prompt lists `sender`, `recipient` and `mentioned` for a document's participants and defines none. Say: **sender is whom the document is from, recipient is to whom it is addressed, mentioned is whom it is about**. Feature 40 reads the verified sender and recipient as a document's author and addressee, after the letter's own closing and salutation (decision 3), so a model that files a person a letter merely mentions as its sender writes the wrong author, shown as `named-in-text` evidence and as `disputed` where the letter's closing says otherwise |
 | [Review RQ6](AUDIT-2026-09-28.md#rq6) — which way a payment went | `payment` covers amounts "owed, paid or falling due", and every payment is an obligation, so "fee received" is listed as unanswered. **Decided (a), 9 November:** the model records which way the payment went, and every payment stays an obligation. The index then reads that field in `--unanswered`; that half lands with this batch, and nothing changes before it |
+| A `decision` says yes or no — [RQ2](AUDIT-2026-09-28.md#rq2)'s third source | Decided 16 November (module 5): a `decision` record states whether it accepts or refuses what it decides on, so a refusal inside a reply edge is reported as `refused` without asking `relate`. Module 5 builds the outcome and its precedence (note, then `relate`'s verdict, then this field, then the kind); the index reads this field once the batch lands. Benched with the rest: one more field to fill can cost recall |
 | [Feature 38](features/38-the-same-person-saying-the-opposite-later.md) tier b — `reported_speaker` | The person whose words a record reports ("Frau A. gab an, dass …"), so reported speech is never paired as that person's own statement. Only if the reversal fixtures confirm its value |
 
 The previous batch (features 30 and 13's overlap gap, bug 54, A5/A6) landed and is recorded on
