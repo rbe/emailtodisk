@@ -28,6 +28,7 @@ This table is the one copy. Do not restate it elsewhere; point here.
 | Closed or partly closed a finding of a dated audit (`docs/AUDIT-*.md`) | The wave, bug or feature page that did it, *and* that audit's status banner, naming the wave. The findings themselves stay as written. |
 | Added, renamed, or stopped writing an archive file | A row in `docs/artifacts.md`, with its owning stage and what losing it costs. |
 | User-facing command or behaviour | `README.md`. |
+| A step an existing archive now needs (a re-run, a re-index, a config key, a one-time fix) | `UPDATING_ARCHIVE.md`: the step, in run order, with its command. The wave says what changed; this page says what to run. |
 | Agent-facing rule | `CLAUDE.md` (hard rules and style), or `.claude/memory/` for a rule whose *why* needs its history — not both for the same prose. |
 | Agent-facing procedure or reference | `.claude/skills/` (pipeline facts: [`develop/reference.md`](../develop/reference.md)). A role's briefing and scope: `.claude/agents/`. Both point at a rule rather than restating it. |
 

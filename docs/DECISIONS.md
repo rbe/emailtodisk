@@ -62,13 +62,13 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    Done: [wave 111](waves/111-the-text-the-model-read-was-not-the-text-that-was-there.md) (bugs
    90, 91, 100, 101, 103, 109, 117 and 129, and 136 and 137 found on the way) and
    [wave 112](waves/112-a-system-note-had-a-name-and-a-late-message-stayed-late.md) (bug 116, and
-   iOS system notes, both decided on 15 November). What the archive needs is in the archive run
-   below.
+   iOS system notes, both decided on 15 November). What the archive needs is in
+   [`UPDATING_ARCHIVE.md`](../UPDATING_ARCHIVE.md).
 4. **Verification and dates:** done,
    [wave 113](waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md) (bugs 104, 107,
    108, 110, 113, 120, 130 and 133; bug 107's three choices decided on 15 November). What the
-   archive needs is in the archive run below; [bug 138](bugs/extraction.md), found on the way, is
-   in module 7.
+   archive needs is in [`UPDATING_ARCHIVE.md`](../UPDATING_ARCHIVE.md); [bug 138](bugs/extraction.md),
+   found on the way, is in module 7.
 5. **Relations: review Phase 2:** done,
    [wave 114](waves/114-a-refusal-was-counted-as-an-answer.md) (bugs 114, 115, 118, 121, 124, 131
    and 132), with the owner's decisions of 9 and 16 November written there. Two parts wait for
@@ -163,91 +163,11 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
 
 ### The owner's archive run: once, after module 9
 
-Only the owner runs these; an agent never points the pipeline at real data. Run them after module 9
-unless the archive is needed sooner: module 3 makes the chat re-parse happen again, and module 9 the
-whole `summarize`. `nest` is the exception. Every import refuses until it has run, so it can come
-first. In this order: each step reads what the one before it wrote.
-   - If the archive's day should not be Berlin's, set `time_zone` in `config.json` first.
-   - `nest --dry-run`, read the plan, then `nest` (`nest-mail` is its alias). Since
-     [wave 92](waves/92-every-stream-gets-its-own-directory-from-the-start.md), every IMAP stream
-     lives at `<account>/<folder>/`; since
-     [wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md) chat,
-     files and web units live at `whatsapp/`, `telegram/`, `files/` and `web/` too, and **every**
-     import and `reorganize` refuse until `nest` has nothing left to move. It says "Nothing to
-     nest" when the archive already is. A tree it names rather than moves comes with the
-     `config.json` change that settles it. Set `label` first if the account's directory should
-     not be its address (and it cannot be `whatsapp`, `telegram`, `chat`, `files` or `web`).
-   - For the chats, give `nest` what settles them, in this order of strength: `--exports DIR`
-     over the original WhatsApp and Telegram exports you still have (unzipped, side by side in one
-     folder, at most four folders below it, Telegram as its HTML export; matched by fingerprint,
-     never by name; run it without `--date-order`, then with `dmy`, then with `mdy`, for WhatsApp
-     files whose dates never show their order; see the README's "WhatsApp and Telegram exports
-     under one folder"), then `nest` again with `--platform "NAME=whatsapp"` (or `"NAME#<id>=telegram"`
-     where two conversations share a name) for the ones you know. What nothing settles waits in
-     `chat/<conversation>/`; re-importing its export (`import-chat --from …`) records the
-     platform, and the next `nest` moves it. Read the dry run first: it says why each
-     conversation is where it is.
-   - `reverify`, and report how the unverified count moved. It is the first real-data
-     measurement of the stricter verifier, so it is taken before anything is re-analysed. Since
-     [wave 113](waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md) it also checks
-     every event's date against its quote and re-measures the verdicts the 2→3 migration carried
-     over (a run that loads one says so). `report` then counts the contradicted dates; report
-     that number too, because it is the first measurement of how often the model misreads a date.
-   - If you corrected any sidecar by hand before
-     [wave 97](waves/97-a-correction-lives-beside-the-analysis-it-corrects.md), run
-     `convert --mark-edited PATH` for each one **first**. A sidecar `convert` has no digest for is
-     not known to be edited, and the `--force` below would replace it. From wave 97 on, `convert`
-     records a digest and keeps an edited sidecar by itself.
-   - `convert --force --only pdf,odt,fodt,ics,txt,md,html,htm`, then a plain `convert`. The kinds
-     after `pdf` are [wave 111](waves/111-the-text-the-model-read-was-not-the-text-that-was-there.md)'s:
-     an OpenDocument file's notes, comments and tracked deletions, and a text file or calendar
-     that is not UTF-8, read differently now. `convert` and `stats` now count the
-     attachments no extractor reads (RC8). Since
-     [wave 93](waves/93-a-doc-is-whatever-the-sender-called-one.md), `.doc`, `.ics` and `.zip`
-     are read. They have no sidecar yet, so the plain run converts those and nothing else.
-   - `import-chat --refresh` for each chat. Where it is refused as "a different conversation"
-     because the parser changed, run `--refresh --reparse --dry-run`, read the plan, then
-     `--refresh --reparse` ([bug 86](bugs/index-and-chat.md)). Module 3 makes that likely for
-     nearly every iOS WhatsApp export (its notes filed under a name), for a WhatsApp export whose
-     lines were out of time order or whose first messages hold a system note, for an export that
-     was not UTF-8, and for a chat holding a pasted `[date time] Name:` line or a context-marker
-     line in a message. A
-     folder holding two WhatsApp exports is refused: move each into a folder named after its
-     conversation (passing a `.txt` as `--from` also works, but names the conversation after the
-     folder it sits in). A chat exported from a phone
-     abroad takes `--zone`. A chat still under `chat/` or at the root gets its platform recorded
-     and the refresh stops, asking for `nest`: run `nest`, then the refresh again.
-   - `summarize --redo-changed-sources`, once, after both. It re-analyses the units whose PDF
-     sidecar or chat body moved or that gained a sidecar, and analyses every burst the import
-     wrote new, and every message whose only content was an attachment just made readable. Since
-     [wave 90](waves/90-a-translation-made-its-unit-look-changed.md), a translation no longer
-     counts as a changed source.
-   - `render` and `index`, last. `render` writes a `said:` line under each record of every
-     `unit_summary.md` and timeline shard, and moves an event whose quote contradicts its date to
-     `timeline/undated.md`. The index rebuilds at version 14 (`query` refuses an older one). It
-     files a record by a date that is ISO and not contradicted (wave 113), and send times in
-     `time_zone`, reads "Nachname, Vorname" senders as one person (RC9), drops the units a
-     re-parse moved aside, and says who said each record, to whom, about whom and when
-     ([wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)).
-     Read the coverage block it prints: it is the first measurement of
-     [feature 40](features/40-who-said-it-and-when.md), and its HTML-only line is the number that
-     feature's decision 6 waits on.
-   - Obligations ([wave 114](waves/114-a-refusal-was-counted-as-an-answer.md)). Before `index`,
-     add to `config.json`'s `owner_addresses` any address you send from that is not an IMAP
-     account's username; `index`'s `owner:` line says whom it drops. Expect "answered" to fall:
-     a tier-2 candidate no longer closes anything, and is listed as *possibly answered*. Every
-     note written before wave 114 now closes nothing until it says how it ended:
-     `query --unanswered` lists each such obligation with the note, and
-     `annotate UNIT --quote "…" --outcome responded|fulfilled|refused` (or the workshop's
-     per-note choice) sets it; `index` again afterwards. `relate` re-asks nothing; it is worth a
-     run on the possibly answered after module 9, which also measures it.
-   - The workshop ([wave 115](waves/115-the-workshop-said-less-than-the-command-line.md)) needs
-     nothing beyond that `index`: it records `people.json`'s digest, and from then on the
-     workshop says when the index is stale. A saved query whose dates are not `YYYY`,
-     `YYYY-MM` or `YYYY-MM-DD` (or whose `--as-of` carries a time) is now refused when loaded;
-     save it again with a date in that form.
-   - Parts with no name that an earlier export dropped come back only with a re-export
-     (`import-imap --full`). That is the owner's call, not a step here.
+The steps, each with its command, are [`UPDATING_ARCHIVE.md`](../UPDATING_ARCHIVE.md). Only the
+owner runs them. They come after module 9, because modules 3 and 9 each make part of the run
+happen again. A module that changes what an existing archive needs adds its step there in the same
+change.
+
 ### After that: features
 
 What is left once the above is done is the feature list.

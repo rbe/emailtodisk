@@ -96,6 +96,9 @@ Then run the pipeline:
 uv run corpus all
 ```
 
+An archive made by an older version needs a few steps to read the way this one writes:
+[`UPDATING_ARCHIVE.md`](UPDATING_ARCHIVE.md).
+
 ## Commands
 
 ```
