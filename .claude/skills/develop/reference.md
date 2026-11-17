@@ -141,7 +141,15 @@ person model refuses to do.
 
 `query` answers feature 17's four example queries from that index and opens
 **no socket**. `corpus serve` is the loopback UI over the same files; it is
-refused on any non-loopback bind. Query opens onto the shelf: Documents,
+refused on any non-loopback bind, and a refused bind exits 1. Each request
+passes `preflight` (Host/Origin gate, then the size cap) before its body is
+read; a write with neither Origin nor Referer is accepted on purpose (the
+owner's scripts, DECISIONS module 6). Every page shows when `people.json`
+changed after the index was built (`GET /api/index/state`, from the index's
+meta `people_digest`) and offers Rebuild (`POST /api/index`). Every people
+write answers with an `undo` snapshot that `/api/people/restore` applies
+exactly or refuses (409). Query dates follow `query.date_refusal`
+(`YYYY`, `YYYY-MM`, `YYYY-MM-DD`) on the page, the server and the CLI. Query opens onto the shelf: Documents,
 Records and Knowledge are the same filters (correspondence units, typed
 events, knowledge units). `corpus refile UNIT --register knowledge` files a
 unit that was imported as a letter; the workshop unit has the same control.

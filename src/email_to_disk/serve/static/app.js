@@ -1,4 +1,15 @@
-import { $, state, getJson, showError, nav, setNav, showView } from "./util.js";
+import {
+  $,
+  state,
+  getJson,
+  postJson,
+  showError,
+  nav,
+  setNav,
+  showView,
+  whileBusy,
+  WROTE_EVENT,
+} from "./util.js";
 import { loadLookups, renderLookups } from "./lookups.js";
 import { bindPeople, loadPeople, loadList, peopleKeys } from "./people.js";
 import { bindQuery, bindViewer, loadSaved, renderPersonPicker, runQuery } from "./query.js";
@@ -6,9 +17,48 @@ import { bindImport } from "./import.js";
 import { bindRedo, loadRedo } from "./redo.js";
 import { bindTimeline, loadTimeline } from "./timeline.js";
 
+// Bug 125: the index resolves names through people.json when it is built. The
+// banner says when the file has changed since; Rebuild runs the same rebuild
+// as `corpus index`. Shown, never rebuilt behind the owner's back.
+function showFreshness(index) {
+  $("index-stale").hidden = !(index && index.people_changed === true);
+}
+
+async function checkFreshness() {
+  try {
+    showFreshness(await getJson("/api/index/state"));
+  } catch (_err) {
+    // A hint, not a gate: a failed check leaves the banner as it was.
+  }
+}
+
+function bindFreshness() {
+  const button = $("index-rebuild");
+  button.addEventListener("click", () =>
+    whileBusy(button, async () => {
+      showError("");
+      try {
+        const body = await postJson("/api/index", {});
+        showFreshness(body.index);
+        $("status").hidden = false;
+        $("status").textContent = `Index rebuilt · ${body.units || 0} units. Ask again for current answers.`;
+      } catch (err) {
+        showError(err.message);
+      }
+    }),
+  );
+  document.addEventListener(WROTE_EVENT, checkFreshness);
+  // An edit made with `corpus people` while this tab was in the background.
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) checkFreshness();
+  });
+}
+
 async function boot() {
   state.view = nav();
   setNav();
+  bindFreshness();
+  checkFreshness();
   try {
     await loadLookups();
     renderLookups();

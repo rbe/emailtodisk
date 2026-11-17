@@ -529,6 +529,14 @@ uv run corpus query --load payments
 uv run corpus query --list
 ```
 
+In the workshop, every page says when `people.json` changed after the index was built (an edit
+there, or with `corpus people`) and offers **Rebuild**, so a batch of edits costs one rebuild. Every
+people action can be undone with **Undo** (or **U** in the queue) until the next one; it puts the
+entry back exactly, and holding a key down repeats nothing. Query's dates take `YYYY`, `YYYY-MM` or
+`YYYY-MM-DD`, as `corpus query` does, and anything else is refused rather than read as text. Under
+*unanswered* the form has **Grade** and **As of**, and the page prints the same statements as the
+command line: people coverage, the uncertain and overdue counts, *possibly answered*, and refusals.
+
 **Correcting what the model got wrong.** A record is corrected beside `analysis.json`, in the
 unit's `corrections.json`, never in it: every re-summarise rewrites `analysis.json`, and a
 correction it erased would be worse than none. `render`, `index`, the workshop and `report` show

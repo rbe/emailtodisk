@@ -41,6 +41,7 @@ from email_to_disk.archive.refile import RefileError, refile_unit
 from email_to_disk.serve.corrections import correct as correct_record
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index
+from email_to_disk.index.freshness import index_freshness
 from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
 from email_to_disk.index.people_draft import (
     ignore_below,
@@ -64,8 +65,10 @@ from email_to_disk.index.people_queue import (
     set_status,
     detach_alias,
 )
+from email_to_disk.index.people_undo import apply_undo, undo_snapshot
 from email_to_disk.index.query import (
     combination_refusal,
+    date_refusal,
     open_index,
     render_json,
     search,
@@ -122,13 +125,26 @@ class ServeResponse:
     extra_headers: dict[str, str] = field(default_factory=dict)
 
 
+#: Sent with every HTML page that brings no policy of its own (bug 135, review
+#: RW11): a page whose buttons write must not be framed by another site that
+#: borrows the click. A file from the archive brings ``FILE_CSP`` instead,
+#: because the Message tab frames it.
+PAGE_FRAME_HEADERS = {
+    "Content-Security-Policy": "frame-ancestors 'none'",
+    "X-Frame-Options": "DENY",
+}
+
+
 def response_headers(response: ServeResponse) -> list[tuple[str, str]]:
     """Every header ``corpus serve`` sends with a response, in the order sent."""
+    extra = dict(response.extra_headers)
+    if response.content_type.startswith("text/html") and "Content-Security-Policy" not in extra:
+        extra = {**PAGE_FRAME_HEADERS, **extra}
     return [
         ("Content-Type", response.content_type),
         ("Content-Length", str(len(response.body))),
         ("X-Content-Type-Options", "nosniff"),
-        *response.extra_headers.items(),
+        *extra.items(),
     ]
 
 
@@ -161,6 +177,12 @@ def _gate(request: ServeRequest) -> ServeResponse | None:
             "as another hostname.",
         )
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        # A write carrying neither Origin nor Referer is accepted, on purpose:
+        # the owner calls this API from scripts, and the server listens on
+        # loopback only. Decided 16 November and recorded as an accepted gap
+        # (docs/DECISIONS.md -> Next, module 6; review RW11, bug 135). A
+        # browser sends Origin on every cross-origin POST, so a foreign page
+        # is still refused below.
         origin = _header(request, "Origin")
         if origin:
             if not origin_is_this_server(
@@ -181,6 +203,84 @@ def _gate(request: ServeRequest) -> ServeResponse | None:
     return None
 
 
+def preflight(request: ServeRequest) -> ServeResponse | None:
+    """The refusals that need no body: the gate, then the size cap (bug 135).
+
+    The handler reads the body only when this returns None, so a foreign page
+    or an oversized upload is answered before a byte of it is buffered.
+    """
+    blocked = _gate(request)
+    if blocked is not None:
+        return blocked
+    if _header(request, "Transfer-Encoding"):
+        return _json_error(411, "Send the body with a Content-Length; a chunked body is not read.")
+    raw = _header(request, "Content-Length").strip()
+    if not raw:
+        return None
+    if not raw.isdigit():
+        return _json_error(400, "Content-Length is not a number.")
+    if int(raw) > _MAX_BODY:
+        return _json_error(413, "Request body is too large.")
+    return None
+
+
+#: Payload keys read as a list of text; a single string is one item.
+_LIST_KEYS = frozenset(
+    {
+        "person", "sender", "recipient", "said_by", "said_to", "about", "kinds",
+        "source_kinds", "registers", "date_checks", "addresses", "aliases", "with",
+        "paths",
+    }
+)
+#: Payload keys read as a whole number; empty means the handler's default.
+_NUMBER_KEYS = frozenset({"limit", "offset", "before", "after"})
+#: Payload keys read as an object, itself checked by these rules.
+_OBJECT_KEYS = frozenset({"spec"})
+
+
+def _whole_number(value) -> bool:
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return True
+    if isinstance(value, float):
+        return value.is_integer()
+    if isinstance(value, str):
+        text = value.strip()
+        return not text or text.lstrip("+-").isdigit()
+    return False
+
+
+def _value_problem(payload: dict) -> str:
+    """Why a known key's value cannot be read as its type, or "" (bug 135).
+
+    Parseable JSON with a value of the wrong shape used to raise inside a
+    handler, and the browser saw a dropped connection. Only the keys named
+    above are checked: a key a handler reads itself (``set``, ``undo``,
+    ``position``) keeps its own, more specific message.
+    """
+    for key in sorted(payload):
+        value = payload[key]
+        if value is None:
+            continue
+        if key in _LIST_KEYS:
+            items = [value] if isinstance(value, str) else value
+            if not isinstance(items, list) or not all(
+                isinstance(item, (str, int, float)) for item in items
+            ):
+                return f"{key} must be text or a list of text."
+        elif key in _NUMBER_KEYS:
+            if not _whole_number(value):
+                return f"{key} must be a whole number."
+        elif key in _OBJECT_KEYS:
+            if not isinstance(value, dict):
+                return f"{key} must be an object."
+            inner = _value_problem(value)
+            if inner:
+                return f"{key}: {inner}"
+    return ""
+
+
 def _read_json(request: ServeRequest) -> tuple[dict | None, ServeResponse | None]:
     if not request.body:
         return {}, None
@@ -192,6 +292,9 @@ def _read_json(request: ServeRequest) -> tuple[dict | None, ServeResponse | None
         return None, _json_error(400, "Body is not JSON.")
     if not isinstance(data, dict):
         return None, _json_error(400, "Body must be a JSON object.")
+    problem = _value_problem(data)
+    if problem:
+        return None, _json_error(400, problem)
     return data, None
 
 
@@ -414,6 +517,41 @@ def _handle_people_post(root: Path, parsed, payload: dict, settings=None) -> Ser
     return _json_ok({"reindexed": rebuilt, "state": _state_payload(root, fresh)})
 
 
+def _handle_people_post_undoable(
+    root: Path, parsed, payload: dict, settings=None
+) -> ServeResponse:
+    """A people write that answers with its own undo (bug 127, review RW9).
+
+    The undo is a snapshot of the entries the write touched, read from the
+    file before and after it inside the write lock; ``/api/people/restore``
+    given ``{"undo": ...}`` puts them back exactly or refuses and writes
+    nothing. Restore by ``name`` is unchanged.
+    """
+    before, error = _load_people(root)
+    if error is not None:
+        return error
+    assert before is not None
+    path = parsed.path.rstrip("/") or "/"
+    if path == "/api/people/restore" and "undo" in payload:
+        document, message = apply_undo(before, payload.get("undo"))
+        if message:
+            return _json_error(409, message)
+        _save(root, document)
+        rebuilt = _maybe_reindex(root, payload, settings)
+        fresh, err = _load_people(root)
+        if err is not None:
+            return err
+        assert fresh is not None
+        return _json_ok({"reindexed": rebuilt, "state": _state_payload(root, fresh)})
+    response = _handle_people_post(root, parsed, payload, settings)
+    if response.status != 200:
+        return response
+    after, err = _load_people(root)
+    if err is not None or after is None:
+        return response
+    return _json_ok({**json.loads(response.body), "undo": undo_snapshot(before, after)})
+
+
 def _handle_query_get(root: Path) -> ServeResponse:
     path = root / SAVED_QUERIES_FILENAME
     document = load_queries_document(path)
@@ -444,7 +582,7 @@ def _handle_query_post(root: Path, parsed, payload: dict, *, near_miss_threshold
             near_miss_threshold=near_miss_threshold,
             limit=int(payload.get("limit") or 25),
         )
-        refusal = combination_refusal(spec)
+        refusal = date_refusal(spec) or combination_refusal(spec)
         if refusal:
             return _json_error(400, refusal)
         file_path = root / SAVED_QUERIES_FILENAME
@@ -486,7 +624,7 @@ def _handle_query_post(root: Path, parsed, payload: dict, *, near_miss_threshold
             limit=limit,
             offset=offset,
         )
-    refusal = combination_refusal(spec)
+    refusal = date_refusal(spec) or combination_refusal(spec)
     if refusal:
         return _json_error(400, refusal)
     conn = open_index(root, quiet=True)
@@ -512,8 +650,11 @@ def _page(payload: dict) -> tuple[int, int]:
 
 
 def _handle_index_post(root: Path, settings=None) -> ServeResponse:
+    """The Rebuild button and ``corpus index``'s twin; answers with the fresh state (bug 125)."""
     stats = _rebuild_index(root, settings)
-    return _json_ok({"units": stats.units, "events": stats.events})
+    return _json_ok(
+        {"units": stats.units, "events": stats.events, "index": index_freshness(root)}
+    )
 
 
 def _reanalyze_path(root: Path) -> Path:
@@ -796,18 +937,36 @@ def dispatch(
     near_miss_threshold: float = 0.8,
     settings=None,
 ) -> ServeResponse:
-    """One request, no socket. Tests call this; the HTTP wrapper calls this."""
+    """One request, no socket. Tests call this; the HTTP wrapper calls this.
+
+    ``HEAD`` is routed as ``GET``; the handler sends the headers and drops
+    the body. A handler that raises still answers, with a 500 that names the
+    exception's type and nothing from its message, which may quote the archive.
+    """
     blocked = _gate(request)
     if blocked is not None:
         return blocked
     method = request.method.upper()
+    routed = "GET" if method == "HEAD" else method
     parsed = urlparse(request.path)
     path = parsed.path.rstrip("/") or "/"
     route = dict(near_miss_threshold=near_miss_threshold, settings=settings)
-    if method == "POST" and path not in _READ_ONLY_POSTS:
-        with _WRITE_LOCK:
-            return _route(root, request, method, parsed, path, **route)
-    return _route(root, request, method, parsed, path, **route)
+    try:
+        if routed == "POST" and path not in _READ_ONLY_POSTS:
+            with _WRITE_LOCK:
+                return _route(root, request, routed, parsed, path, **route)
+        return _route(root, request, routed, parsed, path, **route)
+    except Exception as exc:  # noqa: BLE001 - the connection must not just drop
+        import traceback
+
+        where = traceback.extract_tb(exc.__traceback__)[-1]
+        name = type(exc).__name__
+        print(f"corpus serve: {method} failed with {name} at {Path(where.filename).name}:{where.lineno}")
+        return _json_error(
+            500,
+            f"The workshop failed on this request ({name}); the terminal running "
+            "corpus serve says where. Nothing from the request is in either message.",
+        )
 
 
 def _route(
@@ -827,6 +986,8 @@ def _route(
 
     if method == "GET" and path == "/api/lookups":
         return _json_ok(workshop_lookups())
+    if method == "GET" and path == "/api/index/state":
+        return _json_ok(index_freshness(root))
     if method == "GET" and path in {"/api/people", "/api/people/queue"}:
         return _handle_people_get(root, parsed)
     if method == "GET" and path == "/api/people/card":
@@ -836,7 +997,7 @@ def _route(
         if err is not None:
             return err
         assert payload is not None
-        return _handle_people_post(root, parsed, payload, settings)
+        return _handle_people_post_undoable(root, parsed, payload, settings)
     if method == "GET" and path == "/api/queries":
         return _handle_query_get(root)
     if method == "GET" and path == "/api/unit":
@@ -916,22 +1077,14 @@ def _route(
     return _json_error(404, "Not found.")
 
 
-def run_serve(settings, args=None) -> None:
-    """``corpus serve``. Loopback HTTP; writes people.json / queries.json / reanalyze.json / unit_metadata.json / annotations.json / corrections.json; import writes units."""
+def make_server(settings, host: str, port: int):
+    """The listening server for an address ``listen_address`` already passed.
+
+    Split from ``run_serve`` so a test can run the real handler on port 0.
+    """
     import http.server
     import socket
     import socketserver
-
-    from email_to_disk.serve.bind import BindNotAllowed, DEFAULT_HOST, DEFAULT_PORT, listen_address
-
-    raw_host = str(getattr(args, "bind_host", None) or DEFAULT_HOST) if args is not None else DEFAULT_HOST
-    raw_port = getattr(args, "bind_port", None) if args is not None else None
-    port = DEFAULT_PORT if raw_port is None else int(raw_port)
-    try:
-        host, port = listen_address(raw_host, port)
-    except BindNotAllowed as exc:
-        print(str(exc))
-        return
 
     root = Path(settings.output_dir)
     threshold = float(settings.analysis.near_miss_threshold)
@@ -940,57 +1093,50 @@ def run_serve(settings, args=None) -> None:
         def log_message(self, format, *args):  # noqa: A002
             return
 
-        def _collect(self) -> ServeRequest:
-            length = int(self.headers.get("Content-Length") or 0)
-            body = self.rfile.read(length) if length > 0 else b""
-            headers = {str(k): str(v) for k, v in self.headers.items()}
-            return ServeRequest(
+        def _answer(self, *, head: bool = False) -> None:
+            request = ServeRequest(
                 method=self.command,
                 path=self.path,
-                body=body,
-                headers=headers,
+                headers={str(k): str(v) for k, v in self.headers.items()},
                 bind_host=host,
-                bind_port=port,
+                bind_port=int(self.server.server_address[1]),
+            )
+            # The gate and the size cap first; the body is read only after both.
+            refused = preflight(request)
+            if refused is not None:
+                # The unread body must not be parsed as the next request.
+                self.close_connection = True
+                self._write(refused, head=head)
+                return
+            length = int(_header(request, "Content-Length") or 0)
+            body = self.rfile.read(length) if length > 0 else b""
+            self._write(
+                dispatch(
+                    root,
+                    replace(request, body=body),
+                    near_miss_threshold=threshold,
+                    settings=settings,
+                ),
+                head=head,
             )
 
-        def _write(self, response: ServeResponse) -> None:
+        def _write(self, response: ServeResponse, *, head: bool = False) -> None:
             self.send_response(response.status)
             for key, value in response_headers(response):
                 self.send_header(key, value)
             self.end_headers()
-            self.wfile.write(response.body)
+            if not head:
+                self.wfile.write(response.body)
 
         def do_GET(self):  # noqa: N802
-            self._write(
-                dispatch(
-                    root,
-                    self._collect(),
-                    near_miss_threshold=threshold,
-                    settings=settings,
-                )
-            )
+            self._answer()
 
         def do_POST(self):  # noqa: N802
-            self._write(
-                dispatch(
-                    root,
-                    self._collect(),
-                    near_miss_threshold=threshold,
-                    settings=settings,
-                )
-            )
+            self._answer()
 
         def do_HEAD(self):  # noqa: N802
-            response = dispatch(
-                root,
-                self._collect(),
-                near_miss_threshold=threshold,
-                settings=settings,
-            )
-            self.send_response(response.status)
-            self.send_header("Content-Type", response.content_type)
-            self.send_header("Content-Length", str(len(response.body)))
-            self.end_headers()
+            # Headers as GET sends them, Content-Length included; no body.
+            self._answer(head=True)
 
     class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
         daemon_threads = True
@@ -998,7 +1144,34 @@ def run_serve(settings, args=None) -> None:
         address_family = socket.AF_INET6 if ":" in host else socket.AF_INET
 
     # 127.0.0.1 is the default; ::1 is requested explicitly via --bind.
-    httpd = Server((host, port), Handler)
+    return Server((host, port), Handler)
+
+
+def run_serve(settings, args=None) -> None:
+    """``corpus serve``. Loopback HTTP; writes people.json / queries.json / reanalyze.json / unit_metadata.json / annotations.json / corrections.json; import writes units."""
+    from email_to_disk.serve.bind import (
+        BindNotAllowed,
+        DEFAULT_HOST,
+        DEFAULT_PORT,
+        bind_failure,
+        listen_address,
+    )
+
+    raw_host = str(getattr(args, "bind_host", None) or DEFAULT_HOST) if args is not None else DEFAULT_HOST
+    raw_port = getattr(args, "bind_port", None) if args is not None else None
+    port = DEFAULT_PORT if raw_port is None else int(raw_port)
+    # A server that did not start is a failed command (bug 135): exit 1, so a
+    # script that starts the workshop does not go on as if it were listening.
+    try:
+        host, port = listen_address(raw_host, port)
+    except BindNotAllowed as exc:
+        print(str(exc))
+        raise SystemExit(1) from None
+    try:
+        httpd = make_server(settings, host, port)
+    except OSError as exc:
+        print(bind_failure(host, port, exc))
+        raise SystemExit(1) from None
     display = f"[{host}]" if ":" in host and not host.startswith("[") else host
     print(f"corpus serve: http://{display}:{port}")
     print(

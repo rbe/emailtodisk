@@ -788,6 +788,13 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     an obligation only when it says how it ended (124). The notes
     count obligations in scope (121), `index` and `query` count alike
     (132), and a merged person keeps their name (131).
+116. [`115-the-workshop-said-less-than-the-command-line.md`](115-the-workshop-said-less-than-the-command-line.md)
+    — Wave 115, module 6: the Query page prints what `corpus query`
+    prints (134) and every path refuses an unreadable date (128); a
+    stale index is shown with a Rebuild button (125); a card's answer
+    lands on its own card (126) and every people action can be undone
+    exactly (127); a hand-added note field survives (123); the HTTP
+    layer checks before it reads and says why it failed (135).
 
 ## See also
 

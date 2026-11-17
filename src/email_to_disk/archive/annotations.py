@@ -20,6 +20,12 @@ found in the file it loads as ``""`` with a warning, and a write to that file is
 refused until it is fixed by hand, so a hand-edited value is never silently
 dropped. The note's date (``on``) must be ``YYYY``, ``YYYY-MM`` or
 ``YYYY-MM-DD`` on write; a note already stored with another date still loads.
+
+A write keeps what it does not understand (bug 123): a note's unknown keys, the
+file's unknown top-level keys, and an entry the reader cannot use (a note with
+no quote, a mistyped key, a stray value), in its place. A note this write does
+not change is written back exactly as it was read; the one it changes keeps
+every field but those changed.
 """
 
 from __future__ import annotations
@@ -27,7 +33,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -74,6 +80,10 @@ class Annotation:
     outcome: str = ""
     #: When the outcome was last set or cleared; "" when it never was.
     outcome_at: str = ""
+    #: The entry as the file held it, unknown keys included; None for a note
+    #: this process made. Written back with only the changed fields replaced.
+    #: Not part of a note's identity, and never mutated.
+    raw: dict | None = field(default=None, compare=False, repr=False)
 
     def matches(self, source: SourceRef) -> bool:
         return self.source_file == source.file and self.quote == source.quote
@@ -129,30 +139,46 @@ def load(unit_dir: Path, *, archive_root: str | Path | None = None) -> list[Anno
         return []
     where = shown_path(path, archive_root) if archive_root is not None else ANNOTATIONS_FILENAME
     try:
-        notes, problems = _read_file(path)
+        document = _read_file(path)
     except AnnotationError as e:
         print(f"⚠️  Ignoring {where}: {e}")
         return []
-    for problem in problems:
+    for problem in document.problems:
         print(f"⚠️  {where}: {problem}; read as outcome not stated.")
-    return notes
+    skipped = len(document.unreadable_rows())
+    if skipped:
+        entries = "1 entry" if skipped == 1 else f"{skipped} entries"
+        print(
+            f"⚠️  {where}: {entries} with no quote or no note (a mistyped key?) "
+            "could not be read as a note; left out here, and kept in the file."
+        )
+    return document.notes
 
 
 def save(unit_dir: Path, annotations: Sequence[Annotation]) -> Path:
-    """Replace the file. Refuses when the existing file is corrupt.
+    """Replace the notes. Refuses when the existing file is corrupt.
 
     Also refuses a note whose outcome is not in ``OUTCOMES``. A stored date is
     not re-checked here: notes written before dates were validated keep theirs.
+    The file's unknown top-level keys are kept, and so is every entry it held
+    that does not read as a note, after the notes given: the caller never saw
+    those, so cannot have meant to drop them.
     """
     path = annotations_path(unit_dir)
-    if path.exists():
-        _read_strict(path)
+    document = _read_strict(path) if path.exists() else None
     for item in annotations:
         check_outcome(item.outcome)
-    payload = {
-        "schema_version": SCHEMA_VERSION,
-        "annotations": [_to_dict(item) for item in annotations],
-    }
+    rows = [_to_dict(item) for item in annotations]
+    if document is not None:
+        rows += document.unreadable_rows()
+    return _write(path, document, rows)
+
+
+def _write(path: Path, document: _Document | None, rows: list) -> Path:
+    """The file with ``rows`` as its entries, every other top-level key as read."""
+    payload = dict(document.top) if document is not None else {}
+    payload["schema_version"] = SCHEMA_VERSION
+    payload["annotations"] = rows
     return atomic_write_text(
         path, json.dumps(payload, indent=2, ensure_ascii=False)
     )
@@ -193,7 +219,8 @@ def add(
         raise AnnotationError("An annotation needs a note.")
 
     path = annotations_path(unit_dir)
-    existing = _read_strict(path) if path.exists() else []
+    document = _read_strict(path) if path.exists() else None
+    existing = document.notes if document is not None else []
     for position, item in enumerate(existing):
         if (item.source_file, item.quote, item.on, item.note) == (
             source_file,
@@ -203,7 +230,7 @@ def add(
         ):
             if not outcome or outcome == item.outcome:
                 return item
-            return _replace_outcome(unit_dir, existing, position, outcome)
+            return _replace_outcome(path, document, position, outcome)
 
     created = str(created_at or "").strip() or timestamps.now()
     annotation = Annotation(
@@ -217,7 +244,8 @@ def add(
         outcome=outcome,
         outcome_at=created if outcome else "",
     )
-    save(unit_dir, (*existing, annotation))
+    rows = list(document.rows) if document is not None else []
+    _write(path, document, [*rows, _to_dict(annotation)])
     return annotation
 
 
@@ -244,7 +272,8 @@ def set_outcome(
     if not quote:
         raise AnnotationError("Name the note by the quote it is attached to.")
     path = annotations_path(unit_dir)
-    existing = _read_strict(path) if path.exists() else []
+    document = _read_strict(path) if path.exists() else None
+    existing = document.notes if document is not None else []
     found = [
         position
         for position, item in enumerate(existing)
@@ -268,16 +297,17 @@ def set_outcome(
     position = found[0]
     if existing[position].outcome == outcome:
         return existing[position]
-    return _replace_outcome(unit_dir, existing, position, outcome)
+    return _replace_outcome(path, document, position, outcome)
 
 
 def _replace_outcome(
-    unit_dir: Path, existing: list[Annotation], position: int, outcome: str
+    path: Path, document: _Document, position: int, outcome: str
 ) -> Annotation:
-    changed = replace(existing[position], outcome=outcome, outcome_at=timestamps.now())
-    updated = list(existing)
-    updated[position] = changed
-    save(unit_dir, updated)
+    """The note at ``position`` with a new outcome, written in its place; nothing else moves."""
+    changed = replace(document.notes[position], outcome=outcome, outcome_at=timestamps.now())
+    rows = list(document.rows)
+    rows[document.positions[position]] = _to_dict(changed)
+    _write(path, document, rows)
     return changed
 
 
@@ -374,19 +404,37 @@ def _cited_pairs(
     return pairs
 
 
-def _read_strict(path: Path) -> list[Annotation]:
-    """The notes, for a writer: any problem refuses, so nothing is clobbered."""
-    notes, problems = _read_file(path)
-    if problems:
+@dataclass
+class _Document:
+    """``annotations.json`` as read: every top-level key, every entry in order,
+    and the notes among the entries, each with its position in ``rows``."""
+
+    top: dict
+    rows: list
+    notes: list[Annotation]
+    positions: list[int]
+    #: What was read past: an outcome outside ``OUTCOMES``.
+    problems: list[str]
+
+    def unreadable_rows(self) -> list:
+        """The entries that do not read as a note, in file order."""
+        taken = set(self.positions)
+        return [row for index, row in enumerate(self.rows) if index not in taken]
+
+
+def _read_strict(path: Path) -> _Document:
+    """The file, for a writer: any problem refuses, so nothing is clobbered."""
+    document = _read_file(path)
+    if document.problems:
         raise AnnotationError(
-            f"{ANNOTATIONS_FILENAME}: {problems[0]}. Fix it by hand "
+            f"{ANNOTATIONS_FILENAME}: {document.problems[0]}. Fix it by hand "
             f"({', '.join(OUTCOMES)}, or remove the field); nothing was written."
         )
-    return notes
+    return document
 
 
-def _read_file(path: Path) -> tuple[list[Annotation], list[str]]:
-    """The notes, and what was read past: an outcome outside ``OUTCOMES``."""
+def _read_file(path: Path) -> _Document:
+    """The file as read, or ``AnnotationError`` when it is not a notes file at all."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except OSError as e:
@@ -399,8 +447,9 @@ def _read_file(path: Path) -> tuple[list[Annotation], list[str]]:
     if not isinstance(rows, list):
         raise AnnotationError("no 'annotations' list in it")
     notes: list[Annotation] = []
+    positions: list[int] = []
     problems: list[str] = []
-    for entry in rows:
+    for index, entry in enumerate(rows):
         parsed = _from_dict(entry)
         if parsed is None:
             continue
@@ -413,7 +462,8 @@ def _read_file(path: Path) -> tuple[list[Annotation], list[str]]:
                 f"which is not one of {', '.join(OUTCOMES)}"
             )
         notes.append(parsed)
-    return notes, problems
+        positions.append(index)
+    return _Document(top=data, rows=list(rows), notes=notes, positions=positions, problems=problems)
 
 
 def _from_dict(entry: object) -> Annotation | None:
@@ -439,10 +489,30 @@ def _from_dict(entry: object) -> Annotation | None:
         created_at=str(entry.get("created_at") or "").strip(),
         outcome=outcome if outcome in OUTCOMES else "",
         outcome_at=str(entry.get("outcome_at") or "").strip(),
+        raw=entry,
     )
 
 
 def _to_dict(item: Annotation) -> dict:
+    """The entry to write: the note as read, with only the fields that changed replaced.
+
+    A field is replaced when the note's value differs from what its entry
+    reads as, so an untouched note is written back exactly as it was, unknown
+    keys, spacing and odd types included.
+    """
+    fields = _fields(item)
+    if item.raw is None:
+        return fields
+    as_read = _from_dict(item.raw)
+    read = _fields(as_read) if as_read is not None else {}
+    entry = dict(item.raw)
+    for key, value in fields.items():
+        if key not in read or read[key] != value:
+            entry[key] = value
+    return entry
+
+
+def _fields(item: Annotation) -> dict:
     return {
         "source_file": item.source_file,
         "quote": item.quote,

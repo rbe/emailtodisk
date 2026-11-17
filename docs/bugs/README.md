@@ -29,15 +29,15 @@ severity govern order, not the number.
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 13 | 1 | **14** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 2 | 1 | 17 | 0 | **20** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 5 | 0 | **5** |
-| Index & chat acquisition (the derived index, the workshop, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 7 | 2 | 21 | 0 | **30** |
+| Index & chat acquisition (the derived index, the workshop, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 2 | 0 | 28 | 0 | **30** |
 
 ## Summary
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 0 | 8 | 2 | **10** |
-| **Partially fixed** | 0 | 2 | 3 | 1 | **6** |
-| **Fixed** | 10 | 37 | 56 | 15 | **118** |
+| **Open** | 0 | 0 | 3 | 2 | **5** |
+| **Partially fixed** | 0 | 2 | 2 | 0 | **4** |
+| **Fixed** | 10 | 37 | 62 | 16 | **125** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 1 | **3** |
 | **Total** | 10 | 39 | 70 | 19 | **138** |
@@ -80,9 +80,9 @@ two-hour stall.
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
 against a table showing 39, which is what hand-counting buys. Current tally: **138** entries,
-**10** Open (9 among bugs 99–135, and [138](extraction.md)),
-**6** Partially fixed ([39](analysis.md) and 5 of bugs 99–135),
-**118** Fixed, **4** Closed, severity totals 10 Critical / 39 High / 70 Medium / 19 Low.
+**5** Open (4 among bugs 99–135, and [138](extraction.md)),
+**4** Partially fixed ([39](analysis.md) and 3 of bugs 99–135),
+**125** Fixed, **4** Closed, severity totals 10 Critical / 39 High / 70 Medium / 19 Low.
 
 ```bash
 grep -h '^\*\*Severity:\*\*' docs/bugs/*.md | sed 's/.*Severity:\*\* \([A-Za-z]*\).*/\1/' | sort | uniq -c

@@ -57,6 +57,7 @@ date instead, and says so (bug 133).
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -2264,6 +2265,9 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
         "limit": spec.limit,
         "uncertain": result.uncertain,
         "overdue": {"as_of": spec.as_of, "total": result.overdue},
+        # Whether a filter went through name mentions, so ``people_coverage``
+        # bounds this answer: the text output prints its People line only then.
+        "uses_mentions": spec.uses_mentions,
         "people_coverage": {
             "mentions": result.coverage.mentions,
             "resolved": result.coverage.resolved,
@@ -2489,6 +2493,34 @@ def combination_refusal(spec: QuerySpec) -> str:
     )
 
 
+_QUERY_DATE = re.compile(r"\d{4}(?:-\d{2}(?:-\d{2})?)?")
+_DATE_FLAGS = (
+    ("since", "--since"),
+    ("until", "--until"),
+    ("said_since", "--said-since"),
+    ("said_until", "--said-until"),
+    ("as_of", "--as-of"),
+)
+
+
+def date_refusal(spec: QuerySpec) -> str:
+    """Why a date filter is not a date, or '' when each is one (bug 128).
+
+    Dates are compared as text, so ``05.03.2024`` as ``--since`` kept every
+    unit and ``2024-02-30`` as ``--until`` kept every unit, without a word.
+    ``YYYY``, ``YYYY-MM`` or ``YYYY-MM-DD`` naming a real period is the rule
+    ``corpus annotate`` and the Query page (``badQueryDate``) apply.
+    """
+    for name, flag in _DATE_FLAGS:
+        value = str(getattr(spec, name) or "").strip()
+        if value and (_QUERY_DATE.fullmatch(value) is None or parse_date(value) is None):
+            return (
+                f"{flag} {value!r} is not a date this archive reads. Write YYYY, "
+                "YYYY-MM or YYYY-MM-DD (for example 2024-03-05). Nothing was asked."
+            )
+    return ""
+
+
 def spec_from_args(args, *, near_miss_threshold: float = 0.8) -> QuerySpec:
     def many(name: str) -> tuple[str, ...]:
         return tuple(getattr(args, name, None) or ())
@@ -2638,6 +2670,12 @@ def run_query(settings, args=None) -> None:
     else:
         spec = flags
 
+    # A date that is not one is an error, not an answer (bug 128): nothing is
+    # run or saved, and the exit status says so to a script.
+    refusal = date_refusal(spec)
+    if refusal:
+        print(refusal)
+        raise SystemExit(1)
     refusal = combination_refusal(spec)
     if refusal:
         print(refusal)

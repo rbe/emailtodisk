@@ -594,3 +594,55 @@ label { display: grid; gap: 0.2rem; font-size: 0.95rem; color: var(--muted); }
 .file-pick button.edited { border-style: dashed; border-color: var(--focus); }
 .record-item > .review-actions,
 .record-item > [data-review-slot] { padding-inline-start: 0.7rem; }
+
+/* Bug 127 (review RW9): the Undo a people write offers, under the error line. */
+.workspace > .undo-bar { grid-column: 1 / -1; }
+.undo-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0 0 0.6rem;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--merge);
+  background: var(--merge-fill);
+}
+.undo-bar[hidden] { display: none; }
+.undo-bar .muted { font-size: 0.9rem; }
+
+/* Bug 134 (review RW6): what an --unanswered answer admits on the Query page —
+   an obligation's marks, its candidates and unstated notes, and the Refused
+   section; and bug 128's date field the page refused. */
+.obligation-marks { margin: 0.3rem 0 0; color: var(--focus); font-size: 0.9rem; }
+.obligation-lines {
+  list-style: none;
+  margin: 0.2rem 0 0;
+  padding: 0 0 0 0.7rem;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.obligation-lines li { padding: 0.1rem 0; border-top: 0; }
+.refused-section { margin-top: 1.2rem; }
+.refused-heading { margin: 0 0 0.3rem; font-size: 1rem; color: var(--ignore); }
+.hit.refused { border-left: 3px solid var(--ignore); padding-left: 0.6rem; }
+.hit .closed-by { color: var(--ignore); overflow-wrap: anywhere; }
+input[aria-invalid="true"] { border-color: var(--ignore); outline: 2px solid var(--ignore-fill); }
+
+/* Bug 125 (review RW7): people.json changed after the index was built. */
+.workspace > .index-stale { grid-column: 1 / -1; }
+.index-stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0 0 0.6rem;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--focus);
+  background: var(--recheck-fill);
+}
+.index-stale[hidden] { display: none; }
+.index-stale p { margin: 0; }

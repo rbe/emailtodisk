@@ -23,6 +23,10 @@
     </aside>
     <div class="workspace">
       <p class="error" id="error" hidden></p>
+      <div class="index-stale" id="index-stale" role="status" hidden>
+        <p>people.json changed after this index was built — answers may name people as they were.</p>
+        <button type="button" id="index-rebuild" class="secondary">Rebuild</button>
+      </div>
 
     <section id="view-people">
       <div class="pane pane-list" id="main">
@@ -267,6 +271,20 @@
           <label><input type="checkbox" id="q-says"> says attached</label>
           <label><input type="checkbox" id="q-unresolved"> unresolved people</label>
           <label><input type="checkbox" id="q-verified"> verified only</label>
+        </div>
+        <div class="grid" id="q-unanswered-block" hidden>
+          <label>
+            Grade
+            <select id="q-grade">
+              <option value="verified" selected>verified</option>
+              <option value="near_miss">near_miss</option>
+              <option value="unsupported">unsupported</option>
+            </select>
+          </label>
+          <label>
+            As of
+            <input id="q-as-of" type="text" placeholder="2024-12-31" autocomplete="off">
+          </label>
         </div>
       </details>
       <div class="row tight">

@@ -9,7 +9,7 @@ The workshop (`serve/`, and the `annotations.json` it writes) has no file of its
 here, beside the index it reads. Bugs 113–135 were folded in from the dated registers in
 [wave 110](../waves/110-the-tracker-said-open-and-meant-filed-here.md).
 
-**In this file:** Open: 7 · Partially fixed: 2 · Fixed: 21 · **Total: 30**
+**In this file:** Open: 2 · Fixed: 28 · **Total: 30**
 
 ---
 
@@ -39,89 +39,122 @@ There is no prefix matching or stemming: "Zahlung" misses "Zahlungen", and "Kost
 [feature 42](../features/42-voice-messages-and-every-sentence-findable.md)'s (proposed): its
 passages are the message bodies, so both parts close there except stemming.
 
-#### 123. `annotations.add` rewrites the file from the entries it parsed, so a hand-added field disappears
-
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/archive/annotations.py` — `add` — filed from the [28 September review](../AUDIT-2026-09-28.md#rc16) (RC16)
-
-A field added to `annotations.json` by hand, and a mistyped key, are dropped the next time the
-workshop writes a note.
-
-**Queued:** module 6 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
-
-#### 125. After a people edit, queries run on the stale index with no hint
-
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/serve/http.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rw7) (RW7)
-
-The workshop's JavaScript never sends `reindex`, and nothing tells the reader that the answer
-predates the edit.
-
-**Queued:** module 6 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
-
-#### 126. An out-of-order response in the people queue attaches an address to the wrong person
-
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/serve/static/people.js` — filed from the [28 September review](../AUDIT-2026-09-28.md#rw8) (RW8)
-
-A card's response carries no sequence check, so a slow response lands on whichever card is showing.
-
-**Queued:** module 6 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
-
-#### 127. Destructive people actions have no confirmation or undo
-
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/serve/static/people.js`; `src/email_to_disk/index/people_edit.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rw9) (RW9)
-
-Single-key shortcuts fire on key repeat. Setting a kept person to "ignore" and back leaves a bare
-stub, and no part of the UI calls `/api/people/restore`.
-
-**Queued:** module 6 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
-
-#### 128. The Query UI's date fields accept any text and say nothing when they cannot read it
-
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/serve/static/query.js` — filed from the [28 September review](../AUDIT-2026-09-28.md#rw10) (RW10)
-
-`05.03.2024` returned everything, unfiltered; `März 2024` returned nothing; neither showed a note.
-
-**Queued:** module 6 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
-
 ---
 
-## Partially fixed
+## Fixed
 
 ### Medium
 
+#### 123. `annotations.add` rewrites the file from the entries it parsed, so a hand-added field disappears
+
+**Severity:** Medium · **Status:** Fixed ([wave 115](../waves/115-the-workshop-said-less-than-the-command-line.md)) · **Location:** `src/email_to_disk/archive/annotations.py` — `add`, `set_outcome`, `save` — filed from the [28 September review](../AUDIT-2026-09-28.md#rc16) (RC16)
+
+A field added to `annotations.json` by hand, and a mistyped key, were dropped the next time the
+workshop wrote a note.
+
+**Fix.** Each note keeps the entry as the file held it (`Annotation.raw`), and a write replaces only
+the fields whose value changed, so a note the write did not touch goes back exactly as read. The
+file's unknown top-level keys survive every write, and an entry that cannot be read as a note
+stays where it was; `load` now warns about such entries instead of dropping them from the index in
+silence. Wave 114's refusal to write while an unknown `outcome` is in the file is kept. Pinned in
+`tests/test_annotations_round_trip.py`.
+
+#### 125. After a people edit, queries run on the stale index with no hint
+
+**Severity:** Medium · **Status:** Fixed ([wave 115](../waves/115-the-workshop-said-less-than-the-command-line.md)) · **Location:** `src/email_to_disk/serve/http.py`; `src/email_to_disk/index/freshness.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rw7) (RW7)
+
+The workshop's JavaScript never sent `reindex`, and nothing told the reader that the answer
+predated the edit.
+
+**Fix** (decided 16 November: shown, not rebuilt behind the owner's back). `index` records a digest
+of `people.json` (meta `people_digest`), taken just before it reads the file; `GET
+/api/index/state` compares it with the file now, so an edit from `corpus people` is caught too.
+Every page shows a banner while they differ, with a Rebuild button (`POST /api/index`, under the
+write lock), and checks again after every write and when the tab is shown. An index built before
+the key reads as unknown and shows no banner. Pinned in `tests/test_serve_people_stale.py`; checked
+live on a scratch archive.
+
+#### 126. An out-of-order response in the people queue attaches an address to the wrong person
+
+**Severity:** Medium · **Status:** Fixed ([wave 115](../waves/115-the-workshop-said-less-than-the-command-line.md)) · **Location:** `src/email_to_disk/serve/static/people.js` — filed from the [28 September review](../AUDIT-2026-09-28.md#rw8) (RW8)
+
+A card's response carried no sequence check, so a slow response landed on whichever card was
+showing.
+
+**Fix.** Every card request takes a ticket (`fetchCard`), and its answer is applied only while it is
+the newest, the card showing is the one it asked for, and the server's `card.name` matches;
+anything else is dropped. Moving the cursor clears the old card at once. Pinned in
+`tests/test_people_js.py::test_a_slow_card_answer_does_not_land_on_the_card_showing`, which answers
+out of order under node.
+
+#### 127. Destructive people actions have no confirmation or undo
+
+**Severity:** Medium · **Status:** Fixed ([wave 115](../waves/115-the-workshop-said-less-than-the-command-line.md)) · **Location:** `src/email_to_disk/serve/static/people.js`; `src/email_to_disk/index/people_undo.py`; `src/email_to_disk/serve/http.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rw9) (RW9)
+
+Single-key shortcuts fired on key repeat. Setting a kept person to "ignore" and back left a bare
+stub, and no part of the UI called `/api/people/restore`.
+
+**Fix** (decided 16 November: Undo, no dialogs). Every people write answers with an undo snapshot
+(`people_undo.undo_snapshot`: what the write removed, where, and what it added), and the page offers
+Undo (**U** on the queue) for the last write until the next one. Undo posts the snapshot to
+`/api/people/restore`, which puts the entries back exactly (`apply_undo`) and refuses with 409,
+writing nothing, when an entry it would remove has changed since. So "ignore, then Undo" brings back
+the whole record, not a stub. Key repeat fires nothing, a key pressed while a write is in flight is
+dropped, and no dialog is shown. Pinned in `tests/test_people_undo.py` (twenty actions undone
+exactly) and `tests/test_people_js.py`.
+
+#### 128. The Query UI's date fields accept any text and say nothing when they cannot read it
+
+**Severity:** Medium · **Status:** Fixed ([wave 115](../waves/115-the-workshop-said-less-than-the-command-line.md)) · **Location:** `src/email_to_disk/serve/static/query.js`; `src/email_to_disk/index/query.py` — `date_refusal` — filed from the [28 September review](../AUDIT-2026-09-28.md#rw10) (RW10)
+
+`05.03.2024` returned everything, unfiltered; `März 2024` returned nothing; neither showed a note.
+The server and `corpus query` accepted the same text as a filter and compared it as text.
+
+**Fix.** One rule: a date is `YYYY`, `YYYY-MM` or `YYYY-MM-DD` naming a real period. The page refuses
+anything else in the field, with the expected form, and sends nothing; `query.date_refusal` refuses
+it in `/api/query` (400), `/api/query/save` and a loaded saved query, and in `corpus query`
+(exit 1), for `--since`, `--until`, `--said-since`, `--said-until` and `--as-of`. An `--as-of` with
+a time is now refused too. Pinned in `tests/test_query_page_statements.py` and
+`tests/test_query_date_refusal.py`; checked live.
+
 #### 134. The Query UI leaves out the statements the CLI prints so an incomplete answer admits it
 
-**Severity:** Medium · **Status:** Partially fixed · **Location:** `src/email_to_disk/serve/static/query.js` — filed from the [28 September review](../AUDIT-2026-09-28.md#rw6) (RW6)
+**Severity:** Medium · **Status:** Fixed ([wave 115](../waves/115-the-workshop-said-less-than-the-command-line.md)) · **Location:** `src/email_to_disk/serve/static/query.js` — filed from the [28 September review](../AUDIT-2026-09-28.md#rw6) (RW6)
 
 The review found the UI showed none of `people_coverage`, `uncertain`, `overdue`, `off_channel` and
-`grade`.
+`grade`. It was taught the notes, role coverage and the hidden quoted copies at some point no page
+records.
 
-**Fixed so far.** It shows the result's notes (off-channel, the absence denominator), role
-coverage, and the quoted copies it hid. No page records which change added the notes.
-
-**Still open.** People coverage, the uncertain and overdue counts, and the grade.
-
-**Queued:** module 6 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
+**Fix.** The page prints `render_text`'s statements word for word (`statementLines`): the people
+line, on an empty answer too; `Nothing matched at grade …`; the overdue and uncertain counts; and,
+under `--unanswered`, *possibly answered* with its candidates, notes marked *outcome not stated*, and
+the **Refused** section ([wave 114](../waves/114-a-refusal-was-counted-as-an-answer.md)). The form
+gains Grade and As of for `--unanswered`, sent as the CLI sends them and restored from a saved
+query, which dropped both before. `render_json` gains `uses_mentions`. Pinned in
+`tests/test_query_page_statements.py`, which renders one answer through `render_text` and through
+the page and compares the lines, and `tests/test_query_page_unanswered.py`.
 
 ### Low
 
 #### 135. The workshop's HTTP layer needs hardening
 
-**Severity:** Low · **Status:** Partially fixed · **Location:** `src/email_to_disk/serve/http.py`; `src/email_to_disk/index/unit_view.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rw11) (RW11)
+**Severity:** Low · **Status:** Fixed ([wave 115](../waves/115-the-workshop-said-less-than-the-command-line.md); one item kept by decision) · **Location:** `src/email_to_disk/serve/http.py`; `src/email_to_disk/serve/bind.py`; `src/email_to_disk/index/unit_view.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rw11) (RW11)
 
 The review listed eight: the body is read before the size cap and the Origin check; `text/html` was
 served without a charset; a CRLF in a filename splits `Content-Disposition`; malformed JSON values
 drop the connection; `HEAD` returns 404; a refused bind exits 0; the Origin/Referer gate fails open
 when both are absent; and there is no `frame-ancestors`.
 
-**Fixed so far.** The two body files declare UTF-8.
-
-**Still open.** The rest of the list.
-
-**Queued:** module 6 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
-
----
-
-## Fixed
+**Fix.** The gate and the size cap run before the body is read (`preflight`; a chunked body is 411).
+Every text the pipeline writes is served with `charset=utf-8`, an attachment deliberately without.
+`unit_view.content_disposition` replaces control characters and adds an RFC 6266 `filename*`. A
+malformed value answers 400 naming the key, and any handler failure 500 with nothing from the
+request in it. `HEAD` answers as `GET` without a body. A refused bind or a non-loopback address
+exits 1 with the reason. Every HTML page carries `frame-ancestors 'none'` and `X-Frame-Options:
+DENY`. **Kept by decision** (16 November, `DECISIONS.md` module 6): a write with neither Origin nor
+Referer is accepted, because the owner calls the API from scripts; a foreign Origin or Referer is
+refused, and both are pinned. Pinned in `tests/test_serve_hardening.py`; checked live on a loopback
+socket.
 
 ### High
 

@@ -34,6 +34,10 @@ export async function getJson(url) {
   return body;
 }
 
+// Fired on document after every successful POST, so the shell can ask again
+// whether the index is behind people.json (bug 125) without each page saying so.
+export const WROTE_EVENT = "corpus:wrote";
+
 export async function postJson(url, payload) {
   const response = await fetch(url, {
     method: "POST",
@@ -43,6 +47,7 @@ export async function postJson(url, payload) {
   });
   const body = await response.json();
   if (!response.ok) throw new Error(body.error || response.statusText);
+  document.dispatchEvent(new CustomEvent(WROTE_EVENT, { detail: { url } }));
   return body;
 }
 

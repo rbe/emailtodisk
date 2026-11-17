@@ -61,7 +61,13 @@ from email_to_disk.archive.storage import (
     ArchiveStorage,
     _read_unit_kind,
 )
-from email_to_disk.archive.units import LEGACY_EMAIL_SUMMARY_FILENAME, unit_register
+from email_to_disk.archive.units import (
+    ANALYSIS_FILENAME,
+    ANNOTATIONS_FILENAME,
+    CORRECTIONS_FILENAME,
+    LEGACY_EMAIL_SUMMARY_FILENAME,
+    unit_register,
+)
 from email_to_disk.index.build import _document_role
 from email_to_disk.index.query import open_index, thread_mates
 from email_to_disk.index.schema import index_zone
@@ -79,10 +85,41 @@ _PREVIEW_FETCHERS = re.compile(
 )
 
 #: Files this pipeline writes itself, always as UTF-8 (``acquire/mime.py``,
-#: the chat importer). Naming the charset for them keeps German text readable
-#: when the file is opened in a tab; an attachment's bytes are the sender's and
-#: get no claim about their encoding.
-_UTF8_WRITTEN = frozenset({BODY_FILENAME, "message_body.html"})
+#: the chat importer, the summary and the records), plus the sidecars
+#: ``convert`` recorded writing. Naming the charset for them keeps German text
+#: readable when the file is opened in a tab; an attachment's bytes are the
+#: sender's and get no claim about their encoding.
+_UTF8_WRITTEN = frozenset(
+    {
+        BODY_FILENAME,
+        "message_body.html",
+        EMAIL_SUMMARY_FILENAME,
+        LEGACY_EMAIL_SUMMARY_FILENAME,
+        ANALYSIS_FILENAME,
+        ANNOTATIONS_FILENAME,
+        CORRECTIONS_FILENAME,
+        UNIT_METADATA_FILENAME,
+        LEGACY_UNIT_METADATA_FILENAME,
+    }
+)
+
+#: C0 controls and DEL. A CR or LF in a header value ends the header (bug 135).
+_CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def content_disposition(name: str) -> str:
+    """``inline`` with the name in both RFC 6266 forms, safe for one header line.
+
+    A control character in a file name - the name is the sender's - is
+    replaced, so it cannot end the header and start another. ``filename`` is
+    the ASCII fallback, with no quote or backslash to escape; ``filename*`` is
+    the RFC 5987 form that keeps a non-ASCII name exact.
+    """
+    clean = _CONTROL_CHARACTERS.sub("_", name)
+    fallback = (
+        clean.encode("ascii", "replace").decode("ascii").replace('"', "'").replace("\\", "_")
+    )
+    return f"inline; filename=\"{fallback}\"; filename*=UTF-8''{quote(clean, safe='')}"
 
 
 def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict:
@@ -329,17 +366,14 @@ def unit_file(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict:
         return {"error": "File is not inside a unit.", "status": 404}
     guessed, _encoding = mimetypes.guess_type(target.name)
     content_type = guessed or "application/octet-stream"
-    ascii_name = target.name.encode("ascii", "replace").decode("ascii").replace('"', "'")
-    disposition = (
-        f'inline; filename="{ascii_name}"; filename*=UTF-8\'\'{quote(target.name)}'
-    )
+    disposition = content_disposition(target.name)
     try:
         body = target.read_bytes()
     except OSError:
         return {"error": f"No file at {relative!r}.", "status": 404}
     if content_type == "text/html":
         body = _PREVIEW_FETCHERS.sub(b"", body)
-    if target.name in _UTF8_WRITTEN:
+    if target.name in _UTF8_WRITTEN or target.name in written_sidecars(target.parent):
         content_type = f"{content_type}; charset=utf-8"
     return {
         "body": body,

@@ -1,0 +1,356 @@
+"""Bug 135 (review RW11): the workshop's HTTP layer.
+
+Most of these call ``dispatch`` with no socket. The ones about what the
+handler reads from the wire, and what a HEAD sends, run the real handler on a
+loopback port the kernel picks (``make_server(..., 0)``); nothing else is
+contacted.
+"""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+import json
+import socket
+import threading
+from types import SimpleNamespace
+
+import pytest
+
+from email_to_disk.analysis.schema import Participant
+from email_to_disk.archive.provenance import (
+    SIDECAR_MANIFEST_NAME,
+    SidecarRecord,
+    render_manifest,
+)
+from email_to_disk.serve import http as serve_http
+from email_to_disk.serve.http import (
+    ServeRequest,
+    dispatch,
+    make_server,
+    response_headers,
+    run_serve,
+)
+from tests.test_index_query import event, unit
+from tests.test_serve import _archive, _req
+
+UNIT = "2024-01-15_0930_a_1001"
+PAGES = ("/", "/people", "/query", "/list", "/import", "/redo", "/timeline")
+
+
+@contextmanager
+def _live(root, settings_for):
+    server = make_server(settings_for(root), "127.0.0.1", 0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield int(server.server_address[1])
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def _exchange(port: int, raw: bytes, *, wait: float = 3.0) -> bytes:
+    """Send ``raw`` and read until the server closes or ``wait`` passes."""
+    received = []
+    with socket.create_connection(("127.0.0.1", port), timeout=wait) as conn:
+        conn.sendall(raw)
+        try:
+            while True:
+                chunk = conn.recv(65536)
+                if not chunk:
+                    break
+                received.append(chunk)
+        except socket.timeout:
+            pass
+    return b"".join(received)
+
+
+def _split(reply: bytes) -> tuple[str, dict[str, str], bytes]:
+    head, _, body = reply.partition(b"\r\n\r\n")
+    lines = head.decode("latin-1").split("\r\n")
+    headers = {}
+    for line in lines[1:]:
+        name, _, value = line.partition(":")
+        headers[name.strip().lower()] = value.strip()
+    return lines[0], headers, body
+
+
+# -- the body is read only after the gate and the size cap ---------------------
+
+
+def test_a_foreign_origin_is_refused_before_its_body_is_read(tmp_path, settings_for):
+    """The old handler read Content-Length bytes first, so a cross-origin page
+    could make the server wait on (and buffer) a body it was about to refuse."""
+    _archive(tmp_path)
+    with _live(tmp_path, settings_for) as port:
+        reply = _exchange(
+            port,
+            (
+                f"POST /api/people/ignore HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+                "Origin: http://elsewhere.example\r\nContent-Type: application/json\r\n"
+                "Content-Length: 900000\r\n\r\n"
+            ).encode("ascii"),
+        )
+    status, _headers, body = _split(reply)
+    assert " 403 " in status, reply[:200]
+    assert b"Cross-origin" in body
+
+
+def test_an_oversized_body_is_refused_before_it_is_read(tmp_path, settings_for):
+    _archive(tmp_path)
+    with _live(tmp_path, settings_for) as port:
+        reply = _exchange(
+            port,
+            (
+                f"POST /api/query HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+                "Content-Type: application/json\r\nContent-Length: 2000000\r\n\r\n"
+            ).encode("ascii"),
+        )
+    status, _headers, body = _split(reply)
+    assert " 413 " in status, reply[:200]
+    assert b"too large" in body
+
+
+def test_a_body_within_the_cap_is_still_read(tmp_path, settings_for):
+    _archive(tmp_path)
+    payload = json.dumps({"text": ""}).encode("utf-8")
+    with _live(tmp_path, settings_for) as port:
+        reply = _exchange(
+            port,
+            (
+                f"POST /api/query HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+                f"Content-Type: application/json\r\nContent-Length: {len(payload)}\r\n\r\n"
+            ).encode("ascii")
+            + payload,
+        )
+    status, _headers, body = _split(reply)
+    assert " 200 " in status, reply[:300]
+    assert json.loads(body)["matched_units"] == 1
+
+
+# -- charset ------------------------------------------------------------------
+
+
+def test_every_page_and_asset_names_utf8(tmp_path):
+    for page in PAGES:
+        served = dispatch(tmp_path, _req("GET", page))
+        assert served.status == 200, page
+        assert served.content_type == "text/html; charset=utf-8", page
+    for asset in ("app.js", "util.js", "app.css", "query.js"):
+        served = dispatch(tmp_path, _req("GET", f"/static/{asset}"))
+        assert served.status == 200, asset
+        assert served.content_type.endswith("; charset=utf-8"), asset
+    for api in ("/api/lookups", "/api/unit?path=missing", "/api/nowhere"):
+        served = dispatch(tmp_path, _req("GET", api))
+        assert served.content_type == "application/json; charset=utf-8", api
+
+
+def test_files_the_pipeline_wrote_are_served_as_utf8(tmp_path):
+    """Opened in a tab, a German summary read as Latin-1 is mojibake."""
+    folder = unit(tmp_path, UNIT, [Participant("Anna", "anna@example.test", "sender")], [event()])
+    (folder / "unit_summary.md").write_text("# Größe\n", encoding="utf-8")
+    (folder / "letter.pdf").write_bytes(b"%PDF-1.4 test")
+    (folder / "letter.pdf.md").write_text("Grüße\n", encoding="utf-8")
+    (folder / SIDECAR_MANIFEST_NAME).write_text(
+        render_manifest({"letter.pdf.md": SidecarRecord(source_file="letter.pdf")}),
+        encoding="utf-8",
+    )
+    (folder / "notes.txt").write_bytes("Gr\xfc\xdfe".encode("latin-1"))
+
+    def served(name):
+        return dispatch(tmp_path, _req("GET", f"/api/file?path={UNIT}/{name}"))
+
+    assert served("unit_summary.md").content_type == "text/markdown; charset=utf-8"
+    assert served("analysis.json").content_type == "application/json; charset=utf-8"
+    assert served("letter.pdf.md").content_type == "text/markdown; charset=utf-8"
+    # An attachment's bytes are the sender's: no claim about their encoding.
+    assert served("notes.txt").content_type == "text/plain"
+
+
+# -- Content-Disposition --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "a\r\nSet-Cookie: x=1.txt",
+        "tab\there.txt",
+        'quote"d.txt',
+        "Rechnung für März.pdf",
+    ],
+)
+def test_a_filename_cannot_split_or_break_the_disposition_header(tmp_path, name):
+    folder = unit(tmp_path, UNIT, [Participant("Anna", "anna@example.test", "sender")], [event()])
+    (folder / name).write_bytes(b"x")
+    from urllib.parse import quote
+
+    served = dispatch(tmp_path, _req("GET", f"/api/file?path={quote(UNIT + '/' + name)}"))
+
+    assert served.status == 200, served.body
+    for header, value in response_headers(served):
+        assert not any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value), (header, value)
+        assert all(ord(ch) < 0x80 for ch in value), (header, value)
+    disposition = served.extra_headers["Content-Disposition"]
+    plain, _, extended = disposition.partition("; filename*=UTF-8''")
+    assert plain.startswith('inline; filename="') and plain.endswith('"')
+    inner = plain[len('inline; filename="') : -1]
+    assert '"' not in inner and "\\" not in inner
+    assert extended and all(
+        ch.isalnum() or ch in "%!#$&+-.^_`|~" for ch in extended
+    ), extended
+
+
+def test_a_non_ascii_filename_keeps_its_name_in_filename_star(tmp_path):
+    folder = unit(tmp_path, UNIT, [Participant("Anna", "anna@example.test", "sender")], [event()])
+    (folder / "März.pdf").write_bytes(b"x")
+    from urllib.parse import quote, unquote
+
+    served = dispatch(tmp_path, _req("GET", f"/api/file?path={quote(UNIT + '/März.pdf')}"))
+    disposition = served.extra_headers["Content-Disposition"]
+    assert unquote(disposition.split("filename*=UTF-8''", 1)[1]) == "März.pdf"
+
+
+# -- malformed JSON values ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "named"),
+    [
+        ("/api/query", {"person": 5}, "person"),
+        ("/api/query", {"kinds": [{"a": 1}]}, "kinds"),
+        ("/api/query", {"limit": "lots"}, "limit"),
+        ("/api/query/save", {"name": "weekly", "limit": "lots"}, "limit"),
+        ("/api/query/save", {"name": "weekly", "spec": {"person": 3}}, "person"),
+        ("/api/query/save", {"name": "weekly", "spec": [1]}, "spec"),
+        ("/api/people/keep", {"name": "Menu 1", "addresses": 7}, "addresses"),
+        ("/api/people/save", {"name": "Menu 1", "aliases": {"a": 1}}, "aliases"),
+        ("/api/annotate", {"path": UNIT, "with": 3}, "with"),
+        ("/api/reanalyze", {"paths": 9}, "paths"),
+    ],
+)
+def test_a_malformed_value_is_a_400_with_a_message(tmp_path, path, body, named):
+    root = _archive(tmp_path)
+    before = (root / "people.json").read_bytes()
+
+    answered = dispatch(root, _req("POST", path, body))
+
+    assert answered.status == 400, answered.body
+    message = json.loads(answered.body)["error"]
+    assert named in message
+    assert (root / "people.json").read_bytes() == before
+
+
+def test_an_unforeseen_failure_answers_instead_of_dropping_the_connection(tmp_path, monkeypatch):
+    root = _archive(tmp_path)
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("archive text that must not be echoed")
+
+    monkeypatch.setattr(serve_http, "_handle_query_get", broken)
+
+    answered = dispatch(root, _req("GET", "/api/queries"))
+
+    assert answered.status == 500
+    message = json.loads(answered.body)["error"]
+    assert "RuntimeError" in message
+    assert "must not be echoed" not in message
+
+
+# -- HEAD -------------------------------------------------------------------------
+
+
+def test_head_answers_like_get(tmp_path):
+    for page in ("/", "/query", "/static/app.js", "/api/lookups"):
+        got = dispatch(tmp_path, _req("GET", page))
+        head = dispatch(tmp_path, _req("HEAD", page))
+        assert head.status == got.status == 200, page
+        assert head.content_type == got.content_type
+        assert response_headers(head) == response_headers(got)
+
+
+def test_head_on_the_wire_sends_no_body(tmp_path, settings_for):
+    with _live(tmp_path, settings_for) as port:
+        got = _exchange(port, f"GET / HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
+        head = _exchange(port, f"HEAD / HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
+    got_status, got_headers, got_body = _split(got)
+    head_status, head_headers, head_body = _split(head)
+    assert " 200 " in head_status and " 200 " in got_status
+    assert head_body == b""
+    assert head_headers["content-length"] == str(len(got_body)) == got_headers["content-length"]
+    assert head_headers["content-type"] == "text/html; charset=utf-8"
+    assert head_headers["x-frame-options"] == "DENY"
+
+
+# -- a refused bind -----------------------------------------------------------------
+
+
+def test_a_refused_address_exits_non_zero(tmp_path, settings_for, capsys):
+    with pytest.raises(SystemExit) as stopped:
+        run_serve(settings_for(tmp_path), SimpleNamespace(bind_host="0.0.0.0", bind_port=8765))
+    assert stopped.value.code not in (0, None)
+    assert "loopback" in capsys.readouterr().out
+
+
+def test_a_port_in_use_exits_non_zero_with_a_message(tmp_path, settings_for, capsys):
+    taken = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen(1)
+        port = taken.getsockname()[1]
+        with pytest.raises(SystemExit) as stopped:
+            run_serve(settings_for(tmp_path), SimpleNamespace(bind_host="127.0.0.1", bind_port=port))
+    finally:
+        taken.close()
+    assert stopped.value.code not in (0, None)
+    out = capsys.readouterr().out
+    assert str(port) in out
+    assert "in use" in out
+    assert "--port" in out
+
+
+# -- framing ------------------------------------------------------------------------
+
+
+def test_every_workshop_page_refuses_to_be_framed(tmp_path):
+    for page in PAGES:
+        sent = dict(response_headers(dispatch(tmp_path, _req("GET", page))))
+        assert sent["Content-Security-Policy"] == "frame-ancestors 'none'", page
+        assert sent["X-Frame-Options"] == "DENY", page
+
+
+def test_a_previewed_mail_keeps_its_own_policy(tmp_path):
+    """The Message tab frames /api/file; ``frame-ancestors 'none'`` there would blank it."""
+    folder = unit(tmp_path, UNIT, [Participant("Anna", "anna@example.test", "sender")], [event()])
+    (folder / "message_body.html").write_bytes(b"<p>hello</p>")
+    sent = dict(
+        response_headers(dispatch(tmp_path, _req("GET", f"/api/file?path={UNIT}/message_body.html")))
+    )
+    assert "frame-ancestors" not in sent["Content-Security-Policy"]
+    assert "X-Frame-Options" not in sent
+
+
+# -- the Origin/Referer gate: decided 16 November -------------------------------------
+
+
+def test_a_write_with_neither_origin_nor_referer_is_accepted(tmp_path):
+    """DECISIONS -> Next, module 6: the owner calls the API from scripts."""
+    root = _archive(tmp_path)
+    request = ServeRequest(
+        "POST",
+        "/api/people/ignore",
+        json.dumps({"name": "Menu 1"}).encode("utf-8"),
+        {"Host": "127.0.0.1:8765"},
+    )
+    assert dispatch(root, request).status == 200
+
+
+@pytest.mark.parametrize(
+    "header",
+    [{"Origin": "http://elsewhere.example"}, {"Referer": "http://elsewhere.example/page"}],
+)
+def test_a_write_from_a_foreign_page_is_refused(tmp_path, header):
+    root = _archive(tmp_path)
+    before = (root / "people.json").read_bytes()
+    answered = dispatch(root, _req("POST", "/api/people/ignore", {"name": "Menu 1"}, header))
+    assert answered.status == 403
+    assert (root / "people.json").read_bytes() == before

@@ -1444,8 +1444,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--as-of",
         type=str,
         default=None,
-        metavar="ISO8601",
-        help="With --unanswered, also mark obligations already past this date",
+        metavar="YYYY[-MM[-DD]]",
+        help=(
+            "With --unanswered, also mark obligations already past this date. "
+            "Like --since and --until, any other form is refused"
+        ),
     )
     sub["query"].add_argument(
         "--limit", type=int, default=25, metavar="N", help="Show at most N units (default 25)"

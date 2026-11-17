@@ -280,6 +280,29 @@ function renderEvidence() {
   syncChipPressed();
 }
 
+// Bug 126 (review RW8): each card request takes a ticket, and only the newest
+// answer, for the card still showing, is applied. A slow answer for a card the
+// reader has moved past is dropped, its error included, so its addresses can
+// never be attached to the person on screen.
+let cardTicket = 0;
+const STALE = Symbol("stale card");
+
+async function fetchCard(name) {
+  const ticket = ++cardTicket;
+  const stale = () => {
+    const item = currentItem();
+    return ticket !== cardTicket || !item || item.name !== name;
+  };
+  try {
+    const card = await getJson(`/api/people/card?name=${encodeURIComponent(name)}`);
+    if (stale() || (card && card.name && card.name !== name)) return STALE;
+    return card;
+  } catch (err) {
+    if (stale()) return STALE;
+    throw err;
+  }
+}
+
 async function loadPeople() {
   showError("");
   const previous = currentItem() && currentItem().name;
@@ -288,8 +311,11 @@ async function loadPeople() {
   const item = currentItem();
   if (item) {
     resetPicked(item.name);
-    state.card = await getJson(`/api/people/card?name=${encodeURIComponent(item.name)}`);
+    const card = await fetchCard(item.name);
+    if (card === STALE) return;
+    state.card = card;
   } else {
+    cardTicket += 1;
     resetPicked("");
     state.card = null;
   }
@@ -424,7 +450,7 @@ function actDetach(name, alias) {
   const selected = state.selected;
   return act("/api/people/detach", { name, alias }, () => {
     if (selected) state.selected = { ...selected, name: selected.name, status: selected.status };
-  });
+  }, `Removed ${quoted(alias)} from ${quoted(name)}`);
 }
 
 function actAddAlias() {
@@ -446,31 +472,113 @@ function actAddAlias() {
     if ($("editor-add-alias")) $("editor-add-alias").value = "";
     const renamed = $("editor-display").value.trim();
     if (renamed) state.selected = { ...state.selected, name: renamed, status: "kept" };
-  });
+  }, `Added ${quoted(extra)} to ${quoted(state.selected.name)}`);
 }
 
-async function act(url, payload, after) {
+// Bug 127 (review RW9): Undo, no dialogs. Every people write answers with a
+// snapshot of the people.json entries it touched, taken before the write;
+// Undo posts it back and the server puts those entries back exactly, or
+// refuses and changes nothing. One Undo is held: the last write's, until the
+// next write from this page replaces it, it is used, or the page is reloaded.
+let lastUndo = null;
+let undoBar = null;
+// One people write at a time: a key pressed while one is in flight, or while
+// the queue reloads after it, would act on a card that is about to change.
+let writing = false;
+
+export function undoOffer() {
+  return lastUndo;
+}
+
+function quoted(name) {
+  return `“${name}”`;
+}
+
+function offerUndo(label, undo) {
+  lastUndo = undo ? { label, undo } : null;
+  renderUndo();
+}
+
+function renderUndo() {
+  if (!undoBar) {
+    if (!lastUndo) return;
+    const anchor = $("error");
+    if (!anchor) return;
+    undoBar = document.createElement("p");
+    undoBar.className = "undo-bar";
+    undoBar.setAttribute("role", "status");
+    anchor.insertAdjacentElement("afterend", undoBar);
+  }
+  undoBar.hidden = !lastUndo;
+  if (!lastUndo) {
+    undoBar.replaceChildren();
+    return;
+  }
+  const text = document.createElement("span");
+  text.textContent = `${lastUndo.label}.`;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "secondary";
+  button.textContent = "Undo";
+  button.title = "Put the entries back exactly as they were (U on the queue)";
+  button.addEventListener("click", actUndo);
+  const until = document.createElement("span");
+  until.className = "muted";
+  until.textContent = "Available until your next change.";
+  undoBar.replaceChildren(text, button, until);
+}
+
+async function act(url, payload, after, label) {
+  if (writing) return;
+  writing = true;
   showError("");
   try {
-    await postJson(url, payload);
+    const body = await postJson(url, payload);
+    offerUndo(label || "Changed people.json", body && body.undo);
     $("keep-address").value = "";
     if (after) after();
     await reloadView();
   } catch (err) {
     showError(err.message);
+  } finally {
+    writing = false;
+  }
+}
+
+async function actUndo() {
+  if (!lastUndo || writing) return;
+  const { undo } = lastUndo;
+  writing = true;
+  showError("");
+  try {
+    await postJson("/api/people/restore", { undo });
+    offerUndo("", null);
+    await reloadView();
+  } catch (err) {
+    // The server refused (the entries changed since) and wrote nothing; an
+    // Undo it has refused once would only be refused again.
+    offerUndo("", null);
+    showError(err.message);
+  } finally {
+    writing = false;
   }
 }
 
 function actIgnore() {
   const item = currentItem();
   if (!item) return;
-  return act("/api/people/ignore", { name: item.name });
+  return act("/api/people/ignore", { name: item.name }, null, `Ignored ${quoted(item.name)}`);
 }
 
 function actTopic(kind) {
   const item = currentItem();
   if (!item) return;
-  return act("/api/people/status", { name: item.name, status: kind });
+  return act(
+    "/api/people/status",
+    { name: item.name, status: kind },
+    null,
+    `Filed ${quoted(item.name)} as ${kind}`,
+  );
 }
 
 function actKeep() {
@@ -487,13 +595,13 @@ function actKeep() {
       address: addresses[0],
       addresses: addresses.slice(1),
       display: item.name,
-    });
+    }, null, `Kept ${quoted(item.name)}`);
   }
   return act("/api/people/keep", {
     name: item.name,
     address: addresses[0] || "",
     addresses: addresses.slice(1),
-  });
+  }, null, `Kept ${quoted(item.name)}`);
 }
 
 function actAttach(address, display) {
@@ -505,13 +613,18 @@ function actAttach(address, display) {
     address,
     addresses: extras,
     display: display || item.name,
-  });
+  }, null, `Attached ${quoted(item.name)} to ${address}`);
 }
 
 function actDistinct() {
   const item = currentItem();
   if (!item || !isReview(item)) return;
-  return act("/api/people/distinct", { name: item.name });
+  return act(
+    "/api/people/distinct",
+    { name: item.name },
+    null,
+    `Marked ${quoted(item.name)} as two different people`,
+  );
 }
 
 function mergeCandidates(exceptName) {
@@ -676,7 +789,7 @@ function renderEditorMergeList() {
       }
       act("/api/people/merge", pair, () => {
         state.selected = { name: pair.target, status: "kept" };
-      });
+      }, `Merged ${quoted(pair.source)} into ${quoted(pair.target)}`);
     });
   });
 }
@@ -700,7 +813,12 @@ function actMerge() {
     showError("Pick the person this name belongs to.");
     return;
   }
-  return act("/api/people/merge", { source: item.name, target });
+  return act(
+    "/api/people/merge",
+    { source: item.name, target },
+    null,
+    `Merged ${quoted(item.name)} into ${quoted(target)}`,
+  );
 }
 
 function actSave() {
@@ -718,7 +836,7 @@ function actSave() {
   }, () => {
     const renamed = $("editor-display").value.trim();
     if (renamed) state.selected = { ...state.selected, name: renamed, status: "kept" };
-  });
+  }, `Saved ${quoted(name)}`);
 }
 
 function actStatus() {
@@ -727,7 +845,7 @@ function actStatus() {
   const name = $("editor-display").value.trim() || state.selected.name;
   return act("/api/people/status", { name, status }, () => {
     state.selected = { ...state.selected, name, status };
-  });
+  }, `Set ${quoted(name)} to ${status}`);
 }
 
 function actIgnoreBelow() {
@@ -737,7 +855,12 @@ function actIgnoreBelow() {
     showError("Open a card so Ignore below knows the mention count.");
     return;
   }
-  return act("/api/people/ignore-below", { threshold: mentions });
+  return act(
+    "/api/people/ignore-below",
+    { threshold: mentions },
+    null,
+    `Ignored every unedited name under ${mentions} mentions`,
+  );
 }
 
 async function actRebuild() {
@@ -756,8 +879,13 @@ function shiftCard(delta) {
   state.cursor = (state.cursor + delta + items.length) % items.length;
   const item = currentItem();
   resetPicked(item.name);
-  getJson(`/api/people/card?name=${encodeURIComponent(item.name)}`)
+  // Show the new name at once with no evidence, rather than the old card's
+  // evidence under a cursor that has already moved.
+  state.card = null;
+  renderPeople();
+  fetchCard(item.name)
     .then((card) => {
+      if (card === STALE) return;
       state.card = card;
       renderPeople();
     })
@@ -849,6 +977,8 @@ export function bindPeople() {
 
 export function peopleKeys(event) {
   if (event.metaKey || event.ctrlKey) return;
+  // A held key repeats; one press is one action (bug 127, review RW9).
+  if (event.repeat) return;
   const tag = (event.target && event.target.tagName) || "";
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
   if (nav() !== "people") return;
@@ -858,6 +988,10 @@ export function peopleKeys(event) {
   if (event.altKey) return;
   if (event.key === "[" ) shiftCard(-1);
   if (event.key === "]" ) shiftCard(1);
+  if (event.key === "u" || event.key === "U") {
+    actUndo();
+    return;
+  }
   if (!item) return;
   if (event.key === "k" || event.key === "K") actKeep();
   if (event.key === "i" || event.key === "I") actIgnore();

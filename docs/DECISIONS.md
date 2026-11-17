@@ -75,17 +75,12 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    module 9: [RQ6](AUDIT-2026-09-28.md#rq6), decided (a), every payment stays an obligation; and a
    `decision`'s own yes or no as the third source of an outcome
    ([below](#batched-a-prompt-change-next)).
-6. **The workshop:** the open parts of [RW6](AUDIT-2026-09-28.md#rw6) to
-   [RW11](AUDIT-2026-09-28.md#rw11), and [RC16](AUDIT-2026-09-28.md#rc16). Decided 16 November:
-   - [RW7](AUDIT-2026-09-28.md#rw7): a stale index is shown, not rebuilt behind the owner's back.
-     Every page says when `people.json` changed after the index was built, with a Rebuild
-     button, so a batch of edits costs one rebuild. Detected from `people.json` itself, so an
-     edit made with `corpus people` is caught too.
-   - [RW9](AUDIT-2026-09-28.md#rw9): Undo, no dialogs. Every destructive people action offers an
-     Undo that puts the entry back exactly as it was, from a snapshot; key repeat is ignored.
-   - [RW11](AUDIT-2026-09-28.md#rw11)'s open gate stays open: the owner calls the workshop's API
-     from scripts, so a write carrying neither Origin nor Referer is still accepted, and the gap
-     is recorded as accepted. The workshop listens on loopback only.
+6. **The workshop:** done,
+   [wave 115](waves/115-the-workshop-said-less-than-the-command-line.md) (bugs 123, 125–128, 134
+   and 135), with the owner's decisions of 16 November written there. One standing decision:
+   [RW11](AUDIT-2026-09-28.md#rw11)'s gate stays open for a write carrying neither Origin nor
+   Referer, because the owner calls the workshop's API from scripts; the comment at the gate in
+   `serve/http.py` points here.
 7. **Small items.**
    - [N12](AUDIT-2026-11-02.md#n12): done,
      [wave 108](waves/108-the-hosted-provider-inherited-a-verdict-about-a-request-it-never-makes.md).
@@ -246,6 +241,11 @@ first. In this order: each step reads what the one before it wrote.
      `annotate UNIT --quote "…" --outcome responded|fulfilled|refused` (or the workshop's
      per-note choice) sets it; `index` again afterwards. `relate` re-asks nothing; it is worth a
      run on the possibly answered after module 9, which also measures it.
+   - The workshop ([wave 115](waves/115-the-workshop-said-less-than-the-command-line.md)) needs
+     nothing beyond that `index`: it records `people.json`'s digest, and from then on the
+     workshop says when the index is stale. A saved query whose dates are not `YYYY`,
+     `YYYY-MM` or `YYYY-MM-DD` (or whose `--as-of` carries a time) is now refused when loaded;
+     save it again with a date in that form.
    - Parts with no name that an earlier export dropped come back only with a re-export
      (`import-imap --full`). That is the owner's call, not a step here.
 ### After that: features

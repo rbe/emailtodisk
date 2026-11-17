@@ -43,6 +43,7 @@ from email_to_disk.archive.envelope import SpanKind
 from email_to_disk.index import record_roles
 from email_to_disk.index.dates import CONTRADICTED, UNREADABLE, date_problem, filed_date
 from email_to_disk.index.attachment_claim import attachment_claim
+from email_to_disk.index.freshness import PEOPLE_DIGEST_KEY, people_digest
 from email_to_disk.index.people import (
     PeopleStats,
     read_manual_people,
@@ -1015,6 +1016,9 @@ def build_index(
         stats.thread_rows, stats.reply_edges, stats.dangling_edges = _insert_threads(
             conn, storage, unit_ids
         )
+        # Digest before the read: an edit landing between the two then reads
+        # as stale (one rebuild too many), never as fresh (bug 125).
+        people_file = people_digest(storage.base_path)
         stats.people = resolve_people(conn, read_manual_people(storage.base_path))
         # Feature 40's second half needs the people and the reply graph: about
         # whom each quote is, every role resolved by the rule mentions are, and
@@ -1040,6 +1044,7 @@ def build_index(
                 ("units", str(stats.units)),
                 ("events", str(stats.events)),
                 ("people", str(stats.people.people)),
+                (PEOPLE_DIGEST_KEY, people_file),
                 ("relations", str(stats.relations.total)),
                 ("fts", "yes" if stats.fts_available else "no"),
             ],

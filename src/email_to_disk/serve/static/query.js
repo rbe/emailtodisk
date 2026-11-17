@@ -52,8 +52,130 @@ function listOf(value) {
 
 // A question asked of records' own roles or of when they were said: the
 // server answers it with these fields, so a loaded saved query is read the same way.
+// `--unanswered` asks of records too: its answer is the obligations, each
+// with what might have answered it, so they are listed under their unit.
 function asksRecords(body) {
-  return Boolean(body && (body.role_coverage || body.said_at_unknown != null));
+  return Boolean(body && (body.role_coverage || body.said_at_unknown != null || body.minimum_grade != null));
+}
+
+// The date fields take what a record date is (bug 128): YYYY, YYYY-MM or
+// YYYY-MM-DD, naming a real period. The index compares dates as text, so
+// "05.03.2024" sent as a filter kept everything and "März 2024" kept nothing,
+// without a word; anything else is refused here and nothing is asked.
+const QUERY_DATE = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/;
+
+const DATE_FIELDS = [
+  ["since", "q-since", "Since"],
+  ["until", "q-until", "Until"],
+  ["said_since", "q-said-since", "Said since"],
+  ["said_until", "q-said-until", "Said until"],
+];
+
+function isQueryDate(text) {
+  const match = QUERY_DATE.exec(text);
+  if (!match) return false;
+  const [, year, month, day] = match;
+  if (month === undefined) return true;
+  const m = Number(month);
+  if (m < 1 || m > 12) return false;
+  if (day === undefined) return true;
+  const last = new Date(Date.UTC(Number(year), m, 0)).getUTCDate();
+  const d = Number(day);
+  return d >= 1 && d <= last;
+}
+
+// "" for an empty or readable date; otherwise what to write instead.
+export function badQueryDate(value, label) {
+  const text = String(value || "").trim();
+  if (!text || isQueryDate(text)) return "";
+  return `${label}: “${text}” is not a date this archive reads. Write YYYY, YYYY-MM or YYYY-MM-DD (for example 2024-03-05). Nothing was asked.`;
+}
+
+// The date filters to send, by payload key, or an Error naming the first one
+// that cannot be read: an unreadable date is never sent as if it filtered.
+export function checkedDates(values) {
+  const dates = {};
+  for (const [key, , label] of DATE_FIELDS) {
+    const text = String((values && values[key]) || "").trim();
+    const problem = badQueryDate(text, label);
+    if (problem) {
+      const error = new Error(problem);
+      error.field = key;
+      throw error;
+    }
+    if (text) dates[key] = text;
+  }
+  return dates;
+}
+
+function formDates() {
+  const values = {};
+  DATE_FIELDS.forEach(([key, id]) => {
+    values[key] = $(id).value;
+    $(id).removeAttribute("aria-invalid");
+  });
+  try {
+    return checkedDates(values);
+  } catch (err) {
+    const field = DATE_FIELDS.find(([key]) => key === err.field);
+    if (field) {
+      $(field[1]).setAttribute("aria-invalid", "true");
+      $(field[1]).focus();
+    }
+    throw err;
+  }
+}
+
+// `--grade` and `--as-of`, as the command takes them. Sent only with
+// unanswered, the one question they change; grade verified is the default and
+// is left out, as the command leaves it out. An unreadable As of is refused
+// like the date fields, and nothing is asked.
+const GRADES = ["verified", "near_miss", "unsupported"];
+
+export function unansweredFilters(values) {
+  const filters = {};
+  if (!values || !values.unanswered) return filters;
+  const grade = String(values.grade || "verified");
+  if (!GRADES.includes(grade)) {
+    throw new Error(`Grade: “${grade}” is not one of ${GRADES.join(", ")}. Nothing was asked.`);
+  }
+  if (grade !== "verified") filters.grade = grade;
+  const asOf = String(values.as_of || "").trim();
+  const problem = badQueryDate(asOf, "As of");
+  if (problem) {
+    const error = new Error(problem);
+    error.field = "as_of";
+    throw error;
+  }
+  if (asOf) filters.as_of = asOf;
+  return filters;
+}
+
+// What a saved query puts back in Grade and As of; unset is the default.
+export function savedUnanswered(spec) {
+  const grade = spec && GRADES.includes(spec.grade) ? spec.grade : "verified";
+  return { grade, as_of: String((spec && spec.as_of) || "") };
+}
+
+function formUnanswered() {
+  $("q-as-of").removeAttribute("aria-invalid");
+  try {
+    return unansweredFilters({
+      unanswered: $("q-unanswered").checked,
+      grade: $("q-grade").value,
+      as_of: $("q-as-of").value,
+    });
+  } catch (err) {
+    if (err.field === "as_of") {
+      $("q-as-of").setAttribute("aria-invalid", "true");
+      $("q-as-of").focus();
+    }
+    throw err;
+  }
+}
+
+function showUnansweredBlock() {
+  $("q-unanswered-block").hidden = !$("q-unanswered").checked;
 }
 
 function grain() {
@@ -75,8 +197,6 @@ function queryPayload() {
   const payload = {};
   const text = $("q-text").value.trim();
   const who = $("q-person").value.trim();
-  const since = $("q-since").value.trim();
-  const until = $("q-until").value.trim();
   const kinds = checkedValues("kind");
   if (text) payload.text = text;
   if (who) {
@@ -87,20 +207,16 @@ function queryPayload() {
     if (sender) payload.sender = who;
     if (recipient) payload.recipient = who;
   }
-  if (since) payload.since = since;
-  if (until) payload.until = until;
+  Object.assign(payload, formDates());
   Object.entries(NAME_FIELDS).forEach(([key, id]) => {
     const names = namesIn(id);
     if (names.length) payload[key] = names;
   });
-  const saidSince = $("q-said-since").value.trim();
-  const saidUntil = $("q-said-until").value.trim();
-  if (saidSince) payload.said_since = saidSince;
-  if (saidUntil) payload.said_until = saidUntil;
   if ($("q-with-copies").checked) payload.with_quoted_copies = true;
   if (kinds.length) payload.kinds = kinds;
   if ($("q-unresolved").checked) payload.unresolved_people = true;
   if ($("q-unanswered").checked) payload.unanswered = true;
+  Object.assign(payload, formUnanswered());
   if ($("q-says").checked) payload.says_attached = true;
   if ($("q-verified").checked) payload.verified_only = true;
   const sources = checkedValues("source_kind");
@@ -146,6 +262,10 @@ function fillQuery(spec) {
   });
   $("q-unresolved").checked = Boolean(spec.unresolved_people);
   $("q-unanswered").checked = Boolean(spec.unanswered);
+  const restored = savedUnanswered(spec);
+  $("q-grade").value = restored.grade;
+  $("q-as-of").value = restored.as_of;
+  showUnansweredBlock();
   $("q-says").checked = Boolean(spec.says_attached);
   $("q-verified").checked = Boolean(spec.verified_only);
   const sources = new Set(spec.source_kinds || []);
@@ -285,7 +405,7 @@ function matchedRecords(hit) {
   const items = (hit.records || [])
     .map((record) => {
       const mark = record.verified === false ? "~ " : "";
-      return `<li><span class="kind">${escapeHtml(recordLabel(record))}</span> ${escapeHtml(mark + (record.description || "Record"))}${whoLine(record)}</li>`;
+      return `<li><span class="kind">${escapeHtml(recordLabel(record))}</span> ${escapeHtml(mark + (record.description || "Record"))}${whoLine(record)}${obligationLines(record)}</li>`;
     })
     .join("");
   return items ? `<ul class="records hit-records">${items}</ul>` : "";
@@ -332,19 +452,192 @@ function renderRecordHits(hits, withQuote) {
         ${when ? `<p class="stamp">${escapeHtml(when)}</p>` : ""}
         ${whoLine(record)}
         ${quote}
+        ${obligationLines(record)}
         <p class="caption">${escapeHtml(row.subject)}</p>
       </article>`;
     })
     .join("") || "<p class=\"muted\">No records on this page.</p>";
 }
 
-// What a record filter could not see (role_coverage), and how many quoted
-// copies it left out; the notes say why, in the line above.
+// What `corpus query` prints under an answer so an incomplete one admits it
+// (bug 134), in its words (index/query.py render_text). Plain text: every
+// caller escapes it.
+const NOTHING_UNANSWERED = "(Nothing here means nothing at this grade went unanswered - "
+  + "lower --grade to include records whose quote could not be confirmed.)";
+const NOTHING_ATTACHED = "(Nothing here means no unit that recorded an attachments list claims "
+  + "an attachment the list does not hold.)";
+
+function count(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : 0;
+}
+
+// Python's "{:.1f}" of 100 * part / whole, a tie going to the even digit.
+function percent(part, whole) {
+  if (!whole) return "0.0";
+  const scaled = 1000 * part;
+  let tenths = Math.floor(scaled / whole);
+  const rest = scaled - tenths * whole;
+  if (2 * rest > whole || (2 * rest === whole && tenths % 2 === 1)) tenths += 1;
+  return `${Math.floor(tenths / 10)}.${tenths % 10}`;
+}
+
+// render_text's _people_line: what a person query cannot reach, empty answer too (bug 113).
+function peopleLine(found) {
+  const c = found || {};
+  const mentions = count(c.mentions);
+  const resolved = count(c.resolved);
+  return (
+    `People: ${resolved} of ${mentions} name mentions resolved (${percent(resolved, mentions)}%); `
+    + `${count(c.ambiguous)} ambiguous, ${count(c.shared)} naming an organisation or role, `
+    + `${count(c.unresolved)} unresolved and unreachable by this query.`
+  );
+}
+
+// The CLI says the floor only when nothing matched; the page says it every
+// time, because the page has no --grade of its own to remind the reader of it.
+function gradeLine(grade) {
+  if (grade === "unsupported") {
+    return "Asked at grade unsupported: every obligation is listed, whatever its quote.";
+  }
+  return `Asked at grade ${grade}: an obligation resting on a weaker quote is not listed (lower --grade to include it).`;
+}
+
+function hasUnverified(body) {
+  const listed = (body.units || []).flatMap((unit) => unit.records || []);
+  const refused = ((body.refused || {}).obligations || []).map((item) => item.record || {});
+  return [...listed, ...refused].some((record) => record.verified === false);
+}
+
+export function statementLines(body) {
+  const answer = body || {};
+  const lines = [];
+  const matched = count(answer.matched_units);
+  // minimum_grade is in the answer only when --unanswered was asked.
+  const unanswered = answer.minimum_grade != null;
+  const grade = String(answer.minimum_grade || "verified");
+  if (unanswered) {
+    if (matched) lines.push(gradeLine(grade));
+    else lines.push(`Nothing matched at grade ${grade}.`, NOTHING_UNANSWERED);
+  }
+  const audit = answer.says_attached;
+  if (audit && !matched) lines.push(NOTHING_ATTACHED);
+  if (matched) {
+    if (audit) {
+      lines.push(
+        `Of ${count(audit.units_with_a_recorded_list)} unit(s) that recorded an attachments list, `
+        + `${count(audit.findings)} unit(s) claim a file the list does not hold `
+        + `(${count(audit.unknown)} more recorded no list and cannot say).`,
+      );
+    }
+    const overdue = answer.overdue || {};
+    if (unanswered && overdue.as_of) {
+      lines.push(`Of those, already past their own date as of ${overdue.as_of}: ${count(overdue.total)}`);
+    }
+    if (unanswered && count(answer.uncertain)) {
+      lines.push(`${count(answer.uncertain)} marked uncertain because the thread graph is incomplete.`);
+    }
+    if (hasUnverified(answer)) {
+      lines.push("~ marks a record whose quote did not verify. --verified-only excludes them.");
+    }
+  }
+  if (answer.uses_mentions) lines.push(peopleLine(answer.people_coverage));
+  return lines;
+}
+
+// The statements, then what each record filter could not see (role_coverage).
+export function renderStatements(body) {
+  return [...statementLines(body), ...roleCoverageLines(body)]
+    .map((line) => `<li>${escapeHtml(line)}</li>`)
+    .join("");
+}
+
+function refLabel(ref) {
+  return ref.kind === "other" && ref.subtype ? ref.subtype : String(ref.kind || "");
+}
+
+function oneLine(text) {
+  return String(text || "").trim().split(/\s+/).join(" ");
+}
+
+// render_text's _record_ref_text: <unit path>#<ordinal> kind "description" (detail).
+function recordRefText(ref) {
+  const detail = ref.detail ? ` (${ref.detail})` : "";
+  return `${ref.record || ""} ${refLabel(ref)} "${clipText(oneLine(ref.description), 160)}"${detail}`;
+}
+
+// render_text's _note_text: the owner's words, whole.
+function noteText(written) {
+  const when = [written.on, written.medium].filter(Boolean).join(", ");
+  return `${when ? `note (${when}): ` : "note: "}"${oneLine(written.note)}"`;
+}
+
+// Where a refusal was found, by the derivation of the relation that carries it.
+const REFUSED_WORDS = { "reply-edge": "refused in a reply", model: "refused, `relate` judged" };
+
+function closedByText(closed) {
+  if (closed.note) return `refused in an off-channel ${noteText(closed.note)}`;
+  const derivation = String(closed.derivation || "");
+  const words = Object.hasOwn(REFUSED_WORDS, derivation) ? REFUSED_WORDS[derivation] : `refused (${derivation})`;
+  return closed.record ? `${words}: ${recordRefText(closed)}` : words;
+}
+
+// Under an obligation `--unanswered` lists (wave 114): whether it is uncertain,
+// overdue or possibly answered, each candidate beside it, and each note on it
+// that does not say how it ended. "" for a record another question found.
+export function obligationLines(record) {
+  if (!record || !Array.isArray(record.candidates)) return "";
+  const marks = [];
+  if (record.uncertain_because) marks.push("⚠️ uncertain");
+  if (record.overdue) marks.push("⏰ overdue");
+  if (record.possibly_answered || record.candidates.length) marks.push("possibly answered");
+  const lines = [];
+  if (record.uncertain_because) lines.push(String(record.uncertain_because));
+  record.candidates.forEach((ref) => lines.push(`candidate, not adjudicated: ${recordRefText(ref || {})}`));
+  (record.notes || []).forEach((written) => lines.push(`${noteText(written || {})} - outcome not stated`));
+  const head = marks.length ? `<p class="caption obligation-marks">${escapeHtml(marks.join(" · "))}</p>` : "";
+  const list = lines.length
+    ? `<ul class="obligation-lines">${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul>`
+    : "";
+  return head + list;
+}
+
+// The obligations a refusal closed: apart from the list, never as answered,
+// each with what refused it. Shown on an empty answer too, as the CLI does.
+export function refusedSection(body) {
+  const refused = (body && body.refused) || {};
+  const items = Array.isArray(refused.obligations) ? refused.obligations : [];
+  if (!items.length) return "";
+  const cards = items
+    .map((item) => {
+      const record = item.record || {};
+      const mark = record.verified === false ? "~ " : "";
+      const when = formatWhen(record.date);
+      const closed = record.closed_by
+        ? `<p class="caption closed-by">${escapeHtml(closedByText(record.closed_by))}</p>`
+        : "";
+      return `<article class="hit refused" data-unit="${escapeHtml(item.path || "")}" tabindex="0" role="button">
+        <p class="kind">${escapeHtml(recordLabel(record))}</p>
+        <h3>${escapeHtml(mark + (record.description || "Record"))}</h3>
+        ${when ? `<p class="stamp">${escapeHtml(when)}</p>` : ""}
+        ${whoLine(record)}
+        ${closed}
+        <p class="caption">${escapeHtml(item.path || "")}</p>
+      </article>`;
+    })
+    .join("");
+  const total = count(refused.total) || items.length;
+  const heading = `Refused - closed by a refusal, not answered: ${total} obligation(s)`;
+  return `<section class="refused-section"><h3 class="refused-heading">${escapeHtml(heading)}</h3>${cards}</section>`;
+}
+
+// What the answer could not see and admits to, and how many quoted copies it
+// left out; the notes say why, in the line above.
 function renderCoverage(body) {
-  const lines = roleCoverageLines(body);
+  const html = renderStatements(body);
   const box = $("query-coverage");
-  box.hidden = !lines.length;
-  box.innerHTML = lines.map((line) => `<li>${escapeHtml(line)}</li>`).join("");
+  box.hidden = !html;
+  box.innerHTML = html;
   const hidden = Number(body.quoted_copies_hidden) || 0;
   $("q-copies-hidden").textContent = hidden ? `${hidden} hidden` : "";
 }
@@ -369,9 +662,10 @@ function renderResults(body) {
   const pager = $("query-pager");
   if (pager) pager.hidden = count <= 25 && offset === 0;
   renderCoverage(body);
-  $("query-results").innerHTML = current === "records"
+  const listed = current === "records"
     ? renderRecordHits(hits, Boolean(body.role_coverage))
     : renderUnitHits(hits, asksRecords(body));
+  $("query-results").innerHTML = listed + refusedSection(body);
   $("query-results").querySelectorAll("[data-unit]").forEach(bindHit);
 }
 
@@ -797,6 +1091,7 @@ export function bindQuery() {
     runQuery().catch((err) => showError(err.message));
   });
   $("q-person-filter").addEventListener("input", renderPersonPicker);
+  $("q-unanswered").addEventListener("change", showUnansweredBlock);
   $("q-person-clear").addEventListener("click", () => {
     $("q-person").value = "";
     $("q-person-filter").value = "";
