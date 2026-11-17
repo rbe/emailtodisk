@@ -225,15 +225,16 @@ def parse_extraction(payload: dict, filename: str) -> ChunkRecords:
     verification for the wrong reason.
 
     Two shapes are read. The schema's is ``source: {file, quote}`` and ``due``.
-    The prompt's own ``<output_format>`` example shows a flat ``quote`` and
-    ``due_date`` instead (audit RV2), and wherever constrained decoding is off
-    - an Ollama fallback tier, oMLX with ``enable_thinking``, ``--explain`` - a
-    model that follows the prompt answers in that shape. Read strictly, every
+    Until module 9 the prompt's own ``<output_format>`` example showed a flat
+    ``quote`` and ``due_date`` instead (audit RV2, bug 105; the example is the
+    schema's shape now, pinned by a test), and wherever constrained decoding is
+    off - an Ollama fallback tier, oMLX with ``enable_thinking``, ``--explain``
+    - a model that followed it answered in that shape. Read strictly, every
     such record parsed to an empty quote and failed verification. So a record
     with no usable ``source`` takes its flat ``quote``, and an action item with
-    no ``due`` takes its ``due_date``. Fallbacks only: a schema-shaped record
-    parses exactly as before, and the prompt is not the place this is fixed
-    (a prompt edit moves ``prompt_id`` and marks the archive stale).
+    no ``due`` takes its ``due_date``. Fallbacks only, kept for an
+    unconstrained model that still answers flat: a schema-shaped record parses
+    exactly as before.
     """
     if not isinstance(payload, dict):
         # A top-level array, string, number or null parses fine as JSON but

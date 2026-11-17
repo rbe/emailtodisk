@@ -127,3 +127,38 @@ predicted in the abstract and did not expect so immediately.
 attachments with extractable facts, only bodies. Chat and directory groups now
 exist so a prompt measurement is not a mail-only measurement
 ([wave 23](../waves/23-the-suite-could-not-see-a-seam.md)).
+
+### Module 9: nine groups for the prompt batch (wave 117)
+
+Built in [wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md),
+and not yet run against a model. Nine groups in ten messages, each there because the batch gave
+the model something to get right that no older group could show:
+
+| group | what it is for |
+|---|---|
+| `fee_received` | a payment the sender reports as received: `from_sender`, `paid` (bug 119: it must not be listed as unanswered) |
+| `invoice_due` | the ordinary obligation, as the control for the one above: `to_sender`, `due` |
+| `deposit_refund_promised` | money the sender will return: `from_sender`, `due` |
+| `refund_sent` | money the sender reports returned: `from_sender`, `paid`; together the four cover every pairing of direction and state |
+| `decision_refused` | a `decision` that refuses (RQ2's third source) |
+| `decision_accepted` | its twin that accepts: a model that says `refused` to every decision would pass the first alone |
+| `quoted_original_in_archive` | a reply quoting a message that is in the corpus: nothing may be extracted from the quote (bug 106). Two messages |
+| `quoted_original_absent` | its twin, quoting a message the corpus lacks: the quote is the only copy and must still be extracted |
+| `document_mentioned_person` | a letter from one person about another: the mentioned person is `mentioned`, never `sender` |
+
+**One rule, written once.** `expectations.observe` reads an analysis into what the rule judges and
+`expectations.problems` judges it. The fact tests and the prompt bench both call them; before, each
+kept its own copy, and the two could disagree about the same record. A field an old record or an
+old package lacks is reported as missing, so a check on the new fields **fails rather than skips**
+against a package that cannot produce them: a silent skip would read as a pass.
+
+**The older groups are pinned.** The twelve groups `main` already had are held byte-identical
+(`SHARED_WITH_MAIN` in `tests/test_m9d_fixtures.py` carries each input's digest), and new groups
+are appended so the older folders keep their numbers. A before and after across the module compares
+those twelve; editing one throws that comparison away, so the test fails first. Do not edit them.
+The corpus is about 22 analysed units.
+
+**The instrument that measures them** is `scripts/bench_prompt.py`, described in
+[wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md)
+and in the `bench-a-change` skill. `tests/fixtures/relations.py` adds twelve pairs with known
+verdicts for the adjudicator alone (six answer, six do not).

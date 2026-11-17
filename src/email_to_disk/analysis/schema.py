@@ -431,6 +431,48 @@ class DatePrecision(str, Enum):
         return cls.UNKNOWN.value
 
 
+#: The answer on an outcome field when the text does not say - and the only
+#: answer an event of another kind may carry (``Event.__post_init__``). A record
+#: stored before the fields existed reads as this too: the model was never asked.
+UNSTATED = "unstated"
+
+
+class _Outcome(str, Enum):
+    """An outcome field: a few values plus ``unstated``, which anything unknown becomes."""
+
+    @classmethod
+    def coerce(cls, value: Any) -> str:
+        text = str(value or "").strip().lower()
+        for member in cls:
+            if member.value == text:
+                return member.value
+        return UNSTATED
+
+
+class PaymentDirection(_Outcome):
+    """Whether a payment's money goes to whoever the text is from, or comes from them (bug 119)."""
+
+    TO_SENDER = "to_sender"
+    FROM_SENDER = "from_sender"
+    UNSTATED = UNSTATED
+
+
+class PaymentState(_Outcome):
+    """Still owed, requested or falling due - or reported as already moved (bug 119)."""
+
+    DUE = "due"
+    PAID = "paid"
+    UNSTATED = UNSTATED
+
+
+class DecisionOutcome(_Outcome):
+    """Whether a decision accepts or refuses what it decides on (RQ2's third source)."""
+
+    ACCEPTED = "accepted"
+    REFUSED = "refused"
+    UNSTATED = UNSTATED
+
+
 class ParticipantRole(str, Enum):
     SENDER = "sender"
     RECIPIENT = "recipient"
@@ -509,6 +551,13 @@ class Event:
     amount: float | None = None
     # ISO 4217 where the text says so ("EUR"), else "".
     currency: str = ""
+    # Which way a payment's money went and whether it has moved, and whether a
+    # decision accepts or refuses. Unlike `amount`, these are held to their
+    # kind: `__post_init__` makes them "unstated" on any other kind, so a
+    # statement can never read as paid, however it was built or corrected.
+    payment_direction: str = UNSTATED
+    payment_state: str = UNSTATED
+    decision_outcome: str = UNSTATED
     # Set by verify.py. Since schema 2 an unverified record is *stored* with
     # verified=False rather than discarded, and filtered at render time - so
     # nothing the model produced is lost to an expensive re-run.
@@ -531,6 +580,20 @@ class Event:
     review: str = ""
     review_was: str = ""
     review_said: str = ""
+
+    def __post_init__(self) -> None:
+        # The grammar cannot say "only on a payment" (it has no conditionals),
+        # so the model writes all three on every event; this is where an
+        # off-kind or unknown value becomes "unstated". `dataclasses.replace`
+        # runs it too, so a kind changed by a correction drops them.
+        is_payment = self.kind == EventKind.PAYMENT
+        is_decision = self.kind == EventKind.DECISION
+        for name, coerce, applies in (
+            ("payment_direction", PaymentDirection.coerce, is_payment),
+            ("payment_state", PaymentState.coerce, is_payment),
+            ("decision_outcome", DecisionOutcome.coerce, is_decision),
+        ):
+            object.__setattr__(self, name, coerce(getattr(self, name)) if applies else UNSTATED)
 
 
 @dataclass(frozen=True)
@@ -665,7 +728,12 @@ class EmailAnalysis:
 # maximum of 133, action items at 87 and 95. The medians are used here because
 # this estimate exists to answer "can a full response fit in num_predict", and
 # answering that with worst-case sizes would warn about budgets that are fine.
-TOKENS_PER_EVENT = 113
+#: The three outcome fields (payment_direction, payment_state,
+#: decision_outcome) postdate that measurement and are written on every event,
+#: "unstated" on most: declared at 24 tokens, the estimate for the three keys
+#: with that value. Revisit from data once a real run has stored them.
+TOKENS_PER_EVENT_OUTCOMES = 24
+TOKENS_PER_EVENT = 113 + TOKENS_PER_EVENT_OUTCOMES
 TOKENS_PER_ACTION_ITEM = 87
 #: language, gist, participants and the enclosing object.
 TOKENS_PER_ENVELOPE = 120

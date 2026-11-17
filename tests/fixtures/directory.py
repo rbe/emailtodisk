@@ -63,3 +63,36 @@ def fact_imported_invoice() -> DirectorySpec:
             )
         }
     )
+
+
+def fact_mentioned_person_letter() -> DirectorySpec:
+    """A letter from one person about another (module 9, the document roles).
+
+    From the property manager, Petra Lindner, to Ralf Bensmann, about the new
+    tenant Elif Aydin. A directory import has no envelope, so every participant
+    is the model's, and the roles are exactly what the prompt's definitions
+    decide: Aydin is mentioned, and filing her as sender writes the wrong
+    author (feature 40, decision 3).
+    """
+    return DirectorySpec(
+        files={
+            "Import_Mieterwechsel/schreiben.md": (
+                "Hausverwaltung Krueger GmbH\nPetra Lindner\n\n"
+                "Herrn Ralf Bensmann\n\n"
+                "Mieterwechsel Wohnung 3\n\n"
+                "Sehr geehrter Herr Bensmann,\n\n"
+                "Frau Elif Aydin zieht am 01.05.2024 als neue Mieterin in die "
+                "Wohnung 3 ein. Frau Aydin hat den Mietvertrag am 15.04.2024 "
+                "unterschrieben.\n\n"
+                "Mit freundlichen Gruessen\nPetra Lindner\nHausverwaltung Krueger GmbH\n"
+            )
+        }
+    )
+
+
+def fact_documents() -> DirectorySpec:
+    """Every directory-sourced fact fixture, as one tree imported once."""
+    files: dict[str, str] = {}
+    for spec in (fact_imported_invoice(), fact_mentioned_person_letter()):
+        files.update(spec.files)
+    return DirectorySpec(files=files)

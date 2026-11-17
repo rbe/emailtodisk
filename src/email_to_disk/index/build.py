@@ -52,6 +52,7 @@ from email_to_disk.index.people import (
 )
 from email_to_disk.index.adjudicate import read_verdicts
 from email_to_disk.index.relations import RelationStats, derive_relations
+from email_to_disk.index.stated import stated_columns
 from email_to_disk.index.schema import (
     INDEX_VERSION,
     create_schema,
@@ -120,6 +121,9 @@ class IndexStats:
     documents: int = 0
     events: int = 0
     actors: int = 0
+    #: Units whose analysis an older prompt wrote, so their ``actors`` were not
+    #: read as ``about``: ``summarize --redo-changed-prompt`` re-reads them.
+    actors_older_prompt: int = 0
     participants: int = 0
     action_items: int = 0
     annotations: int = 0
@@ -435,8 +439,16 @@ def _insert_analysis(
     spans: dict[str, SpanIndex],
     zone: tzinfo | str,
     failed: set[int],
+    actor_about: list[tuple] | None = None,
+    actors_prompt: str | None = None,
 ) -> dict[tuple[str, int], int]:
     """The unit's records, its participants, and who said each record (feature 40).
+
+    ``actor_about`` collects the ``about`` rows each event's ``actors`` give,
+    which ``build_index`` writes after the quote's own (decision 5). Only
+    from an analysis written by ``actors_prompt`` when one is given: before
+    module 9's batch nothing told the model what ``actors`` means, so an older
+    analysis's actors are not evidence of whom a record is about.
 
     ``spans`` is every cited file, cut (`unit_spans`); a file missing from it
     leaves its records ``no-source``. Their ``statements`` and ``record_roles``
@@ -461,8 +473,8 @@ def _insert_analysis(
                 unit_id, ordinal, date, date_precision, date_filed, date_check, kind,
                 subtype, description, amount, currency, confidence, verified,
                 verification_reason, overlap, source_file, document_id, quote, review,
-                review_was
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                review_was, payment_direction, payment_state, decision_outcome
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 unit_id,
@@ -485,6 +497,7 @@ def _insert_analysis(
                 event.source.quote,
                 event.review,
                 event.review_was,
+                *stated_columns(event),
             ),
         )
         event_id = int(cursor.lastrowid)
@@ -505,7 +518,13 @@ def _insert_analysis(
         if fts:
             stats.fts_rows += _index_text(conn, unit_id, event_id, "description", event.description)
             stats.fts_rows += _index_text(conn, unit_id, event_id, "quote", event.source.quote)
-        located.append(record_roles.Located("event", event_id, event.source.file, attribution))
+        # The model's own actors, not `_actors_for`'s: in a chat that puts the
+        # speaker in their place, and the speaker is not who a record is about.
+        located.append(
+            record_roles.Located(
+                "event", event_id, event.source.file, attribution, actors=tuple(event.actors)
+            )
+        )
 
     participant_ids = _insert_participants(
         conn, unit_id, _participants_for_index(analysis, metadata), stats
@@ -564,6 +583,11 @@ def _insert_analysis(
         failed.add(unit_id)
         rows = record_roles.unattributed(unit_id=unit_id, records=located, unit_kind=kind)
     record_roles.write(conn, rows, stats.attribution)
+    if actor_about is not None and located:
+        if actors_prompt is None or analysis.prompt_hash == actors_prompt:
+            actor_about.extend(record_roles.actor_about_rows(unit_id=unit_id, records=located))
+        else:
+            stats.actors_older_prompt += 1
     return ids
 
 
@@ -897,8 +921,13 @@ def build_index(
     translation_languages: tuple[str, ...] = (),
     destination: Path | None = None,
     owner_addresses: tuple[str, ...] = (),
+    actors_prompt: str | None = None,
 ) -> IndexStats:
     """Rebuild the whole index from the tree, atomically.
+
+    Every command that rebuilds goes through `build_index_for`, which fills
+    the keywords below from the settings; called bare, a test's build reads
+    ``actors`` from every analysis and knows no owner.
 
     Built into a temporary file and moved into place with ``os.replace`` at the
     end, so an interrupted build cannot leave a half-populated database behind
@@ -908,7 +937,9 @@ def build_index(
 
     ``owner_addresses`` is `PipelineSettings.archive_owner_addresses`, passed
     as `translation_languages` is: the archive owner, whom tier 2 does not
-    count as a shared person.
+    count as a shared person. ``actors_prompt`` is the prompt id whose
+    analyses' ``actors`` count as ``about`` (`current_prompt_id`); None reads
+    them from every analysis.
     """
     destination = destination or index_path(storage.base_path)
     building = destination.with_name(destination.name + ".building")
@@ -923,6 +954,7 @@ def build_index(
         # the metadata before the walk, because a burst does not hold them all.
         members = conversation_members(storage)
         failed: set[int] = set()
+        actor_about: list[tuple] = []
 
         for unit_dir in storage.list_unit_dirs():
             metadata = ArchiveStorage.load_unit_metadata(
@@ -991,6 +1023,8 @@ def build_index(
                     spans=spans or {},
                     zone=storage.zone,
                     failed=failed,
+                    actor_about=actor_about,
+                    actors_prompt=actors_prompt,
                 )
             else:
                 _insert_participants(
@@ -1023,6 +1057,7 @@ def build_index(
         # whom each quote is, every role resolved by the rule mentions are, and
         # each record read from quoted history tied to its original.
         record_roles.add_quote_about(conn)
+        record_roles.add_actor_about(conn, actor_about)
         resolve_record_roles(conn)
         record_roles.link_quoted_copies(conn, storage, stats.attribution)
         record_roles.finish(conn, stats.attribution)
@@ -1117,6 +1152,15 @@ def format_stats(stats: IndexStats, destination: Path | str) -> str:
         f"  events           {stats.events:>6}",
         *_undated_lines(stats),
         f"  actor mentions   {stats.actors:>6}",
+        *(
+            [
+                f"  {stats.actors_older_prompt} unit(s) were analysed by an older prompt: their "
+                "actors are not read as whom a record is about until "
+                "`summarize --redo-changed-prompt`."
+            ]
+            if stats.actors_older_prompt
+            else []
+        ),
         f"  participants     {stats.participants:>6}",
         f"  action items     {stats.action_items:>6}",
         f"  annotations      {stats.annotations:>6}",
@@ -1212,6 +1256,10 @@ def _relation_lines(rel: RelationStats) -> list[str]:
         )
         if floor.by_note:
             lines.append(_relation_line("by a note", floor.by_note, "a note that states its outcome"))
+        if floor.by_itself:
+            lines.append(
+                _relation_line("by itself", floor.by_itself, "a payment that reports itself paid")
+            )
         lines.append(_relation_line("by reply edge", floor.by_reply, "header edge, paired by kind"))
         lines.append(_relation_line("by relate", floor.by_model, "a candidate the model confirmed"))
         lines.append(_relation_line("unanswered", floor.unanswered, "what query --unanswered lists"))
@@ -1253,6 +1301,11 @@ def _relation_lines(rel: RelationStats) -> list[str]:
         )
     if rel.obligations:
         lines.append(_owner_line(rel))
+    if rel.owner_payer or rel.owner_payee:
+        lines.append(
+            f"    payments: {rel.owner_payer} you owe, {rel.owner_payee} owed to you "
+            "(of those whose direction is stated, every grade)"
+        )
     return lines
 
 
@@ -1274,14 +1327,45 @@ def _owner_line(rel: RelationStats) -> str:
     )
 
 
+def current_prompt_id(settings: PipelineSettings) -> str | None:
+    """The id of the extraction prompt now in force, as `summarize` stamps it.
+
+    None under the prose strategy, whose analyses no prompt id makes stale
+    (`pipeline._prompt_changed_since_analysis`): their actors are read as
+    before.
+    """
+    if settings.analysis.strategy != "structured":
+        return None
+    from email_to_disk.analysis.analyzers.structured import system_prompt_for
+    from email_to_disk.analysis.prompts import prompt_id
+
+    return prompt_id(
+        system_prompt_for(settings), settings.analysis.prompt_dir or None, settings=settings
+    )
+
+
+def build_index_for(
+    settings: PipelineSettings,
+    storage: ArchiveStorage | None = None,
+    *,
+    destination: Path | None = None,
+) -> IndexStats:
+    """``corpus index`` as every command runs it: `index`, the workshop, `nest`,
+    `reorganize` and `refile` rebuild with the same zone, languages, owner
+    addresses and prompt, so no rebuild files the archive differently."""
+    storage = storage or ArchiveStorage(settings.output_dir, zone=settings.time_zone)
+    return build_index(
+        storage,
+        translation_languages=(settings.translation.target_language,),
+        destination=destination or index_path(storage.base_path),
+        owner_addresses=settings.archive_owner_addresses,
+        actors_prompt=current_prompt_id(settings),
+    )
+
+
 def run_index(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
     """``corpus index``. Reads the archive, writes one database, no model calls."""
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     destination = index_path(storage.base_path)
-    stats = build_index(
-        storage,
-        translation_languages=(settings.translation.target_language,),
-        destination=destination,
-        owner_addresses=settings.archive_owner_addresses,
-    )
+    stats = build_index_for(settings, storage, destination=destination)
     print(format_stats(stats, shown_path(destination, storage.archive_root)))

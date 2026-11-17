@@ -561,14 +561,9 @@ def reorganize_archive(
         # both are seconds: an index that still names the old folders answers
         # every query with a file that is not there any more.
         from email_to_disk.analysis.pipeline import render_mailbox
-        from email_to_disk.index.build import build_index
-        from email_to_disk.index.schema import index_path
+        from email_to_disk.index.build import build_index_for
 
-        build_index(
-            storage,
-            translation_languages=(settings.translation.target_language,),
-            destination=index_path(storage.base_path),
-        )
+        build_index_for(settings, storage)
         stats.indexed = True
         render_mailbox(settings)
         stats.rendered = True

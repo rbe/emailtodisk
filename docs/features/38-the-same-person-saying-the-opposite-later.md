@@ -153,6 +153,9 @@ recorded P wrongly.
 This needs one extracted field the schema does not have: `reported_speaker`, the person whose
 words a record reports. That is a prompt and schema change, so it joins
 [the next prompt batch](../DECISIONS.md#batched-a-prompt-change-next) as one archive re-run.
+**Decided 17 November (the owner): not in module 9's batch**
+([wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md)),
+so it waits for a batch after that one.
 Pairs from tier b are listed in their own section, and every quote is labelled with both
 speaker and writer.
 

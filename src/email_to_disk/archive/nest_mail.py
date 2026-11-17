@@ -798,15 +798,9 @@ def rebuild_derived(settings: PipelineSettings) -> None:
     that is not there any more. No model, no IMAP.
     """
     from email_to_disk.analysis.pipeline import render_mailbox
-    from email_to_disk.index.build import build_index
-    from email_to_disk.index.schema import index_path
+    from email_to_disk.index.build import build_index_for
 
-    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
-    build_index(
-        storage,
-        translation_languages=(settings.translation.target_language,),
-        destination=index_path(storage.base_path),
-    )
+    build_index_for(settings, ArchiveStorage(settings.output_dir, zone=settings.time_zone))
     render_mailbox(settings)
 
 

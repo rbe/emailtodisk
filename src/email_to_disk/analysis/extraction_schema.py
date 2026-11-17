@@ -34,12 +34,15 @@ from email_to_disk.analysis.schema import (
     MAX_PARTICIPANTS,
     ActionItem,
     DatePrecision,
+    DecisionOutcome,
     EmailAnalysis,
     Event,
     EventKind,
     Participant,
     ParticipantRole,
     ParticipantSource,
+    PaymentDirection,
+    PaymentState,
     SourceRef,
     VerificationSummary,
 )
@@ -174,6 +177,9 @@ _EVENT_PROPERTIES: dict[str, Any] = {
     "actors": {
         "type": "array",
         "items": {"type": "string", "maxLength": MAX_ACTOR_CHARS},
+        # Who said it is derived without the model (feature 40); this field is
+        # whom the record is about, which the index reads as `about`.
+        "description": "The people the record is about, not who said or wrote it.",
     },
     "source": _SOURCE_REF_SCHEMA,
     "confidence": {"type": "number", "minimum": 0.0, "maximum": 1.0},
@@ -186,7 +192,45 @@ _EVENT_PROPERTIES: dict[str, Any] = {
         "maxLength": MAX_CURRENCY_CHARS,
         "description": "Currency code when the text names one (EUR, CHF, USD), else an empty string.",
     },
+    # The outcome fields. Required on every event, as `amount` is, because the
+    # grammar has no conditionals; the kind they belong to is said here and in
+    # the prompt, and enforced by `Event.__post_init__`, which makes them
+    # "unstated" on any other kind. After `kind` in emission order, so the
+    # model has chosen the kind before it writes them.
+    "payment_direction": {
+        "type": "string",
+        "enum": [m.value for m in PaymentDirection],
+        "description": (
+            "On a payment: 'to_sender' when the money goes to the sender - whom "
+            "the document is from - and 'from_sender' when it comes from them. "
+            "'unstated' when the "
+            "text does not say, and on every other kind."
+        ),
+    },
+    "payment_state": {
+        "type": "string",
+        "enum": [m.value for m in PaymentState],
+        "description": (
+            "On a payment: 'due' when the money is still owed, requested or "
+            "falling due, 'paid' when the text reports it already moved. "
+            "'unstated' when the text does not say, and on every other kind."
+        ),
+    },
+    "decision_outcome": {
+        "type": "string",
+        "enum": [m.value for m in DecisionOutcome],
+        "description": (
+            "On a decision: 'accepted' or 'refused' - whether it accepts or "
+            "refuses what it decides on. 'unstated' when the text does not say, "
+            "and on every other kind."
+        ),
+    },
 }
+
+#: Event properties a stored file may lack because it was written before they
+#: existed; each reads as its default (``serde.event_from_dict``). Not required
+#: in the storage schema, for the reason ``date_check`` is not (bug 107).
+_EVENT_PROPERTIES_ADDED_LATER = ("payment_direction", "payment_state", "decision_outcome")
 
 _ACTION_ITEM_PROPERTIES: dict[str, Any] = {
     "description": {"type": "string", "maxLength": MAX_DESCRIPTION_CHARS},
@@ -362,8 +406,16 @@ ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
                     "date_check": _DATE_CHECK_PROPERTY,
                 },
                 # date_check is not required: a file written before it existed
-                # lacks it, and reads as "" - never checked (bug 107).
-                "required": sorted([*_EVENT_PROPERTIES, "verified", "verification_reason", "overlap"]),
+                # lacks it, and reads as "" - never checked (bug 107). The
+                # outcome fields likewise, reading as "unstated".
+                "required": sorted(
+                    [
+                        *(p for p in _EVENT_PROPERTIES if p not in _EVENT_PROPERTIES_ADDED_LATER),
+                        "verified",
+                        "verification_reason",
+                        "overlap",
+                    ]
+                ),
             },
         },
         "action_items": {

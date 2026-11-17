@@ -15,6 +15,7 @@ from email_to_disk.analysis.schema import (
     DATE_CHECK_VALUES,
     SCHEMA_VERSION,
     UNMEASURED_OVERLAP,
+    UNSTATED,
     ActionItem,
     DatePrecision,
     EmailAnalysis,
@@ -49,6 +50,9 @@ def event_to_dict(event: Event) -> dict[str, Any]:
         "confidence": float(event.confidence),
         "amount": None if event.amount is None else float(event.amount),
         "currency": str(event.currency),
+        "payment_direction": str(event.payment_direction),
+        "payment_state": str(event.payment_state),
+        "decision_outcome": str(event.decision_outcome),
         "verified": bool(event.verified),
         "verification_reason": str(event.verification_reason),
         "overlap": float(event.overlap),
@@ -84,6 +88,13 @@ def event_from_dict(data: Any) -> Event:
         confidence=_as_float(data.get("confidence")),
         amount=_optional_float(data.get("amount")),
         currency=str(data.get("currency", "") or ""),
+        # Missing on a file written before the fields existed, and read as
+        # "unstated" - the model was never asked - with no migration: the
+        # answer needs nothing a schema bump would add. `Event` coerces them
+        # and clears them on any other kind.
+        payment_direction=str(data.get("payment_direction", UNSTATED) or UNSTATED),
+        payment_state=str(data.get("payment_state", UNSTATED) or UNSTATED),
+        decision_outcome=str(data.get("decision_outcome", UNSTATED) or UNSTATED),
         verified=bool(data.get("verified", True)),
         verification_reason=str(data.get("verification_reason", "") or ""),
         overlap=_as_float(data.get("overlap", UNMEASURED_OVERLAP), UNMEASURED_OVERLAP),

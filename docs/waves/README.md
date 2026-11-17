@@ -804,6 +804,17 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     account (111), the IMAP module loads only for `import-imap`
     (112), the old scripts go, a non-UTF-8 `.md` is read right
     (138), and the index declares inputs as the stages do (140).
+118. [`117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md`](117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md)
+    — Wave 117, module 9, **built, awaiting the owner's measurement**: the
+    prompt's example is the schema's shape (105); a payment states its
+    direction and state and a decision its outcome, and the index
+    closes a paid payment by itself, says "you owe" or "owed to you" and
+    reads a refusal (119, RQ2); a reply's quoted history whose original
+    is archived reaches the model as context (106); `actors` are `about`;
+    every index rebuild passes the owner's addresses
+    (`build_index_for`); `INDEX_VERSION` 15. Nine new fixture groups,
+    one expectation rule, and a bench with `--src`, `--relate` and
+    `--dump-reply-edges`. The owner's command list is on the page.
 
 ## See also
 

@@ -30,8 +30,10 @@ the obligation is listed *possibly answered* with the candidate beside it. The
 owner's note closes it only when it states its outcome, and then outranks any
 relation; a note that states none is shown beside the obligation, *outcome not
 stated*. An obligation closed with ``refused`` is neither listed nor counted as
-answered: it is reported under Refused, with what refused it. Every count about
-them is of obligations inside the query's own filters (RQ8).
+answered: it is reported under Refused, with what refused it. A payment that
+reports itself paid is closed by itself, fulfilled (bug 119); an open payment
+says "you owe" or "owed to you" where the owner's side is known. Every count
+about them is of obligations inside the query's own filters (RQ8).
 
 **Each absence question is asked alone.** `--unanswered`, `--says-attached` and
 `--unresolved-people` are computed against three different denominators, and one
@@ -76,14 +78,19 @@ from email_to_disk.index.relations import (
     CLOSING_DERIVATIONS,
     DERIVATION_HEURISTIC,
     DERIVATION_MODEL,
+    DERIVATION_PAID,
     DERIVATION_REJECTED,
     DERIVATION_REPLY,
     OBLIGATION_KINDS,
+    OUTCOME_FULFILLED,
     OUTCOME_REFUSED,
+    closed_by_itself_sql,
     closed_by_note_sql,
     closed_by_relation_sql,
+    closes_itself,
 )
 from email_to_disk.index.schema import index_zone, show_hidden
+from email_to_disk.index.stated import OWNER_SIDE_WORDS
 
 
 @dataclass(frozen=True)
@@ -272,10 +279,11 @@ class NoteHit:
 class ClosedBy:
     """What closed an obligation, and how it ended.
 
-    ``source`` is ``note`` (the owner's, which outranks any relation) or
-    ``record`` (a relation whose derivation closes: a reply edge or a
-    candidate `relate` confirmed). ``outcome`` is '' only on a relation an
-    older index wrote without one.
+    ``source`` is ``note`` (the owner's, which outranks any relation),
+    ``itself`` (a payment that reports itself paid, derivation
+    ``reported-paid``, bug 119) or ``record`` (a relation whose derivation
+    closes: a reply edge or a candidate `relate` confirmed). ``outcome`` is ''
+    only on a relation an older index wrote without one.
     """
 
     source: str
@@ -339,6 +347,9 @@ class EventHit:
     candidates: list[RecordRef] = field(default_factory=list)
     notes: list[NoteHit] = field(default_factory=list)
     closed_by: ClosedBy | None = None
+    #: On a payment whose direction is stated: ``payer`` when the archive
+    #: owner pays, ``payee`` when the owner is paid, '' when neither is known.
+    owner_side: str = ""
 
     def party(self, role: str) -> list[PartyHit]:
         return self.roles.get(role, [])
@@ -472,6 +483,8 @@ class QueryResult:
     #: and ``rejected_open``: open, and carrying a candidate, a note that states
     #: no outcome, or a candidate `relate` rejected.
     answered: int = 0
+    #: Payments that report themselves paid: closed, fulfilled, by no answer (bug 119).
+    closed_by_itself: int = 0
     refused: list[RefusedHit] = field(default_factory=list)
     possibly_answered: int = 0
     outcome_not_stated: int = 0
@@ -914,8 +927,10 @@ def _event_clauses(
             # `relate` confirmed, never an unadjudicated one (RQ3); or the
             # owner's note, only when it says how it ended (RW5). The rule is
             # `relations`'s, so `index`'s count and this list agree (bug 132).
+            # A payment that reports itself paid is closed by itself (bug 119).
             clauses.append(f"NOT {closed_by_relation_sql()}")
             clauses.append(f"NOT {closed_by_note_sql()}")
+            clauses.append(f"NOT {closed_by_itself_sql()}")
     if not statements:
         if spec.uses_roles or spec.uses_said_at:
             clauses.append("0")
@@ -968,8 +983,9 @@ def _obligations_in_scope(
     In scope is what the list itself is drawn from: the same event clauses,
     the same unit filters (``units``), so a count printed beside the list is
     a count of what the list could hold (RQ8). Where the outcome comes from,
-    first source that has one (decided 16 November): the owner's note, then
-    a closing relation. A note that states none closes nothing; of several
+    first source that has one (decided 16 November): the owner's note, then a
+    payment that reports itself paid (fulfilled, bug 119), then a closing
+    relation. A note that states none closes nothing; of several
     that state one, the last written stands. Of several closing relations a
     refusal stands, so a refusal is never filed as an answer; otherwise the
     first, which is the reply edge where there is one.
@@ -977,10 +993,12 @@ def _obligations_in_scope(
     where, params = _event_clauses(
         spec, roles, open_only=False, shown=True, statements=statements
     )
-    found = {
-        int(row[1]): _Obligation(int(row[1]))
-        for row in _in_scope(conn, where, params, units, extra=", id")
-    }
+    found: dict[int, _Obligation] = {}
+    paid: set[int] = set()
+    for row in _in_scope(conn, where, params, units, extra=", id, kind, payment_state"):
+        found[int(row[1])] = _Obligation(int(row[1]))
+        if closes_itself(row[2], row[3] or ""):
+            paid.add(int(row[1]))
     relations: dict[int, list[tuple[str, str, RecordRef]]] = {}
     notes: dict[int, list[NoteHit]] = {}
     for chunk in _chunks(sorted(found)):
@@ -1038,6 +1056,11 @@ def _obligations_in_scope(
         if stated:
             obligation.closed_by = ClosedBy("note", stated[-1].outcome, note=stated[-1])
             continue
+        if event_id in paid:
+            obligation.closed_by = ClosedBy(
+                "itself", OUTCOME_FULFILLED, derivation=DERIVATION_PAID
+            )
+            continue
         edges = relations.get(event_id, [])
         closing = [edge for edge in edges if edge[0] in CLOSING_DERIVATIONS]
         if closing:
@@ -1065,8 +1088,15 @@ def _tally_obligations(result: QueryResult, obligations: Mapping[int, _Obligatio
             continue
         elif closed.source == "note":
             result.off_channel += 1
+        elif closed.source == "itself":
+            result.closed_by_itself += 1
         else:
             result.answered += 1
+    if result.closed_by_itself:
+        result.notes.append(
+            f"{result.closed_by_itself} payment(s) in scope report the money already paid: "
+            "each is closed by itself, fulfilled, and is not listed here."
+        )
     if result.off_channel:
         result.notes.append(
             f"{result.off_channel} obligation(s) were closed by an off-channel note "
@@ -1791,6 +1821,7 @@ def _event_hit(e: sqlite3.Row, spec: QuerySpec, edited_documents: set[int]) -> E
         date_filed=e["date_filed"] or "",
         date_check=e["date_check"] or "",
         date_problem=date_problem(e["date"], e["date_check"] or ""),
+        owner_side=str(_column(e, "owner_side") or ""),
     )
 
 
@@ -2019,6 +2050,8 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
                     extra += "  ⚠️ uncertain"
                 if hit.overdue:
                     extra += "  ⏰ overdue"
+                if hit.owner_side in OWNER_SIDE_WORDS:
+                    extra += f"  · {OWNER_SIDE_WORDS[hit.owner_side]}"
                 if hit.possibly_answered:
                     extra += "  · possibly answered"
             lines.append(
@@ -2253,6 +2286,8 @@ def _record_json(hit: EventHit, spec: QuerySpec) -> dict:
         record["notes"] = [_note_json(written) for written in hit.notes]
         record["outcome"] = hit.closed_by.outcome if hit.closed_by else ""
         record["closed_by"] = _closed_by_json(hit.closed_by)
+        # payer | payee | ''; the page says it in the words the text does.
+        record["owner_side"] = hit.owner_side
     return record
 
 
@@ -2326,6 +2361,7 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
         payload["minimum_grade"] = VerificationGrade.coerce(spec.grade or "verified").value
         payload["off_channel"] = result.off_channel
         payload["answered"] = result.answered
+        payload["closed_by_itself"] = result.closed_by_itself
         payload["possibly_answered"] = result.possibly_answered
         payload["outcome_not_stated"] = result.outcome_not_stated
         payload["rejected"] = result.rejected_open

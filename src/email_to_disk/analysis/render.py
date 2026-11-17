@@ -476,6 +476,9 @@ def format_event(
             _date_bits(event.date, contradicted=event.date_check == DATE_CHECK_CONTRADICTED)
         )
     bits.append(_code_span(label))
+    outcome = _outcome_words(event)
+    if outcome:
+        bits.append(f"({outcome})")
     bits.append(_escaped(event.description) or "(no description)")
     line = f"- {' '.join(bits)}"
     if event.actors:
@@ -491,6 +494,26 @@ def format_event(
     if said is not None:
         line += _said_line(said, zone)
     return line
+
+
+#: What a stated outcome field reads as beside the kind; "unstated" shows nothing.
+_OUTCOME_WORDS = {
+    "due": "due",
+    "paid": "paid",
+    "to_sender": "to sender",
+    "from_sender": "from sender",
+    "accepted": "accepted",
+    "refused": "refused",
+}
+
+
+def _outcome_words(event: Event) -> str:
+    """"paid, to sender" on a payment, "refused" on a decision; "" when nothing is stated.
+
+    ``Event`` already holds these to their kind, so reading all three is safe.
+    """
+    values = (event.payment_state, event.payment_direction, event.decision_outcome)
+    return ", ".join(_OUTCOME_WORDS[v] for v in values if v in _OUTCOME_WORDS)
 
 
 def _beside(filename: str) -> str | None:

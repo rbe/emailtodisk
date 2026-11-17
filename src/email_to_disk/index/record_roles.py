@@ -20,7 +20,8 @@ During the unit walk, for each record:
 After the person model is built:
 
 - ``about`` from the quote itself: an exact alias of one person, found by
-  `AliasMatcher` (decision 5);
+  `AliasMatcher` (decision 5); then ``about`` from each event's ``actors``
+  (evidence ``actors``), computed during the walk and written after;
 - every role resolved by the rule mentions are resolved by
   (`people.resolve_record_roles`);
 - quoted copies (decision 2): a record read from quoted history whose original
@@ -40,6 +41,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import tzinfo
+from email.utils import parseaddr
 
 from email_to_disk.analysis.attribution import (
     ABOUT_IN_QUOTE,
@@ -66,6 +68,11 @@ ROLE_ADDRESSEE = "addressee"
 ROLE_PASSED_ON_BY = "passed_on_by"
 ROLE_SIGNER = "signer"
 ROLE_ABOUT = "about"
+
+#: The evidence of an ``about`` row taken from the model's ``actors`` (feature
+#: 40, decision 5, which names no value): the field it came from, as ``quote``
+#: names where the other source found its alias.
+ABOUT_ACTORS = "actors"
 
 #: The kinds of source the coverage is counted by: what the record was read from.
 SOURCE_MAIL = "mail"
@@ -132,6 +139,9 @@ class Located:
     record_id: int
     file: str
     attribution: Attribution
+    #: The model's ``actors`` on an event, as written: the people the record is
+    #: about once the prompt says so (feature 40, decision 5). Empty on an action item.
+    actors: tuple[str, ...] = ()
 
 
 @dataclass
@@ -276,6 +286,35 @@ def add_quote_about(conn: sqlite3.Connection) -> None:
     _insert_roles(conn, rows)
 
 
+def actor_about_rows(*, unit_id: int, records: Sequence[Located]) -> list[tuple]:
+    """``about`` rows for each event's ``actors``, evidence ``actors`` (decision 5).
+
+    The third source of ``about``, after the quote's own aliases and a
+    document's ``mentioned`` people: the people the model says the record is
+    about, which the prompt batch defines and nothing checks against the text.
+    Each distinct string once, the string itself the cue. Pure, so ``build``
+    computes them during the walk and writes them after the quote's rows
+    (`add_actor_about`): a record lists its ``about`` people source by source.
+    """
+    rows: list[tuple] = []
+    for record in records:
+        for actor in dict.fromkeys(a.strip() for a in record.actors):
+            if not actor:
+                continue
+            name, address = _actor_party(actor)
+            party = Party(name, address)
+            rows.append(
+                (record.kind, record.record_id, unit_id, ROLE_ABOUT, party.value)
+                + (name, address, ABOUT_ACTORS, 0, actor)
+            )
+    return rows
+
+
+def add_actor_about(conn: sqlite3.Connection, rows: Iterable[tuple]) -> None:
+    """Write `actor_about_rows`, once the quote's own ``about`` rows are in."""
+    _insert_roles(conn, rows)
+
+
 def link_quoted_copies(
     conn: sqlite3.Connection, storage: ArchiveStorage, stats: AttributionStats
 ) -> None:
@@ -307,7 +346,7 @@ def link_quoted_copies(
         needle = normalise_for_matching(quote or "")
         if not needle:
             continue
-        ancestors = _ancestors(unit_id, parents)
+        ancestors = thread_ancestors(unit_id, parents)
         original: tuple[int, int | None] | None = None
         for ancestor in ancestors:
             match = next(
@@ -376,7 +415,7 @@ def format_attribution(stats: AttributionStats) -> list[str]:
             lines.append(f"    {heading:<12} {source}: {_listed(by_evidence, _EVIDENCE_LISTING)}")
     if stats.about:
         lines.append(
-            f"    about        {_listed(stats.about, (ABOUT_IN_QUOTE, ABOUT_NAMED))}"
+            f"    about        {_listed(stats.about, (ABOUT_IN_QUOTE, ABOUT_NAMED, ABOUT_ACTORS))}"
             f"  (on {stats.records_with_about} record(s))"
         )
     if stats.from_quoted:
@@ -452,6 +491,16 @@ def _envelope_roles(envelope: Envelope) -> list[tuple[str, Party, str, int, str]
     return roles
 
 
+def _actor_party(actor: str) -> tuple[str, str]:
+    """``(name, address)`` of one actor string: ``Name <address>``, an address, or a name."""
+    if not is_address(actor):
+        return actor, ""
+    name, address = parseaddr(actor)
+    if address and is_address(address):
+        return name.strip(), address.strip()
+    return "", actor
+
+
 def _insert_roles(conn: sqlite3.Connection, rows: Iterable[tuple]) -> None:
     conn.executemany(
         """
@@ -518,8 +567,15 @@ def _listed(counts: Mapping[str, int], order: Sequence[str]) -> str:
     return ", ".join(f"{key} {counts[key]}" for key in (*known, *rest)) or "none"
 
 
-def _ancestors(unit_id: int, parents: Mapping[int, int], limit: int = ANCESTOR_LIMIT) -> list[int]:
-    """The unit's thread ancestors, nearest first; bounded, and safe against a cycle."""
+def thread_ancestors(unit_id, parents: Mapping, limit: int = ANCESTOR_LIMIT) -> list:
+    """The unit's thread ancestors, nearest first; bounded, and safe against a cycle.
+
+    One walk for two callers: the index links a quoted copy to its original
+    by it, and `summarize` decides which quoted history is context by it
+    (`quoted_readings.QuotedOriginals`), so the two cannot disagree on which
+    messages a reply descends from. Keys are whatever ``parents`` maps: unit
+    ids here, archive-relative paths there.
+    """
     found: list[int] = []
     seen = {unit_id}
     current = parents.get(unit_id)

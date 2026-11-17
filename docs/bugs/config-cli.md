@@ -40,8 +40,19 @@ on every message that uses it (the same comment: 4096 tokens is about 10 minutes
 was measured on), and `timeout covers num_predict` then has to hold too. What the defaults should be is a
 `bench-a-change` question, not an edit.
 
-**Queued:** module 9 of [`DECISIONS.md` → Next](../DECISIONS.md#next), the session on a machine
-with a local model.
+**Wave 117 added the instrument, not the answer.** The prompt bench now records every call's
+response size (`responses`: max, p95, median, whether it was cut off, tokens per second), so a
+`--compare` shows them. On short synthetic mail the max and p95 are a floor: they say what the
+smallest realistic messages need, not what the archive needs. The real distribution comes from the
+archive run's own `summarize` log
+([`UPDATING_ARCHIVE.md`](../../UPDATING_ARCHIVE.md) step 7, which prints the one-line count, max
+and p95), and the defaults are decided from that and from `corpus budget`'s checks, not from the
+bench. Wave 117 also raised `budget`'s per-event estimate for the three new fields
+(`TOKENS_PER_EVENT` 113 to 137), so the first check above reads a little worse than before.
+
+**Queued:** the owner's measurement in
+[wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md#the-measurement)
+(`corpus budget`), then the archive run; the defaults are chosen after both.
 
 ---
 

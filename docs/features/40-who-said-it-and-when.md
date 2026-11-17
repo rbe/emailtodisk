@@ -1,9 +1,11 @@
 # 40. Who said it, to whom, about whom, and when
 
-**Status: BUILT, except step 8.** Steps 1–7 of the order of work are built
-([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)). Step 8,
-the prompt batch, is not built: it is the model's half and waits in
-[the next prompt batch](../DECISIONS.md#batched-a-prompt-change-next).
+**Status: BUILT. Step 8's model half is built and unmeasured.** Steps 1–7 of the order of work are
+built ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)).
+Step 8, the prompt batch, is built in
+[wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md);
+what a model does with it waits for the owner's measurement, and `reported_speaker` was left out
+of it ([feature 38](38-the-same-person-saying-the-opposite-later.md)).
 The proposal below is kept as written, in the present tense of 6 October 2026; what was actually
 built, and where it diverges, is in *What shipped* at the end. Part of the set indexed in
 [`docs/features/README.md`](README.md).
@@ -257,8 +259,8 @@ month names included. One that does not parse leaves `said_at` unknown and keeps
 
 ## Order of work, in small modules
 
-Built as listed, in the order 3, 1, 4–5 (the core), 2, 4–5, 6, 7. Steps 1–7 are built; step 8 is
-not built. *What shipped* says where the build differs.
+Built as listed, in the order 3, 1, 4–5 (the core), 2, 4–5, 6, 7. Steps 1–7 are built (wave 95)
+and step 8 in wave 117, unmeasured. *What shipped* says where the build differs.
 
 1. **The envelope and the mail spans** (`archive/quoted_history.py`): own text, quoted blocks and
    forwards. The fixtures are German and English replies and forwards from Outlook, Thunderbird,
@@ -301,7 +303,7 @@ in the order they landed: chat spans (step 3, `d888473`), mail spans (step 1, `9
 attribution core (steps 4–5, first half, `e43fec2`), documents and pages (step 2, `cbe0752`), the
 index (steps 4–5, `11fa26f`), `query` (step 6, `f9d89ce`), and the workshop and `render` (step 7,
 `a3733a1` and `73b8c38`). The proposal and its seven decisions were `4f29e93`, `a6c58e4` and
-`e584c63`, which also landed the shared vocabulary. Step 8 is not built.
+`e584c63`, which also landed the shared vocabulary. Step 8 was not built then; see *Step 8* below.
 
 No model and no re-analysis was needed. No prompt, no `analysis.json` field and no acquisition
 file changed shape, so `schema_version` stays 7, `prompt_id` does not move and no stored analysis
@@ -550,8 +552,8 @@ which the index pays too and which was left alone.
 The review findings it addresses: [RQ1](../AUDIT-2026-09-28.md#rq1) (record-level `--said-by`),
 [RV4](../AUDIT-2026-09-28.md#rv4) on the index side (a quoted record is attributed to its own author
 and a copy is hidden), and [RQ9](../AUDIT-2026-09-28.md#rq9)'s date half (`--said-since`,
-`--said-until`). [RV2](../AUDIT-2026-09-28.md#rv2) and the model's half of RV4 stay in the prompt
-batch. The audit is a dated snapshot, and neither its findings nor its status banner were edited:
+`--said-until`). [RV2](../AUDIT-2026-09-28.md#rv2) and the model's half of RV4 stayed in the prompt
+batch (built in wave 117, see *Step 8* below). The audit is a dated snapshot, and neither its findings nor its status banner were edited:
 the closure is recorded here and in the wave.
 
 ### Decided while building
@@ -672,8 +674,32 @@ time (`76d996e`). Three code comments that still described the old behaviour wer
 
 [Wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md#what-it-deliberately-left-alone)
 lists it, among them the timeline's order, the action items, and the second parse of `email.eml`
-that `render` pays. Two items are open and have a home: the model's half (RV4's context block, RV2, `actors`
-defined as "about", the document roles stated plainly, and `reported_speaker` if
-[feature 38](38-the-same-person-saying-the-opposite-later.md)'s fixtures confirm it) is
-[the next prompt batch](../DECISIONS.md#batched-a-prompt-change-next), and closing the HTML-only gap
-waits on the owner's number from the coverage block.
+that `render` pays. Two items were open: the model's half, built since in wave 117 (*Step 8* below; `reported_speaker`
+stayed out, with [feature 38](38-the-same-person-saying-the-opposite-later.md)), and closing the
+HTML-only gap, which waits on the owner's number from the coverage block.
+
+### Step 8, the model's half (wave 117)
+
+Built in [wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md),
+not measured: no model has run on it.
+
+- **Decision 2 is now applied before the model, not only after it.** A reply's quoted block whose
+  original is in the archive reaches the model as the reference-only context block a chat's
+  previous burst uses, so it is told to extract nothing from it
+  (`quoted_readings.archived_quotes_as_context`, applied by `pipeline.model_input`, and by
+  `explain`). "In the archive" is decided by the walk `index` links a quoted copy by
+  (`record_roles.thread_ancestors`, public since the wave), so the two cannot disagree. A block
+  whose original is absent stays extractable, as decision 2 said, and a forward is never lifted.
+  `message_body.txt` is unchanged and verification reads the unit as loaded, so a record the model
+  takes from the block anyway still verifies and `index` still attributes it to the quoted author
+  and links it to its original. The record this closes is [RV4](../AUDIT-2026-09-28.md#rv4),
+  [bug 106](../bugs/analysis.md).
+- **Decision 5's `actors` source is built.** The prompt defines `actors` as the people a record
+  is about, never who wrote it; `index` writes an `about` row for each, evidence `actors`, after
+  the quote's own rows. Only for an analysis made by the current prompt: before the wave nothing
+  told the model what `actors` meant, so an older analysis's actors are not evidence, and `index`
+  prints how many units that leaves until `summarize --redo-changed-prompt`.
+- **The document roles are stated:** sender is whom the document is from, recipient is to whom it
+  is addressed, mentioned is whom it is about. [RV2](../AUDIT-2026-09-28.md#rv2), the prompt's
+  example in the schema's shape, is [bug 105](../bugs/analysis.md).
+- **Left out:** `reported_speaker`, by the owner on 17 November.

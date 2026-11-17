@@ -218,6 +218,9 @@ def test_the_model_facing_schema_still_validates_a_well_formed_extraction():
                 "confidence": 0.9,
                 "amount": None,
                 "currency": "",
+                "payment_direction": "unstated",
+                "payment_state": "unstated",
+                "decision_outcome": "unstated",
             }
         ],
         "action_items": [

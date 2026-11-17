@@ -13,20 +13,27 @@ Analyze the input text and generate a single JSON object adhering strictly to <o
   "participants": [{"name": "Actor 1", "address": "", "role": "sender | recipient | mentioned", "quote": "Verbatim text naming them"}],
   "events": [
     {
-      "kind": "appointment | deadline | payment | decision | request | commitment | statement | other",
-      "subtype": null,
-      "description": "Free text summary of event",
-      "quote": "Verbatim quote from text",
       "date": "YYYY-MM-DD, partial ISO date, or YYYY-MM-DDTHH:MM when the text names a time",
+      "precision": "minute | day | month | year | unknown",
+      "kind": "appointment | deadline | payment | decision | request | commitment | statement | other",
+      "subtype": "",
+      "description": "Free text summary of event",
+      "actors": ["Actor 1"],
+      "source": {"file": "Source file name, exactly as given", "quote": "Verbatim quote from text"},
+      "confidence": 0.9,
       "amount": 1250.00,
-      "currency": "EUR"
+      "currency": "EUR",
+      "payment_direction": "to_sender | from_sender | unstated",
+      "payment_state": "due | paid | unstated",
+      "decision_outcome": "accepted | refused | unstated"
     }
   ],
   "action_items": [
     {
       "description": "Task to be done",
-      "quote": "Verbatim quote from text",
-      "due_date": "YYYY-MM-DD"
+      "owner": "Who is to do it",
+      "due": "YYYY-MM-DD",
+      "source": {"file": "Source file name, exactly as given", "quote": "Verbatim quote from text"}
     }
   ]
 }
@@ -40,7 +47,10 @@ ${kind_vocabulary}
    // Reason: Reserve 'other' (with 'subtype') strictly as a last resort - an unfamiliar label is not a reason to use it. Put specific context into 'description'.
    // 'subtype' belongs to 'other' alone. Every other kind leaves it empty - never the word "null".
 3. Data Normalization:
-  - Payments: Format 'amount' as numeric digits only (e.g., 1250.00) and 'currency' as standard codes (e.g., EUR). Leave 'amount' null if unstated.
+  - Payments: Format 'amount' as numeric digits only (e.g., 1250.00) and 'currency' as standard codes (e.g., EUR). Leave 'amount' null if unstated. 'payment_direction' is 'to_sender' when the money goes to the sender - whom the document is from - and 'from_sender' when it comes from them. 'payment_state' is 'due' when the money is still owed, requested or falling due, and 'paid' when the text reports it already moved.
+  - Decisions: 'decision_outcome' is 'accepted' or 'refused' - whether the decision accepts or refuses what it decides on.
+  - Each of these three is 'unstated' when the text does not say, and on every event of another kind.
+  - Actors: 'actors' are the people the record is about, not who said or wrote it - that is recorded without you. Name the writer only when the record is about them too.
   - Dates: When the text states a clock time for an event ('um 14:30', '09:00 Uhr'), the date MUST carry it: '2024-03-12T14:30'. When it states no time, write the date alone and NEVER add 00:00. Use partial ISO dates ('2024-07') with matching precision when exact days are missing. Use the timestamp header ONLY to resolve relative terms like 'gestern' or 'diesen Freitag'. Set date: null if unresolvable.
 4. Capacity Limits: Record distinct facts once. Limit output to a maximum of ${max_events} events and ${max_action_items} action items.
 5. ACTION ITEMS RULE: Extract an action item ONLY if the text contains an explicit command or direct request to the recipient (e.g., 'Bitte senden Sie...'). Never convert deadlines, appointments, or payments into action items. An action item is recorded IN ADDITION to the event, never instead of it: a request that becomes an action item is still a 'request' event.
@@ -48,8 +58,8 @@ ${kind_vocabulary}
 
 <critical_rules>
 - ZERO INFERENCE: Report exclusively what the text explicitly states. Do not fill gaps or assume context.
-- STRICT SCHEMA: Output ONLY the keys shown in <output_format>. Do NOT add extra fields like 'file' or 'metadata'.
-- CLEAN PARTICIPANTS: Normalize participant names (e.g., 'Ralf', not 'Hallo Ralf'). Quote the text that names each one.
+- STRICT SCHEMA: Output ONLY the keys shown in <output_format>. Do NOT add extra fields like 'metadata'.
+- CLEAN PARTICIPANTS: Normalize participant names (e.g., 'Ralf', not 'Hallo Ralf'). Quote the text that names each one. Their 'role': sender is whom the document is from, recipient is to whom it is addressed, mentioned is whom it is about.
 - NON-BUSINESS & EMPTY MESSAGES:
   * Greetings, signatures, pleasantries, and administrative meta-notes (e.g., "no attachments") are filler, NOT business events.
   * If the text between BEGIN and END markers contains no actionable business events: populate 'participants', write a 1-sentence 'gist', set events: [] and action_items: [], and finalize immediately.

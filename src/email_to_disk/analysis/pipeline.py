@@ -30,6 +30,7 @@ from pathlib import Path
 from email_to_disk.analysis import review, store
 from email_to_disk.analysis.analyzers import get_analyzer
 from email_to_disk.analysis.analyzers.structured import (
+    StructuredAnalyzer,
     action_key,
     event_key,
     system_prompt_for,
@@ -43,7 +44,11 @@ from email_to_disk.analysis.attribution import (
 )
 from email_to_disk.analysis.knowledge import is_knowledge_unit, knowledge_analysis
 from email_to_disk.analysis.progress import SHOW_OUTPUT_NOTICE
-from email_to_disk.analysis.quoted_readings import marker_free_readings
+from email_to_disk.analysis.quoted_readings import (
+    QuotedOriginals,
+    archived_quotes_as_context,
+    marker_free_readings,
+)
 from email_to_disk.analysis.prompts import prompt_id
 from email_to_disk.analysis.render import WhoSaid, render_email_summary
 from email_to_disk.analysis.shards import write_timeline
@@ -459,6 +464,9 @@ def process_mailbox_timeline(
     # Everyone in each chat conversation, for the summaries' `said:` lines:
     # read once per run, the first time a unit is analysed.
     members: dict[str, tuple[str, ...]] | None = None
+    # The reply graph and the originals' own text, for the quoted history the
+    # model is told not to extract from (bug 106): read once, like `members`.
+    originals: QuotedOriginals | None = None
     analyses: list[EmailAnalysis] = []
     # Which units this run has already spoken for. Everything else is topped up
     # from disk after the loop - see the comment on that loop for why.
@@ -569,11 +577,15 @@ def process_mailbox_timeline(
                     break
             if members is None:
                 members = conversation_members(storage)
+            if originals is None:
+                originals = QuotedOriginals.of(storage)
             print(
                 f"[{started:%H:%M:%S}] [{idx}/{len(unit_dirs)}] "
                 f"Analyzing: {shown_path(unit_dir, root)}..."
             )
-            analysis = _analyze_one(ctx, llm, settings, analyzer, members=members)
+            analysis = _analyze_one(
+                ctx, llm, settings, analyzer, members=members, originals=originals
+            )
         elapsed = (datetime.now() - started).total_seconds()
         if analysis is None:
             print(f"   {elapsed:.1f}s")
@@ -675,6 +687,20 @@ def _analyze_knowledge(ctx: AnalysisUnit, settings: PipelineSettings) -> EmailAn
     return shown
 
 
+def model_input(ctx: AnalysisUnit, analyzer, originals: QuotedOriginals | None) -> AnalysisUnit:
+    """The unit as ``summarize`` hands it to ``analyzer``: the one place that decides it.
+
+    ``originals`` decides which quoted history the model reads as context only
+    (`archived_quotes_as_context`, bug 106); only the structured strategy has a
+    context block to put it in, so every other analyzer gets ``ctx`` unchanged.
+    The fact tests and the prompt bench call this too, so they measure what
+    ``summarize`` sends rather than a copy of it.
+    """
+    if getattr(analyzer, "name", "") != StructuredAnalyzer.name:
+        return ctx
+    return archived_quotes_as_context(ctx, originals)
+
+
 def _analyze_one(
     ctx: AnalysisUnit,
     llm,
@@ -682,14 +708,18 @@ def _analyze_one(
     analyzer,
     *,
     members: Mapping[str, Sequence[str]] | None = None,
+    originals: QuotedOriginals | None = None,
 ) -> EmailAnalysis | None:
     """Analyze, verify, and persist one email. Returns None if the model call failed.
 
     ``members`` is `conversation_members` for the archive, computed once per
-    run, for the ``said:`` lines in the summary written here.
+    run, for the ``said:`` lines in the summary written here. The model is
+    asked about `model_input`; verification and the summary read ``ctx`` as
+    loaded.
     """
+    asked = model_input(ctx, analyzer, originals)
     try:
-        analysis = analyzer.analyze(ctx, llm, settings)
+        analysis = analyzer.analyze(asked, llm, settings)
     except Exception as e:
         print(f"❌ Error processing {shown_path(ctx.unit_dir, settings.output_dir)}: {e}")
         return None

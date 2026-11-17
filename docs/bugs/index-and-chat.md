@@ -9,24 +9,13 @@ The workshop (`serve/`, and the `annotations.json` it writes) has no file of its
 here, beside the index it reads. Bugs 113–135 were folded in from the dated registers in
 [wave 110](../waves/110-the-tracker-said-open-and-meant-filed-here.md).
 
-**In this file:** Open: 2 · Fixed: 29 · **Total: 31**
+**In this file:** Open: 1 · Partially fixed: 1 · Fixed: 29 · **Total: 31**
 
 ---
 
 ## Open
 
 ### Medium
-
-#### 119. A payment received is listed as unanswered
-
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/index/relations.py` (which kinds are obligations); `src/email_to_disk/analysis/schema.py` (`payment`) — filed from the [28 September review](../AUDIT-2026-09-28.md#rq6) (RQ6)
-
-`payment` covers amounts "owed, paid or falling due", and every payment is an obligation, so "fee
-received" appears under `--unanswered`.
-
-**Queued:** decided (a) on 9 November: the model records which way the payment went, and every
-payment stays an obligation; the index then reads that field. It lands with module 9, the prompt
-batch, and nothing changes before then ([`DECISIONS.md`](../DECISIONS.md#next)).
 
 #### 122. Full-text search is a literal phrase, and does not search message bodies
 
@@ -38,6 +27,39 @@ There is no prefix matching or stemming: "Zahlung" misses "Zahlungen", and "Kost
 **Queued:** not in `DECISIONS.md` → Next. It is
 [feature 42](../features/42-voice-messages-and-every-sentence-findable.md)'s (proposed): its
 passages are the message bodies, so both parts close there except stemming.
+
+---
+
+## Partially fixed
+
+### Medium
+
+#### 119. A payment received is listed as unanswered
+
+**Severity:** Medium · **Status:** Partially fixed — built in [wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md), the model run is pending · **Location:** `src/email_to_disk/index/relations.py` (which kinds are obligations); `src/email_to_disk/index/stated.py`; `src/email_to_disk/analysis/schema.py` (`payment`) — filed from the [28 September review](../AUDIT-2026-09-28.md#rq6) (RQ6)
+
+`payment` covers amounts "owed, paid or falling due", and every payment is an obligation, so "fee
+received" appeared under `--unanswered`.
+
+**Decided** (a) on 9 November: every payment stays an obligation. **Decided 17 November,
+direction and state:** a payment records whether the money goes to or from the message's sender,
+and whether it is still due or already paid; either may be unstated.
+
+**Fixed so far (wave 117).** `Event` carries `payment_direction` (`to_sender`, `from_sender`,
+`unstated`) and `payment_state` (`due`, `paid`, `unstated`), asked of the model and held to
+payments. The index files both and reads them: a payment that states itself paid is closed by
+itself, outcome `fulfilled`, derivation `reported-paid`, neither tier looks for its answer and it
+is not listed under `--unanswered`; with the owner's addresses, an open payment is shown as "you
+owe" or "owed to you" (`owner_side`). An analysis stored before the fields reads as `unstated`,
+so nothing closes until `summarize --redo-changed-prompt` has re-read it. Pinned by
+`tests/test_m9c_index_reads_stated_fields.py`.
+
+**Still open.** Whether a model states the direction and state right is not measured. The four
+payment fixtures `fee_received`, `invoice_due`, `deposit_refund_promised` and `refund_sent` cover
+every pairing of direction and state, and are the check
+(`pytest -m extraction_facts --run-model`, after the owner's run in
+[wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md#the-measurement)).
+Fixed when they pass and an archive re-run no longer lists a received payment as unanswered.
 
 ---
 

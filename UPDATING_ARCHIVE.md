@@ -5,19 +5,21 @@ written it. Every step is a command you run yourself: an agent never points the 
 archive. Each module of the work queue ([`docs/DECISIONS.md` → Next](docs/DECISIONS.md#next)) that
 changes what an archive needs adds its step here in the same change.
 
-**Covers:** modules 1–7, [wave 102](docs/waves/102-an-import-took-whatever-its-source-pointed-at.md)
-to [wave 116](docs/waves/116-what-each-module-left-was-still-on-the-list.md), and the earlier waves
-these steps already named.
+**Covers:** modules 1–9, [wave 102](docs/waves/102-an-import-took-whatever-its-source-pointed-at.md)
+to [wave 117](docs/waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md),
+and the earlier waves these steps already named.
 
 ## When to run it
 
-Once, after module 9 (the prompt batch). Module 9 changes the prompt, so it re-runs `summarize` over
-the whole archive; module 3 already made the chat re-parse necessary. Running the steps now and
-again after module 9 repeats both.
+Once, after module 9's measurement is recorded
+([wave 117](docs/waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md#the-measurement)),
+because a prompt change after it would repeat step 7. Module 9 changed the prompt, so step 7 now
+re-runs `summarize` over the whole archive; module 3 already made the chat re-parse necessary.
+Running the steps earlier and again later repeats both.
 
 If you need the archive current sooner, run every step except step 7 now. Step 7 is the only one
-that costs inference, and module 9 repeats it. `nest` (step 2) can always come first: every import
-refuses until it has run.
+that costs inference, and it is the one a later prompt change repeats. `nest` (step 2) can always
+come first: every import refuses until it has run.
 
 ## Before you start
 
@@ -208,30 +210,47 @@ uv run corpus import-chat --from /path/to/_chat.txt --refresh --reparse
 
 ## 7. Re-analyse what changed: costs inference
 
-After module 9, or skip it now: module 9 repeats it for the whole archive.
+**The full re-run.** Do this after module 9's measurement is recorded, and not earlier: it is the
+one step that spends inference over the whole archive, and a prompt change after it repeats it.
+
+[Wave 117](docs/waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md)
+changed the extraction prompt, so every stored analysis is stale for `--redo-changed-prompt`. That
+one flag is the whole command: `--redo-changed-prompt` and `--redo-changed-sources` are
+independent tests, either one sets an analysis aside, and the combination adds nothing here
+because every analysis already counts as stale by its prompt. The `tee` keeps the log, which
+step 10 reads.
 
 ```bash
-uv run corpus summarize --redo-changed-sources
+uv run corpus summarize --redo-changed-prompt 2>&1 | tee summarize-m9.log
 ```
 
-It re-analyses these units:
+It is resumable: an analysis the run has already redone carries the new prompt, so running the
+same command again skips it. It re-reads every unit as it is now, which covers what wave 102
+onward changed about the text:
 
 - a unit whose PDF sidecar or chat body changed, or that gained a sidecar;
 - every burst the chat import wrote new;
-- every message whose only content was an attachment that is now readable.
+- every message whose only content was an attachment that is now readable;
+- a `NOTES.MD` read for the first time since
+  [wave 113](docs/waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md);
+- an imported `.md` that is not UTF-8, read correctly since
+  [wave 116](docs/waves/116-what-each-module-left-was-still-on-the-list.md) (bug 138). Any command
+  that loads such a unit says so once ("… is not UTF-8; read as cp1252").
 
 Since [wave 90](docs/waves/90-a-translation-made-its-unit-look-changed.md), a translation no longer
 counts as a changed source.
 
-**Not picked up by this command**, so covered by module 9's full re-run:
+**Response sizes, for [bug 99](docs/bugs/config-cli.md).** Each model call prints one
+`chunk i/n · N tokens · … tok/s · …s` line. When the run is done, this prints one line of
+counts, no text:
 
-- a `NOTES.MD` read for the first time since
-  [wave 113](docs/waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md) (not checked
-  whether it is picked up);
-- an imported `.md` that is not UTF-8, read correctly since
-  [wave 116](docs/waves/116-what-each-module-left-was-still-on-the-list.md) (bug 138). Any command
-  that loads such a unit says so once ("… is not UTF-8; read as cp1252"). To re-analyse one now:
-  `uv run corpus summarize --unit PATH --force`.
+```bash
+grep -oE '· [0-9]+ tokens' summarize-m9.log | grep -oE '[0-9]+' | sort -n | awk '{a[NR]=$1} END {i=int(NR*0.95); if (i<NR*0.95) i++; print NR" calls, max "a[NR]", p95 "a[i]}'
+```
+
+Send that line back to the session. It is the real distribution the defaults of `num_predict` and
+`response_reserve_tokens` are chosen from; the bench's figures on short synthetic mail are only a
+floor.
 
 ## 8. Render, then rebuild the index
 
@@ -248,7 +267,21 @@ uv run corpus index
 - a `said:` line under each record of every `unit_summary.md` and timeline shard;
 - an event whose quote contradicts its date moves to `timeline/undated.md`.
 
-**What `index` changes.** The index rebuilds at version 14; `query` refuses an older one. It now:
+**What `index` changes.** The index rebuilds at version 15; `query` refuses an older one. Version 15
+([wave 117](docs/waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md))
+reads what a payment or a decision states about itself. Run it after step 7: before that, every
+analysis reads those fields as unstated. It now:
+
+- closes a payment the message reports as paid, by itself, as fulfilled: it is no longer listed as
+  unanswered;
+- says **you owe** or **owed to you** on a payment still due, where your `owner_addresses` place
+  you on one side;
+- reads a `decision` that refuses as a refusal;
+- reads each event's `actors` as whom a record is about. If it prints "N unit(s) were analysed by
+  an older prompt: their actors are not read as whom a record is about until `summarize
+  --redo-changed-prompt`", step 7 is not finished: run it again, then `index`.
+
+It also does everything earlier modules added:
 
 - files a record by a date that is ISO and not contradicted;
 - files send times in `time_zone`;
@@ -310,6 +343,21 @@ Contradicted dates:
 uv run corpus query --date-check contradicted
 ```
 
+**How often the model says `other` ([bug 39](docs/bugs/analysis.md)).** Only after step 7 has
+finished, because `report` does not split its counts by prompt. `report`'s "Event kinds" block
+gives the archive-wide shares (already run above). The figures bug 39 compares with, `other`
+10.3% and `statement` 47%, were mail only, and the archive is now about 70% chat, so also ask per
+source kind (counts only):
+
+```bash
+ARCHIVE="$HOME/path/to/your/archive"    # the folder config.json's output_dir names
+sqlite3 -readonly "$ARCHIVE/.index.sqlite3" "SELECT u.source_kind, e.kind, count(*) FROM events e JOIN units u ON u.id = e.unit_id GROUP BY 1, 2 ORDER BY 1, 3 DESC;"
+```
+
+Only counts come back, never a quote. Send the `report` block and these rows back to the session
+with the number of units and of events they cover. The full re-run is a census, not a sample, so
+that count is the sample size bug 39 asks for.
+
 Duplicate groups. Without `--apply` it only reports; it also names groups whose attachments differ:
 
 ```bash
@@ -327,8 +375,11 @@ uv run corpus query --list
 
 ## After module 9: optional
 
-`relate` re-asks nothing on its own. Once module 9 has measured it, a run over the *possibly
-answered* obligations is worth its inference. It needs no step here until then.
+`relate` re-asks nothing on its own. Module 9's measurement (the bench's `--relate fixtures` and
+the reply-edge calibration, in
+[wave 117](docs/waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md#the-measurement))
+says whether the adjudicator still recognises a known answer. Only if it does is a run over the
+*possibly answered* obligations worth its inference. It needs no step here until then.
 
 ## What none of this repairs
 
@@ -350,7 +401,7 @@ answered* obligations is worth its inference. It needs no step here until then.
   `--exports` or `--platform` settles it, or a re-import with the full path.
 - **Your existing `relate` verdicts.** They stay "unrecorded" for where they were computed
   ([wave 103](docs/waves/103-a-verdict-and-a-translation-did-not-say-where-they-were-made.md)).
-- **A unit stored with two records of one fact.** It stays a repair target until module 9
-  re-analyses it.
+- **A unit stored with two records of one fact.** It stays a repair target until step 7's
+  full re-run re-analyses it.
 - **Parts with no name that an earlier export dropped.** They come back only with a re-export
   (`import-imap --full`). That is your call, not a step here.

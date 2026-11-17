@@ -101,9 +101,9 @@ def refile_unit(settings: PipelineSettings, token: str, register: str) -> Refile
         summarized = True
     elif previous == REGISTER_KNOWLEDGE:
         queued_redo, note = _queue_correspondence(storage, relative)
-    from email_to_disk.index.build import build_index
+    from email_to_disk.index.build import build_index_for
 
-    build_index(storage)
+    build_index_for(settings, storage)
     return RefileResult(
         path=relative,
         register=wanted,

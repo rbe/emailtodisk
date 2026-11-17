@@ -120,11 +120,14 @@ def test_tier_three_confirms_an_answer_it_is_known_to_be_looking_at(answered_thr
         reply_pairs = list(
             conn.execute(
                 """
-                SELECT fu.path AS from_path, fe.ordinal AS from_ordinal, fe.kind AS from_kind,
-                       fe.date AS from_date, fe.description AS from_description,
+                SELECT fu.path AS from_path, fu.date AS from_unit_date,
+                       fe.ordinal AS from_ordinal, fe.kind AS from_kind,
+                       fe.date AS from_date, fe.date_filed AS from_date_filed,
+                       fe.date_check AS from_date_check, fe.description AS from_description,
                        fe.quote AS from_quote,
                        tu.path AS to_path, te.ordinal AS to_ordinal, te.kind AS to_kind,
-                       te.date AS to_date, te.description AS to_description,
+                       te.date AS to_date, te.date_filed AS to_date_filed,
+                       te.date_check AS to_date_check, te.description AS to_description,
                        te.quote AS to_quote
                 FROM relations r
                 JOIN events fe ON fe.id = r.from_event
@@ -146,12 +149,21 @@ def test_tier_three_confirms_an_answer_it_is_known_to_be_looking_at(answered_thr
         conn.close()
     assert rows, "nothing to adjudicate"
 
-    verdicts = [
-        provider.generate_structured(build_prompt(row), schema=ADJUDICATION_SCHEMA).get("answers")
-        for row in rows
+    answers = [
+        provider.generate_structured(build_prompt(row), schema=ADJUDICATION_SCHEMA) for row in rows
     ]
+    verdicts = [a.get("answers") for a in answers]
 
     assert any(v is True for v in verdicts), (
         "tier 3 rejected an answer relation built to be unambiguous: the reply "
         "names the same document and says it has been sent"
+    )
+    # Wave 114 made `outcome` required. A yes without a usable one is stored as
+    # "" and read from the kind instead, so it is not wrong - but it is the
+    # field costing something, which is what module 9 measures.
+    from email_to_disk.index.relations import OUTCOMES
+
+    yeses = [a for a in answers if a.get("answers") is True]
+    assert all(a.get("outcome") in OUTCOMES for a in yeses), (
+        f"a confirmed answer without an outcome: {[a.get('outcome') for a in yeses]}"
     )

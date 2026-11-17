@@ -61,8 +61,8 @@ def test_annotations_filename_is_pipeline_output_not_analysis_output():
     assert ANNOTATIONS_FILENAME not in ANALYSIS_OUTPUT_NAMES
 
 
-def test_index_version_is_fourteen():
-    assert INDEX_VERSION == 14
+def test_index_version_is_fifteen():
+    assert INDEX_VERSION == 15
     assert ANNOTATIONS_SCHEMA == 2
 
 

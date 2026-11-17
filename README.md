@@ -624,6 +624,16 @@ when it says how it ended (`--outcome responded|fulfilled|refused`; its `--on` i
 obligation, which stays listed, marked *outcome not stated*. `threads` itself stays a
 header scan: who replied to whom, with no join to the extracted facts.
 
+**Payments and decisions state which way they went.** A payment records whether the money goes
+to or from the message's sender, and whether it is still due or already paid; a decision records
+whether it accepts or refuses. Any of them may be *unstated*. A payment a message reports as
+already paid closes itself, as fulfilled, and is not listed as unanswered. A payment still due is
+marked **you owe** or **owed to you** when your addresses (`owner_addresses`, below) say which side
+you are, and unmarked when they cannot. A decision that refuses is reported as a refusal. In
+`unit_summary.md` and the timeline the event line says it in brackets, for instance
+`(paid, to sender)` or `(refused)`. An archive analysed before this reads every one as unstated
+until `summarize --redo-changed-prompt` has run again; `index` says how many units that is.
+
 **The timeline is sharded.** `MASTER_TIMELINE.md` is an index — how many events
 each month holds and a link to it — and the events themselves live in
 `timeline/YYYY-MM.md`. Shards are keyed on each **event's own date**, not on the

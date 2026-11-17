@@ -39,9 +39,10 @@ this table only resolves the number.
 
 The work queue after [wave 101](waves/101-the-instructions-disagreed-about-what-an-agent-may-run.md),
 set by the owner on 9 November: fix every known defect, so that what is left is a list of features.
-Modules 1–8 need no model and can run in any session. Module 9 is the prompt batch, measured with a
-local model on the owner's machine. The owner's archive run comes after it, once, because modules 3
-and 9 each make part of that run happen again. A choice the owner made on 9 November is written into
+Modules 1–8 need no model and can run in any session. Module 9 is the prompt batch: built in
+[wave 117](waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md),
+measured with a local model on the owner's machine. The owner's archive run comes after that
+measurement, once, because modules 3 and 9 each make part of that run happen again. A choice the owner made on 9 November is written into
 the module it governs, and moves to the wave that builds it. Details live on the linked pages; this
 list only says what comes next, in order.
 Open: none; raised: #31, #35. #11 was settled on 9 November and is recorded on
@@ -71,10 +72,10 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    found on the way, is in module 7.
 5. **Relations: review Phase 2:** done,
    [wave 114](waves/114-a-refusal-was-counted-as-an-answer.md) (bugs 114, 115, 118, 121, 124, 131
-   and 132), with the owner's decisions of 9 and 16 November written there. Two parts wait for
-   module 9: [RQ6](AUDIT-2026-09-28.md#rq6), decided (a), every payment stays an obligation; and a
-   `decision`'s own yes or no as the third source of an outcome
-   ([below](#batched-a-prompt-change-next)).
+   and 132), with the owner's decisions of 9 and 16 November written there. Its two parts that waited
+   for module 9, [RQ6](AUDIT-2026-09-28.md#rq6) and a `decision`'s own yes or no as the third source
+   of an outcome, are built in
+   [wave 117](waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md).
 6. **The workshop:** done,
    [wave 115](waves/115-the-workshop-said-less-than-the-command-line.md) (bugs 123, 125–128, 134
    and 135), with the owner's decisions of 16 November written there. One standing decision:
@@ -107,24 +108,29 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    registers are folded into [`docs/bugs/`](bugs/README.md) as bugs 100–135,
    [wave 110](waves/110-the-tracker-said-open-and-meant-filed-here.md). Done. The findings in the
    modules above keep their register ids; each register's banner maps them to their bugs.
-9. **The next prompt batch** ([below](#batched-a-prompt-change-next)), benched first
-   (`bench-a-change`) on a machine with a local model. Decided 17 November: the batch is built and
-   pushed from a cloud session, and the owner runs the before and after measurements on the Mac
-   from a command list, in one Ollama session, and hands back the output. Feature 38's
-   `reported_speaker` is not in this batch ([its page](features/38-the-same-person-saying-the-opposite-later.md)). Then [bug 39](bugs/analysis.md) is
-   re-measured. In the same session, measure `relate` too: wave 114 gave its answer a required
-   `outcome` and changed its prompt (a refusal answers; the filed date is shown) without a local
-   model to bench it, and one more required field can cost the adjudicator recall. Run its
-   relation fixtures and the reply-edge calibration (decision 29) before and after. In the same
-   session, [bug 99](bugs/config-cli.md): the built-in `num_predict`
-   and `response_reserve_tokens` fail two of `budget`'s own checks; choose the defaults from the
-   measured response sizes and `timeout covers num_predict`, not by editing the numbers.
+9. **The prompt batch:** built,
+   [wave 117](waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md)
+   (bugs 105 fixed; 106 and 119 built and awaiting the model run; RQ2's third source), **awaiting
+   the owner's measurement.** The command list and what to paste back are on that page
+   ([the measurement](waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md#the-measurement)).
+   Close this item when the numbers are recorded. What it still waits on:
+   - the extraction before and after, and the fact tests, for bugs 106 and 119;
+   - `relate` measured too: wave 114 gave its answer a required `outcome` and changed its prompt
+     without a local model to bench it, and one more required field can cost the adjudicator
+     recall. The instrument is the bench's `--relate fixtures` (six known answers, six known
+     non-answers) and its reply-edge calibration, `--dump-reply-edges` then `--relate FILE`
+     (tier 1 measures agreement, not recall);
+   - [bug 99](bugs/config-cli.md): the built-in `num_predict` and `response_reserve_tokens` fail
+     two of `budget`'s own checks; choose the defaults from the archive run's measured response
+     sizes and `timeout covers num_predict`, not by editing the numbers, and not from the bench's
+     synthetic mail;
+   - then [bug 39](bugs/analysis.md) is re-measured, from the archive run.
 
-### The owner's archive run: once, after module 9
+### The owner's archive run: once, after module 9's measurement
 
 The steps, each with its command, are [`UPDATING_ARCHIVE.md`](../UPDATING_ARCHIVE.md). Only the
-owner runs them. They come after module 9, because modules 3 and 9 each make part of the run
-happen again. A module that changes what an existing archive needs adds its step there in the same
+owner runs them. They come after module 9's measurement is recorded, because modules 3 and 9 each
+make part of the run happen again, and a prompt change after the measurement would repeat it. A module that changes what an existing archive needs adds its step there in the same
 change.
 
 ### After that: features
@@ -154,21 +160,20 @@ question gets a row here with `# | decision | options | recommendation | blocked
 
 ## Batched: a prompt change (next)
 
-The next prompt batch has not started. Join any prompt or schema edit that changes `prompt_id`
+The next prompt batch after module 9's has not started. Join any prompt or schema edit that changes `prompt_id`
 to a single table here — one archive re-run, not several.
 
 | item | what it changes |
 |---|---|
-| [Review RV4](AUDIT-2026-09-28.md#rv4), the model's half — quoted history as a context block | The index half is built ([wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)): a record read from quoted history is attributed to its own author, and a copy whose original is in the archive is hidden. What is not built is what the model reads: a reply's quoted history is still inside the extraction region. Make quoted history whose original is in the archive a context block the model is told not to extract from, as a chat's previous burst is ([wave 28](waves/28-the-budget-did-not-count-the-background.md)), and leave the only copy extractable ([feature 40](features/40-who-said-it-and-when.md), decision 2) |
-| [Review RV2](AUDIT-2026-09-28.md#rv2) — the prompt's example contradicts the schema | `structured_system.md`'s `<output_format>` shows a flat `quote`, no `actors`, no `confidence` and `due_date`, and says "Output ONLY the keys shown", while the grammar requires `actors`, `confidence` and `source{file,quote}`. Make the example the schema's shape, with `actors` as defined in the next row. The parser already accepts the flat shape ([wave 86](waves/86-a-one-letter-change-was-still-a-verified-quote.md)), so this is about what an unconstrained model is told, not about parsing |
-| Define `actors` as "about" | Nothing the model reads says what belongs in `actors`: the speaker, the person acted on, or anyone named. Say it is **the people the record is about**, never who said it: who said it is derived without the model (feature 40). Then `index` adds `actors` as a third source of `about`, with its own evidence value (decision 5 of feature 40). That index change is not built; it waits on this row |
-| The document roles, stated plainly | The prompt lists `sender`, `recipient` and `mentioned` for a document's participants and defines none. Say: **sender is whom the document is from, recipient is to whom it is addressed, mentioned is whom it is about**. Feature 40 reads the verified sender and recipient as a document's author and addressee, after the letter's own closing and salutation (decision 3), so a model that files a person a letter merely mentions as its sender writes the wrong author, shown as `named-in-text` evidence and as `disputed` where the letter's closing says otherwise |
-| [Review RQ6](AUDIT-2026-09-28.md#rq6) — which way a payment went | `payment` covers amounts "owed, paid or falling due", and every payment is an obligation, so "fee received" is listed as unanswered. **Decided (a), 9 November:** the model records which way the payment went, and every payment stays an obligation. **Decided 17 November, direction and state:** a payment records whether the money goes to or from the message's sender, and whether it is still due or already paid (either may be unstated). The index closes a payment the message reports as paid by itself, outcome fulfilled, and with the owner's addresses says "you owe" or "owed to you" in `--unanswered`; that half lands with this batch, and nothing changes before it |
-| A `decision` says yes or no — [RQ2](AUDIT-2026-09-28.md#rq2)'s third source | Decided 16 November (module 5): a `decision` record states whether it accepts or refuses what it decides on, so a refusal inside a reply edge is reported as `refused` without asking `relate`. Module 5 builds the outcome and its precedence (note, then `relate`'s verdict, then this field, then the kind); the index reads this field once the batch lands. Benched with the rest: one more field to fill can cost recall |
+| (none) | |
 
-The previous batch (features 30 and 13's overlap gap, bug 54, A5/A6) landed and is recorded on
-those pages. **Every prompt or schema edit changes `prompt_id` and marks every stored analysis
-stale**, so a new one joins the table above rather than landing on its own.
+The previous batches landed and are recorded on their pages: features 30 and 13's overlap gap,
+bug 54 and A5/A6; and module 9's
+([wave 117](waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md): RV2, RV4's
+model half, `actors` as "about", the document roles, RQ6 and RQ2's third source), built and awaiting
+the owner's measurement. **Every prompt or schema edit changes `prompt_id` and marks every stored
+analysis stale**, so a new one joins the table above rather than landing on its own, and one made
+after module 9's measurement repeats the archive run.
 
 ## Raised, not yet scheduled
 

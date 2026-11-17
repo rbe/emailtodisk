@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Partially fixed: 3 · Fixed: 26 · Closed: 2 · **Total: 31**
+**In this file:** Partially fixed: 2 · Fixed: 27 · Closed: 2 · **Total: 31**
 
 ---
 
@@ -14,26 +14,9 @@ renumbered here; within a status/severity group they appear in numeric order.
 
 ### High
 
-#### 105. The prompt's output example contradicts the schema
-
-**Severity:** High · **Status:** Partially fixed ([wave 86](../waves/86-a-one-letter-change-was-still-a-verified-quote.md)) · **Location:** `src/email_to_disk/prompts/structured_system.md` — `<output_format>`; `src/email_to_disk/analysis/extraction_schema.py`; `src/email_to_disk/analysis/serde.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv2) (RV2)
-
-The example shows a flat `quote`, no `actors`, no `confidence` and `due_date`, and says "Output
-ONLY the keys shown"; the grammar requires `actors`, `confidence` and `source{file,quote}`.
-Wherever constrained decoding is off (Ollama's fallback tiers, oMLX with `enable_thinking`,
-`--explain`), a response that follows the prompt parsed to `quote=""`, so every record was
-unverified and hidden. Nothing tells the model what `actors` means.
-
-**Fixed so far.** The parser accepts the flat shape.
-
-**Still open.** The prompt itself: what an unconstrained model is told.
-
-**Queued:** module 9 of [`DECISIONS.md` → Next](../DECISIONS.md#next), the next prompt batch,
-benched first.
-
 #### 106. A mail reply's quoted history is inside the extraction region
 
-**Severity:** High · **Status:** Partially fixed ([wave 95](../waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)) · **Location:** `src/email_to_disk/analysis/analyzers/structured.py`; `src/email_to_disk/analysis/context_block.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv4) (RV4)
+**Severity:** High · **Status:** Partially fixed — built in [wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md), the model run is pending · **Location:** `src/email_to_disk/analysis/quoted_readings.py`; `src/email_to_disk/analysis/pipeline.py` (`model_input`); `src/email_to_disk/analysis/context_block.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv4) (RV4)
 
 The other party's quoted sentence can be extracted from a reply, passes verification, and is filed
 under the replier's unit and date, then again under every later reply that quotes it. A chat
@@ -42,12 +25,20 @@ boundary admits it; whether a given model takes the bait was not run.
 
 **Fixed so far.** The index attributes a record read from quoted history to its own author, and
 hides a copy whose original is in the archive
-([feature 40](../features/40-who-said-it-and-when.md)).
+([feature 40](../features/40-who-said-it-and-when.md)). Since wave 117 the model is not asked
+about that history either: `pipeline.model_input` moves a quoted block whose original is in the
+archive into the reference-only context block a chat's previous burst uses
+(`quoted_readings.archived_quotes_as_context`, feature 40's decision 2). A block whose original is
+absent stays extractable, a forward is never lifted, and `message_body.txt` and verification are
+untouched. Pinned by `tests/test_m9b_quoted_history_as_context.py`.
 
-**Still open.** What the model reads: the history is still extractable text.
-[Bug 91](analysis.md), the verifier reading `>` markers, is near this and is to be fixed first.
+**Still open.** Whether a model leaves the context block alone is not measured. No model has run
+on any of this. The two fixture groups `quoted_original_in_archive` and
+`quoted_original_absent` are the check (`pytest -m extraction_facts --run-model`, after the owner's
+run in [wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md#the-measurement)).
+Fixed when the first never quotes from history and the second still does.
 
-**Queued:** module 9 of [`DECISIONS.md` → Next](../DECISIONS.md#next), the prompt batch.
+**Fixed first.** [Bug 91](analysis.md), the verifier reading `>` markers (wave 111).
 
 ### Medium
 
@@ -107,11 +98,49 @@ justified. The mechanism is closed; the rate is a claim only the next full run c
 the kind distribution. The figures to beat are `other` 10.3% and `statement` 47%, over a sample of
 comparable size — and record the sample size this time.
 
+**How to re-measure it (set down in wave 117, before the run).** Wave 117 edited the prompt, so the
+number comes from the one full re-run in
+[`UPDATING_ARCHIVE.md`](../../UPDATING_ARCHIVE.md) step 7 and from nothing earlier.
+
+- **After the full re-run only.** `report` does not split its counts by prompt, so before every
+  analysis has been redone it mixes the old prompt's events with the new one's.
+- **Mail alone is the comparable figure.** The 10.3% and 47% above were mail only, and the archive
+  is now about 70% chat. `corpus report`'s "Event kinds" block gives the archive-wide shares; the
+  per-source split comes from the index (counts only, no text):
+  `sqlite3 -readonly "$ARCHIVE/.index.sqlite3" "SELECT u.source_kind, e.kind, count(*) FROM events e JOIN units u ON u.id = e.unit_id GROUP BY 1, 2 ORDER BY 1, 3 DESC;"`
+- **How large.** About 865 independent events give ±2 percentage points at 95% confidence around
+  10%. Events cluster by message, so multiply by a design effect of 2 to 3: roughly 1,700 to 2,600
+  events.
+- **A census, not a sample.** The full re-run covers every unit. Record the event count and the
+  unit count beside the share, as this entry asks.
+- **Not the bench.** The bench's 22 synthetic units are a regression signal for a prompt change,
+  never a measurement of this rate.
+
 **Decided:** a `statement` subtype was dropped by the owner. Tried, it regressed `other` on the
 fixture corpus, and [feature 30](../features/30-time-of-day-on-records.md)'s prompt work then took
 `other` from 6.2% to 4.8% with every fixture passing. Revisit only if a measurement says otherwise.
 
 ## Fixed
+
+### High
+
+#### 105. The prompt's output example contradicts the schema
+
+**Severity:** High · **Status:** Fixed ([wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md); the parser half, [wave 86](../waves/86-a-one-letter-change-was-still-a-verified-quote.md)) · **Location:** `src/email_to_disk/prompts/structured_system.md` — `<output_format>`; `src/email_to_disk/analysis/extraction_schema.py`; `src/email_to_disk/analysis/serde.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv2) (RV2)
+
+The example showed a flat `quote`, no `actors`, no `confidence` and `due_date`, and said "Output
+ONLY the keys shown"; the grammar requires `actors`, `confidence` and `source{file,quote}`.
+Wherever constrained decoding is off (Ollama's fallback tiers, oMLX with `enable_thinking`,
+`--explain`), a response that followed the prompt parsed to `quote=""`, so every record was
+unverified and hidden. Nothing told the model what `actors` means.
+
+**Fix.** Wave 86 made the parser accept the flat shape. Wave 117 made the example the schema's own
+shape (`source: {file, quote}`, `due`, `actors`, `confidence`, participants with `role`), with the
+three outcome fields, and a test compares the example's keys with the grammar's
+(`tests/test_m9a_prompt_batch.py`), so the two cannot drift apart again. The prompt now says what
+`actors` is (the people a record is about, never who wrote it) and what a document's participant
+roles mean. The defect was in the prompt text and is gone from it. How a model behaves under the
+corrected prompt is [bug 106](analysis.md)'s and the fact tests' measurement, not this entry's.
 
 ### Medium
 

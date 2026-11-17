@@ -44,6 +44,7 @@ from email_to_disk.analysis.analyzers.structured import (
 from email_to_disk.analysis.progress import SHOW_OUTPUT_NOTICE, output_block
 from email_to_disk.analysis.prompts import extraction_schema_id, prompt_id, prompt_path
 from email_to_disk.analysis.pipeline import _translation_languages, select_unit_dirs
+from email_to_disk.analysis.quoted_readings import QuotedOriginals, archived_quotes_as_context
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.storage import (
@@ -194,11 +195,15 @@ def explain_mailbox(
     traces: list[ExplainTrace] = []
     failed = 0
     languages = _translation_languages(settings)
+    # What `summarize` sends, not the file as loaded: a reply's quoted history
+    # whose original is in the archive is a context block (bug 106).
+    originals = QuotedOriginals.of(storage)
 
     for idx, unit_dir in enumerate(unit_dirs, 1):
         ctx = storage.load_unit(unit_dir, translation_languages=languages)
         if ctx is None:
             continue
+        ctx = archived_quotes_as_context(ctx, originals)
 
         started = datetime.now()
         print(

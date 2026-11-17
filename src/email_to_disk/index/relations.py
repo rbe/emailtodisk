@@ -39,12 +39,18 @@ review Phase 2 a candidate closes nothing until `relate` confirms it
 **Every closing edge says how it closed** (`outcome`: responded, fulfilled or
 refused, `relation_outcome`), and neither tier pairs a record with one its own
 speaker said: a follow-up to one's own request is not its answer.
+
+**A record can say how it stands itself** (module 9, `stated.py`). A payment
+that reports the money already paid closes itself, fulfilled, with no edge
+(`DERIVATION_PAID`); a `decision` that refuses is a refusal wherever it answers.
 """
 
 from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass, field
+
+from email_to_disk.index import stated
 
 #: Kinds that create an expectation - the same four
 #: [feature 19](../../../docs/features/19-absence-queries.md) restricts itself
@@ -71,7 +77,10 @@ OBLIGATION_KINDS: dict[str, str] = {
 #: twenty pairs where a header fact says one message replied to the other and
 #: the kinds are complementary - it rejected **20 of 20**. An adjudicator that
 #: says no to the strongest evidence in the corpus was not measuring these
-#: candidates; it was saying no. See [decision 29](../../../docs/DECISIONS.md).
+#: candidates; it was saying no. See feature 17's calibration
+#: (docs/features/17-query-and-navigation-ui.md, "The adjudicator does not work
+#: on this corpus"); `scripts/bench_prompt.py --dump-reply-edges` / `--relate`
+#: repeat it as an instrument since wave 117.
 #:
 #: The cut stays, on the argument rather than the evidence: a scheduled meeting
 #: is a thing that was *arranged*, not a thing that discharged an obligation.
@@ -108,6 +117,13 @@ DERIVATION_MODEL = "model"
 #: row, which is indistinguishable from never having asked.
 DERIVATION_REJECTED = "rejected"
 
+#: A payment that reports the money already paid closes itself (bug 119, RQ6;
+#: decided 17 November): it stays an obligation, with outcome fulfilled, and no
+#: relation row stands for it - nothing answered it, it says it is done. Named
+#: as a derivation so every reader says how it closed the same way.
+#: `closed_by_itself_sql` is its closing rule; neither tier pairs such a payment.
+DERIVATION_PAID = "reported-paid"
+
 #: Derivations that close an obligation. A `heuristic` candidate no longer does
 #: (review RQ3, decided: unadjudicated candidates stop closing obligations): it
 #: is a shared person and a date window, and on mail the owner is the shared
@@ -134,20 +150,28 @@ HEURISTIC_WINDOW_DAYS = 90
 MAX_HEURISTIC_CANDIDATES = 3
 
 
-def relation_outcome(*, derivation: str, answer_kind: str, verdict_outcome: str = "") -> str:
+def relation_outcome(
+    *,
+    derivation: str,
+    answer_kind: str,
+    verdict_outcome: str = "",
+    decision_outcome: str = "",
+) -> str:
     """How one relation discharged its obligation; '' when it closes nothing.
 
     The first source that has one (decided 16 November): `relate`'s verdict on
-    the pair; then the answering record's kind - a payment fulfils, anything
-    else responded. A note's outcome outranks all of these, but a note is not a
-    relation, so `query` applies that precedence. After module 9 a `decision`
-    record states its own yes or no, and that source goes between the verdict
-    and the kind, here; until then a refusal inside a reply shows as responded.
+    the pair; then a `decision` answer's own yes or no (module 9) - a refusal
+    is ``refused``, so a refusal inside a reply edge needs no `relate`; then
+    the answering record's kind - a payment fulfils, anything else responded.
+    A note's outcome outranks all of these, but a note is not a relation, so
+    `query` applies that precedence.
     """
     if derivation not in CLOSING_DERIVATIONS:
         return ""
     if derivation == DERIVATION_MODEL and verdict_outcome in OUTCOMES:
         return verdict_outcome
+    if answer_kind == "decision" and decision_outcome == stated.REFUSED:
+        return OUTCOME_REFUSED
     return OUTCOME_FULFILLED if answer_kind == "payment" else OUTCOME_RESPONDED
 
 
@@ -179,6 +203,16 @@ def closed_by_note_sql(event: str = "events") -> str:
     )
 
 
+def closed_by_itself_sql(event: str = "events") -> str:
+    """True when the obligation is a payment that reports itself paid (`DERIVATION_PAID`)."""
+    return f"({event}.kind = 'payment' AND {event}.payment_state = '{stated.PAID}')"
+
+
+def closes_itself(kind: str, payment_state: str) -> bool:
+    """`closed_by_itself_sql` for one record already read."""
+    return kind == "payment" and payment_state == stated.PAID
+
+
 def possibly_answered_sql(event: str = "events") -> str:
     """True when a tier-2 candidate nobody has adjudicated points at an answer."""
     return (
@@ -192,16 +226,18 @@ class OpenCounts:
     """Obligations at `query --unanswered`'s default floor, by what closed them.
 
     Each obligation is counted once, in the first of: a note that states its
-    outcome, a reply edge, a confirmed verdict - the order `query` reads an
-    outcome in. ``unanswered`` is what is left, and ``possibly_answered`` is the
-    part of it with an undecided candidate beside it, still listed.
-    ``quoted_copies`` are verified obligations that repeat an original in the
-    archive; `query` lists the original instead, and so does this count.
+    outcome, a payment that reports itself paid, a reply edge, a confirmed
+    verdict - the order `query` reads an outcome in. ``unanswered`` is what is
+    left, and ``possibly_answered`` is the part of it with an undecided
+    candidate beside it, still listed. ``quoted_copies`` are verified
+    obligations that repeat an original in the archive; `query` lists the
+    original instead, and so does this count.
     """
 
     verified: int = 0
     quoted_copies: int = 0
     by_note: int = 0
+    by_itself: int = 0
     by_reply: int = 0
     by_model: int = 0
     unanswered: int = 0
@@ -247,6 +283,12 @@ class RelationStats:
     owner_people: int = 0
     #: Obligations tier 2 could not open a window for: their unit has no date.
     no_window: int = 0
+    #: Payments that report themselves paid, every grade: closed by
+    #: themselves (bug 119), and paired by neither tier.
+    closed_by_itself: int = 0
+    #: Payments whose direction is stated, by the owner's side (`stated.py`).
+    owner_payer: int = 0
+    owner_payee: int = 0
     by_type: dict[str, int] = field(default_factory=dict)
     floor: OpenCounts = field(default_factory=OpenCounts)
 
@@ -260,7 +302,7 @@ class RelationStats:
 
     @property
     def unanswered(self) -> int:
-        return self.obligations - self.answered
+        return self.obligations - self.answered - self.closed_by_itself
 
 
 def _date_of(value: str | None) -> "date | None":
@@ -337,8 +379,8 @@ def _events_by_unit(conn: sqlite3.Connection) -> dict[int, list[sqlite3.Row]]:
     grouped: dict[int, list[sqlite3.Row]] = {}
     for row in conn.execute(
         # The filed date (`index/dates.py`): one its quote contradicts opens no window.
-        "SELECT id, unit_id, kind, date_filed AS date, ordinal FROM events "
-        "ORDER BY unit_id, ordinal"
+        "SELECT id, unit_id, kind, date_filed AS date, ordinal, payment_state, "
+        "decision_outcome FROM events ORDER BY unit_id, ordinal"
     ):
         grouped.setdefault(int(row["unit_id"]), []).append(row)
     return grouped
@@ -439,6 +481,7 @@ def _insert(
     answer_kind: str,
     derivation: str,
     detail: str,
+    decision_outcome: str = "",
 ) -> None:
     relation_type = OBLIGATION_KINDS[kind]
     conn.execute(
@@ -452,7 +495,11 @@ def _insert(
             relation_type,
             derivation,
             detail,
-            relation_outcome(derivation=derivation, answer_kind=answer_kind),
+            relation_outcome(
+                derivation=derivation,
+                answer_kind=answer_kind,
+                decision_outcome=decision_outcome,
+            ),
         ),
     )
     stats.by_type[relation_type] = stats.by_type.get(relation_type, 0) + 1
@@ -484,7 +531,8 @@ def apply_verdicts(conn: sqlite3.Connection, verdicts: dict) -> tuple[int, int, 
         SELECT r.id AS id, fu.path AS from_path, fe.ordinal AS from_ordinal,
                fe.kind AS from_kind, fe.quote AS from_quote,
                tu.path AS to_path, te.ordinal AS to_ordinal,
-               te.kind AS to_kind, te.quote AS to_quote
+               te.kind AS to_kind, te.quote AS to_quote,
+               te.decision_outcome AS to_decision_outcome
         FROM relations r
         JOIN events fe ON fe.id = r.from_event
         JOIN events te ON te.id = r.to_event
@@ -512,6 +560,7 @@ def apply_verdicts(conn: sqlite3.Connection, verdicts: dict) -> tuple[int, int, 
             derivation=derivation,
             answer_kind=str(row["to_kind"] or ""),
             verdict_outcome=getattr(verdict, "outcome", ""),
+            decision_outcome=str(row["to_decision_outcome"] or ""),
         )
         conn.execute(
             "UPDATE relations SET derivation = ?, detail = ?, outcome = ? WHERE id = ?",
@@ -556,6 +605,9 @@ def _count_outcomes(conn: sqlite3.Connection, stats: RelationStats) -> None:
         "SELECT count(*) FROM relations WHERE derivation IN (?, ?)",
         (DERIVATION_HEURISTIC, DERIVATION_MODEL),
     ).fetchone()[0]
+    stats.closed_by_itself = conn.execute(
+        f"SELECT count(*) FROM events WHERE {closed_by_itself_sql()}"
+    ).fetchone()[0]
     stats.floor = count_open(conn)
 
 
@@ -575,6 +627,7 @@ def count_open(conn: sqlite3.Connection) -> OpenCounts:
         "AND s.record_id = events.id AND s.duplicate_of IS NOT NULL)"
     )
     note = closed_by_note_sql()
+    itself = closed_by_itself_sql()
     reply = (
         "EXISTS (SELECT 1 FROM relations r WHERE r.from_event = events.id "
         f"AND r.derivation = '{DERIVATION_REPLY}')"
@@ -586,21 +639,26 @@ def count_open(conn: sqlite3.Connection) -> OpenCounts:
             count(*),
             coalesce(sum({copy}), 0),
             coalesce(sum(NOT {copy} AND {note}), 0),
-            coalesce(sum(NOT {copy} AND NOT {note} AND {reply}), 0),
-            coalesce(sum(NOT {copy} AND NOT {note} AND NOT {reply} AND {closed}), 0),
-            coalesce(sum(NOT {copy} AND NOT {note} AND NOT {closed}), 0),
-            coalesce(sum(NOT {copy} AND NOT {note} AND NOT {closed}
+            coalesce(sum(NOT {copy} AND NOT {note} AND {itself}), 0),
+            coalesce(sum(NOT {copy} AND NOT {note} AND NOT {itself} AND {reply}), 0),
+            coalesce(sum(NOT {copy} AND NOT {note} AND NOT {itself} AND NOT {reply}
+                         AND {closed}), 0),
+            coalesce(sum(NOT {copy} AND NOT {note} AND NOT {itself} AND NOT {closed}), 0),
+            coalesce(sum(NOT {copy} AND NOT {note} AND NOT {itself} AND NOT {closed}
                          AND {possibly_answered_sql()}), 0)
         FROM events
         WHERE kind IN ({marks}) AND verified = 1
         """,
         kinds,
     ).fetchone()
-    total, copies, by_note, by_reply, by_model, unanswered, possibly = (int(v) for v in row)
+    total, copies, by_note, by_itself, by_reply, by_model, unanswered, possibly = (
+        int(v) for v in row
+    )
     return OpenCounts(
         verified=total - copies,
         quoted_copies=copies,
         by_note=by_note,
+        by_itself=by_itself,
         by_reply=by_reply,
         by_model=by_model,
         unanswered=unanswered,
@@ -619,7 +677,8 @@ def derive_relations(
     ``owner_addresses`` are the archive owner's (`PipelineSettings.
     archive_owner_addresses`): the person they resolve to is on every mail, so
     tier 2 does not count them as a shared person. None known drops no one,
-    and the summary says so.
+    and the summary says so. They also say which side of a payment the owner
+    is on (`stated.mark_owner_side`), written before the tiers run.
     """
     conn.row_factory = sqlite3.Row
     stats = RelationStats()
@@ -631,6 +690,7 @@ def derive_relations(
     events = _events_by_unit(conn)
     unit_dates = _unit_dates(conn)
     speakers = _speakers(conn)
+    stats.owner_payer, stats.owner_payee = stated.mark_owner_side(conn, owners)
     obligations = [
         row
         for rows in events.values()
@@ -638,8 +698,14 @@ def derive_relations(
         if row["kind"] in OBLIGATION_KINDS
     ]
     stats.obligations = len(obligations)
+    # Still obligations, and counted as such; but a payment that reports itself
+    # paid is closed by itself (bug 119), so neither tier looks for its answer
+    # and `relate` is never asked about it.
+    obligations = [
+        row for row in obligations if not closes_itself(row["kind"], row["payment_state"])
+    ]
     if not obligations:
-        stats.floor = count_open(conn)
+        _count_outcomes(conn, stats)
         return stats
 
     # Tier 1: the reply graph. One edge per obligation - the first record that
@@ -678,6 +744,7 @@ def derive_relations(
                 to_event=int(best[1]["id"]),
                 kind=obligation["kind"],
                 answer_kind=best[1]["kind"],
+                decision_outcome=best[1]["decision_outcome"] or "",
                 derivation=DERIVATION_REPLY,
                 detail=f"reply depth {best[0][0]}",
             )
@@ -753,6 +820,7 @@ def derive_relations(
                     to_event=int(row["id"]),
                     kind=obligation["kind"],
                     answer_kind=row["kind"],
+                    decision_outcome=row["decision_outcome"] or "",
                     derivation=DERIVATION_HEURISTIC,
                     detail=f"shared person, {(when - start).days}d after it was stated",
                 )

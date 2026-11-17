@@ -94,7 +94,13 @@ Config and env cannot open the gate. Not a fallback.
 documents, events, actors, participants, reply edges, human off-channel notes,
 who said each record, FTS5. It reads and never
 writes the mailbox (asserted). Disposable: delete it and rebuild. `INDEX_VERSION`
-is 14, and `query` refuses an index of another version. A record's `date` is
+is 15, and `query` refuses an index of another version. **Rebuild it with
+`index.build.build_index_for(settings, storage=None, *, destination=None)`, never a bare
+`build_index`:** it is what `index`, `nest`, `reorganize`, `refile` and the workshop run,
+and it passes the zone, translation languages, `owner_addresses` and the current
+prompt id (`current_prompt_id`), so no rebuild files the archive differently. A bare call loses tier 2's owner
+people and the owner's side of a payment. The one bare call left is the workshop's, where there are no
+settings. A record's `date` is
 shown as written; `date_filed` (ISO, and not contradicted by its own quote, or
 NULL) is what every date filter, sort, overdue mark and the timeline compare. `units.register` is
 correspondence or knowledge. `units.date` is the
@@ -190,6 +196,28 @@ by / Said to / About (names separated by `;`), Said since / until and "show
 quoted copies"; timeline cards and a unit's events carry the line; `who.js`
 escapes every value, since every name in it came from a stranger's file. The
 timeline still orders by event date, and the workshop shows no action items.
+
+**What a record states about itself (module 9, wave 117).** An `Event` carries
+`payment_direction` (`to_sender`, `from_sender`, `unstated`: relative to the message's sender),
+`payment_state` (`due`, `paid`, `unstated`) and `decision_outcome` (`accepted`, `refused`,
+`unstated`). `Event.__post_init__` makes each `unstated` off its kind, so a correction that
+changes the kind drops them; a file stored before them reads as `unstated` with no migration, which
+is why `SCHEMA_VERSION` did not move. `index/stated.py` reads them into `all_events` and works
+out `owner_side` (`payer`/`payee`, shown as "you owe" / "owed to you"). A `payment` that states
+itself paid is closed by itself (derivation `reported-paid`, outcome `fulfilled`, `closed_by_itself_sql`),
+and a refusing `decision` is `relation_outcome`'s third source (note, `relate`'s verdict, this
+field, then the kind). A new field the model fills joins `TOKENS_PER_EVENT` in `analysis/schema.py`
+(`113 + TOKENS_PER_EVENT_OUTCOMES`, 137), which `budget` reads.
+
+What the model is asked about is decided in one place: `pipeline.model_input(ctx, analyzer, originals)`
+(structured analyzer only). It moves a reply's quoted block whose original is in the archive into
+the reference-only context block (`quoted_readings.archived_quotes_as_context`, `QuotedOriginals`),
+using the same ancestor walk as `index`'s quoted-copy link, `index.record_roles.thread_ancestors`
+(public so the two cannot disagree). `_analyze_one`, `explain` and the instruments
+(`tests/fixtures/corpus.as_summarize_asks`) all go through it: a new caller that hands the
+analyzer `ctx` directly measures something `summarize` does not send. `message_body.txt` is not
+changed and verification reads the unit as loaded. `actors` are read as `about` (evidence `actors`) only for an
+analysis made by the current prompt; `index` says how many older units that leaves.
 
 `relate` is the one command that costs model calls without producing an
 analysis: it asks whether a candidate record answers an obligation, stores the

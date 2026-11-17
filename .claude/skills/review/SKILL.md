@@ -33,7 +33,7 @@ project have twice covered real breakage
 | `make test-model` | the **fact tests** (`extraction_facts`): does a known-correct fixture still pass — needs a local model |
 | `make test-relations` | `relation_facts`: does tier 3 confirm an answer it is known to be looking at — needs a local model |
 | `make test-ocr` | real Tesseract over a rendered page — needs Tesseract and its `osd` data |
-| `scripts/bench_prompt.py` | *what* the model extracts, as a distribution — via [`bench-a-change`](../bench-a-change/SKILL.md) |
+| `scripts/bench_prompt.py` | *what* the model extracts, as a distribution, over about 22 analysed units — via [`bench-a-change`](../bench-a-change/SKILL.md). Two arms: `--src DIR` measures another checkout's package with this corpus (the recommended route); the diff splits shared fixtures from new ones, auto-diffs against the newest record of the same mode and source, and records response sizes (`responses`). `--relate fixtures` or `--relate FILE` measures `relate`'s adjudicator alone; `--dump-reply-edges ARCHIVE` writes the pairs for it from the index, read-only |
 | `corpus budget` | schema, context, token cap, timeout and machine agree — one short model call (`--no-measure` skips it) |
 | `corpus report` | coverage and verification over stored analyses; writes nothing |
 | `corpus reverify` | re-checks stored records with no model call and **rewrites** each `analysis.json` whose verification changed — `.bench/` only |

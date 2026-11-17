@@ -90,3 +90,31 @@ def split_context(text: str) -> tuple[str, str]:
     after = text[end + len(CONTEXT_END) :].lstrip("\n")
     body = f"{before}\n{after}" if before else after
     return context, body
+
+
+def with_context(context: str, body: str) -> str | None:
+    """A document that opens with ``context`` as its block and continues with ``body``.
+
+    The other direction of `split_context`, for a stage that decides what is
+    reference only when the model is asked rather than when the file is
+    written: a mail reply's quoted history whose original is in the archive
+    (bug 106, `quoted_readings.archived_quotes_as_context`). Written with the
+    same two marker lines, so the analyzer lifts it by the one rule it lifts a
+    chat's previous burst by and needs no prompt text of its own.
+
+    None when the result would not split back into exactly these two texts:
+    a marker line already inside either one, or a body that already opens with
+    a block. Leaving the text as it was is the safe answer there, because a
+    marker read in the wrong place either promotes context or drops records.
+    """
+    context = context.strip("\n")
+    body = body.lstrip("\n")
+    if not context.strip():
+        return None
+    for text in (context, body):
+        if _BEGIN_LINE.search(text) or _END_LINE.search(text):
+            return None
+    document = f"{CONTEXT_BEGIN}\n{context}\n{CONTEXT_END}\n{body}"
+    if split_context(document) != (context, body):
+        return None
+    return document

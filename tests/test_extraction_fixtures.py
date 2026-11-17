@@ -156,14 +156,18 @@ class TestExtractedFacts:
         provider = create_provider(settings.llm)
         provider.check_health()
 
+        from tests.fixtures.corpus import as_summarize_asks
+
         analyzer = get_analyzer(settings.analysis.strategy)
         storage = ArchiveStorage(root)
+        # As summarize asks: quoted history the archive holds is context (RV4).
+        asked = as_summarize_asks(storage, analyzer)
         results: dict[str, object] = {}
         for unit_dir in storage.list_unit_dirs():
             ctx = storage.load_unit(unit_dir)
             if ctx is None:
                 continue
-            results[unit_dir.name] = analyzer.analyze(ctx, provider, settings)
+            results[unit_dir.name] = analyzer.analyze(asked(ctx), provider, settings)
         return results
 
     def _for(self, analysed, group: str):
@@ -175,41 +179,17 @@ class TestExtractedFacts:
 
     @pytest.mark.parametrize("expectation", EXPECTATIONS, ids=lambda e: e.group)
     def test_the_expected_facts_are_extracted(self, analysed, expectation):
+        """One rule for this and for bench_prompt: ``expectations.problems``.
+
+        The two carried their own copies, and the bench's lacked
+        ``precisions`` until feature 30 - a record could disagree with this
+        test about the same analysis.
+        """
+        from tests.fixtures.expectations import observe, problems
+
         analysis = self._for(analysed, expectation.group)
-        kinds = {e.kind.value for e in analysis.events}
-        precisions = {e.precision for e in analysis.events}
-        amounts = {e.amount for e in analysis.events if e.amount is not None}
-        currencies = {e.currency for e in analysis.events if e.currency}
-        quotes = " ".join(
-            r.source.quote for r in (*analysis.events, *analysis.action_items)
-        )
-
-        missing = expectation.kinds - kinds
-        assert not missing, f"{expectation.group}: missing {missing}. {expectation.why}"
-
-        forbidden = expectation.forbidden_kinds & kinds
-        assert not forbidden, f"{expectation.group}: found {forbidden}. {expectation.why}"
-
-        assert not (expectation.precisions - precisions), (
-            f"{expectation.group}: precisions {precisions}, "
-            f"wanted {expectation.precisions}. {expectation.why}"
-        )
-        assert not (expectation.amounts - amounts), (
-            f"{expectation.group}: amounts {amounts}, wanted {expectation.amounts}"
-        )
-        assert not (expectation.currencies - currencies), (
-            f"{expectation.group}: currencies {currencies}, wanted {expectation.currencies}"
-        )
-        for fragment in expectation.quoted:
-            assert fragment in quotes, f"{expectation.group}: no record quotes {fragment!r}"
-
-        count = len(analysis.action_items)
-        assert count >= expectation.min_action_items, f"{expectation.group}: {count} action items"
-        if expectation.max_action_items is not None:
-            assert count <= expectation.max_action_items, (
-                f"{expectation.group}: {count} action items, "
-                f"max {expectation.max_action_items}. {expectation.why}"
-            )
+        found = problems(expectation, observe(analysis))
+        assert not found, f"{expectation.group}: {'; '.join(found)}. {expectation.why}"
 
     def test_no_record_cites_a_source_it_does_not_have(self, analysed):
         """Replaces a test that asserted `report.total >= 0` against an empty

@@ -25,19 +25,19 @@ severity govern order, not the number.
 |---|---|---|---|---|---|---|
 | Export (IMAP fetch, message parsing, attachment writing, `dedupe`; `import-files`, `import-url`) | [`export.md`](export.md) | 0 | 0 | 24 | 1 | **25** |
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 14 | 0 | **14** |
-| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 3 | 26 | 2 | **31** |
+| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 2 | 27 | 2 | **31** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 13 | 1 | **14** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 1 | 1 | 18 | 0 | **20** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 5 | 0 | **5** |
-| Index & chat acquisition (the derived index, the workshop, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 2 | 0 | 29 | 0 | **31** |
+| Index & chat acquisition (the derived index, the workshop, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 1 | 1 | 29 | 0 | **31** |
 
 ## Summary
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 0 | 3 | 0 | **3** |
-| **Partially fixed** | 0 | 2 | 2 | 0 | **4** |
-| **Fixed** | 10 | 37 | 64 | 18 | **129** |
+| **Open** | 0 | 0 | 2 | 0 | **2** |
+| **Partially fixed** | 0 | 1 | 3 | 0 | **4** |
+| **Fixed** | 10 | 38 | 64 | 18 | **130** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 1 | **3** |
 | **Total** | 10 | 39 | 72 | 19 | **140** |
@@ -80,9 +80,11 @@ two-hour stall.
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
 against a table showing 39, which is what hand-counting buys. Current tally: **140** entries,
-**3** Open (bugs [99](config-cli.md), [119](index-and-chat.md) and [122](index-and-chat.md)),
-**4** Partially fixed ([39](analysis.md) and 3 of bugs 99–135),
-**129** Fixed, **4** Closed, severity totals 10 Critical / 39 High / 72 Medium / 19 Low.
+**2** Open (bugs [99](config-cli.md) and [122](index-and-chat.md)),
+**4** Partially fixed ([39](analysis.md) and 3 of bugs 99–135: [106](analysis.md) and
+[119](index-and-chat.md) built in wave 117 and awaiting the owner's model run, and one in
+[`config-cli.md`](config-cli.md)),
+**130** Fixed, **4** Closed, severity totals 10 Critical / 39 High / 72 Medium / 19 Low.
 
 ```bash
 grep -h '^\*\*Severity:\*\*' docs/bugs/*.md | sed 's/.*Severity:\*\* \([A-Za-z]*\).*/\1/' | sort | uniq -c

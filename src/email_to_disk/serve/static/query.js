@@ -582,6 +582,9 @@ function closedByText(closed) {
   return closed.record ? `${words}: ${recordRefText(closed)}` : words;
 }
 
+// render_text's words for the owner's side of a payment (index/stated.py).
+const OWNER_SIDE_WORDS = { payer: "you owe", payee: "owed to you" };
+
 // Under an obligation `--unanswered` lists (wave 114): whether it is uncertain,
 // overdue or possibly answered, each candidate beside it, and each note on it
 // that does not say how it ended. "" for a record another question found.
@@ -590,6 +593,7 @@ export function obligationLines(record) {
   const marks = [];
   if (record.uncertain_because) marks.push("⚠️ uncertain");
   if (record.overdue) marks.push("⏰ overdue");
+  if (Object.hasOwn(OWNER_SIDE_WORDS, record.owner_side)) marks.push(OWNER_SIDE_WORDS[record.owner_side]);
   if (record.possibly_answered || record.candidates.length) marks.push("possibly answered");
   const lines = [];
   if (record.uncertain_because) lines.push(String(record.uncertain_because));

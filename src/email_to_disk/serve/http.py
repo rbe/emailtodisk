@@ -40,7 +40,7 @@ from email_to_disk.archive.annotations import (
 from email_to_disk.archive.refile import RefileError, refile_unit
 from email_to_disk.serve.corrections import correct as correct_record
 from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
+from email_to_disk.index.build import build_index, build_index_for
 from email_to_disk.index.freshness import index_freshness
 from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
 from email_to_disk.index.people_draft import (
@@ -379,8 +379,9 @@ def _rebuild_index(root: Path, settings):
     translation languages, so a rebuild from the browser could file and
     read the archive differently from one run in a terminal.
     """
-    languages = (settings.translation.target_language,) if settings is not None else ()
-    return build_index(_archive(root, settings), translation_languages=languages)
+    if settings is None:
+        return build_index(_archive(root, settings))
+    return build_index_for(settings, _archive(root, settings))
 
 
 def _maybe_reindex(root: Path, payload: dict, settings=None) -> bool:

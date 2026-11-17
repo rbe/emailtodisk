@@ -47,7 +47,7 @@ from email_to_disk.archive.time_frame import DEFAULT_TIME_ZONE
 #: Bumped when the DDL below changes. A database built under an older version is
 #: rebuilt rather than migrated: it is derived, so migration would be work done
 #: to preserve something that costs seconds to recreate.
-INDEX_VERSION = 14
+INDEX_VERSION = 15
 
 #: A dotfile, for the same reason `.sidecars.json` is one: `is_pipeline_output`
 #: excludes every name starting with a dot, so the index cannot be mistaken for
@@ -160,7 +160,17 @@ CREATE TABLE all_events (
     document_id         INTEGER REFERENCES documents (id),
     quote               TEXT NOT NULL DEFAULT '',
     review              TEXT NOT NULL DEFAULT '',
-    review_was          TEXT NOT NULL DEFAULT ''
+    review_was          TEXT NOT NULL DEFAULT '',
+    -- What a payment or a decision states about itself (`index/stated.py`):
+    -- on a payment, to_sender | from_sender | unstated and due | paid |
+    -- unstated; on a decision, accepted | refused | unstated. '' on every
+    -- other kind. An analysis written before the fields existed is unstated.
+    payment_direction   TEXT NOT NULL DEFAULT '',
+    payment_state       TEXT NOT NULL DEFAULT '',
+    decision_outcome    TEXT NOT NULL DEFAULT '',
+    -- The archive owner's side of a payment whose direction is stated:
+    -- payer | payee, '' when the owner is not known to be either.
+    owner_side          TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX events_kind ON all_events (kind);
 CREATE INDEX events_date ON all_events (date_filed);
@@ -413,7 +423,8 @@ CREATE TABLE record_roles (
     resolution  TEXT NOT NULL DEFAULT '',
     -- How the party was known: an envelope's evidence (headers ... unknown).
     -- An `about` row is `quote` when the alias was found in the record's own
-    -- quote, `named-in-text` when the document names the person as mentioned.
+    -- quote, `named-in-text` when the document names the person as mentioned,
+    -- `actors` when the model named them among the event's actors.
     evidence    TEXT NOT NULL DEFAULT 'unknown',
     disputed    INTEGER NOT NULL DEFAULT 0,   -- two sources named different parties for this role
     cue         TEXT NOT NULL DEFAULT ''      -- the text that said so, checkable like a quote

@@ -862,6 +862,192 @@ def _b_decisions_and_commitments(seed: int) -> _BuilderResult:
     return [(_dt(2024, 2, 21, 13, 30), raw, "a refusal, an undertaking and a correction")]
 
 
+# --------------------------------------------------------------------------
+# Module 9: which way a payment went and whether it is still due, a
+# decision's yes or no, quoted history (review RV4), and - in directory.py - a
+# document's roles. One payment or one decision per message, so the field
+# under test is the only thing that can be wrong. The expected values and the
+# reasoning for each are in expectations.py.
+# --------------------------------------------------------------------------
+
+
+def _b_fee_received(seed: int) -> _BuilderResult:
+    """A fee the sender confirms having received: to the sender, paid."""
+    raw = build_eml(
+        subject="Zahlungseingang Kursgebuehr",
+        sender="Kursbuero Volkshochschule <kurse@vhs.example.test>",
+        message_id="<synth-fee-received@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 3, 5, 10, 0),
+        body_text=(
+            "Sehr geehrter Herr Bensmann,\n\n"
+            "Ihre Zahlung von 120,00 EUR fuer den Kurs Holzwerkstatt ist am "
+            "04.03.2024 bei uns eingegangen. Vielen Dank.\n\n"
+            "Mit freundlichen Gruessen\nKursbuero"
+        ),
+    )
+    return [(_dt(2024, 3, 5, 10, 0), raw, "a fee received by the sender")]
+
+
+def _b_invoice_due(seed: int) -> _BuilderResult:
+    """An invoice from the party that is owed: to the sender, due."""
+    raw = build_eml(
+        subject="Invoice for April workshop rental",
+        sender="Riverside Workshops <accounts@riverside.example.test>",
+        message_id="<synth-invoice-due@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 3, 25, 9, 0),
+        body_text=(
+            "Dear Mr Bensmann,\n\n"
+            "please find our invoice 2024-117 for the April workshop rental. "
+            "The amount of 480.00 EUR is due on 15.04.2024.\n\n"
+            "Kind regards\nRiverside Workshops"
+        ),
+    )
+    return [(_dt(2024, 3, 25, 9, 0), raw, "an invoice the reader owes the sender")]
+
+
+def _b_deposit_refund_promised(seed: int) -> _BuilderResult:
+    """A payment the sender will make: from the sender, due."""
+    raw = build_eml(
+        subject="Rueckzahlung Kaution",
+        sender="Hausverwaltung Krueger <verwaltung@krueger.example.test>",
+        message_id="<synth-deposit-refund@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 4, 2, 14, 0),
+        body_text=(
+            "Sehr geehrter Herr Bensmann,\n\n"
+            "die Wohnungsabnahme ist abgeschlossen. Ihre Kaution in Hoehe von "
+            "1.500,00 EUR ueberweisen wir Ihnen bis zum 30.04.2024 zurueck.\n\n"
+            "Mit freundlichen Gruessen\nHausverwaltung Krueger"
+        ),
+    )
+    return [(_dt(2024, 4, 2, 14, 0), raw, "a refund the sender undertakes to pay")]
+
+
+def _b_refund_sent(seed: int) -> _BuilderResult:
+    """A payment the sender reports having made: from the sender, paid."""
+    raw = build_eml(
+        subject="Refund issued",
+        sender="Northwind Online Shop <support@northwind.example.test>",
+        message_id="<synth-refund-sent@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 4, 3, 16, 20),
+        body_text=(
+            "Hello Ralf,\n\n"
+            "we have refunded 75.50 EUR for the returned lamp to your account "
+            "on 03.04.2024.\n\n"
+            "Best regards\nNorthwind Support"
+        ),
+    )
+    return [(_dt(2024, 4, 3, 16, 20), raw, "a refund the sender has already paid")]
+
+
+def _b_decision_refused(seed: int) -> _BuilderResult:
+    """A decision that refuses what it decides on."""
+    raw = build_eml(
+        subject="Bescheid Kostenerstattung",
+        sender="Versicherung Nord <leistung@versicherung.example.test>",
+        message_id="<synth-decision-refused@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 3, 20, 11, 0),
+        body_text=(
+            "Sehr geehrter Herr Bensmann,\n\n"
+            "nach Pruefung Ihrer Unterlagen lehnen wir Ihren Antrag vom "
+            "01.03.2024 auf Erstattung der Reparaturkosten ab.\n\n"
+            "Mit freundlichen Gruessen\nVersicherung Nord"
+        ),
+    )
+    return [(_dt(2024, 3, 20, 11, 0), raw, "a decision that refuses")]
+
+
+def _b_decision_accepted(seed: int) -> _BuilderResult:
+    """A decision that accepts what it decides on."""
+    raw = build_eml(
+        subject="Handover postponement approved",
+        sender="City Housing Office <housing@city.example.test>",
+        message_id="<synth-decision-accepted@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 3, 21, 9, 30),
+        body_text=(
+            "Dear Mr Bensmann,\n\n"
+            "we have approved your request to postpone the handover of the flat "
+            "to 20.05.2024.\n\n"
+            "Kind regards\nCity Housing Office"
+        ),
+    )
+    return [(_dt(2024, 3, 21, 9, 30), raw, "a decision that accepts")]
+
+
+#: The original's text, quoted verbatim in the reply below, so the reply's
+#: quoted history matches the original's own text whichever way the pipeline
+#: recognises an original - by the headers' Message-ID or by the text.
+_WATER_DAMAGE_ORIGINAL = (
+    "Sehr geehrte Damen und Herren,\n\n"
+    "die Miete fuer Maerz ueber 850,00 EUR zahle ich erst nach Behebung des "
+    "Schadens in der Kueche.\n\n"
+    "Mit freundlichen Gruessen\nRalf Bensmann"
+)
+
+
+def _quoted(text: str) -> str:
+    return "\n".join(f"> {line}" if line else ">" for line in text.split("\n"))
+
+
+def _b_quoted_original_in_archive(seed: int) -> _BuilderResult:
+    """A reply whose quoted history's original is in the corpus (RV4).
+
+    The original is emitted first, so it is in the archive before the reply
+    under any acquisition order. Its folder matches no expectation: it is the
+    original, analysed for itself, and the expectation is about the reply.
+    """
+    id_original = "<synth-water-damage@fixtures.email-to-disk.test>"
+    id_reply = "<synth-water-damage-reply@fixtures.email-to-disk.test>"
+    raw_original = build_eml(
+        subject="Wasserschaden Kueche",
+        sender="Ralf Bensmann <ralf@bensmann.test>",
+        to="Hausverwaltung Krueger <verwaltung@krueger.example.test>",
+        message_id=id_original,
+        date=_dt_tz(2024, 3, 12, 9, 15),
+        body_text=_WATER_DAMAGE_ORIGINAL,
+    )
+    raw_reply = build_eml(
+        subject="Re: Wasserschaden Kueche",
+        sender="Hausverwaltung Krueger <verwaltung@krueger.example.test>",
+        message_id=id_reply,
+        in_reply_to=id_original,
+        references=[id_original],
+        date=_dt_tz(2024, 3, 14, 15, 0),
+        body_text=(
+            "Sehr geehrter Herr Bensmann,\n\n"
+            "der Handwerker kommt am 18.03.2024 um 08:00 Uhr.\n\n"
+            "Mit freundlichen Gruessen\nHausverwaltung Krueger\n\n"
+            "Am 12.03.2024 um 09:15 schrieb Ralf Bensmann <ralf@bensmann.test>:\n"
+            f"{_quoted(_WATER_DAMAGE_ORIGINAL)}\n"
+        ),
+    )
+    return [
+        (_dt(2024, 3, 12, 9, 15), raw_original, "the original a later reply quotes"),
+        (_dt(2024, 3, 14, 15, 0), raw_reply, "a reply quoting an original that is in the archive"),
+    ]
+
+
+def _b_quoted_original_absent(seed: int) -> _BuilderResult:
+    """A reply whose quoted original is not in the corpus: the only copy."""
+    raw = build_eml(
+        subject="Re: Storage unit rent",
+        message_id="<synth-storage-reply@fixtures.email-to-disk.test>",
+        in_reply_to="<synth-storage-original-not-in-corpus@fixtures.email-to-disk.test>",
+        references=["<synth-storage-original-not-in-corpus@fixtures.email-to-disk.test>"],
+        sender="Ralf Bensmann <ralf@bensmann.test>",
+        to="Northwind Storage <billing@northwind.example.test>",
+        date=_dt_tz(2024, 3, 6, 8, 0),
+        body_text=(
+            "Thanks, noted.\n\nRalf\n\n"
+            "On Tue, 5 Mar 2024 at 10:00, Northwind Storage "
+            "<billing@northwind.example.test> wrote:\n"
+            "> Dear customer,\n>\n"
+            "> your storage unit rent of 95.00 EUR is due on 01.04.2024.\n>\n"
+            "> Northwind Storage\n"
+        ),
+    )
+    return [(_dt(2024, 3, 6, 8, 0), raw, "a reply quoting an original that is not in the archive")]
+
+
 ALL_GROUPS: tuple[str, ...] = (
     "plain_text",
     "multipart_alternative",
@@ -893,6 +1079,16 @@ ALL_GROUPS: tuple[str, ...] = (
     "amounts_and_currencies",
     "forwarded_message",
     "decisions_and_commitments",
+    # Appended, never inserted: the counter that numbers each folder runs in
+    # this order, so a group inserted earlier would rename every later one.
+    "fee_received",
+    "invoice_due",
+    "deposit_refund_promised",
+    "refund_sent",
+    "decision_refused",
+    "decision_accepted",
+    "quoted_original_in_archive",
+    "quoted_original_absent",
 )
 
 _BUILDERS: dict[str, Callable[[int], _BuilderResult]] = {
@@ -926,6 +1122,14 @@ _BUILDERS: dict[str, Callable[[int], _BuilderResult]] = {
     "amounts_and_currencies": _b_amounts_and_currencies,
     "forwarded_message": _b_forwarded_message,
     "decisions_and_commitments": _b_decisions_and_commitments,
+    "fee_received": _b_fee_received,
+    "invoice_due": _b_invoice_due,
+    "deposit_refund_promised": _b_deposit_refund_promised,
+    "refund_sent": _b_refund_sent,
+    "decision_refused": _b_decision_refused,
+    "decision_accepted": _b_decision_accepted,
+    "quoted_original_in_archive": _b_quoted_original_in_archive,
+    "quoted_original_absent": _b_quoted_original_absent,
 }
 
 assert set(_BUILDERS) == set(ALL_GROUPS)  # keep the two in lockstep

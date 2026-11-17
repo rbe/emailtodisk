@@ -902,6 +902,9 @@ def test_record_roles_are_resolved_by_that_rule_and_are_not_mentions(tmp_path):
     mail_unit = _unit_id(conn, "a_0001")
     chat_unit = _unit_id(conn, "chat_0040")
     mentions_before = conn.execute("SELECT count(*) FROM mentions").fetchone()[0]
+    # Only the rows below: since module 9 the archive's own events give
+    # `about` rows from their actors, which this rule test does not ask about.
+    conn.execute("DELETE FROM record_roles")
     roles = [
         (mail_unit, "speaker", "Anna Schmidt <anna@example.test>", "Anna Schmidt", "anna@example.test"),
         (mail_unit, "addressee", "Krause", "Krause", ""),
@@ -1008,12 +1011,12 @@ def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
     return [row[1] for row in conn.execute(f"PRAGMA table_info({table})")]
 
 
-def test_a_fresh_index_is_version_fourteen_with_statements_and_record_roles():
+def test_a_fresh_index_is_version_fifteen_with_statements_and_record_roles():
     conn = sqlite3.connect(":memory:")
     create_schema(conn)
 
-    assert INDEX_VERSION == 14
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 14
+    assert INDEX_VERSION == 15
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 15
     assert _columns(conn, "statements") == [
         "record_kind",
         "record_id",

@@ -28,8 +28,18 @@ project five squinting rounds on one prompt fix.
    uv run python scripts/bench_prompt.py --label before-<what-you-are-changing>
    ```
 
-   It costs local inference over the fact corpus. That is the price of the
-   answer; do not skip it and diff against whatever record happens to be newest.
+   It costs local inference over the fact corpus: about 22 analysed units at
+   20-40 s each, 10-15 minutes a run. That is the price of the answer; do not
+   skip it and diff against whatever record happens to be newest.
+
+   **When the change is already made, or the before is another commit: `--src`.**
+   `git worktree add ../before <commit>`, then
+   `uv run python scripts/bench_prompt.py --src ../before/src --label before-X`.
+   This is the recommended route for two arms: the old package is measured
+   with *this* checkout's corpus and script, so both arms see the same fixtures
+   (including ones written for the change) and record the same things. Without
+   `--src` the before is the old commit's own script and corpus, and only
+   fixtures both have can be compared.
 3. **Read `docs/backends.md` first if the change touches decoding.**
    `enable_thinking` silently cancels constrained decoding on one backend, which
    presents as a model-quality problem and is not one.
@@ -42,7 +52,9 @@ project five squinting rounds on one prompt fix.
    uv run python scripts/bench_prompt.py --label after-<the-same-name>
    ```
 
-   It diffs against the newest record on its own. Do not pass `--compare` here —
+   It diffs against the newest record **of the same mode and source** on its own
+   (an extraction record is never diffed against a `relate` one, nor two `relate`
+   records over different pairs). Do not pass `--compare` here —
    the script refuses that combination, because "measure then compare" and
    "compare two old records" read identically and the silent one already
    happened: a four-minute run was believed to have taken place while a
@@ -63,6 +75,16 @@ project five squinting rounds on one prompt fix.
 - So: **a one-event difference against an older record is noise** until a
   same-session pair confirms it. Say that plainly rather than reporting the
   event.
+- **Read the shared-versus-new split.** The diff prints the distribution twice, over
+  each whole record and over the shared fixtures only, where "shared" means the
+  same group from byte-identical inputs (fingerprints). Only the second is a
+  before/after. A fixture added with the change has no before, so its result is
+  a fact-test result, not an improvement. The older groups are pinned
+  (`SHARED_WITH_MAIN` in `tests/test_m9d_fixtures.py`): never edit one.
+- **`responses`** records every call's completion tokens (max, p95, median,
+  truncated, tok/s; bug 99). On short synthetic mail they are a floor, not the
+  default to set; the archive run's `summarize` log is the real distribution. When
+  the fallback ladder retries inside one call, only the last attempt is recorded.
 - Report the **distribution**, and the group-level `FIXED` / `REGRESSED` marks.
   A single number without the distribution behind it is the thing this instrument
   exists to replace.
@@ -76,7 +98,19 @@ uv run python scripts/bench_prompt.py                 # measure, save, diff vs n
 uv run python scripts/bench_prompt.py --label NAME    # name the record
 uv run python scripts/bench_prompt.py --list          # what is stored
 uv run python scripts/bench_prompt.py --compare A B   # diff two stored records; runs nothing
+uv run python scripts/bench_prompt.py --src ../before/src --label NAME   # measure another checkout's package
+uv run python scripts/bench_prompt.py --relate fixtures --label NAME     # relate's adjudicator alone, 12 known pairs
+uv run python scripts/bench_prompt.py --dump-reply-edges ARCHIVE --limit 100 --label NAME  # read-only index; writes .bench/reply-edges-NAME.json
+uv run python scripts/bench_prompt.py --relate .bench/reply-edges-NAME.json --label NAME2  # the adjudicator over those pairs
 ```
+
+`--relate` records are for the adjudicator alone, so the extraction is held fixed
+and only the judge varies. On the reply-edge pairs, tier 1 is a header edge paired
+by kind, **not ground truth**: it measures the agreement rate, not recall. Recall
+comes from the six known positives in `tests/fixtures/relations.py`. At 100 pairs, a
+rise from about 0/20 to about 5/100 is significant at about 0.03 (Fisher). The dump
+and the records made from it hold real quotes when the archive is real: they stay
+on the machine, and only the last two lines of the `--compare` go anywhere.
 
 Records live in `.bench/` and are untracked — measurements of a working tree, not
 of a commit. Never `rm -rf .bench`.
