@@ -36,7 +36,7 @@ writes `message_body.txt` itself, always as UTF-8.
 **Fix options.** (a) Read an input `.md` through `text_decoding`, and print what it did, as
 `convert` does. It changes the text the model reads, so it lands before module 9's re-run, and an
 archive needs `summarize --redo-changed-sources` for the units it changes, which nothing detects
-today. (b) Leave the read and make `report` name the files that are not UTF-8. Undecided.
+today. (b) Leave the read and make `report` name the files that are not UTF-8. **Decided 17 November: (a)**, in module 7 of [`DECISIONS.md` → Next](../DECISIONS.md#next).
 
 **Acceptance.** The reproduction above reads "Größe: 12 €, fällig am 3. März", and the run says
 the file was read as cp1252.

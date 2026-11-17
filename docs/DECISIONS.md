@@ -104,14 +104,16 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
      folder that held a hidden directory or two files of one name). A command with no model and no
      network; deleting stays the owner's call.
    - Decided 13 November: `import-url` gets a login option, reversing feature 37's "leaves login
-     alone". How it logs in (Basic authorization, a browser's cookie file, or a header) and where
-     the secret comes from (prompt or environment, never a config default, never the URL) are
-     for the owner when this module starts. Whatever is chosen, the credential goes to the typed
-     origin only and is never stored, printed or followed across a redirect to another origin.
+     alone". Decided 17 November, all three ways: a browser's cookie file (`--cookies FILE`),
+     Basic authorization (`--user NAME`) and a header (`--header NAME`). A password or a header's
+     value comes from an environment variable when it is set, and otherwise from a prompt that
+     does not echo; never from `config.json`, the URL or the command line. The credential goes to
+     the typed origin only and is never stored, printed or followed across a redirect to another
+     origin.
    - Left by [wave 113](waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md):
      - [Bug 138](bugs/extraction.md): an imported `.md` that is not UTF-8 loses its other bytes
-       in silence. Choose between reading it through `text_decoding` (changes what the model
-       reads, so before module 9) and only reporting it.
+       in silence. Decided 17 November: read it through `text_decoding` and say what it did. It
+       changes what the model reads, so it lands before module 9, whose full re-run covers it.
      - `index/build.py`'s `_document_role` keeps its own copy of the rule `analysable_inputs`
        now owns. Make it call the shared one, or pin that the two agree.
      - On a case-sensitive file system, `NOTES.md` and `NOTES.MD` in one folder both translate to
