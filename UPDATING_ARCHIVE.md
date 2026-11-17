@@ -5,8 +5,8 @@ written it. Every step is a command you run yourself: an agent never points the 
 archive. Each module of the work queue ([`docs/DECISIONS.md` → Next](docs/DECISIONS.md#next)) that
 changes what an archive needs adds its step here in the same change.
 
-**Covers:** modules 1–6, [wave 102](docs/waves/102-an-import-took-whatever-its-source-pointed-at.md)
-to [wave 115](docs/waves/115-the-workshop-said-less-than-the-command-line.md), and the earlier waves
+**Covers:** modules 1–7, [wave 102](docs/waves/102-an-import-took-whatever-its-source-pointed-at.md)
+to [wave 116](docs/waves/116-what-each-module-left-was-still-on-the-list.md), and the earlier waves
 these steps already named.
 
 ## When to run it
@@ -38,6 +38,18 @@ git pull
 ```bash
 make setup
 ```
+
+**Scripts and aliases of your own.** Since
+[wave 116](docs/waves/116-what-each-module-left-was-still-on-the-list.md), `corpus` is the only
+command. `email-pipeline`, `email-to-disk`, `convert-pdfs`, `summarize-timeline` and
+`translate-markdown` are gone; anything on your machine that still calls one (a shell alias, a
+cron job, a script) needs the `corpus` command instead (`corpus import-imap`, `corpus convert`,
+`corpus summarize`, `corpus translate`). `summarize-timeline --keep-unverified` has no `corpus`
+flag: `analysis.drop_unverified` in `config.json` sets it.
+
+**`IMAP_PASS` with several accounts.** With more than one IMAP account configured, `IMAP_PASS` is
+now ignored unless `IMAP_USER` names the account it belongs to; the run says so. Set `IMAP_USER`,
+or keep each password in the Keychain (`uv run corpus secrets --set`).
 
 ## 1. Settings in `config.json`
 
@@ -72,13 +84,20 @@ uv run corpus nest
 
 `nest-mail` is an alias for `nest`.
 
+**If the machine stops during `nest`** (a power cut, not Ctrl-C), run `nest` again. It finds
+`.move-journal.json` at the archive root, repoints `relations.json` and `reanalyze.json` to where
+the folders now are, says "Finished the rewrite an interrupted nest left …", and carries on. Until
+it has, imports and `relate` refuse. Never delete the journal by hand.
+
 **Chats.** Give `nest` your original WhatsApp and Telegram exports:
 
 - unzipped, side by side in one folder;
 - at most four folders below it;
 - Telegram as its HTML export.
 
-They are matched by content, never by name.
+They are matched by content, never by name. The run now counts what it did not read: a folder
+deeper than four levels, and a Telegram JSON export (`result.json`). Export such a chat again as
+HTML, or point `--exports` nearer the exports.
 
 ```bash
 uv run corpus nest --exports /path/to/exports --dry-run
@@ -204,9 +223,15 @@ It re-analyses these units:
 Since [wave 90](docs/waves/90-a-translation-made-its-unit-look-changed.md), a translation no longer
 counts as a changed source.
 
-**Not checked:** whether this picks up a `NOTES.MD` that is read for the first time since
-[wave 113](docs/waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md). Module 9's full
-re-run does.
+**Not picked up by this command**, so covered by module 9's full re-run:
+
+- a `NOTES.MD` read for the first time since
+  [wave 113](docs/waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md) (not checked
+  whether it is picked up);
+- an imported `.md` that is not UTF-8, read correctly since
+  [wave 116](docs/waves/116-what-each-module-left-was-still-on-the-list.md) (bug 138). Any command
+  that loads such a unit says so once ("… is not UTF-8; read as cp1252"). To re-analyse one now:
+  `uv run corpus summarize --unit PATH --force`.
 
 ## 8. Render, then rebuild the index
 
@@ -270,6 +295,15 @@ uv run corpus index
 
 ## 10. Look at what the run found
 
+What imports before wave 102 left. `report` lists it at the end, under "Left by imports before
+wave 102", and changes nothing: attachment copies earlier `--full` re-exports added, chat files
+copied from outside their export, and file units a re-import would add a second time. Deleting a
+copy is your call; `convert` and `summarize` read it until you do.
+
+```bash
+uv run corpus report
+```
+
 Contradicted dates:
 
 ```bash
@@ -300,8 +334,20 @@ answered* obligations is worth its inference. It needs no step here until then.
 
 - **An invoice whose `email.eml` an earlier export overwrote.** Its attachment files may still sit
   beside it, as `rechnung_2.pdf` for example.
-- **`scan_N` copies left by earlier re-exports.** `convert` and `summarize` still read them. Module 7
-  adds a report that names them; deleting them stays your call.
+- **`scan_N` copies left by earlier re-exports.** `convert` and `summarize` still read them.
+  `report` names them (step 10); deleting them stays your call.
+- **A unit a re-import would fork.** Re-importing its source adds a second unit beside it:
+  - a file unit whose folder held a hidden directory or two files of one name (`report` names
+    them, or says it cannot tell without the source folder);
+  - since wave 116, an `import-url` page that linked two documents of one name
+    ([bug 139](docs/bugs/export.md)).
+- **A document already stored under a sidecar's name** (`brief.txt.md` beside `brief.txt`). New
+  imports store such a file as `imported_<name>`; an existing one still stops `convert` from
+  writing its namesake's text, and `convert` says so. Rename it by hand if you want the namesake
+  converted. A mail folder exported before attachments were recorded can still take such a file
+  as the text.
+- **A chat imported from a relative `--from`.** Its recorded path gives `nest` no export to read.
+  `--exports` or `--platform` settles it, or a re-import with the full path.
 - **Your existing `relate` verdicts.** They stay "unrecorded" for where they were computed
   ([wave 103](docs/waves/103-a-verdict-and-a-translation-did-not-say-where-they-were-made.md)).
 - **A unit stored with two records of one fact.** It stays a repair target until module 9

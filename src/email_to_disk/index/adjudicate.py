@@ -523,7 +523,13 @@ def run_relate(settings, args=None) -> None:
     from email_to_disk.llm import create_provider
     from email_to_disk.archive.storage import ArchiveStorage
 
+    from email_to_disk.archive.move_journal import pending_refusal
+
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
+    journal = pending_refusal(storage.base_path, "relate")
+    if journal:
+        print("\n".join(journal))
+        raise SystemExit(1)
     conn = open_index(storage.base_path)
     if conn is None:
         return

@@ -24,7 +24,6 @@ them. It now follows the same three rules every other stage does:
 
 from __future__ import annotations
 
-import argparse
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -34,7 +33,7 @@ from email_to_disk.analysis.prompts import render_prompt
 from pathlib import Path
 
 from email_to_disk.llm import BaseLLMProvider, compute_chunk_budget, create_provider, split_text
-from email_to_disk.settings import PipelineSettings, build_overrides, resolve_or_exit
+from email_to_disk.settings import PipelineSettings
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.storage import (
     ANALYSIS_OUTPUT_NAMES,
@@ -146,7 +145,9 @@ def output_path_for(source: Path, target_language: str) -> Path:
     return source.with_name(f"{source.stem}_{target_language}.md")
 
 
-def refusal_reason(output: Path, languages: tuple[str, ...]) -> str | None:
+def refusal_reason(
+    output: Path, languages: tuple[str, ...], source: Path | None = None
+) -> str | None:
     """Why ``output`` must not be written, or None when writing it is safe.
 
     The one destructive thing this stage can do is write onto a file somebody
@@ -155,6 +156,14 @@ def refusal_reason(output: Path, languages: tuple[str, ...]) -> str | None:
     the same folder", then the filename shape of a translation from before
     provenance existed, then the pipeline's own reserved filenames. Anything
     that reaches the end is refused - unknown authorship is not permission.
+
+    Our own front matter is permission only for the source it names. Two
+    sources can share an output name - ``NOTES.md`` and ``NOTES.MD`` on a
+    case-sensitive filesystem both give ``NOTES_German.md`` - and ``--force``
+    would let each overwrite the other's translation. So when ``source`` is
+    given and the record names a different file that is still in the folder,
+    the write is refused. A record naming a file that is gone, or the same
+    file under another spelling on a filesystem that folds case, is not.
 
     The pre-provenance allowance sits ahead of the reserved names because the
     two overlap on one name: ``summary_German.md`` is the translation of the
@@ -168,7 +177,10 @@ def refusal_reason(output: Path, languages: tuple[str, ...]) -> str | None:
     if not output.exists():
         return None
 
-    if read_provenance(output) is not None:
+    record = read_provenance(output)
+    if record is not None:
+        if source is not None and _another_source(record.source_file, output, Path(source)):
+            return f"it is the translation of {record.source_file}, another file in the same folder"
         return None
 
     siblings = _sibling_names(output)
@@ -180,6 +192,19 @@ def refusal_reason(output: Path, languages: tuple[str, ...]) -> str | None:
         return "it is a file the pipeline itself maintains"
 
     return "it was not written by the translate stage"
+
+
+def _another_source(recorded: str, output: Path, source: Path) -> bool:
+    """Whether the source a translation records is a file other than ``source``, still there."""
+    if not recorded or recorded == source.name:
+        return False
+    other = output.parent / Path(recorded).name
+    if not other.exists():
+        return False
+    try:
+        return not other.samefile(source)
+    except OSError:
+        return True
 
 
 def translation_languages(settings: PipelineSettings) -> tuple[str, ...]:
@@ -454,7 +479,7 @@ def _translate_one(
         return TranslationResult(source, None, SKIPPED, "source is translation output")
 
     output = output_path_for(source, to_lang)
-    reason = refusal_reason(output, languages)
+    reason = refusal_reason(output, languages, source)
     if reason is not None:
         print(
             f"{prefix} Refused: would overwrite "
@@ -531,78 +556,3 @@ def write_translation(
 def translate_markdown_exports(settings: PipelineSettings) -> int:
     """Translate the selected Markdown files; returns how many were translated."""
     return sum(1 for result in translate_files(settings) if result.ok)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Translate specific Markdown files or search directory using patterns."
-    )
-    parser.add_argument(
-        "--files",
-        nargs="+",
-        default=None,
-        help="Explicit list of concrete Markdown file paths to translate",
-    )
-    parser.add_argument(
-        "--archive-dir",
-        "--dir",
-        dest="dir",
-        type=str,
-        default=None,
-        help="The archive this pipeline owns: where units are written and analysed",
-    )
-    parser.add_argument(
-        "--patterns",
-        nargs="+",
-        default=None,
-        help="Inclusion glob patterns when traversing directory (e.g. 'summary.md' 'invoice*.md')",
-    )
-    parser.add_argument(
-        "--exclude-patterns",
-        nargs="+",
-        default=None,
-        help="Exclusion glob patterns when traversing directory (e.g. 'MASTER_TIMELINE.md')",
-    )
-    parser.add_argument("--from-lang", type=str, default=None)
-    parser.add_argument("--to-lang", type=str, default=None)
-    parser.add_argument("--model", type=str, default=None)
-    parser.add_argument(
-        "--host",
-        type=str,
-        default=None,
-        help="LLM server URL. With --remote openai and this unset, https://api.openai.com/v1",
-    )
-    parser.add_argument(
-        "--remote",
-        type=str,
-        default=None,
-        metavar="PROVIDER",
-        help="Use this provider off-machine for THIS run only",
-    )
-    parser.add_argument(
-        "--num-ctx",
-        type=str,
-        default=None,
-        help="Model context window; accepts 32768 or the shorthand '32k' (default: 16k)",
-    )
-    parser.add_argument(
-        "--inplace",
-        action="store_true",
-        default=None,
-        help="Deprecated and ignored: translations are always written to a new file",
-    )
-    parser.add_argument(
-        "--force",
-        action="store_true",
-        default=None,
-        help="Re-translate files whose translation already exists",
-    )
-
-    args = parser.parse_args()
-
-    settings = resolve_or_exit(overrides=build_overrides(args))
-    translate_markdown_exports(settings)
-
-
-if __name__ == "__main__":
-    main()

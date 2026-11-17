@@ -9,7 +9,7 @@ The workshop (`serve/`, and the `annotations.json` it writes) has no file of its
 here, beside the index it reads. Bugs 113–135 were folded in from the dated registers in
 [wave 110](../waves/110-the-tracker-said-open-and-meant-filed-here.md).
 
-**In this file:** Open: 2 · Fixed: 28 · **Total: 30**
+**In this file:** Open: 2 · Fixed: 29 · **Total: 31**
 
 ---
 
@@ -44,6 +44,20 @@ passages are the message bodies, so both parts close there except stemming.
 ## Fixed
 
 ### Medium
+
+#### 140. The index declared only `documents` as a unit's inputs, so a mail attachment named like the pipeline's output was left out of search
+
+**Severity:** Medium · **Status:** Fixed ([wave 116](../waves/116-what-each-module-left-was-still-on-the-list.md)) · **Location:** `src/email_to_disk/index/build.py` — the two `declared = …` lines that feed `_document_role`; `src/email_to_disk/index/unit_view.py` — `_declared_inputs` — found on 17 November while making `_document_role` share `analysable_inputs`' rule (module 7)
+
+The stages count a file acquisition recorded under `documents` **or** `attachments` as an input,
+by its name. The index's full-text build counted `documents` only. A mail attachment named like
+something the pipeline writes (`summary_2021.md`) was read by the model, so its records were in the
+index, but its text was marked generated and never entered search. `unit_view` used both lists
+but compared full strings, a third reading.
+
+**Fixed:** all three read one function, `archive/units.recorded_input_names`. The case that
+disagreed is pinned in `tests/test_m7c_markdown_roles.py`, where it was a strict expected failure
+until this change. The next `index` rebuilds every row, so `INDEX_VERSION` stays.
 
 #### 123. `annotations.add` rewrites the file from the entries it parsed, so a hand-added field disappears
 

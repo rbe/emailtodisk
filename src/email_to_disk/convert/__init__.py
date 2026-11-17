@@ -34,7 +34,6 @@ from email_to_disk.convert.base import (
 from email_to_disk.convert.driver import (
     LARGE_DOCUMENT_NOTICE_CHARS,
     convert_file,
-    main,
     print_stats_summary,
     run_extraction,
 )
@@ -77,6 +76,5 @@ __all__ = [
     "convert_file",
     "run_extraction",
     "print_stats_summary",
-    "main",
     "LARGE_DOCUMENT_NOTICE_CHARS",
 ]

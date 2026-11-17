@@ -34,9 +34,13 @@ import json
 import re
 from pathlib import Path
 
-from email_to_disk.acquire.imap import folder_attachments_digest
-from email_to_disk.acquire.mail_exporter import collect_body, html_to_text
-from email_to_disk.acquire.mime import MESSAGE_POLICY, parse_message_id
+from email_to_disk.acquire.mime import (
+    MESSAGE_POLICY,
+    collect_body,
+    folder_attachments_digest,
+    parse_message_id,
+)
+from email_to_disk.archive.html_text import html_to_text
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.archive.storage import BODY_FILENAME, ArchiveStorage
 

@@ -58,6 +58,20 @@ def exports_lines(scan: ExportScan | None, *, asked: bool) -> list[str]:
             f"  {scan.zips} ZIP file(s) under it were not opened: nest reads unzipped "
             "exports only."
         )
+    if scan.telegram_json:
+        lines.append(
+            f"  {len(scan.telegram_json)} Telegram JSON export(s) are not read: nest reads "
+            "Telegram's HTML export (messages.html). Export the chat again as HTML and "
+            "put it under --exports."
+        )
+        for shown in scan.telegram_json:
+            lines.append(f"    {shown}")
+    if scan.too_deep:
+        lines.append(
+            f"  {scan.too_deep} folder(s) below the depth limit were not entered: the walk "
+            f"enters at most {scan.depth_limit} directories below {scan.shown_root}. Point "
+            "--exports at a folder nearer the exports."
+        )
     if scan.stopped:
         lines.append(f"  {scan.stopped}")
     return lines

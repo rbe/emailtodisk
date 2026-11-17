@@ -17,7 +17,12 @@ naming its `kind`). Everything after that is identical whichever ran.
 `import-chat --refresh --reparse` applies a parser fix by moving stale bursts
 aside; `--backfill-fingerprints` is metadata-only and precedes `--refresh` on a
 pre-fingerprint archive. `import-url` fetches one https:// page and its
-document links; it never crawls.
+document links; it never crawls. Its login (`--cookies`, `--user`, `--header`;
+secrets from `IMPORT_URL_PASSWORD` / `IMPORT_URL_HEADER_VALUE` or a no-echo
+prompt) goes to the typed origin only, as unredirected headers, and is never
+stored or printed (`acquire/url_login.py`). All three importers name a file with
+`attachments.clear_of_pipeline_names`: a reserved or sidecar-shaped name,
+compared without case, becomes `imported_<name>`.
 
 Time: moments order by the instant, and days (folder names, `units.date`,
 month shards) belong to one declared `time_zone` setting, default
@@ -47,7 +52,10 @@ current directory is, which is the only reason a scratch probe fails to import
 flight. `dedupe`, `reorganize` and `nest` (alias `nest-mail`) are dry runs
 until told otherwise: `reorganize` moves month folders to day folders, `nest`
 moves older units into their tree, settling old chats from the original
-exports by fingerprint (`--exports DIR`) or by `--platform "NAME=…"`.
+exports by fingerprint (`--exports DIR`) or by `--platform "NAME=…"`. Both write
+`.move-journal.json` before the first rename and remove it after a clean finish
+(`archive/move_journal.py`); a run that finds one finishes the key rewrite from
+the disk first, and imports and `relate` refuse while it exists.
 
 Each import files under its own tree (`archive/layout.py`): `<account>/<folder>/` for mail,
 `whatsapp/<conversation>/`, `telegram/<chat>/`, `files/<--from dir's name>/`, `web/<host asked for>/`,

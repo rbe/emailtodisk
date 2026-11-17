@@ -6,17 +6,17 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 1 · Fixed: 13 · **Total: 14**
+**In this file:** Fixed: 14 · **Total: 14**
 
 ---
 
-## Open
+## Fixed
 
 ### Low
 
 #### 138. An imported Markdown document that is not UTF-8 loses its other bytes without a word
 
-**Severity:** Low · **Status:** Open · **Location:** `src/email_to_disk/archive/storage.py` — `analysable_inputs`, the `md_file.read_text(encoding="utf-8", errors="ignore")` line — found while checking [bug 104](extraction.md) ([wave 113](../waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md))
+**Severity:** Low · **Status:** Fixed ([wave 116](../waves/116-what-each-module-left-was-still-on-the-list.md)) · **Location:** `src/email_to_disk/archive/storage.py` — `analysable_inputs`, the `md_file.read_text(encoding="utf-8", errors="ignore")` line — found while checking [bug 104](extraction.md) ([wave 113](../waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md))
 
 **Mechanism.** A `.md` that `import-files` brought in is an input in its own right: `convert`
 writes no sidecar for Markdown, so the stages read the file itself, as UTF-8 with every byte that
@@ -41,7 +41,12 @@ today. (b) Leave the read and make `report` name the files that are not UTF-8. *
 **Acceptance.** The reproduction above reads "Größe: 12 €, fällig am 3. März", and the run says
 the file was read as cp1252.
 
-## Fixed
+**Fixed** as (a): `analysable_inputs` reads an input `.md` through `text_decoding` and says once
+per file and run what it did: `Note: <unit>/Notizen.md is not UTF-8; read as cp1252 (fallback);
+5 byte(s) were not UTF-8, the first on line 1.` The reproduction now reads exactly the sentence
+above (re-run by hand on 17 November). A UTF-8 `.md` that opens with a byte-order mark loses the
+mark, silently. The model now reads different text for such a unit, and nothing marks it changed:
+module 9's full re-run covers it ([`UPDATING_ARCHIVE.md`](../../UPDATING_ARCHIVE.md)).
 
 ### Medium
 

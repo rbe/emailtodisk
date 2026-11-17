@@ -328,7 +328,7 @@ def fake_imap(monkeypatch):
 
     monkeypatch.setattr(imaplib, "IMAP4_SSL", FakeIMAP)
     monkeypatch.setattr(imaplib, "IMAP4", FakeIMAPPlain)
-    monkeypatch.setattr(imap_module, "get_imap_password", lambda username: "secret")
+    monkeypatch.setattr(imap_module, "get_imap_password", lambda username, **_: "secret")
     yield FakeIMAPConfig
 
     # An export tool must not be able to delete mail (audit RC10). Checked here,

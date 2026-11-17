@@ -16,14 +16,12 @@ Two entry points:
     with **no LLM calls at all**. That is the concrete payoff of extracting
     typed records instead of prose.
 
-``main``
-    Console-script entry for ``summarize-timeline``. Builds ``PipelineSettings``
-    and calls ``process_mailbox_timeline``.
+Both are reached through ``corpus summarize`` and ``corpus render``
+(``cli.COMMANDS``); this module has no entry point of its own.
 """
 
 from __future__ import annotations
 
-import argparse
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta, tzinfo
@@ -63,7 +61,7 @@ from email_to_disk.analysis.verify import summary_line, verify_analysis
 from email_to_disk.archive import control
 from email_to_disk.archive.display import shown_path
 from email_to_disk.llm import create_provider
-from email_to_disk.settings import PipelineSettings, build_overrides, resolve_or_exit
+from email_to_disk.settings import PipelineSettings
 from email_to_disk.archive.annotations import (
     AnnotationError,
     load as load_annotations,
@@ -897,66 +895,3 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
         f" without calling the model.{unread}"
     )
     return len(analyses)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Extract typed records and a timeline from exported emails, locally."
-    )
-    parser.add_argument(
-        "--archive-dir",
-        "--dir",
-        dest="dir",
-        type=str,
-        default=None,
-        help="The archive this pipeline owns: where units are written and analysed",
-    )
-    parser.add_argument("--model", type=str, default=None)
-    parser.add_argument(
-        "--host",
-        type=str,
-        default=None,
-        help="LLM server URL. With --remote openai and this unset, https://api.openai.com/v1",
-    )
-    parser.add_argument(
-        "--remote",
-        type=str,
-        default=None,
-        metavar="PROVIDER",
-        help="Use this provider off-machine for THIS run only",
-    )
-    parser.add_argument(
-        "--strategy",
-        type=str,
-        default=None,
-        choices=["structured", "prose"],
-        help="Analysis strategy (default: structured)",
-    )
-    parser.add_argument(
-        "--min-confidence",
-        type=float,
-        default=None,
-        help="Drop records the model scored below this confidence",
-    )
-    parser.add_argument(
-        "--keep-unverified",
-        action="store_false",
-        dest="drop_unverified",
-        default=None,
-        help="Keep records whose quote is absent from the source, flagged instead of dropped",
-    )
-    parser.add_argument(
-        "--lang",
-        type=str,
-        default=None,
-        help="Target language for a later translation pass (analysis stays in the source language)",
-    )
-    parser.add_argument("--force", action="store_true", default=None)
-    args = parser.parse_args()
-
-    settings = resolve_or_exit(overrides=build_overrides(args))
-    process_mailbox_timeline(settings)
-
-
-if __name__ == "__main__":
-    main()

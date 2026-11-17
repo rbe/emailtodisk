@@ -18,10 +18,9 @@ written the procedure into this file.
   [`docs/waves/README.md`](../../../docs/waves/README.md); there is no
   changelog.
 - Several names are "kept for one release" with no release defined to end
-  them: the console script `email-pipeline` and the aliases `export`, `import`
-  and `--dir` (`README.md`, `pyproject.toml`). Retiring the legacy console
-  scripts is queued as decided in
-  [`DECISIONS.md` → Next](../../../docs/DECISIONS.md#next), module 7.
+  them: the aliases `export`, `import` and `--dir` (`README.md`). The legacy
+  console scripts, `email-pipeline` among them, are gone since
+  [wave 116](../../../docs/waves/116-what-each-module-left-was-still-on-the-list.md).
 
 ## Open for the owner
 

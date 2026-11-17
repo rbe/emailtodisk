@@ -358,7 +358,11 @@ def test_the_typed_origin_is_scheme_host_and_port():
 
 
 def test_no_redirect_hop_carries_credentials(network):
-    """Login is not built (feature 37): a hop drops ``user:password@`` and sends none."""
+    """A hop drops ``user:password@`` and sends none: a login in the URL is never used.
+
+    Login is the options' (``--cookies``, ``--user``, ``--header``), tested in
+    ``tests/test_m7a_url_login.py``.
+    """
     handler = HttpsOnlyRedirectHandler(HostPolicy.for_url("https://user:secret@127.0.0.1:8443/"))
     request = urllib.request.Request("https://127.0.0.1:8443/")
 

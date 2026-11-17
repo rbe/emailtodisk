@@ -43,6 +43,7 @@ import shutil
 import sqlite3
 import tempfile
 
+from email_to_disk.archive import move_journal
 from email_to_disk.archive.acquisition import ACQUISITION_FILENAME, acquisition_path
 from email_to_disk.archive.layout import CHAT
 from email_to_disk.archive.nest_sources import (
@@ -242,6 +243,13 @@ def refuse_until_nested(settings: PipelineSettings) -> None:
     rather than refused as a pending move. A conversation ``chat/`` holds that
     records no platform has neither read.
     """
+    from email_to_disk.archive.move_journal import pending_refusal
+
+    journal = pending_refusal(settings.output_dir, "this import")
+    if journal:
+        message = "\n".join(journal)
+        print(message)
+        raise RelocationRefused(message)
     pending = pending_work(settings)
     if not pending:
         return
@@ -749,11 +757,14 @@ def nest_mail_archive(
         apply_plan = ReorganizePlan(moves=list(all_moves), left_in_place=list(plan.left_in_place))
         # The rewrites follow every move that completed, even when the run
         # stops part-way: a re-run never plans a unit that already moved.
+        # Power loss skips the finally; the journal covers that.
+        journal = move_journal.begin(storage.base_path, "nest", apply_plan.moves)
         try:
             apply_moves(storage, apply_plan, moved=stats.moved, collisions=stats.collisions)
         finally:
             stats.relations_rewritten = rewrite_relation_keys(storage.base_path, stats.moved)
             stats.reanalyze_rewritten = rewrite_reanalyze_paths(storage.base_path, stats.moved)
+        move_journal.close(journal, stats.moved)
 
     for relocation in plan.relocations:
         if relocation.state_files:

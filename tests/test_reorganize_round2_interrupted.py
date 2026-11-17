@@ -2,9 +2,9 @@
 
 A re-run counts a unit already in its day folder as sharded and never moves it
 again, so its ``relations.json`` keys and its ``reanalyze.json`` entry are
-rewritten by the interrupted run or by nothing. ``nest`` closed the same gap in
-``tests/test_nest_moves_interrupted.py``; power loss mid-run is still not
-covered, as there.
+rewritten by the interrupted run's ``finally``. ``nest`` closed the same gap in
+``tests/test_nest_moves_interrupted.py``; power loss mid-run is
+``.move-journal.json``'s, tested in ``tests/test_m7b_move_journal.py``.
 """
 
 from __future__ import annotations

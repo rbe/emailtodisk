@@ -325,9 +325,9 @@ def test_no_user_facing_help_still_calls_this_a_mail_pipeline():
     assert "email-pipeline" not in help_text
 
 
-def test_both_console_scripts_point_at_the_one_entry_point():
-    """`corpus` is the name; `email-pipeline` stays for one release so an
-    existing shell history keeps working."""
+def test_corpus_is_the_console_script_and_its_old_name_is_gone():
+    """`corpus` is the name; `email-pipeline` was kept for one release after
+    wave 49 and went in module 7 (`test_m7c_console_scripts.py`)."""
     from pathlib import Path
 
     import email_to_disk
@@ -335,7 +335,7 @@ def test_both_console_scripts_point_at_the_one_entry_point():
     root = Path(email_to_disk.__file__).resolve().parents[2]
     scripts = (root / "pyproject.toml").read_text(encoding="utf-8")
     assert 'corpus = "email_to_disk.cli:main"' in scripts
-    assert 'email-pipeline = "email_to_disk.cli:main"' in scripts
+    assert "email-pipeline =" not in scripts
 
 
 def test_remote_is_on_the_commands_that_call_the_model():

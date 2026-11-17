@@ -514,7 +514,7 @@ class TestEveryLongStageObeysIt:
         harness.FakeIMAPConfig.report_uidvalidity = True
         monkeypatch.setattr(imaplib, "IMAP4_SSL", harness.FakeIMAP)
         monkeypatch.setattr(imaplib, "IMAP4", harness.FakeIMAPPlain)
-        monkeypatch.setattr(imap_module, "get_imap_password", lambda username: "secret")
+        monkeypatch.setattr(imap_module, "get_imap_password", lambda username, **_: "secret")
 
         settings = harness.make_settings(tmp_path)
         control.write_state(settings.output_dir, control.STOPPING)

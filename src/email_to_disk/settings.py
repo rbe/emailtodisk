@@ -1258,14 +1258,13 @@ CLI_ARG_MAPPING: dict[str, str] = {
     "seed": "llm.seed",
     "from_lang": "translation.source_language",
     "to_lang": "translation.target_language",
-    "lang": "translation.target_language",
     "ocr_lang": "extraction.ocr_lang",
     "workers": "extraction.workers",
     "strategy": "analysis.strategy",
     "prompt_dir": "analysis.prompt_dir",
     "min_confidence": "analysis.min_confidence",
-    # Fed by --keep-unverified, which is a store_false onto this dest (default
-    # None), so an unset flag stays None and never clobbers config.json.
+    # Fed by render's --include-unverified, a store_false onto this dest
+    # (default None), so an unset flag stays None and never clobbers config.json.
     "drop_unverified": "analysis.drop_unverified",
     "force": "force",
     "verbose": "verbose",

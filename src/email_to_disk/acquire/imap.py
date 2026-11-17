@@ -30,7 +30,6 @@ from datetime import datetime, tzinfo
 from email_to_disk.archive import control, time_frame, timestamps
 import base64
 import email
-from email.message import Message
 import imaplib
 import json
 from pathlib import Path
@@ -38,14 +37,15 @@ import re
 import sys
 import unicodedata
 
-from email_to_disk.acquire.attachments import attachment_parts, attachment_payload
 from email_to_disk.acquire.mime import (
     MESSAGE_POLICY,
     MimeBody,
     ThreadingHeaders,
+    attachments_digest,
     collect_body,
     extract_body_and_attachments,
     extract_threading_headers,
+    folder_attachments_digest,
     readable_body_text,
 )
 from email_to_disk.archive.body_outcome import ALARMING, BodyOutcome, parse_outcome
@@ -60,7 +60,6 @@ from email_to_disk.settings import (
     resolve_or_exit,
 )
 from email_to_disk.archive.identity import (
-    digest_attachments,
     digest_text,
     identity_for,
     same_message,
@@ -256,7 +255,8 @@ def connect_and_select_folder(
     happens later in the session can delete or flag mail (RFC 3501 6.3.2).
     """
     account = account if account is not None else settings.imap
-    password = get_imap_password(account.username)
+    # The count decides whether an IMAP_PASS without IMAP_USER may answer (bug 111).
+    password = get_imap_password(account.username, account_count=len(settings.mail_accounts))
 
     if account.use_ssl:
         imap_class: type[imaplib.IMAP4] = imaplib.IMAP4_SSL
@@ -464,50 +464,6 @@ def write_export_metadata(
     (target_dir / UNIT_METADATA_FILENAME).write_text(
         json.dumps(metadata, indent=2), encoding="utf-8"
     )
-
-
-def attachments_digest(msg: Message) -> str:
-    """``digest_attachments`` over the parts export writes as files (audit ACQ-3).
-
-    The parts are ``attachment_parts``'s, so whatever lands on disk as a file
-    counts, an inline image in ``multipart/related`` included: a logo swapped
-    for another is a different file in the folder, and a folder holds one
-    message's files. The name is the one the part declares, decoded but not
-    sanitised, and "" for a part that declares none; generated names
-    (``attachment_2.png``) are positional and would make the digest depend on
-    part order. Bytes are the decoded payload, so a server re-wrapping base64
-    on a second delivery changes nothing.
-    """
-    found: list[tuple[str, bytes]] = []
-    for part in attachment_parts(msg):
-        payload = attachment_payload(part)
-        if payload is None:
-            continue
-        found.append((str(part.get_filename() or "").strip(), payload))
-    return digest_attachments(found)
-
-
-def folder_attachments_digest(folder: Path, stored: dict) -> str:
-    """An exported folder's attachments digest; "" when it cannot be known.
-
-    ``stored`` is the folder's metadata. Its ``attachments_digest`` wins; a
-    folder exported before the field existed has none, and the digest is read
-    from its ``email.eml`` instead - offline, one parse. That costs a genuine
-    re-export nothing (the same bytes give the same digest) and is what stops
-    an old folder's ``.eml`` being replaced by a message with other attachments.
-    A missing or unparseable ``.eml`` gives "", and what "" means is the
-    caller's decision: export reuses (``same_message``), ``dedupe`` refuses.
-    """
-    recorded = stored.get("attachments_digest") if isinstance(stored, dict) else None
-    if recorded:
-        return str(recorded)
-    try:
-        message = email.message_from_bytes(
-            (folder / "email.eml").read_bytes(), policy=MESSAGE_POLICY
-        )
-        return attachments_digest(message)
-    except Exception:  # unknown, never a failed export or a crash mid-report
-        return ""
 
 
 def _folder_holding(

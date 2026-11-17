@@ -33,7 +33,7 @@ this table only resolves the number.
 | 33 | [wave 88](waves/88-a-re-import-copied-the-history-it-meant-to-correct.md) — chat re-import identity |
 | 34 | [feature 41](features/41-a-correction-a-re-run-cannot-erase.md#what-shipped) — corrections |
 | 36 | [wave 100](waves/100-two-chats-called-anna-were-one-conversation-to-the-importer.md) — chat state by conversation |
-| 37 | [Next](#next), module 7 — a move journal for `nest` and `reorganize` |
+| 37 | [wave 116](waves/116-what-each-module-left-was-still-on-the-list.md) — a move journal for `nest` and `reorganize` |
 
 ## Next
 
@@ -45,8 +45,8 @@ and 9 each make part of that run happen again. A choice the owner made on 9 Nove
 the module it governs, and moves to the wave that builds it. Details live on the linked pages; this
 list only says what comes next, in order.
 Open: none; raised: #31, #35. #11 was settled on 9 November and is recorded on
-[feature 14](features/14-scale-sqlite-state-and-sharding.md); #37 on 13 November, and is module 7
-below. #34 (feature 41's seven) was settled on 17 October, all as recommended,
+[feature 14](features/14-scale-sqlite-state-and-sharding.md); #37 on 13 November, and was built
+in [wave 116](waves/116-what-each-module-left-was-still-on-the-list.md). #34 (feature 41's seven) was settled on 17 October, all as recommended,
 and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot-erase.md#what-shipped)
 ([wave 97](waves/97-a-correction-lives-beside-the-analysis-it-corrects.md)). #36 (chat state by
 conversation, not by name) was settled by building it, as recommended with one change to the key, and
@@ -81,68 +81,22 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    [RW11](AUDIT-2026-09-28.md#rw11)'s gate stays open for a write carrying neither Origin nor
    Referer, because the owner calls the workshop's API from scripts; the comment at the gate in
    `serve/http.py` points here.
-7. **Small items.**
-   - [N12](AUDIT-2026-11-02.md#n12): done,
-     [wave 108](waves/108-the-hosted-provider-inherited-a-verdict-about-a-request-it-never-makes.md).
-   - [C10](AUDIT-2026-08-22.md#c10), decided: an `IMAP_PASS` that `IMAP_USER` does not pin is
-     ignored when more than one account is configured.
-   - [L9](AUDIT-2026-08-22.md#l9)'s leftover: `threads` and `duplicates` import through
-     `mail_exporter`, which loads the IMAP module.
-   - The legacy console scripts go, decided: `email-pipeline`, `email-to-disk`, `convert-pdfs`,
-     `summarize-timeline` and `translate-markdown`.
-   - [N14](AUDIT-2026-11-02.md#n14): done,
-     [wave 109](waves/109-a-stop-sent-to-a-paused-run-could-read-as-a-resume.md).
-   - Left by [wave 102](waves/102-an-import-took-whatever-its-source-pointed-at.md): mail compares
-     a reserved attachment name without case, `import-files` and `import-url` exactly; and
-     `import-url` keys `document_digests` by the copied name, `import-files` by the source name.
-     Make the importers agree. An attachment named like a sidecar (`scan.pdf.md` beside
-     `scan.pdf`) would, reading `convert/driver.py`, be taken as the PDF's text: reproduce it, then
-     give `.md` attachments a rule.
-   - Decided 13 November: report what imports before wave 102 left, without changing it. Name the
-     `scan_N` copies earlier re-exports left (still read by `convert` and `summarize`), the chat
-     units holding a file from outside their export, and the units a re-import would fork (a
-     folder that held a hidden directory or two files of one name). A command with no model and no
-     network; deleting stays the owner's call.
-   - Decided 13 November: `import-url` gets a login option, reversing feature 37's "leaves login
-     alone". Decided 17 November, all three ways: a browser's cookie file (`--cookies FILE`),
-     Basic authorization (`--user NAME`) and a header (`--header NAME`). A password or a header's
-     value comes from an environment variable when it is set, and otherwise from a prompt that
-     does not echo; never from `config.json`, the URL or the command line. The credential goes to
-     the typed origin only and is never stored, printed or followed across a redirect to another
-     origin.
-   - Left by [wave 113](waves/113-a-date-its-own-quote-contradicted-was-filed-anyway.md):
-     - [Bug 138](bugs/extraction.md): an imported `.md` that is not UTF-8 loses its other bytes
-       in silence. Decided 17 November: read it through `text_decoding` and say what it did. It
-       changes what the model reads, so it lands before module 9, whose full re-run covers it.
-     - `index/build.py`'s `_document_role` keeps its own copy of the rule `analysable_inputs`
-       now owns. Make it call the shared one, or pin that the two agree.
-     - On a case-sensitive file system, `NOTES.md` and `NOTES.MD` in one folder both translate to
-       `NOTES_German.md`, and `translate --force` lets each overwrite the other. Refuse an
-       existing output whose record names a different source.
-   - [Wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md)'s known
-     limits:
-     - A move journal for `nest` and `reorganize` (#37, decided (a) on 13 November): the owner's
-       `relations.json` holds 100 relations, and a power loss mid-move would leave their keys
-       naming folders that moved; they cost local inference to redo. Write a journal of old → new
-       before the first rename and remove it after `relations.json` and `reanalyze.json` are
-       rewritten, so a run that finds one finishes the rewrite first. The journal is a new
-       artifact and needs its row in [`artifacts.md`](artifacts.md).
-     - `import-chat` records `--from` as given, so a relative path leaves a `source_path` `nest`
-       cannot use to find the export (not a refusal: the path is stored and unusable). Resolve it
-       before recording, as `import-files` does.
-     - `import-chat --dry-run`'s `N unit(s) would be created` counts every segment, those already
-       present too (an overstated number, not a refusal). Count only what would be filed.
-     - `nest --exports` passes over an export more than four folders below DIR, and a Telegram JSON
-       export, without a line. Name both in the report ("N folder(s) below the depth limit were not
-       entered", "N Telegram JSON export(s) are not read"), so a conversation left in `chat/` says
-       why.
-     - Run `nest` and `reorganize` once on a real APFS, HFS+ and case-folding volume. Only the
-       owner can; the spelling logic was tested against simulated file systems, and on HFS+ the NFC
-       decision is never made, so a dense day folder of umlaut names keeps round 2's quadratic cost
-       there. Time it before deciding whether that needs a fix.
-     - Splitting one conversation directory that holds two conversations is by hand, and so is
-       rejoining blank segments of same-named conversations that do not overlap. Build a tool only
-       if the owner's archive has one.
+7. **Small items:** done,
+   [wave 116](waves/116-what-each-module-left-was-still-on-the-list.md) (bugs 111 and 138, the
+   `mail_exporter` half of 112, and 139 and 140 found on the way; N12 and N14 earlier, in waves
+   108 and 109), with the owner's decisions of 9, 13 and 17 November written there. What it left:
+   - Only the owner can run `nest` and `reorganize` once on a real APFS, HFS+ and case-folding
+     volume. The spelling logic, and now the move journal, were tested against simulated file
+     systems; on HFS+ the NFC decision is never made, so a dense day folder of umlaut names keeps
+     round 2's quadratic cost there. Time it before deciding whether that needs a fix.
+   - Splitting one conversation directory that holds two conversations is by hand, and so is
+     rejoining blank segments of same-named conversations that do not overlap. Build a tool only
+     if the owner's archive has one.
+   - `--backfill-threading-headers` outlived its console script: it runs only as
+     `python -m email_to_disk.acquire.mail_exporter --backfill-threading-headers`. For the owner:
+     give it a `corpus` flag, or drop it.
+   - `storage`'s function-local imports of `analysis` and `convert` (the rest of
+     [bug 112](bugs/config-cli.md)) are not queued: a layering fault with no behaviour to repair.
 8. **The record.** N7 is done,
    [wave 104](waves/104-the-procedure-was-in-six-places-and-loaded-in-none.md), and the
    duplicated indexes with `features/README.md`'s contradictions,
@@ -192,7 +146,7 @@ What is left once the above is done is the feature list.
 ## Open
 
 None. The last two are settled: #11 on [feature 14](features/14-scale-sqlite-state-and-sharding.md),
-#37 as module 7 of Next. A new open
+#37 by [wave 116](waves/116-what-each-module-left-was-still-on-the-list.md). A new open
 question gets a row here with `# | decision | options | recommendation | blocked by`.
 
 ## Batched: a prompt change (next)

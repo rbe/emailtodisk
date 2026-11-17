@@ -66,6 +66,7 @@ from email_to_disk.archive.units import (
     ANNOTATIONS_FILENAME,
     CORRECTIONS_FILENAME,
     LEGACY_EMAIL_SUMMARY_FILENAME,
+    recorded_input_names,
     unit_register,
 )
 from email_to_disk.index.build import _document_role
@@ -428,13 +429,7 @@ def _unit_dir_for(root: Path, target: Path) -> Path | None:
 
 
 def _declared_inputs(metadata: dict | None) -> frozenset[str]:
-    names: list[str] = []
-    for key in ("documents", "attachments"):
-        for item in (metadata or {}).get(key) or []:
-            text = str(item).strip()
-            if text:
-                names.append(text)
-    return frozenset(names)
+    return recorded_input_names(metadata)
 
 
 def _unit_files(unit_dir: Path, canonical: str, metadata: dict | None) -> list[dict]:

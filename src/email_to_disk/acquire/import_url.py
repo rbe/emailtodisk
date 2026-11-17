@@ -20,14 +20,24 @@ redirect hop, is fetched only on that same origin (scheme, host, port) or when
 every address its name resolves to is public (``HostPolicy``), so a page
 cannot steer the fetch at a router, a metadata endpoint or a service on this
 machine. ``user:password@`` in a URL is dropped before anything is fetched,
-written or printed: login is not built (feature 37), and a password typed
-into the URL must not end up in the archive or the output.
+written or printed: a password typed into the URL must not end up in the
+archive or the output.
+
+**Login.** Opt-in per run (``url_login``): a browser's cookie file, Basic
+authorization, or one header, sent to the typed origin only and only on a
+request whose every hop stayed on it. Never stored, never printed.
+
+**Names.** A file is stored under ``attachments.clear_of_pipeline_names``'s
+rule, the one mail and ``import-files`` follow. It is identified by the name
+identity always used for it (``_identity_name``); ``document_digests`` is keyed
+by that name, as ``import-files`` keys its own.
 
 [Feature 37](../../../docs/features/37-a-page-is-not-a-conversation.md).
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -46,7 +56,9 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import SplitResult, unquote, urljoin, urlparse, urlsplit, urlunparse, urlunsplit
 import urllib.request
 
+from email_to_disk.acquire.attachments import clear_of_pipeline_names
 from email_to_disk.acquire.importer import existing_identities
+from email_to_disk.acquire.url_login import Login
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive.identity import identity_for_documents
@@ -245,12 +257,30 @@ class HostPolicy:
         return ""
 
 
-class HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Follow redirects that stay on HTTPS and that ``policy`` allows; refuse the rest."""
+def _attach_login(request: urllib.request.Request, login: Login | None, policy: HostPolicy) -> None:
+    """Put ``login`` on ``request`` when it goes to the typed origin, as headers no redirect copies.
 
-    def __init__(self, policy: HostPolicy | None = None) -> None:
+    ``carries_login`` marks the request so that the redirect handler can tell a
+    hop of a logged-in chain from one that arrived from another origin.
+    """
+    if not login or not policy.is_origin(request.full_url):
+        return
+    for name, value in login.headers_for(request.full_url).items():
+        request.add_unredirected_header(name, value)
+    request.carries_login = True  # type: ignore[attr-defined]
+
+
+class HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follow redirects that stay on HTTPS and that ``policy`` allows; refuse the rest.
+
+    A hop keeps ``login`` only while the chain stays on the typed origin: the
+    hop before it carried it and this one goes there too.
+    """
+
+    def __init__(self, policy: HostPolicy | None = None, login: Login | None = None) -> None:
         super().__init__()
         self.policy = policy or HostPolicy(host="", port=0)
+        self.login = login
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         target = without_userinfo(newurl)
@@ -262,7 +292,10 @@ class HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
         if refusal:
             _close(fp)
             raise RefusedHost(f"redirect to {target} not followed: {refusal}")
-        return super().redirect_request(req, fp, code, msg, headers, target)
+        hop = super().redirect_request(req, fp, code, msg, headers, target)
+        if hop is not None and getattr(req, "carries_login", False):
+            _attach_login(hop, self.login, self.policy)
+        return hop
 
 
 class VettedHTTPSConnection(http.client.HTTPSConnection):
@@ -338,12 +371,17 @@ def document_suffixes() -> frozenset[str]:
 
 
 def fetch_https(
-    url: str, *, timeout: float = TIMEOUT_SECONDS, policy: HostPolicy | None = None
+    url: str,
+    *,
+    timeout: float = TIMEOUT_SECONDS,
+    policy: HostPolicy | None = None,
+    login: Login | None = None,
 ) -> Fetched:
     """GET one HTTPS URL. Follows the HTTPS redirects ``policy`` allows; records the final URL.
 
     Without a policy, ``url`` is the operator's own request: its origin is
     the one taken as asked. ``user:password@`` is dropped, never sent.
+    ``login`` goes only to ``policy``'s origin (``_attach_login``).
     """
     checked = https_url(url)
     policy = policy or HostPolicy.for_url(checked)
@@ -353,8 +391,9 @@ def fetch_https(
         headers={"User-Agent": USER_AGENT},
         method="GET",
     )
+    _attach_login(request, login, policy)
     opener = urllib.request.build_opener(
-        HttpsOnlyRedirectHandler(policy), VettedHTTPSHandler(policy)
+        HttpsOnlyRedirectHandler(policy, login), VettedHTTPSHandler(policy)
     )
     try:
         with opener.open(request, timeout=timeout) as response:
@@ -377,7 +416,14 @@ def fetch_https(
     except UrlImportError:
         raise
     except HTTPError as exc:
-        raise UrlImportError(f"{target} returned HTTP {exc.code}") from exc
+        refused_login = (
+            " (the login given was not accepted)"
+            if exc.code in (401, 403)
+            and getattr(request, "carries_login", False)
+            and policy.is_origin(exc.geturl() or target)
+            else ""
+        )
+        raise UrlImportError(f"{target} returned HTTP {exc.code}{refused_login}") from exc
     except URLError as exc:
         raise UrlImportError(f"could not fetch {target}: {exc.reason}") from exc
 
@@ -466,7 +512,14 @@ def _without_fragment(url: str) -> str:
     return urlunparse(parsed._replace(fragment=""))
 
 
-def filename_for(fetched: Fetched, *, html: bool) -> str:
+def _identity_name(fetched: Fetched, *, html: bool) -> str:
+    """The name a fetched file is identified by: the rule every earlier import used.
+
+    Only an exact reserved name is prefixed here. The stored name follows the
+    wider rule (``filename_for``), but identity keeps this one, so that a
+    page imported before that rule is still "Already imported" and no unit
+    of an existing archive is identified anew.
+    """
     raw = fetched.filename or Path(unquote(urlparse(fetched.url).path)).name
     if not raw or raw in {".", "/"}:
         raw = "page.html" if html else "download"
@@ -476,6 +529,26 @@ def filename_for(fetched: Fetched, *, html: bool) -> str:
     if name in PIPELINE_OUTPUT_NAMES:
         name = f"imported_{name}"
     return name or ("page.html" if html else "download")
+
+
+def filename_for(fetched: Fetched, *, html: bool) -> str:
+    """The name a fetched file is stored under, by the rule mail and ``import-files`` follow."""
+    return clear_of_pipeline_names(_identity_name(fetched, html=html))
+
+
+def _identity_keys(names: list[str], urls: list[str]) -> list[str]:
+    """The key each file is identified by: its name, or its URL where another file shares the name.
+
+    Keyed by name alone, two files of one name (``/2023/bescheid.pdf`` and
+    ``/2024/bescheid.pdf``) collapsed into one entry, so one file's bytes were
+    missing from the identity and replacing it read as "Already imported" -
+    ``import-files``' RC12, which it settled the same way. A file whose name is
+    its own keeps the key, and the identity, it always had. A sanitized name
+    holds no ``/``, so the two kinds of key cannot meet; ``urls`` are the
+    addresses asked for, unique within a run.
+    """
+    counts = Counter(names)
+    return [url if counts[name] > 1 else name for name, url in zip(names, urls)]
 
 
 def _when(fetched: Fetched) -> datetime:
@@ -529,8 +602,12 @@ def run_url_import(
     knowledge: bool = False,
     max_attachments: int = MAX_ATTACHMENTS,
     fetcher: Fetcher | None = None,
+    login: Login | None = None,
 ) -> Path | None:
     """``corpus import-url URL``. Writes one unit, or nothing on dry-run / duplicate.
+
+    ``login`` (``url_login.login_from_options``) goes to the typed origin
+    only; the run says what it sends and to where, never its value.
 
     The unit is filed under ``web/<host>/`` of the URL the operator asked for
     (``layout.web_tree``), not of the one a redirect ended on: a site that
@@ -549,17 +626,26 @@ def run_url_import(
     refuse_until_nested(settings)
     policy = HostPolicy.for_url(typed)
     requested = without_userinfo(typed)
-    get = fetcher or partial(fetch_https, policy=policy)
+    get = fetcher or partial(fetch_https, policy=policy, login=login)
     tree = layout.web_tree(requested)
     register = REGISTER_KNOWLEDGE if knowledge else REGISTER_CORRESPONDENCE
+    if login:
+        print(
+            f"Logging in with {login.description()}, sent to {policy.origin} only."
+        )
+        if login.cookies is not None and "Cookie" not in login.headers_for(requested):
+            print(f"⚠️  The cookie file holds no cookie for {requested}; none is sent there.")
     page = get(requested)
     html = is_html(page)
-    files: list[tuple[str, Fetched]] = []
+    #: (identity name, stored name, the URL asked for, what came back)
+    files: list[tuple[str, str, str, Fetched]] = []
     title = ""
     if html:
         text = _decode_html(page)
         title = html_title(text)
-        files.append((filename_for(page, html=True), page))
+        files.append(
+            (_identity_name(page, html=True), filename_for(page, html=True), requested, page)
+        )
         suffixes = document_suffixes()
         extras: list[str] = []
         refused = 0
@@ -584,24 +670,36 @@ def run_url_import(
                     refused += 1
                 print(f"⚠️  Skipping attachment {extra_url}: {exc}")
                 continue
-            files.append((filename_for(attached, html=False), attached))
+            files.append(
+                (
+                    _identity_name(attached, html=False),
+                    filename_for(attached, html=False),
+                    extra_url,
+                    attached,
+                )
+            )
         if refused:
             print(
                 f"⚠️  {refused} document link(s) refused: a link may leave "
                 f"{policy.origin} only for a public address."
             )
     else:
-        files.append((filename_for(page, html=False), page))
+        files.append(
+            (_identity_name(page, html=False), filename_for(page, html=False), requested, page)
+        )
 
     if not title:
         title = Path(files[0][0]).stem or "page"
 
-    digests = {name: _digest(item.body) for name, item in files}
+    keys = _identity_keys([entry[0] for entry in files], [entry[2] for entry in files])
+    # In the order of `files`, which is the order of `documents`: the n-th key
+    # is the n-th copied file's, as in `import-files`.
+    digests = {key: _digest(entry[3].body) for key, entry in zip(keys, files)}
     identity = identity_for_documents(digests)
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     print(f"Importing {requested} into '{storage.base_path}'.")
     if dry_run:
-        for name, item in files:
+        for _key, name, _asked, item in files:
             print(
                 f"  would copy {name}  ({len(item.body)} byte(s)) "
                 f"from {without_userinfo(item.url)}"
@@ -623,12 +721,10 @@ def run_url_import(
     when = _when(page)
     unit_dir = _fresh_unit_dir(storage, when, title, identity, tree)
     copied: list[str] = []
-    written: dict[str, str] = {}
-    for name, item in files:
+    for _key, name, _asked, item in files:
         destination = EmailTools.unique_path(unit_dir, name)
         destination.write_bytes(item.body)
         copied.append(destination.name)
-        written[destination.name] = digests[name]
 
     metadata = {
         "kind": UnitKind.DOCUMENT.value,
@@ -641,7 +737,7 @@ def run_url_import(
         "imported_at": timestamps.now(),
         "register": unit_register({"register": register}),
         "documents": copied,
-        "document_digests": written,
+        "document_digests": digests,
         "message_identity": identity,
         "content_digest": identity[7:] if identity.startswith("sha256:") else "",
     }

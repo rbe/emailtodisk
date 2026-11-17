@@ -739,6 +739,22 @@ def message_lines(body: str) -> str:
     return "\n".join(lines[start:])
 
 
+def reference_outside(export_dir: Path, name: str) -> tuple[bool, Path | None]:
+    """RC14's test of one attachment reference against an export's resolved folder.
+
+    ``(outside, resolved)``: resolved with every ``..`` and symlink followed, so
+    an absolute path, an escape and a link out all land outside. A name nothing
+    can open (a NUL byte, an overlong name) is ``(False, None)``. The importer
+    copies by it and ``report`` names what earlier imports copied by it, so the
+    two cannot disagree on what "outside" means.
+    """
+    try:
+        resolved = (export_dir / name).resolve()
+        return not resolved.is_relative_to(export_dir), resolved
+    except (OSError, ValueError):
+        return False, None
+
+
 def _copy_media(part: Segment, source_root: Path, unit_dir: Path, report: ImportReport) -> list[str]:
     """Bring in the files this segment refers to, if the export included them.
 
@@ -752,13 +768,11 @@ def _copy_media(part: Segment, source_root: Path, unit_dir: Path, report: Import
     copied: list[str] = []
     for message in part.messages:
         for name in message.attachments:
+            outside, resolved = reference_outside(export_dir, name)
             try:
-                resolved = (export_dir / name).resolve()
-                outside = not resolved.is_relative_to(export_dir)
-                present = not outside and resolved.is_file()
+                present = resolved is not None and not outside and resolved.is_file()
             except (OSError, ValueError):
-                # A NUL byte or an overlong name: nothing here can be opened.
-                outside = present = False
+                present = False
             if outside:
                 report.media_refused.append(name)
                 continue
@@ -1444,6 +1458,17 @@ def new_bursts(
     )
 
 
+def already_filed(
+    name: str, bodies: list[str], matches: list[StoredBurst | None], known: dict[str, str]
+) -> int:
+    """How many segments the archive already holds: paired with a stored burst, or present."""
+    return sum(
+        1
+        for body, match in zip(bodies, matches)
+        if match is not None or segment_identity(name, body) in known
+    )
+
+
 def preview_settlement(
     storage: ArchiveStorage, name: str, settlement: settling.Settlement, report: ImportReport
 ) -> bool:
@@ -1720,7 +1745,12 @@ def run_chat_import(
                 "until the above is settled."
             )
         else:
-            print(f"\nDry run: {len(parts)} unit(s) would be created. Nothing was written.")
+            present = already_filed(conversation.name, bodies, matches, known)
+            print(
+                f"\nDry run: {filing_new} unit(s) would be created"
+                + (f", {present} segment(s) already in the archive" if present else "")
+                + ". Nothing was written."
+            )
         return report
 
     if reparse:
@@ -1770,7 +1800,10 @@ def run_chat_import(
         return report
 
     owners = owners_by_message_id(conversation.name, parts)
-    root_for_media = source_root if source_root.is_dir() else source_root.parent
+    # Resolved, because it is recorded as ``source_path``: a relative --from
+    # names nothing once the import's working directory is gone, and nest
+    # looks for the export there only at an absolute path. As import-files.
+    root_for_media = (source_root if source_root.is_dir() else source_root.parent).resolve()
     for index, (part, match) in enumerate(zip(parts, matches), 1):
         if settlement.refresh_first and match is None:
             # Stopping for nest below: the refresh stamps what it pairs, and

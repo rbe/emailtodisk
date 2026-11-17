@@ -148,12 +148,37 @@ files and folders (`.git/`, `.venv/`) and never follows a symlink: it says how m
 out, and what a link points at comes in only when copied into the folder. `import-chat` copies an
 attachment a chat line names only when it lies inside the export, and counts the ones that point
 outside it (an absolute path, a `..`, a link out). An attachment named like a file the pipeline
-writes (`analysis.json`, `unit_metadata.json`) is stored as `imported_<name>`. `import-url`
+writes (`analysis.json`, `unit_metadata.json`, in any case), or like a converted text
+(`scan.pdf.md`), is stored as `imported_<name>`. `import-url`
 fetches the address you typed as asked, a machine on your own network included, but a link on
 that page or a redirect that leaves its host is followed only to a public address; the run names
 each link it refused. A `user:password@` in the URL is dropped, never sent or stored.
 
-`import-url` is an explicit GET (HTTPS only), never a crawl.
+`import-url` is an explicit GET (HTTPS only), never a crawl. For a page behind a login, give it
+one or more of:
+
+- `--cookies FILE`: a `cookies.txt` your browser exported after you logged in. Works for form
+  logins, single sign-on and two-factor logins; read, never written.
+- `--user NAME`: HTTP Basic login. The password comes from `IMPORT_URL_PASSWORD` if it is set,
+  otherwise from a prompt that does not echo.
+- `--header NAME`: one header, for example `Authorization` for an API token. Its value comes from
+  `IMPORT_URL_HEADER_VALUE` if set, otherwise from a prompt; never from the command line.
+
+The login goes to the site you typed only, on the page, its own links and a redirect that stays
+there; a link or redirect to another site gets nothing. It is never stored or printed, and never
+read from `config.json` or the URL. A 401 or 403 says the login was not accepted.
+
+```bash
+uv run corpus import-url https://intranet.example/reports/ --cookies ~/Downloads/cookies.txt
+```
+
+`corpus report` also lists what imports before
+[wave 102](docs/waves/102-an-import-took-whatever-its-source-pointed-at.md) left, and changes
+nothing: attachment copies an earlier `--full` re-export added (`scan_2.pdf` with the same bytes
+as `scan.pdf`; `convert` and `summarize` still read them, deleting is your call), chat files
+copied from outside their export, and file units a re-import would add a second time. Where it
+cannot decide without the original source, it says so; `report --json` carries every name under
+`leftovers`.
 `--knowledge` on `import-url` and `import-files` files the unit so `summarize`
 skips obligation extraction and does not call the model. Rebuild the index
 after. `query --register knowledge` filters those units.
@@ -282,10 +307,11 @@ uv run corpus nest --exports ~/Exports
 
 - **Unzipped.** A ZIP is counted ("N ZIP file(s) under it were not opened") and never opened.
 - **Telegram as HTML.** Telegram Desktop's HTML export is read; its JSON export (`result.json`) is
-  not, and is passed over without a line.
+  not. It is counted and named ("N Telegram JSON export(s) are not read"): export the chat again as
+  HTML.
 - **At most four folders below `--exports`.** `~/Exports/a/b/c/Anna/messages.html` is read;
-  `~/Exports/a/b/c/d/Anna/_chat.txt` is passed over **without a line**. If a conversation you have an
-  export for stays in `chat/`, check how deep its export sits.
+  `~/Exports/a/b/c/d/Anna/_chat.txt` is not, and the run counts what it did not enter ("N folder(s)
+  below the depth limit were not entered"). Point `--exports` at a folder nearer the exports.
 - **At most 50,000 entries, media included.** Past that the walk stops and says so; point
   `--exports` at a narrower folder. One folder per run, and runs add up: each `nest` settles what it
   can find and leaves the rest where it is, so you can run it once per folder.
@@ -303,8 +329,12 @@ An export that matches nothing is counted ("N export(s) matched no conversation 
 platform"): its conversation is settled already, or was never imported. What is still in `chat/`
 after that is yours to name with `--platform`.
 
-Known limit: a `nest` killed by a power cut (not Ctrl-C) can leave `relations.json` and
-`reanalyze.json` keys pointing at the old folders ([wave 99](docs/waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md)).
+A power cut during `nest` or `reorganize` is finished by running the same command again. Before
+its first move each writes `.move-journal.json` at the archive root, and the next run reads it,
+repoints the keys of `relations.json` and `reanalyze.json` to where the folders now are, and says
+so ("Finished the rewrite an interrupted nest left …"). Until then imports and `relate` refuse. Do
+not delete the journal by hand: it is what knows which keys moved
+([wave 116](docs/waves/116-what-each-module-left-was-still-on-the-list.md)).
 Two chats of one name on both messengers are two conversations to `import-chat` since
 [wave 100](docs/waves/100-two-chats-called-anna-were-one-conversation-to-the-importer.md).
 
@@ -977,8 +1007,9 @@ migration reads `PASSWORD` (legacy flat key), `imap.password`, and each
 `imap.username`; a password with no resolvable account name is left in place with a
 warning rather than stored under an empty key. `IMAP_PASS` is pinned to `IMAP_USER`
 when that variable is set, so a second account's lookup does not silently return the
-first account's secret; with `IMAP_USER` unset, `IMAP_PASS` still answers any
-account (single-account scripts need no change).
+first account's secret. With `IMAP_USER` unset, `IMAP_PASS` answers the one account
+when only one is configured (single-account scripts need no change); with more than
+one it is ignored, and the run says so once.
 
 ## Requirements
 

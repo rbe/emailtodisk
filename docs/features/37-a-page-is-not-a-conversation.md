@@ -37,7 +37,7 @@ Re-importing the same URL still says already imported.
 
 ## What it deliberately left alone
 
-- **JavaScript-rendered pages and login.** v1 GETs the URL as returned. Credentials in the URL are dropped, not sent ([wave 102](../waves/102-an-import-took-whatever-its-source-pointed-at.md)).
+- **JavaScript-rendered pages.** v1 GETs the URL as returned. Credentials in the URL are dropped, not sent ([wave 102](../waves/102-an-import-took-whatever-its-source-pointed-at.md)). Login was left alone here too, until the owner reversed that on 13 November: since [wave 116](../waves/116-what-each-module-left-was-still-on-the-list.md), `--cookies FILE`, `--user NAME` and `--header NAME`, sent to the typed origin only.
 - **`http://`.** Only `https://`.
 - **Prompt files.** Skipping the model on knowledge units is how obligation extraction is skipped without a `prompt_id` change.
 - **People / places on a knowledge page.** Mentions still resolve if they appear in the gist or source text; there is no separate "associated with" graph.

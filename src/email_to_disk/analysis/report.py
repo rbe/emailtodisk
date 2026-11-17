@@ -53,6 +53,7 @@ from email_to_disk.archive.storage import (
     _read_unit_kind,
     analysable_inputs,
 )
+from email_to_disk.archive.leftovers import Leftovers, scan_unit
 from email_to_disk.archive.translation_record import read_provenance
 
 # Buckets match the shape a real run showed: most messages perfect, a small
@@ -163,6 +164,9 @@ class ReportData:
     review_records: Counter = field(default_factory=Counter)
     corrections_withdrawn: int = 0
 
+    #: What imports before wave 102 left (``archive.leftovers``); named, not only counted.
+    leftovers: Leftovers = field(default_factory=Leftovers)
+
 
 def _classify_date(date: str | None) -> str:
     """"iso" | "unparseable" | "absent". Partial ISO ("2024-07", "2024") counts as iso.
@@ -257,7 +261,9 @@ def has_analysable_text(
     """
     metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root)
     try:
-        return next(analysable_inputs(unit_dir, translation_languages, metadata), None) is not None
+        return next(
+            analysable_inputs(unit_dir, translation_languages, metadata, archive_root), None
+        ) is not None
     except OSError:
         return False
 
@@ -284,6 +290,7 @@ def build_report(
 
     for unit_dir in unit_dirs:
         metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root)
+        scan_unit(unit_dir, metadata, archive_root if archive_root is not None else unit_dir.parent, data.leftovers)
         if _read_unit_kind(metadata) is UnitKind.MAIL:
             outcome, recorded = body_outcome_for(unit_dir, metadata)
             data.body_outcomes[outcome.value] += 1
@@ -770,7 +777,60 @@ def render_text(data: ReportData) -> str:
         for mark in (review.REVIEW_AMENDED, review.REVIEW_HIDDEN, review.REVIEW_ADDED):
             lines.append(f"  {'records ' + mark:<24}{data.review_records.get(mark, 0):>6}")
 
+    lines += _leftover_lines(data.leftovers)
     return "\n".join(lines)
+
+
+def _leftover_lines(found: Leftovers) -> list[str]:
+    """The section on what older imports left. Empty when there is nothing to say."""
+    if not found.found:
+        return []
+    lines = ["", "Left by imports before wave 102 (nothing is changed or deleted)", "-" * 60]
+    if found.reexport_copies:
+        lines.append(
+            f"{len(found.reexport_copies)} attachment(s) are copies of an earlier file in the "
+            "same unit, left by --full re-exports."
+        )
+        lines.append(
+            "  convert and summarize still read them; deleting them is your call."
+        )
+        lines += [f"  {copy}  (same bytes as {first})" for copy, first in found.reexport_copies]
+    if found.chat_outside:
+        lines.append(
+            f"{len(found.chat_outside)} chat file(s) were copied from outside their export:"
+        )
+        lines += [f"  {name}" for _unit, name in found.chat_outside]
+    if found.chat_cannot_tell:
+        lines.append(
+            f"{len(found.chat_cannot_tell)} chat unit(s) hold a file the stored body does not "
+            "name: cannot tell whether it came from outside the export."
+        )
+        lines += _first_few(found.chat_cannot_tell)
+    if found.would_fork:
+        lines.append(
+            f"{len(found.would_fork)} document unit(s) would get a different identity on "
+            "re-import, so re-importing the source would add a second unit:"
+        )
+        lines += [f"  {unit}  ({why})" for unit, why in found.would_fork]
+    if found.fork_cannot_tell:
+        lines.append(
+            f"{len(found.fork_cannot_tell)} document unit(s): cannot tell without the source "
+            "folder whether a hidden directory or a shared name changed their identity."
+        )
+        lines += _first_few(found.fork_cannot_tell)
+    return lines
+
+
+#: A "cannot tell" list names this many units in the text; ``--json`` carries them all.
+CANNOT_TELL_SHOWN = 10
+
+
+def _first_few(units: list[str]) -> list[str]:
+    """An archive whose sources moved can hold thousands of these; the text names a few."""
+    lines = [f"  {unit}" for unit in units[:CANNOT_TELL_SHOWN]]
+    if len(units) > CANNOT_TELL_SHOWN:
+        lines.append(f"  … and {len(units) - CANNOT_TELL_SHOWN} more (all of them in report --json)")
+    return lines
 
 
 def render_json(data: ReportData) -> dict[str, Any]:
@@ -862,6 +922,7 @@ def render_json(data: ReportData) -> dict[str, Any]:
                 for mark in (review.REVIEW_AMENDED, review.REVIEW_HIDDEN, review.REVIEW_ADDED)
             },
         },
+        "leftovers": data.leftovers.as_json(),
     }
 
 

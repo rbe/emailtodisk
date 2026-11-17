@@ -25,6 +25,7 @@ from email_to_disk.archive.provenance import (
     written_sidecars,
 )
 from email_to_disk.archive import timestamps
+from email_to_disk.archive.text_decoding import decode_text
 
 # ── Re-exports (keep every public name importable from this path) ──────────
 
@@ -80,7 +81,7 @@ from email_to_disk.archive.units import (  # noqa: F401
     _read_recorded_participants,
     _read_threading,
     _read_unit_kind,
-    _recorded_input_names,
+    recorded_input_names,
     _sidecar_sources,
     _split_address,
     recorded_header_participants,
@@ -130,10 +131,74 @@ def is_markdown_name(name: str) -> bool:
     return name.lower().endswith(".md")
 
 
+def is_markdown_input(
+    name: str,
+    *,
+    sibling_names: Iterable[str],
+    translation_languages: Iterable[str] = (),
+    recorded_names: Iterable[str] = (),
+    input_names: Iterable[str] = (),
+    unit_dir: Path | None = None,
+) -> bool:
+    """Whether the file ``name`` in a unit folder is Markdown a stage reads.
+
+    The one rule, asked by ``analysable_inputs`` for what the model reads and
+    by the index for a file's role, so the two cannot drift (module 7):
+    Markdown in any case (``is_markdown_name``), not something this pipeline
+    generated (``is_generated_markdown``), and not a translation that carries
+    the translator's record in its head (``carries_translation_record``).
+    ``unit_dir`` is where that head is read; without one only the names and
+    the records decide.
+    """
+    if not is_markdown_name(name):
+        return False
+    if is_generated_markdown(
+        name, sibling_names, translation_languages, recorded_names, input_names
+    ):
+        return False
+    return unit_dir is None or not carries_translation_record(
+        Path(unit_dir) / name, recorded_names, input_names
+    )
+
+
+#: Input files whose decoding this process has said already (bug 138). The
+#: index, ``render`` and ``report`` load every unit, so a line per load would
+#: repeat; one per file per run is what ``convert`` says for a ``.txt``.
+_DECODING_SAID: set[str] = set()
+
+
+def _read_markdown_input(path: Path, archive_root: str | Path | None) -> str:
+    """An input Markdown file's text, decoded as a ``.txt`` attachment is (bug 138).
+
+    Through ``text_decoding``: a file that is not UTF-8 keeps every byte and
+    the run says how it was read, once per file. A file with a UTF-8 byte-order
+    mark is UTF-8 and says nothing.
+    """
+    decoded = decode_text(path.read_bytes())
+    if decoded.encoding == "utf-8" and not decoded.replaced:
+        return decoded.text
+    key = os.path.abspath(path)
+    if key not in _DECODING_SAID:
+        _DECODING_SAID.add(key)
+        shown = (
+            shown_path(path, archive_root)
+            if archive_root is not None
+            else f"{path.parent.name}/{path.name}"
+        )
+        where = (
+            f"; {decoded.replaced} byte(s) were not UTF-8, the first on line {decoded.first_line}"
+            if decoded.basis == "fallback"
+            else ""
+        )
+        print(f"Note: {shown} is not UTF-8; read as {decoded.note}{where}.")
+    return decoded.text
+
+
 def analysable_inputs(
     unit_dir: Path,
     translation_languages: Iterable[str] = (),
     metadata: dict | None = None,
+    archive_root: str | Path | None = None,
 ) -> Iterator[tuple[str, str]]:
     """Every input a stage reads in this folder, as ``(name, text)``, lazily.
 
@@ -148,10 +213,11 @@ def analysable_inputs(
     (``text_decoding``) is not the rule here, and a body with no UTF-8 in it
     gives the model nothing.
 
-    Then each input Markdown file in name order, its text however short. A
-    ``.MD`` is Markdown as a ``.md`` is (``is_markdown_name``). Generated
-    Markdown and a translation that carries its record are left out
-    (``is_generated_markdown``, ``is_recorded_translation``).
+    Then each input Markdown file in name order, its text however short:
+    which files those are is ``is_markdown_input``. A Markdown file is a file
+    of unknown encoding, imported as the user had it, so it is read through
+    ``text_decoding`` and one that is not UTF-8 is said, relative to
+    ``archive_root`` (bug 138).
 
     ``metadata`` is the unit's, already loaded: it names what acquisition
     brought in. A read that fails raises ``OSError``.
@@ -165,19 +231,21 @@ def analysable_inputs(
     entries = sorted(unit_dir.iterdir())
     sibling_names = {p.name for p in entries}
     recorded = written_sidecars(unit_dir)
-    brought_in = _recorded_input_names(metadata)
+    brought_in = recorded_input_names(metadata)
     for md_file in entries:
         # import-files keeps a folder's shape, so "notes.md" can be a directory.
         if not is_markdown_name(md_file.name) or not md_file.is_file():
             continue
-        if is_generated_markdown(
-            md_file.name, sibling_names, translation_languages, recorded, brought_in
+        if not is_markdown_input(
+            md_file.name,
+            sibling_names=sibling_names,
+            translation_languages=translation_languages,
+            recorded_names=recorded,
+            input_names=brought_in,
+            unit_dir=unit_dir,
         ):
             continue
-        text = md_file.read_text(encoding="utf-8", errors="ignore")
-        if is_recorded_translation(md_file.name, text, recorded, brought_in):
-            continue
-        yield md_file.name, text
+        yield md_file.name, _read_markdown_input(md_file, archive_root)
 
 
 # ── ArchiveStorage ─────────────────────────────────────────────────────────
@@ -507,7 +575,9 @@ class ArchiveStorage:
             return None
 
         metadata = self.load_unit_metadata(unit_dir, archive_root=self.archive_root)
-        documents = dict(analysable_inputs(unit_dir, translation_languages, metadata))
+        documents = dict(
+            analysable_inputs(unit_dir, translation_languages, metadata, self.archive_root)
+        )
         # A ``.md`` can never be named ``message_body.txt``.
         body_text = documents.pop(BODY_FILENAME, "")
 
@@ -586,7 +656,7 @@ class ArchiveStorage:
         target to write a sidecar onto. Empty when the folder has no metadata,
         which is the "no claim" case every rule that consults it falls back from.
         """
-        return _recorded_input_names(ArchiveStorage.load_unit_metadata(Path(unit_dir)))
+        return recorded_input_names(ArchiveStorage.load_unit_metadata(Path(unit_dir)))
 
     # ── Conversion discovery ──────────────────────────────────────────
 

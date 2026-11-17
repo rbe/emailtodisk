@@ -517,7 +517,10 @@ class TestEnvSecretProvider:
         assert provider.get(SERVICE_NAME, "bob@example.invalid") is None
 
     def test_imap_pass_without_imap_user_still_answers_any_account(self):
-        """Single-account scripts set only IMAP_PASS; that leftover is documented."""
+        """Single-account scripts set only IMAP_PASS, and keep working.
+
+        With more than one account it is ignored (C10): ``tests/test_m7c_imap_pass.py``.
+        """
         provider = EnvSecretProvider(env={"IMAP_PASS": "shared-password"})
         assert provider.get(SERVICE_NAME, "alice@example.invalid") == "shared-password"
         assert provider.get(SERVICE_NAME, "bob@example.invalid") == "shared-password"

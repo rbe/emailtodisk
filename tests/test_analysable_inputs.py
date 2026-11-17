@@ -194,7 +194,8 @@ def test_report_and_load_unit_agree(tmp_path, shape):
         ("lowercase markdown", {"notes.md": "Notiz"}),
         ("hidden markdown", {".notes.md": "Notiz"}),
         ("empty markdown", {"notes.md": ""}),
-        ("undecodable markdown", {"notes.md": ""}),
+        # Bug 138 (module 7): read through text_decoding, not stripped to "".
+        ("undecodable markdown", {"notes.md": "äö"}),
         ("sidecar beside its attachment", {"scan.pdf.md": "converted"}),
         ("imported file named like our summary", {"unit_summary.md": "theirs"}),
     ],

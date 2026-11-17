@@ -6,11 +6,28 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 23 · Closed: 1 · **Total: 24**
+**In this file:** Fixed: 24 · Closed: 1 · **Total: 25**
 
 ---
 
 ## Fixed
+
+### Medium
+
+#### 139. `import-url` keys a page's documents by name alone, so two linked files of one name count as one in its identity
+
+**Severity:** Medium · **Status:** Fixed ([wave 116](../waves/116-what-each-module-left-was-still-on-the-list.md)) · **Location:** `src/email_to_disk/acquire/import_url.py` — `document_digests` and the identity built from it — found on 17 November while making the importers agree (module 7)
+
+A page linking `/2023/bescheid.pdf` and `/2024/bescheid.pdf` stored both files, but recorded one
+`document_digests` entry under `bescheid.pdf`, so one file's bytes were not in the unit's identity.
+Replacing that file on the site and importing the page again said "Already imported". It is
+[RC12](../AUDIT-2026-09-28.md#rc12)'s defect, which [wave 102](../waves/102-an-import-took-whatever-its-source-pointed-at.md)
+fixed for `import-files` only.
+
+**Fixed** as RC12 was: a name two documents share is keyed by its URL, so each file's bytes count.
+A page whose document names are all different keeps exactly the identity it had (a literal value
+is pinned in `tests/test_m7a_importers_agree.py`); a page that held two files of one name gets a
+new identity, so importing it again files a second unit beside the old one.
 
 ### High
 

@@ -13,16 +13,19 @@ through ``cap_filename_bytes`` last - including the ``_2``, ``_3`` collision
 suffixes, which are the one thing that can push a name back over the limit.
 
 Two rules decide the name a part is stored under. One that the pipeline itself
-writes into a unit (``analysis.json``, ``unit_metadata.json``, ...) is stored
-as ``imported_<name>``, as ``import-files`` does. And a re-export into the
-folder it wrote last time reuses a file already holding the part's bytes
-rather than adding a suffixed copy.
+writes into a unit (``analysis.json``, ``unit_metadata.json``, ...), or that
+``convert`` would write beside another file (``scan.pdf.md``), is stored as
+``imported_<name>`` (``clear_of_pipeline_names``, which ``import-files`` and
+``import-url`` follow too). And a re-export into the folder it wrote last time
+reuses a file already holding the part's bytes rather than adding a suffixed
+copy.
 """
 
 from __future__ import annotations
 
 import mimetypes
 from email.message import Message
+from functools import lru_cache
 from pathlib import Path
 
 from email_to_disk.archive.email_tools import _EXTENSION_PATTERN, EmailTools
@@ -74,15 +77,45 @@ def _generated_attachment_name(part: Message, index: int) -> str:
     return f"attachment_{index}{extension}"
 
 
-def _clear_of_pipeline_names(name: str) -> str:
-    """``name``, or ``imported_<name>`` when the pipeline writes a file of that name into a unit.
+@lru_cache(maxsize=1)
+def _convertible_suffixes() -> frozenset[str]:
+    # Imported here: the registry pulls in every converter, which acquisition
+    # needs only for this one question.
+    from email_to_disk.convert.registry import default_registry
 
-    A collision suffix is no defence here. It resolves a clash with a file
-    already on disk, and ``unit_metadata.json`` and ``analysis.json`` are
-    written *after* the attachments, over them (review
-    [RC13](../../../docs/AUDIT-2026-09-28.md#rc13)).
+    return default_registry().suffixes()
+
+
+def is_sidecar_shaped(name: str) -> bool:
+    """Whether ``name`` is the one ``convert`` writes beside a file: ``scan.pdf`` -> ``scan.pdf.md``.
+
+    Without case, like the reserved names, and whether or not that file is
+    in the unit: a part written before its sibling cannot know.
     """
-    return f"imported_{name}" if name.casefold() in _RESERVED_NAMES else name
+    if not name.lower().endswith(".md"):
+        return False
+    return Path(name[: -len(".md")]).suffix.lower() in _convertible_suffixes()
+
+
+def clear_of_pipeline_names(name: str) -> str:
+    """``name``, or ``imported_<name>`` when the pipeline may write a file of that name.
+
+    Two kinds. A name the pipeline writes into every unit (``analysis.json``),
+    compared without case because APFS and NTFS are case-insensitive as
+    installed. A collision suffix is no defence there: it resolves a clash with
+    a file already on disk, and ``unit_metadata.json`` and ``analysis.json``
+    are written *after* the attachments, over them (review
+    [RC13](../../../docs/AUDIT-2026-09-28.md#rc13)). And a name ``convert``
+    writes beside a file (``is_sidecar_shaped``): recorded as a document, it
+    stopped that file being converted at all, so its text never reached the
+    model; unrecorded, it was taken for that text.
+
+    The one rule for all three importers: mail here, ``import-files``
+    (``importer._safe_name``) and ``import-url`` (``import_url.filename_for``).
+    """
+    if name.casefold() in _RESERVED_NAMES or is_sidecar_shaped(name):
+        return f"imported_{name}"
+    return name
 
 
 def _split_extension(name: str) -> tuple[str, str]:
@@ -189,9 +222,16 @@ def write_attachment(part: Message, target_dir: Path, index: int) -> str | None:
         )
     else:
         name = _generated_attachment_name(part, index)
-    name = cap_filename_bytes(_clear_of_pipeline_names(name))
+    as_named = cap_filename_bytes(name)
+    name = cap_filename_bytes(clear_of_pipeline_names(name))
 
-    destination, already_there = _destination(target_dir, name, payload)
+    if name != as_named and is_sidecar_shaped(as_named) and _holds(target_dir / as_named, payload):
+        # An export before the sidecar rule wrote this part under its own name.
+        # A second copy as `imported_<name>` would leave that one unrecorded
+        # beside its namesake, where convert takes it for that file's text.
+        destination, already_there = target_dir / as_named, True
+    else:
+        destination, already_there = _destination(target_dir, name, payload)
 
     # Defence in depth: sanitize_filename already strips separators and leading
     # dots, so a "../../etc/passwd" payload cannot escape - refuse to write if

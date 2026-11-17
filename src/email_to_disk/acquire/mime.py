@@ -4,6 +4,10 @@ Everything that reads the structure of a parsed ``email.message.Message``
 and decides what goes into ``message_body.txt`` lives here. The attachment
 half lives in ``attachments.py``; the IMAP half in ``imap.py``.
 
+Nothing here opens a connection or imports ``imaplib``: ``threads`` and
+``dedupe`` read mail already on disk and import from this module, not from
+the ``mail_exporter`` facade (audit L9).
+
 ``MimeBody`` (formerly ``ExtractionResult``) carries the four facts the
 exporter records about a single extraction: attachment list, HTML flags,
 and body character count.
@@ -16,10 +20,12 @@ from dataclasses import dataclass, field
 from email.message import Message
 from pathlib import Path
 
+import email
 import email.policy
 
 from email_to_disk.acquire.attachments import (
     attachment_parts,
+    attachment_payload,
     is_attachment_part,
     write_attachment,
 )
@@ -27,6 +33,7 @@ from email_to_disk.archive.body_outcome import BodyOutcome, classify_body
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive.html_text import html_to_text
+from email_to_disk.archive.identity import digest_attachments
 from email_to_disk.archive.storage import BODY_FILENAME
 
 # Every message is parsed with this policy, never the ``email`` package's
@@ -470,3 +477,53 @@ def extract_threading_headers(msg: Message) -> ThreadingHeaders:
         in_reply_to=parse_message_ids(msg.get("In-Reply-To")),
         references=parse_message_ids(msg.get("References")),
     )
+
+
+# --------------------------------------------------------------------------
+# Attachment identity (audit ACQ-3). Here rather than in ``imap.py`` so that
+# ``dedupe``, which reads folders already on disk, does not load imaplib (L9).
+# --------------------------------------------------------------------------
+
+
+def attachments_digest(msg: Message) -> str:
+    """``digest_attachments`` over the parts export writes as files (audit ACQ-3).
+
+    The parts are ``attachment_parts``'s, so whatever lands on disk as a file
+    counts, an inline image in ``multipart/related`` included: a logo swapped
+    for another is a different file in the folder, and a folder holds one
+    message's files. The name is the one the part declares, decoded but not
+    sanitised, and "" for a part that declares none; generated names
+    (``attachment_2.png``) are positional and would make the digest depend on
+    part order. Bytes are the decoded payload, so a server re-wrapping base64
+    on a second delivery changes nothing.
+    """
+    found: list[tuple[str, bytes]] = []
+    for part in attachment_parts(msg):
+        payload = attachment_payload(part)
+        if payload is None:
+            continue
+        found.append((str(part.get_filename() or "").strip(), payload))
+    return digest_attachments(found)
+
+
+def folder_attachments_digest(folder: Path, stored: dict) -> str:
+    """An exported folder's attachments digest; "" when it cannot be known.
+
+    ``stored`` is the folder's metadata. Its ``attachments_digest`` wins; a
+    folder exported before the field existed has none, and the digest is read
+    from its ``email.eml`` instead - offline, one parse. That costs a genuine
+    re-export nothing (the same bytes give the same digest) and is what stops
+    an old folder's ``.eml`` being replaced by a message with other attachments.
+    A missing or unparseable ``.eml`` gives "", and what "" means is the
+    caller's decision: export reuses (``same_message``), ``dedupe`` refuses.
+    """
+    recorded = stored.get("attachments_digest") if isinstance(stored, dict) else None
+    if recorded:
+        return str(recorded)
+    try:
+        message = email.message_from_bytes(
+            (folder / "email.eml").read_bytes(), policy=MESSAGE_POLICY
+        )
+        return attachments_digest(message)
+    except Exception:  # unknown, never a failed export or a crash mid-report
+        return ""

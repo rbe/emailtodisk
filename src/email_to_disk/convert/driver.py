@@ -36,7 +36,7 @@ from email_to_disk.archive.provenance import (
     sidecar_digest,
     sidecar_shows_ocr,
 )
-from email_to_disk.settings import PipelineSettings, build_overrides, resolve_or_exit
+from email_to_disk.settings import PipelineSettings
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.storage import (
     ConversionHistory,
@@ -586,71 +586,7 @@ def _shown_record(name: str, storage: ArchiveStorage | None) -> str:
     return shown_path(storage.base_path / name, storage.base_path)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Convert downloaded attachments (with OCR fallback) to Markdown."
-    )
-    parser.add_argument(
-        "--archive-dir",
-        "--dir",
-        dest="dir",
-        type=str,
-        default=None,
-        help="The archive this pipeline owns: where units are written and analysed",
-    )
-    parser.add_argument("--force", action="store_true", default=None)
-    parser.add_argument("-v", "--verbose", action="store_true", default=None)
-    parser.add_argument("--retry-failed", action="store_true", default=None)
-    parser.add_argument(
-        "--ocr-lang",
-        type=str,
-        default=None,
-        help="Tesseract OCR language codes (default: deu+eng)",
-    )
-    parser.add_argument(
-        "--only",
-        nargs="+",
-        default=None,
-        metavar="SUFFIX",
-        help="Only process these file suffixes, e.g. --only png jpg (default: all known)",
-    )
-    parser.add_argument(
-        "--unit",
-        dest="only_units",
-        action="append",
-        default=None,
-        metavar="PATH",
-        help=(
-            "Only this unit (folder name or archive-relative path). Repeatable. "
-            "A missing folder is a refusal; the rest of the archive is not walked"
-        ),
-    )
-    add_edit_options(parser)
-    args = parser.parse_args()
-
-    settings = resolve_or_exit(overrides=build_overrides(args))
-    only_units = tuple(args.only_units or ())
-    mark_edited = tuple(args.mark_edited or ())
-    refusal = edit_option_refusal(
-        settings,
-        only=args.only,
-        only_units=only_units,
-        discard_edits=args.discard_edits,
-        mark_edited=mark_edited,
-    )
-    if refusal:
-        print(refusal)
-        return
-    if mark_edited:
-        mark_hand_edited(settings, mark_edited)
-        return
-    run_extraction(
-        settings, only=args.only, only_units=only_units, discard_edits=args.discard_edits
-    )
-
-
-#: What ``--discard-edits`` and ``--mark-edited`` say, shared by ``corpus
-#: convert`` and the ``convert-pdfs`` entry point so the two cannot drift.
+#: What ``--discard-edits`` and ``--mark-edited`` say on ``corpus convert``.
 DISCARD_EDITS_HELP = (
     "Replace hand-edited sidecars with a fresh extraction. Each edited file is "
     "first moved to a hidden .<name>.edited-<YYYYMMDD-HHMMSS> beside it, and put "
@@ -724,7 +660,3 @@ def edit_option_refusal(
             " attachments with no sidecar. Run it without --retry-failed."
         )
     return ""
-
-
-if __name__ == "__main__":
-    main()

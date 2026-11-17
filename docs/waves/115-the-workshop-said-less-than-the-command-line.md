@@ -76,7 +76,8 @@ for *unanswered*, empty and at `verified` by default, as on the command line.
   - Only the last write can be undone, until the next.
   - A held key repeats nothing, and a key pressed during a write is dropped.
 - **`annotations.json`** (bug 123). A write changes only the fields it changes. Each note keeps its
-  own keys, the file keeps its top-level keys, and an entry that does not read as a note is kept.
+  own keys, the file keeps its top-level keys, and an entry that does not read as a note is kept,
+  with a warning on load.
 - **HTTP** (bug 135):
   - `preflight` runs the Host/Origin gate and the size cap before the body is read; a chunked body
     is 411;

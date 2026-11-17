@@ -795,6 +795,15 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     lands on its own card (126) and every people action can be undone
     exactly (127); a hand-added note field survives (123); the HTTP
     layer checks before it reads and says why it failed (135).
+117. [`116-what-each-module-left-was-still-on-the-list.md`](116-what-each-module-left-was-still-on-the-list.md)
+    — Wave 116, module 7: a move journal keeps `relations.json`
+    true across a power cut (#37); `import-url` logs in by cookie
+    file, Basic or header, to the typed origin only; the importers
+    agree on reserved and sidecar-shaped names (139); `report` names
+    what earlier imports left; `IMAP_PASS` stops answering every
+    account (111), the IMAP module loads only for `import-imap`
+    (112), the old scripts go, a non-UTF-8 `.md` is read right
+    (138), and the index declares inputs as the stages do (140).
 
 ## See also
 

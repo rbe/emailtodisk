@@ -215,7 +215,7 @@ def test_mail_export_survives_convert_summarize_render_index_query(
     FakeIMAP.messages = {10: mail_bytes()}
     monkeypatch.setattr(imaplib, "IMAP4_SSL", FakeIMAP)
     monkeypatch.setattr(
-        "email_to_disk.acquire.imap.get_imap_password", lambda username: "secret"
+        "email_to_disk.acquire.imap.get_imap_password", lambda username, **_: "secret"
     )
     install_stub(monkeypatch)
 

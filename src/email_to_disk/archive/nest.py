@@ -20,11 +20,13 @@ once, after both. No IMAP, no model.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 import json
 from pathlib import Path, PurePath
 from typing import Sequence
 
+from email_to_disk.archive import move_journal
 from email_to_disk.archive.layout import CHAT
 from email_to_disk.archive.nest_mail import (
     MAIL_IN_PLACE,
@@ -74,6 +76,8 @@ class NestRun:
     rendered: bool = False
     #: ``--exports`` was given, whether or not anything needed it read.
     exports_asked: bool = False
+    #: What finishing an interrupted run's move journal rewrote, if one was found.
+    journal: move_journal.Finished | None = None
 
 
 def nest_archive(
@@ -92,6 +96,10 @@ def nest_archive(
     ``PlatformRefused`` before anything moves. A source unit whose destination
     already exists is named by the plan, and one that appears in the meantime
     is reported as a collision by ``apply_moves``; neither is overwritten.
+
+    A move journal an interrupted ``nest`` or ``reorganize`` left
+    (``move_journal``) is finished before anything is planned; a dry run says
+    it is pending and leaves it.
     """
     request = ChatRequest(
         exports=Path(exports).expanduser() if exports is not None else None,
@@ -99,41 +107,52 @@ def nest_archive(
         date_order=date_order,
         choices=tuple(parse_choices(platforms)),
     )
+    finished = None
+    if dry_run:
+        for line in move_journal.pending_lines(settings.output_dir):
+            print(line)
+    else:
+        finished = move_journal.finish_pending(settings.output_dir)
     sources = plan_sources(settings.output_dir, zone=settings.time_zone, request=request)
     mail = nest_mail_archive(settings, dry_run=dry_run, rederive=False)
-    run = NestRun(mail=mail, sources=sources, exports_asked=exports is not None)
+    run = NestRun(mail=mail, sources=sources, exports_asked=exports is not None, journal=finished)
     if dry_run:
         return run
 
     if sources.moves:
         storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
         plan = ReorganizePlan(moves=[item.move for item in sources.moves])
+        wanted = {item.move.old: item.record for item in sources.moves if item.record}
         # A re-run plans only what is still at the root or under chat/, so the
         # moves this run did complete are recorded and rewritten even when it
-        # stops part-way; nothing else would ever repoint them.
+        # stops part-way; nothing else would ever repoint them. Power loss
+        # skips the finally; the journal is what the next run finishes from.
+        journal = move_journal.begin(storage.base_path, "nest", plan.moves, platforms=wanted)
         try:
             apply_moves(storage, plan, moved=run.moved, collisions=run.collisions)
         finally:
-            run.recorded = record_platforms(storage.base_path, sources.moves, run.moved)
+            run.recorded = record_platforms(storage.base_path, wanted, run.moved)
             _prune_chat(storage.base_path, run.moved)
             run.relations_rewritten = rewrite_relation_keys(storage.base_path, run.moved)
             run.reanalyze_rewritten = rewrite_reanalyze_paths(storage.base_path, run.moved)
+        move_journal.close(journal, run.moved)
 
-    if mail.moved or run.moved:
+    if mail.moved or run.moved or (finished is not None and finished.repointed):
         rebuild_derived(settings)
         run.indexed = run.rendered = True
     return run
 
 
-def record_platforms(archive: Path, planned: list[SourceMove], moved: list[Move]) -> list[str]:
+def record_platforms(archive: Path, wanted: Mapping[str, str], moved: list[Move]) -> list[str]:
     """Write ``platform`` into each moved unit the plan said to record it for.
 
+    ``wanted`` maps a planned move's old path to the platform decided for it.
     That key only, atomically, at the unit's new path, serialised as
     ``import-chat`` serialises the file: so a decision made from evidence or by
     ``--platform`` is on record in the unit, as ``import-chat`` records it. A
-    unit that did not move records nothing.
+    unit that did not move records nothing, and one that records that
+    platform already is left as it is (a journal finished twice).
     """
-    wanted = {item.move.old: item.record for item in planned if item.record}
     recorded: list[str] = []
     for move in moved:
         platform = wanted.get(move.old)
@@ -143,6 +162,8 @@ def record_platforms(archive: Path, planned: list[SourceMove], moved: list[Move]
         metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive)
         if metadata is None:
             print(f"⚠️  Could not record the platform of {shown_place(unit_dir, archive)}: no readable metadata.")
+            continue
+        if metadata.get("platform") == platform:
             continue
         metadata["platform"] = platform
         try:

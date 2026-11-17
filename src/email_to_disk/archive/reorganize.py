@@ -28,6 +28,7 @@ import re
 from typing import TYPE_CHECKING
 import unicodedata
 
+from email_to_disk.archive import move_journal
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.settings import PipelineSettings
@@ -73,6 +74,8 @@ class ReorganizeStats:
     rendered: bool = False
     #: A dry run on an archive ``nest`` has not migrated yet.
     nest_first: bool = False
+    #: What finishing an interrupted run's move journal rewrote, if one was found.
+    journal: move_journal.Finished | None = None
 
 
 # ── Planning ───────────────────────────────────────────────────────────────
@@ -361,6 +364,12 @@ class _OnDiskSpelling:
         return listing.match(part)
 
 
+def on_disk_spelling(base: Path, moves: list[Move]) -> list[Move]:
+    """Each move's ``new`` as the directory entries spell it; every ``new`` must exist."""
+    spelling = _OnDiskSpelling(base)
+    return [spelling.of(move) for move in moves]
+
+
 # ── relations.json ─────────────────────────────────────────────────────────
 
 
@@ -493,7 +502,8 @@ def reorganize_archive(
     ``dry_run`` writes nothing at all - no moves, no store, no index, no render.
     ``keep_layout`` moves nothing and rebuilds only the acquisition stores,
     which is the "my database is gone" path: no path changed, so nothing that
-    keys on a path needs touching.
+    keys on a path needs touching - unless finishing a journal repointed some,
+    and then the index and the timeline are rebuilt too.
 
     Both refuse while ``nest`` has anything to move, or mail to name. The
     stores are rebuilt inside ``tree_for``, so on an archive that has not been
@@ -502,8 +512,19 @@ def reorganize_archive(
     at the archive root is ``nest``'s to file first, so each unit is
     re-sharded once, in the tree it stays in. A dry run still prints its plan
     and says so.
+
+    A move journal an interrupted ``nest`` or ``reorganize`` left
+    (``move_journal``) is finished first, before the refusal too, since it
+    only repoints keys; a dry run says it is pending and leaves it.
     """
     from email_to_disk.archive.nest_mail import pending_work
+
+    finished = None
+    if dry_run:
+        for line in move_journal.pending_lines(settings.output_dir):
+            print(line)
+    else:
+        finished = move_journal.finish_pending(settings.output_dir)
 
     pending = pending_work(settings)
     if pending and not dry_run:
@@ -511,7 +532,10 @@ def reorganize_archive(
 
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     stats = ReorganizeStats(
-        archive_root=storage.archive_root, plan=plan_moves(storage), nest_first=bool(pending)
+        archive_root=storage.archive_root,
+        plan=plan_moves(storage),
+        nest_first=bool(pending),
+        journal=finished,
     )
 
     if dry_run:
@@ -520,16 +544,19 @@ def reorganize_archive(
     if not keep_layout:
         # A re-run counts a unit already in its day folder as sharded and never
         # moves it again, so the keys of the moves this run did complete are
-        # rewritten even when it stops part-way; nothing else would repoint them.
+        # rewritten even when it stops part-way. Power loss skips the finally;
+        # the journal is what the next run finishes the rewrite from.
+        journal = move_journal.begin(storage.base_path, "reorganize", stats.plan.moves)
         try:
             apply_moves(storage, stats.plan, moved=stats.moved, collisions=stats.collisions)
         finally:
             stats.relations_rewritten = rewrite_relation_keys(storage.base_path, stats.moved)
             stats.reanalyze_rewritten = rewrite_reanalyze_paths(storage.base_path, stats.moved)
+        move_journal.close(journal, stats.moved)
 
     stats.stores = rebuild_acquisition_stores(settings)
 
-    if not keep_layout:
+    if not keep_layout or (finished is not None and finished.repointed):
         # Both are derived from paths this command may just have changed, and
         # both are seconds: an index that still names the old folders answers
         # every query with a file that is not there any more.

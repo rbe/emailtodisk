@@ -23,32 +23,32 @@ severity govern order, not the number.
 
 | area | file | Open | Partially fixed | Fixed | Closed | Total |
 |---|---|---|---|---|---|---|
-| Export (IMAP fetch, message parsing, attachment writing, `dedupe`; `import-files`, `import-url`) | [`export.md`](export.md) | 0 | 0 | 23 | 1 | **24** |
-| Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 1 | 0 | 13 | 0 | **14** |
+| Export (IMAP fetch, message parsing, attachment writing, `dedupe`; `import-files`, `import-url`) | [`export.md`](export.md) | 0 | 0 | 24 | 1 | **25** |
+| Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 14 | 0 | **14** |
 | Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 3 | 26 | 2 | **31** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 13 | 1 | **14** |
-| Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 2 | 1 | 17 | 0 | **20** |
+| Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 1 | 1 | 18 | 0 | **20** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 5 | 0 | **5** |
-| Index & chat acquisition (the derived index, the workshop, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 2 | 0 | 28 | 0 | **30** |
+| Index & chat acquisition (the derived index, the workshop, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 2 | 0 | 29 | 0 | **31** |
 
 ## Summary
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 0 | 3 | 2 | **5** |
+| **Open** | 0 | 0 | 3 | 0 | **3** |
 | **Partially fixed** | 0 | 2 | 2 | 0 | **4** |
-| **Fixed** | 10 | 37 | 62 | 16 | **125** |
+| **Fixed** | 10 | 37 | 64 | 18 | **129** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 1 | **3** |
-| **Total** | 10 | 39 | 70 | 19 | **138** |
+| **Total** | 10 | 39 | 72 | 19 | **140** |
 
 **The dated registers are folded in.** Since
 [wave 110](../waves/110-the-tracker-said-open-and-meant-filed-here.md), every finding the three
 dated registers ([22 August](../AUDIT-2026-08-22.md), [28 September](../AUDIT-2026-09-28.md),
 [2 November](../AUDIT-2026-11-02.md)) still held open or partly closed is an entry here, bugs
 100–135, each naming the finding it came from, so "0 open" in an area above no longer means "none
-filed here". Smaller limits a wave left on purpose are on that wave's page and in
-[`DECISIONS.md` → Next](../DECISIONS.md#next), module 7, not here. A register
+filed here". Smaller limits a wave left on purpose are on that wave's page and, while queued, in
+[`DECISIONS.md` → Next](../DECISIONS.md#next), not here. A register
 keeps its findings as written, and its status banner maps each folded finding to its bug. One
 finding was not folded: the 22 August audit's L15, which does not list its claims, was closed as
 superseded on 15 November, and its banner says why. How each entry was found and what closed it is on its area page and in the wave that
@@ -79,10 +79,10 @@ two-hour stall.
 
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
-against a table showing 39, which is what hand-counting buys. Current tally: **138** entries,
-**5** Open (4 among bugs 99–135, and [138](extraction.md)),
+against a table showing 39, which is what hand-counting buys. Current tally: **140** entries,
+**3** Open (bugs [99](config-cli.md), [119](index-and-chat.md) and [122](index-and-chat.md)),
 **4** Partially fixed ([39](analysis.md) and 3 of bugs 99–135),
-**125** Fixed, **4** Closed, severity totals 10 Critical / 39 High / 70 Medium / 19 Low.
+**129** Fixed, **4** Closed, severity totals 10 Critical / 39 High / 72 Medium / 19 Low.
 
 ```bash
 grep -h '^\*\*Severity:\*\*' docs/bugs/*.md | sed 's/.*Severity:\*\* \([A-Za-z]*\).*/\1/' | sort | uniq -c

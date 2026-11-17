@@ -11,7 +11,6 @@ from email_to_disk.index.adjudicate import run_relate
 from email_to_disk.index.query import run_query
 from email_to_disk.index.people_draft import run_people
 from email_to_disk.serve import run_serve
-from email_to_disk.acquire.mail_exporter import export_emails
 from email_to_disk.acquire.process import process_new_units
 from email_to_disk.convert import print_stats_summary, run_extraction
 from email_to_disk.convert.driver import add_edit_options, edit_option_refusal, mark_hand_edited
@@ -47,6 +46,13 @@ from email_to_disk.llm.factory import PROVIDER_REGISTRY
 from email_to_disk.archive import control
 from email_to_disk.acquire.duplicates import dedupe_mailbox
 from email_to_disk.analysis.translator import translate_markdown_exports
+
+
+def export_emails(settings: PipelineSettings) -> None:
+    """`import-imap`'s export, imported when it runs so other commands do not load imaplib (L9)."""
+    from email_to_disk.acquire.mail_exporter import export_emails as run
+
+    run(settings)
 
 
 def run_export(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -133,8 +139,11 @@ def run_import_url(settings: PipelineSettings, args: argparse.Namespace | None =
     from email_to_disk.acquire.import_url import (
         MAX_ATTACHMENTS,
         UrlImportError,
+        https_url,
         run_url_import,
     )
+    from email_to_disk.acquire.url_login import LoginRefused, login_from_options
+    import os
 
     if _refuse_process_on_dry_run(args) or _refuse_show_output_without_model(args):
         return
@@ -143,6 +152,14 @@ def run_import_url(settings: PipelineSettings, args: argparse.Namespace | None =
         print("import-url needs a URL: corpus import-url https://example.com/page")
         return
     try:
+        # The URL is checked before a password is asked for: a typo should not cost one.
+        https_url(url)
+        login = login_from_options(
+            cookies=getattr(args, "cookies", None),
+            user=getattr(args, "user", None),
+            header=getattr(args, "header", None),
+            env=os.environ,
+        )
         unit_dir = run_url_import(
             settings,
             url,
@@ -152,8 +169,9 @@ def run_import_url(settings: PipelineSettings, args: argparse.Namespace | None =
                 (getattr(args, "max_attachments", None) if args is not None else None)
                 or MAX_ATTACHMENTS
             ),
+            login=login,
         )
-    except UrlImportError as exc:
+    except (UrlImportError, LoginRefused) as exc:
         print(f"import-url refused: {exc}")
         return
     run_process_imported(settings, args, [unit_dir] if unit_dir is not None else [])
@@ -1788,6 +1806,40 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help="Fetch at most N document links from the page (default 20)",
     )
+    # Login, decided 13 and 17 November (DECISIONS.md -> Next, module 7). No
+    # option takes a secret: argv is visible to every process on the machine.
+    sub["import-url"].add_argument(
+        "--cookies",
+        default=None,
+        metavar="FILE",
+        help=(
+            "Log in with a browser's cookie export (Netscape cookies.txt). Only the "
+            "cookies for the typed URL's origin are sent, and only to that origin. "
+            "The file is read, never written"
+        ),
+    )
+    sub["import-url"].add_argument(
+        "--user",
+        default=None,
+        metavar="NAME",
+        help=(
+            "Log in with HTTP Basic authorization as NAME. The password comes from "
+            "IMPORT_URL_PASSWORD if set, otherwise from a prompt that does not echo; "
+            "never from the command line, the URL or config.json"
+        ),
+    )
+    sub["import-url"].add_argument(
+        "--header",
+        default=None,
+        metavar="NAME",
+        help=(
+            "Send one request header, e.g. Authorization. Its value comes from "
+            "IMPORT_URL_HEADER_VALUE if set, otherwise from a prompt that does not "
+            "echo. The three login options combine. Whatever they send goes to the "
+            "typed origin (scheme, host, port) only: a link or redirect to another "
+            "origin gets none of it, and it is never stored or printed"
+        ),
+    )
     _add_llm_options(sub["import-url"])
     _add_process_option(sub["import-url"])
     _add_show_output(sub["import-url"], on_import=True, knowledge=True)
@@ -1900,9 +1952,9 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         help=(
             "A directory holding original WhatsApp and Telegram exports (unzipped), "
-            "side by side, at most 4 directories below DIR; deeper ones are passed "
-            "over without a line. Telegram is read from its HTML export "
-            "(messages.html), not its JSON. "
+            "side by side, at most 4 directories below DIR; deeper folders are not "
+            "entered, and the report counts them. Telegram is read from its HTML export "
+            "(messages.html); a JSON export (result.json) is counted, not read. "
             "Each export settles the platform of the conversation whose fingerprint "
             "it has - never one that only shares its name. Read only: no symlink is "
             "followed, nothing under DIR is written, a ZIP is not opened"

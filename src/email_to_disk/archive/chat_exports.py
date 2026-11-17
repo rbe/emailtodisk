@@ -16,7 +16,10 @@ archive's own; a parse in the wrong zone only fails to match.
 
 Read-only. Symlinks are never followed, hidden entries are skipped, the walk
 stops at ``MAX_EXPORT_DEPTH`` directories down and after ``MAX_EXPORT_ENTRIES``
-entries, and a ZIP is not opened. Nothing is written under DIR.
+entries, and a ZIP is not opened. Nothing is written under DIR. What it passes
+over is counted for the report, so a conversation left in ``chat/`` says why:
+ZIPs, the folders below the depth limit, and Telegram JSON exports
+(``result.json``), which no parser reads; Telegram is read from its HTML export.
 
 The archive itself is never read as an export, though ``--exports ~`` holds
 it: its root, every unit directory (one holding ``unit_metadata.json``) and
@@ -64,6 +67,12 @@ class ExportScan:
     #: ``(export, why)`` for each one not read.
     skipped: list[tuple[str, str]] = field(default_factory=list)
     zips: int = 0
+    #: Folders one level below ``depth_limit``, which the walk did not enter.
+    too_deep: int = 0
+    #: ``MAX_EXPORT_DEPTH`` as the walk applied it.
+    depth_limit: int = 0
+    #: Telegram JSON exports (a folder's ``result.json``); only the HTML export is read.
+    telegram_json: list[str] = field(default_factory=list)
     #: Why the walk stopped early, or "".
     stopped: str = ""
     #: ``shown`` -> the conversation it was matched to, as ``NAME#<id>``.
@@ -95,7 +104,9 @@ def scan_exports(
     ``archive_root`` and every unit directory are neither read nor entered,
     and no ``message_body.txt`` is read (see the module docstring).
     """
-    scan = ExportScan(shown_root=shown_root, zones=tuple(dict.fromkeys(zones)))
+    scan = ExportScan(
+        shown_root=shown_root, zones=tuple(dict.fromkeys(zones)), depth_limit=MAX_EXPORT_DEPTH
+    )
     queue: deque[tuple[Path, int]] = deque([(directory, 0)])
     listed = 0
     while queue:
@@ -128,6 +139,8 @@ def scan_exports(
         ]
         scan.zips += sum(1 for entry in files if entry.name.lower().endswith(".zip"))
         pages = [entry for entry in visible if _is_page(entry.name)]
+        if not pages and any(_is_telegram_json(entry) for entry in files):
+            scan.telegram_json.append(_shown(folder, directory))
         if pages:
             if any(entry.is_symlink() for entry in pages):
                 scan.skipped.append(
@@ -139,13 +152,37 @@ def scan_exports(
         chats = [entry for entry in files if entry.name.endswith("_chat.txt")]
         for entry in chats or [entry for entry in files if entry.name.lower().endswith(".txt")]:
             _read(scan, Path(entry.path), directory, filing_zone, date_order)
+        below = [Path(entry.path) for entry in visible if entry.is_dir(follow_symlinks=False)]
         if depth < MAX_EXPORT_DEPTH:
-            queue.extend(
-                (Path(entry.path), depth + 1)
-                for entry in visible
-                if entry.is_dir(follow_symlinks=False)
-            )
+            queue.extend((path, depth + 1) for path in below)
+        else:
+            scan.too_deep += len(below)
     return scan
+
+
+#: How much of a ``result.json`` is read to tell Telegram's JSON export from any other.
+_JSON_HEAD = 4096
+
+
+def _is_telegram_json(entry: os.DirEntry) -> bool:
+    """``result.json`` as Telegram Desktop writes it: an object whose opening keys
+    are a chat's (``"name"``, ``"type"``, ``"id"``, then ``"messages"``) or a whole
+    account's (``"about"``, ... ``"chats"``). Read only as far as its head."""
+    if entry.name != "result.json":
+        return False
+    try:
+        with open(entry.path, "rb") as handle:
+            head = handle.read(_JSON_HEAD).decode("utf-8", errors="replace")
+    except OSError:
+        return False
+    if not head.lstrip("﻿ \t\r\n").startswith("{"):
+        return False
+    return (
+        '"messages"' in head
+        or '"chats"' in head
+        or ('"type"' in head and '"id"' in head)
+        or ('"about"' in head and "Telegram" in head)
+    )
 
 
 def _read(

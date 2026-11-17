@@ -2,12 +2,16 @@
 
 This module is now a thin facade. The implementation lives in three
 focused modules and every public name is re-exported here so that
-existing callers (``cli.py``, ``duplicates.py``, ``analysis/threads.py``,
-tests, fixtures) keep working without edits.
+existing callers (``cli.py``, ``serve``, tests, fixtures) keep working
+without edits.
 
     acquire/imap.py         — IMAP session, export driver, backfill
-    acquire/mime.py         — MIME body, charset, threading headers
+    acquire/mime.py         — MIME body, charset, threading headers, attachment digests
     acquire/attachments.py  — attachment parts, write, traversal guard
+
+Importing this facade loads ``imap.py`` and with it ``imaplib``. Code that
+only reads mail already on disk (``threads``, ``dedupe``) imports from
+``mime.py`` instead (audit L9).
 """
 
 # Re-export: IMAP session and export driver
@@ -42,10 +46,12 @@ from email_to_disk.acquire.mime import (  # noqa: F401
     MESSAGE_POLICY,
     MimeBody,
     ThreadingHeaders,
+    attachments_digest,
     collect_body,
     decode_part_text,
     extract_body_and_attachments,
     extract_threading_headers,
+    folder_attachments_digest,
     forwarded_text,
     parse_message_id,
     parse_message_ids,

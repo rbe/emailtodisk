@@ -93,25 +93,50 @@ class KeychainSecretProvider:
         return result.returncode == 0 or result.returncode == _NOT_FOUND
 
 
+#: Whether this process has said that an unpinned ``IMAP_PASS`` is ignored.
+#: Once is enough: an export looks the password up per account and folder.
+_IGNORED_ENV_SAID = False
+
+
 class EnvSecretProvider:
     """Reads the password from an environment variable (default IMAP_PASS).
 
     ``IMAP_PASS`` is one value. When ``IMAP_USER`` names an account, the
     variable answers only for that account — otherwise a second mailbox
-    would inherit the first password (audit C10). With ``IMAP_USER`` unset
-    the variable still answers for any account: that is the single-account
-    script case, and it is the leftover this class does not close.
+    would inherit the first password (audit C10, bug 66). With ``IMAP_USER``
+    unset it answers only when ``account_count`` is 1, the single-account
+    script case; with more accounts configured it is ignored, and the run
+    says so once, without the value (bug 111).
     """
 
-    def __init__(self, env: dict | None = None, var_name: str = "IMAP_PASS") -> None:
+    def __init__(
+        self, env: dict | None = None, var_name: str = "IMAP_PASS", account_count: int = 1
+    ) -> None:
         self._env = env if env is not None else os.environ
         self._var_name = var_name
+        self._account_count = account_count
 
     def get(self, service: str, account: str) -> str | None:
+        value = self._env.get(self._var_name) or None
         pinned = (self._env.get("IMAP_USER") or "").strip()
-        if pinned and pinned != account:
+        if pinned:
+            return value if pinned == account else None
+        if value and self._account_count > 1:
+            _say_unpinned_ignored(self._var_name, self._account_count)
             return None
-        return self._env.get(self._var_name) or None
+        return value
+
+
+def _say_unpinned_ignored(var_name: str, account_count: int) -> None:
+    global _IGNORED_ENV_SAID
+    if _IGNORED_ENV_SAID:
+        return
+    _IGNORED_ENV_SAID = True
+    print(
+        f"{var_name} is ignored: {account_count} IMAP accounts are configured and "
+        f"IMAP_USER does not say which one it belongs to. Set IMAP_USER to that "
+        f"account, or keep each password in the Keychain."
+    )
 
 
 class PromptSecretProvider:
@@ -139,8 +164,16 @@ class ChainedSecretProvider:
         return None, None
 
 
-def default_secret_chain(keychain: KeychainSecretProvider | None = None) -> ChainedSecretProvider:
-    return ChainedSecretProvider([keychain or KeychainSecretProvider(), EnvSecretProvider(), PromptSecretProvider()])
+def default_secret_chain(
+    keychain: KeychainSecretProvider | None = None, account_count: int = 1
+) -> ChainedSecretProvider:
+    return ChainedSecretProvider(
+        [
+            keychain or KeychainSecretProvider(),
+            EnvSecretProvider(account_count=account_count),
+            PromptSecretProvider(),
+        ]
+    )
 
 
 def _prompt_yes_no(question: str, default: bool = True) -> bool:
@@ -172,14 +205,19 @@ def get_imap_password(
     username: str,
     chain: ChainedSecretProvider | None = None,
     keychain: KeychainSecretProvider | None = None,
+    *,
+    account_count: int = 1,
 ) -> str:
     """Fetch the IMAP password via Keychain -> env -> prompt, in that order.
 
-    If the password came from an interactive prompt, offers to persist it
-    into the Keychain so the user is only asked once.
+    ``account_count`` is how many IMAP accounts the settings configure; with
+    more than one, ``IMAP_PASS`` answers only for the account ``IMAP_USER``
+    names (``EnvSecretProvider``). If the password came from an interactive
+    prompt, offers to persist it into the Keychain so the user is only asked
+    once.
     """
     keychain = keychain or KeychainSecretProvider()
-    chain = chain or default_secret_chain(keychain)
+    chain = chain or default_secret_chain(keychain, account_count=account_count)
 
     password, source = chain.get_with_source(SERVICE_NAME, username)
     if password is None:

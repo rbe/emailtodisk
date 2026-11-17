@@ -1,10 +1,10 @@
 """A nest stopped part-way still repoints what keys on the units that did move.
 
-Nothing records the plan on disk, and a re-run plans only what is still at the
-root (or under ``chat/``), so a unit that moved before the interruption is never
-moved again. Its ``relations.json`` keys, its ``reanalyze.json`` entry and its
-decided platform are rewritten by the interrupted run or by nothing. Power loss
-mid-run is still not covered: that would need a journal.
+A re-run plans only what is still at the root (or under ``chat/``), so a unit
+that moved before the interruption is never moved again. Its ``relations.json``
+keys, its ``reanalyze.json`` entry and its decided platform are rewritten by the
+interrupted run's ``finally``. Power loss mid-run, where no ``finally`` runs, is
+``.move-journal.json``'s: ``tests/test_m7b_move_journal.py``.
 """
 
 from __future__ import annotations

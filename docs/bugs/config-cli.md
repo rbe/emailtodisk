@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 2 · Partially fixed: 1 · Fixed: 17 · **Total: 20**
+**In this file:** Open: 1 · Partially fixed: 1 · Fixed: 18 · **Total: 20**
 
 ---
 
@@ -43,18 +43,6 @@ was measured on), and `timeout covers num_predict` then has to hold too. What th
 **Queued:** module 9 of [`DECISIONS.md` → Next](../DECISIONS.md#next), the session on a machine
 with a local model.
 
-### Low
-
-#### 111. Without `IMAP_USER`, `IMAP_PASS` still answers for every account, however many are configured
-
-**Severity:** Low · **Status:** Open · **Location:** `src/email_to_disk/secrets.py` — `EnvSecretProvider.get` — filed from the [22 August audit](../AUDIT-2026-08-22.md#c10) (C10); the half with `IMAP_USER` set is [bug 66](config-cli.md), fixed in [wave 41](../waves/41-the-password-was-filed-under-no-one.md)
-
-Bug 66 left this path on purpose, so a single-account script needs only `IMAP_PASS`. With several
-accounts configured and `IMAP_USER` unset, account A's password is still offered to account B.
-
-**Queued:** module 7 of [`DECISIONS.md` → Next](../DECISIONS.md#next), decided: an `IMAP_PASS`
-that `IMAP_USER` does not pin is ignored when more than one account is configured.
-
 ---
 
 ## Partially fixed
@@ -70,18 +58,30 @@ lazily imported two layers above it, `index` imported the adjudicator, and `pdf_
 dead shim.
 
 **Fixed so far.** `pdf_converter.py` is gone, and the adjudicator loads the model provider only
-when it runs.
+when it runs. Since [wave 116](../waves/116-what-each-module-left-was-still-on-the-list.md),
+`threads` and `duplicates` import what they read from `acquire/mime.py`, which opens no
+connection, and `cli.py` imports `import-imap`'s exporter only when it runs: importing either
+module, or the command line, loads no `imaplib` (`tests/test_m7c_layering.py`).
 
-**Still open.** `threads` and `duplicates` still import through `mail_exporter`, which loads the
-IMAP module, and `storage` still imports `analysis` and `convert` inside functions.
-[`REFACTORING.md`](../REFACTORING.md) names the `mail_exporter` facade.
-
-**Queued:** the `mail_exporter` half is module 7 of
-[`DECISIONS.md` → Next](../DECISIONS.md#next). `storage`'s imports are not queued.
+**Still open.** `storage` still imports `analysis` and `convert` inside functions. Not queued: it
+is a layering fault with no behaviour to repair.
 
 ---
 
 ## Fixed
+
+### Low
+
+#### 111. Without `IMAP_USER`, `IMAP_PASS` still answers for every account, however many are configured
+
+**Severity:** Low · **Status:** Fixed ([wave 116](../waves/116-what-each-module-left-was-still-on-the-list.md)) · **Location:** `src/email_to_disk/secrets.py` — `EnvSecretProvider.get` — filed from the [22 August audit](../AUDIT-2026-08-22.md#c10) (C10); the half with `IMAP_USER` set is [bug 66](config-cli.md), fixed in [wave 41](../waves/41-the-password-was-filed-under-no-one.md)
+
+Bug 66 left this path on purpose, so a single-account script needs only `IMAP_PASS`. With several
+accounts configured and `IMAP_USER` unset, account A's password was still offered to account B.
+
+**Fixed** as the owner decided on 9 November: with more than one account configured, an
+`IMAP_PASS` that `IMAP_USER` does not pin is ignored, and the run says so once, without the
+secret. One account, or `IMAP_USER` set, behaves as before (`tests/test_m7c_imap_pass.py`).
 
 ### High
 

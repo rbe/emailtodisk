@@ -565,8 +565,11 @@ def _identify_message(folder_name: str, metadata: dict | None) -> tuple[str, str
 RECORDED_INPUT_KEYS = ("documents", "attachments")
 
 
-def _recorded_input_names(metadata: dict | None) -> frozenset[str]:
+def recorded_input_names(metadata: dict | None) -> frozenset[str]:
     """Files acquisition recorded as documents it brought into this unit.
+
+    The one list of declared inputs: the stages (``analysable_inputs``) and
+    the index (``index.build``, ``index.unit_view``) both read it.
 
     Only a positive record counts, as everywhere else in this codebase: a unit
     with neither list makes no claim, and every mail folder exported before

@@ -75,12 +75,12 @@ from email_to_disk.archive.storage import (
     ArchiveStorage,
     UnitKind,
     _read_unit_kind,
-    carries_translation_record,
-    is_generated_markdown,
+    is_markdown_input,
+    is_markdown_name,
     recorded_header_participants,
     unit_register,
 )
-from email_to_disk.archive.units import CORRECTIONS_FILENAME, REGISTER_KNOWLEDGE
+from email_to_disk.archive.units import CORRECTIONS_FILENAME, REGISTER_KNOWLEDGE, recorded_input_names
 from email_to_disk.analysis.conversations import gap_reason
 from email_to_disk.analysis.threads import build_thread_graph, load_thread_messages
 from email_to_disk.archive import time_frame, timestamps
@@ -236,20 +236,19 @@ def _document_role(
         return ROLE_GENERATED
     if name in ANALYSIS_OUTPUT_NAMES or name.startswith(ANALYSIS_OUTPUT_PREFIXES):
         return ROLE_GENERATED
-    if name.lower().endswith(".md"):
-        generated = is_generated_markdown(
+    if is_markdown_name(name):
+        # The rule `analysable_inputs` applies, not a copy of it: Markdown the
+        # stages read is a sidecar here, the rest is ours (a translation is
+        # known by its front matter when `unit_dir` is given, review RV3).
+        read = is_markdown_input(
             name,
             sibling_names=sibling_names,
             translation_languages=translation_languages,
             recorded_names=recorded_sidecars,
             input_names=declared_inputs,
-        ) or (
-            # A translation's own front matter, for one the names cannot place
-            # (review RV3). Only the head of a file the names call an input.
-            unit_dir is not None
-            and carries_translation_record(unit_dir / name, recorded_sidecars, declared_inputs)
+            unit_dir=unit_dir,
         )
-        return ROLE_GENERATED if generated else ROLE_SIDECAR
+        return ROLE_SIDECAR if read else ROLE_GENERATED
     return ROLE_INPUT
 
 
@@ -387,7 +386,7 @@ def _insert_documents(
     manifest = written_sidecars(unit_dir)
     recorded = frozenset(manifest)
     edited = hand_edited_sidecars(unit_dir)
-    declared = frozenset(str(n) for n in (metadata or {}).get("documents", []) or [])
+    declared = recorded_input_names(metadata)
     names = sorted(p.name for p in unit_dir.iterdir() if p.is_file())
 
     ids: dict[str, int] = {}
@@ -816,7 +815,7 @@ def _index_knowledge_sources(
         return 0
     manifest = written_sidecars(unit_dir)
     recorded = frozenset(manifest)
-    declared = frozenset(str(n) for n in (metadata or {}).get("documents", []) or [])
+    declared = recorded_input_names(metadata)
     names = sorted(p.name for p in unit_dir.iterdir() if p.is_file())
     rows = 0
     for name in names:

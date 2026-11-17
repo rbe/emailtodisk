@@ -1,0 +1,82 @@
+"""Model-free, network-free commands do not load the IMAP module (audit L9, bug 112).
+
+``threads`` and ``duplicates`` read ``email.eml`` files already on disk. They
+used to import through ``acquire/mail_exporter.py``, a facade that loads
+``acquire/imap.py`` and with it ``imaplib``. What they need lives in
+``acquire/mime.py``, which opens no connection. A fresh interpreter is the only
+place this shows: pytest itself may have imported ``imaplib`` already.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+_PROBE = (
+    "import importlib, sys\n"
+    "importlib.import_module({module!r})\n"
+    "loaded = sorted(m for m in ('imaplib', 'email_to_disk.acquire.imap') if m in sys.modules)\n"
+    "print(','.join(loaded))\n"
+)
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "email_to_disk.analysis.threads",
+        "email_to_disk.acquire.duplicates",
+        "email_to_disk.acquire.mime",
+        # The command line itself: `import-imap` imports its exporter when it runs.
+        "email_to_disk.cli",
+    ],
+)
+def test_reading_mail_on_disk_does_not_load_imaplib(module, tmp_path):
+    result = subprocess.run(
+        [sys.executable, "-c", _PROBE.format(module=module)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "", f"{module} loaded {result.stdout.strip()}"
+
+
+def test_the_moved_names_are_still_importable_from_the_facade_and_imap():
+    """Other callers import these through ``mail_exporter`` or ``imap``; both keep working."""
+    from email_to_disk.acquire import imap, mail_exporter, mime
+
+    for name in ("MESSAGE_POLICY", "extract_threading_headers", "collect_body", "html_to_text"):
+        assert getattr(mail_exporter, name) is getattr(mime, name)
+    for name in ("attachments_digest", "folder_attachments_digest"):
+        assert getattr(imap, name) is getattr(mime, name)
+        assert getattr(mail_exporter, name) is getattr(mime, name)
+
+
+def test_folder_attachments_digest_reads_the_eml_when_nothing_is_recorded(tmp_path):
+    import email
+
+    from email_to_disk.acquire.mime import (
+        MESSAGE_POLICY,
+        attachments_digest,
+        folder_attachments_digest,
+    )
+
+    eml = (
+        b"From: a@example.invalid\r\nTo: b@example.invalid\r\nSubject: x\r\n"
+        b"MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=B\r\n\r\n"
+        b"--B\r\nContent-Type: text/plain\r\n\r\nbody\r\n"
+        b"--B\r\nContent-Type: application/octet-stream\r\n"
+        b"Content-Disposition: attachment; filename=a.bin\r\n\r\npayload\r\n--B--\r\n"
+    )
+    folder = Path(tmp_path)
+    (folder / "email.eml").write_bytes(eml)
+    expected = attachments_digest(email.message_from_bytes(eml, policy=MESSAGE_POLICY))
+
+    assert expected
+    assert folder_attachments_digest(folder, {}) == expected
+    assert folder_attachments_digest(folder, {"attachments_digest": "recorded"}) == "recorded"
+    assert folder_attachments_digest(tmp_path / "missing", {}) == ""

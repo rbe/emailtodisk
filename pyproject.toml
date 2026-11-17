@@ -16,14 +16,8 @@ dependencies = [
 ]
 
 [project.scripts]
-email-to-disk = "email_to_disk.acquire.mail_exporter:main"
-convert-pdfs = "email_to_disk.convert.driver:main"
-summarize-timeline = "email_to_disk.analysis.pipeline:main"
-translate-markdown = "email_to_disk.analysis.translator:main"
+# The one entry point. Every command is a `cli.COMMANDS` entry, not a script.
 corpus = "email_to_disk.cli:main"
-# The former name of `corpus`, kept for one release so an existing shell
-# history and every doc written before the rename keep working.
-email-pipeline = "email_to_disk.cli:main"
 
 [dependency-groups]
 dev = [

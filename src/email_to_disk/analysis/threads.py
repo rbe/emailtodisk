@@ -36,7 +36,7 @@ from pathlib import Path
 from email_to_disk.archive import time_frame
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
-from email_to_disk.acquire.mail_exporter import MESSAGE_POLICY, extract_threading_headers
+from email_to_disk.acquire.mime import MESSAGE_POLICY, extract_threading_headers
 from email_to_disk.archive.storage import ArchiveStorage
 
 # Why a message has the parent it has. Recorded rather than derived so the

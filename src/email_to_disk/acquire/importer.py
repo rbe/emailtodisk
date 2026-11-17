@@ -62,6 +62,7 @@ import os
 import shutil
 from pathlib import Path
 
+from email_to_disk.acquire.attachments import clear_of_pipeline_names
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive.identity import digest_file, identity_for_documents
@@ -325,9 +326,14 @@ def _safe_name(raw: str) -> str:
     under its own name would mean the analysis stage overwrites their document
     with ours - a silent loss of the input, which is the failure class this
     whole area of the codebase keeps producing.
+
+    The rule is mail's (``attachments.clear_of_pipeline_names``): a reserved
+    name compared without case, and a name ``convert`` would write beside
+    another file (``scan.pdf.md``). Only the copy is renamed; the identity
+    keeps the source name (``_identity_names``), so no unit already in an
+    archive is identified anew.
     """
-    name = EmailTools.sanitize_filename(raw)
-    return f"imported_{name}" if name in PIPELINE_OUTPUT_NAMES else name
+    return clear_of_pipeline_names(EmailTools.sanitize_filename(raw))
 
 
 def import_unit(
