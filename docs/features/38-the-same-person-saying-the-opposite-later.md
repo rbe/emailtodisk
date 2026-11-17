@@ -196,7 +196,10 @@ Only the first two need no model.
 2. Candidates, the `reversal` relation type, `query --reversals` and its denominators.
 3. The workshop tab and the human note.
 4. Optional adjudication, calibrated first.
-5. `reported_speaker` in the next prompt batch, if tier b's value is confirmed on the fixtures.
+5. `reported_speaker` in a prompt batch of its own, if tier b's value is confirmed on the
+   fixtures. **Decided 17 November:** not in module 9's batch, which fixes open bugs only; each
+   extra field can cost recall on the others, and this feature's own batch costs the owner one
+   more archive re-run.
 6. The sibling view.
 
 ## Open decisions
