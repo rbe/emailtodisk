@@ -166,7 +166,9 @@ one or more of:
 
 The login goes to the site you typed only, on the page, its own links and a redirect that stays
 there; a link or redirect to another site gets nothing. It is never stored or printed, and never
-read from `config.json` or the URL. A 401 or 403 says the login was not accepted.
+read from `config.json` or the URL. A 401 or 403 says the login was not accepted. The unit records
+only which kinds of login the run sent, as `"login": ["cookies"]` in its `unit_metadata.json`
+(`[]` without one): never a value, a user name or a header's name.
 
 ```bash
 uv run corpus import-url https://intranet.example/reports/ --cookies ~/Downloads/cookies.txt
@@ -581,6 +583,7 @@ uv run corpus correct UNIT --file report.pdf.md --quote "zahlbar bis 15.03.2026"
     --set date=2026-03-15 --reason "OCR read 03 as 05"
 uv run corpus correct UNIT --file message_body.txt --quote "..." --hide --reason "not a request"
 uv run corpus correct UNIT --file message_body.txt --quote "..." --set said_by="Clara Klein"
+uv run corpus correct UNIT --file message_body.txt --quote "..." --set payment_state=paid
 uv run corpus correct UNIT --record gist --set gist="What the message is actually about."
 uv run corpus correct UNIT --add --file report.pdf.md --quote "..." \
     --set kind=deadline --set description="..." --set date=2026-04-01

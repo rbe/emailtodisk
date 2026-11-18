@@ -460,6 +460,28 @@ def test_a_whole_measurement_records_sizes_without_a_model(tmp_path, monkeypatch
     json.dumps(record)  # it is saved as JSON
 
 
+def test_a_group_of_two_messages_is_measured_on_its_first(tmp_path, monkeypatch, settings_for):
+    """As the fact test's ``_for`` reads it: ``answered_request``'s request, not its reply.
+
+    Until 18 November the bench measured every unit of a group and kept the
+    last, so ``min_action_items=1`` was checked against the reply in the bench
+    and against the request in the fact test. The reply is not asked at all now.
+    """
+    prompts: list[str] = []
+
+    class Recording(_Counting):
+        def generate_structured(self, prompt, system_prompt="", schema=None):
+            prompts.append(prompt)
+            return {"language": "de", "gist": "", "participants": [], "events": [], "action_items": []}
+
+    monkeypatch.setattr(bench, "BENCH_DIR", tmp_path / ".bench")
+    monkeypatch.setattr(bench, "create_provider", lambda _llm: Recording([]))
+    bench.measure(settings_for(tmp_path / "unused"), "first")
+
+    assert any("bitte senden Sie mir die unterzeichnete Vereinbarung" in p for p in prompts)
+    assert not any("haben wir Ihnen heute" in p for p in prompts)
+
+
 # ---------------------------------------------------------------------------
 # relate, the adjudicator alone
 # ---------------------------------------------------------------------------

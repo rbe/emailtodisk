@@ -67,6 +67,7 @@ def build_correction(
     reason: str = "",
     sources: Mapping[str, str] | None = None,
     readings: Mapping[str, Sequence[str]] | None = None,
+    in_force: Sequence[Correction] = (),
 ) -> Correction:
     """A correction ready to write, or ``CorrectionError`` saying why not.
 
@@ -77,6 +78,11 @@ def build_correction(
     uses, and ``readings`` (a mail's quoted blocks without their ``>``
     markers) where it has them; a hide or an amend needs a record that cites
     it, which is a stronger test than the text containing it.
+
+    ``in_force`` is the unit's ``corrections.json``. Only the kind is read
+    from it: a payment's direction or state, or a decision's outcome, is
+    refused on an event of another kind, and the kind that counts is the
+    one the reader sees, an earlier correction's included.
     """
     if record not in RECORDS:
         raise CorrectionError(f"--record is one of {', '.join(RECORDS)}, not {record!r}.")
@@ -158,6 +164,11 @@ def build_correction(
         target = records[position]
 
     current = review.field_values(record, target)
+    stated = any(name in clean for name in review.STATED_FIELDS)
+    if record == RECORD_EVENT and action == ACTION_AMEND and stated and "kind" not in clean:
+        # With a kind in `clean`, normalise_values has checked against it.
+        shown = review.apply(analysis, in_force).analysis.events[position] if in_force else target
+        review.check_stated_kind(clean, shown.kind)
     if action == ACTION_AMEND:
         fields = {name: value for name, value in clean.items() if name in review.AMENDABLE[record]}
         if fields and review.holds(current, fields) and fields.keys() == clean.keys():
@@ -289,9 +300,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         metavar="NAME=VALUE",
         help=(
             "A value to correct. Repeatable. Event: date, precision, kind, subtype, "
-            "description, amount, currency, actors (comma-separated). Action item: "
-            "description, owner, due. Gist: gist. Both records also take said_by and "
-            "said_to (who said it, and to whom). An empty value clears a date or amount"
+            "description, amount, currency, actors (comma-separated); on a payment also "
+            "payment_direction (to_sender, from_sender, unstated) and payment_state "
+            "(due, paid, unstated), on a decision decision_outcome (accepted, refused, "
+            "unstated). Action item: description, owner, due. Gist: gist. Both records "
+            "also take said_by and said_to (who said it, and to whom). An empty value "
+            "clears a date or amount"
         ),
     )
     parser.add_argument("--hide", action="store_true", help="Hide the record from every view; it stays in analysis.json")
@@ -398,6 +412,7 @@ def run_correct(settings: PipelineSettings, args: argparse.Namespace | None = No
             reason=str(getattr(args, "reason", "") or ""),
             sources=sources,
             readings=readings,
+            in_force=corrections.load(unit_dir, archive_root=storage.archive_root),
         )
         stored, number = corrections.add(unit_dir, correction)
     except CorrectionError as e:

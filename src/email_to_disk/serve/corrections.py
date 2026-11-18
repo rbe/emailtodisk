@@ -88,6 +88,7 @@ def correct(storage: ArchiveStorage, payload: dict) -> tuple[int, dict]:
             values={str(name): value for name, value in values.items()},
             position=position,
             reason=str(payload.get("reason") or ""),
+            in_force=corrections.load(unit_dir, archive_root=storage.archive_root),
         )
         _stored, number = corrections.add(unit_dir, made)
     except CorrectionError as exc:

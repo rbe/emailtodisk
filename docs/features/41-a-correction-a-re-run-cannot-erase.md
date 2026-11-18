@@ -137,6 +137,13 @@ the same way, so it is never read as an input:
 - **`action`** is `amend`, `hide` or `add` (the last only if [decision 4](#4-records-the-model-missed) says yes).
 - **What `amend` can set:**
   - on an event: `date`, `precision`, `kind`, `subtype`, `description`, `amount`, `currency`, `actors`;
+    since [wave 118](../waves/118-the-leftovers-had-answers.md), also `payment_direction`
+    (`to_sender`, `from_sender`, `unstated`) and `payment_state` (`due`, `paid`, `unstated`) on a
+    payment, and `decision_outcome` (`accepted`, `refused`, `unstated`) on a decision. Set on an
+    event of another kind, it is refused, naming the kind: the kind that counts is the one the same
+    correction sets, else the one the reader sees with the unit's corrections applied. A later
+    correction that changes the kind away leaves the earlier one in force without effect, because
+    off its kind the field reads `unstated`;
   - on an action item: `description`, `owner`, `due`;
   - on a gist: its text.
 

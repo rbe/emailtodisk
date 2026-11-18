@@ -1,4 +1,4 @@
-"""IMAP session, UID-based export driver, and backfill commands.
+"""IMAP session, UID-based export driver, and the identity backfill an export runs.
 
 Everything here either opens an IMAP connection or orchestrates the
 per-message loop. The MIME body and attachment halves live in ``mime.py``
@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from dataclasses import dataclass
 from datetime import datetime, tzinfo
 
 from email_to_disk.archive import control, time_frame, timestamps
@@ -1026,65 +1025,6 @@ def export_one_stream(settings: PipelineSettings, account, folder: str) -> list[
     return created
 
 
-# --------------------------------------------------------------------------
-# Backfill: threading headers for exports written before this feature existed
-# --------------------------------------------------------------------------
-
-
-@dataclass
-class BackfillStats:
-    scanned: int = 0
-    updated: int = 0
-    already_present: int = 0
-    missing_eml: int = 0
-    unreadable: int = 0
-
-
-def backfill_threading_headers(storage: ArchiveStorage) -> BackfillStats:
-    """Add message_id/in_reply_to/references to every export_metadata.json missing them."""
-    stats = BackfillStats()
-    for unit_dir in storage.list_unit_dirs():
-        metadata_path = ArchiveStorage.unit_metadata_path(unit_dir)
-        if not metadata_path.exists():
-            continue
-        stats.scanned += 1
-
-        try:
-            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as e:
-            print(f"Warning: failed to parse {shown_path(metadata_path, storage.archive_root)}: {e}")
-            stats.unreadable += 1
-            continue
-        if not isinstance(metadata, dict):
-            stats.unreadable += 1
-            continue
-
-        if "message_id" in metadata:
-            stats.already_present += 1
-            continue
-
-        eml_path = unit_dir / "email.eml"
-        if not eml_path.exists():
-            stats.missing_eml += 1
-            continue
-
-        try:
-            raw = eml_path.read_bytes()
-        except OSError as e:
-            print(f"Warning: failed to read {shown_path(eml_path, storage.archive_root)}: {e}")
-            stats.unreadable += 1
-            continue
-
-        threading = extract_threading_headers(email.message_from_bytes(raw, policy=MESSAGE_POLICY))
-        metadata["message_id"] = threading.message_id
-        metadata["in_reply_to"] = threading.in_reply_to
-        metadata["references"] = threading.references
-        metadata_path.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
-        stats.updated += 1
-
-    return stats
-
-
 def main() -> None:
     from email_to_disk.secrets import migrate_plaintext_password
 
@@ -1107,27 +1047,7 @@ def main() -> None:
         default=None,
         help="Discard the stored export state and re-export the whole folder",
     )
-    parser.add_argument(
-        "--backfill-threading-headers",
-        action="store_true",
-        help=(
-            "Update every existing export_metadata.json with message_id/in_reply_to/"
-            "references read from the email.eml already on disk, then exit. Makes no "
-            "IMAP connection."
-        ),
-    )
     args = parser.parse_args()
 
     settings = resolve_or_exit(overrides=build_overrides(args))
-
-    if args.backfill_threading_headers:
-        storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
-        stats = backfill_threading_headers(storage)
-        print(
-            f"Backfilled threading headers: {stats.updated} updated, "
-            f"{stats.already_present} already had them, {stats.missing_eml} missing "
-            f"email.eml, {stats.unreadable} unreadable ({stats.scanned} scanned)."
-        )
-        return
-
     export_emails(settings)

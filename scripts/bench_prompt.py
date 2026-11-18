@@ -389,7 +389,11 @@ def measure(settings: PipelineSettings, label: str) -> dict:
 
     for unit_dir in storage.list_unit_dirs():
         group = group_for(unit_dir.name)
-        if group is None:
+        if group is None or group in groups:
+            # The first unit of a group is the one measured, as the fact test's
+            # `_for` reads it: `answered_request`'s request, not its reply.
+            # Until 18 November the bench kept the last one, so a record from
+            # before then measured that group on the reply.
             continue
         ctx = storage.load_unit(unit_dir)
         if ctx is None:

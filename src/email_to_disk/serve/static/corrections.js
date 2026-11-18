@@ -9,6 +9,17 @@ import { escapeHtml, clipText, postJson, whileBusy } from "./util.js";
 
 const KINDS = ["appointment", "deadline", "payment", "decision", "request", "commitment", "statement", "other"];
 const PRECISIONS = ["minute", "day", "month", "year", "unknown"];
+// What a payment or a decision states about itself (module 9), with exactly
+// the values analysis/review.py accepts. The form does not change with the
+// event's kind, so all three are offered on every event, with STATED_HINT;
+// the server refuses one set on the wrong kind.
+const PAYMENT_DIRECTIONS = ["to_sender", "from_sender", "unstated"];
+const PAYMENT_STATES = ["due", "paid", "unstated"];
+const DECISION_OUTCOMES = ["accepted", "refused", "unstated"];
+const STATED_FIELDS = new Set(["payment_direction", "payment_state", "decision_outcome"]);
+const STATED_HINT =
+  "Payment direction and state apply to a payment, decision outcome to a decision; " +
+  "direction is from the sender's side (to_sender: the money goes to whoever wrote it).";
 // A correction that is in force: "agrees" and the two that matched nothing are not.
 const APPLYING = new Set(["applied", "changed"]);
 // What needs a look, in the order a reader wants it explained.
@@ -56,6 +67,9 @@ export function correctionFields(record, { kinds = [], compact = false } = {}) {
     core[3],
     { name: "amount", label: "Amount", type: "text", placeholder: "250.00" },
     { name: "currency", label: "Currency", type: "text", placeholder: "EUR" },
+    { name: "payment_direction", label: "Payment direction", type: "select", options: PAYMENT_DIRECTIONS },
+    { name: "payment_state", label: "Payment state", type: "select", options: PAYMENT_STATES },
+    { name: "decision_outcome", label: "Decision outcome", type: "select", options: DECISION_OUTCOMES },
     nameField("actors", "Actors"),
     { name: "said_by", label: "Said by", type: "text", placeholder: "name" },
     nameField("said_to", "Said to"),
@@ -92,7 +106,9 @@ function sameValue(name, before, after) {
     const b = Number(right.replace(",", "."));
     if (!Number.isNaN(a) && !Number.isNaN(b)) return a === b;
   }
-  if (name === "kind" || name === "precision") return left.toLowerCase() === right.toLowerCase();
+  if (name === "kind" || name === "precision" || STATED_FIELDS.has(name)) {
+    return left.toLowerCase() === right.toLowerCase();
+  }
   return left === right;
 }
 
@@ -221,13 +237,14 @@ export function correctForm(record, fields) {
   const narrow = fields.filter((field) => field.type !== "textarea");
   const label = (field) => `<label>${escapeHtml(field.label)}${inputFor(field, currentValue(record, field.name))}</label>`;
   const names = fields.some((field) => field.type === "list") ? ` ${NAMES_HINT}` : "";
+  const stated = fields.some((field) => STATED_FIELDS.has(field.name)) ? ` ${STATED_HINT}` : "";
   return `<form class="review-form" data-review-form="correct">
     ${wide.map(label).join("")}
     ${narrow.length ? `<div class="grid">${narrow.map(label).join("")}</div>` : ""}
     <label>Reason
       <input name="reason" type="text" autocomplete="off" placeholder="why, in a few words">
     </label>
-    <p class="caption">Only the fields you change are sent; an empty date or amount clears it.${escapeHtml(names)}</p>
+    <p class="caption">Only the fields you change are sent; an empty date or amount clears it.${escapeHtml(names)}${escapeHtml(stated)}</p>
     ${ERROR_SLOT}
     <div class="row tight">
       <button type="submit" class="keep">Save correction</button>

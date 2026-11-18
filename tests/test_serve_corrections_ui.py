@@ -136,7 +136,8 @@ def _fields(record: str, compact: bool = False) -> list[dict]:
 def test_correct_offers_the_records_own_fields():
     assert [f["name"] for f in _fields("event", compact=True)] == ["date", "kind", "subtype", "description"]
     assert [f["name"] for f in _fields("event")] == [
-        "date", "precision", "kind", "subtype", "description", "amount", "currency", "actors", "said_by", "said_to",
+        "date", "precision", "kind", "subtype", "description", "amount", "currency",
+        "payment_direction", "payment_state", "decision_outcome", "actors", "said_by", "said_to",
     ]
     assert [f["name"] for f in _fields("action_item")] == ["description", "owner", "due", "said_by", "said_to"]
     assert [f["name"] for f in _fields("gist")] == ["gist"]

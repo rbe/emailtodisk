@@ -512,3 +512,26 @@ def test_no_credential_reaches_unit_metadata(tmp_path, settings_for, sites):
     recorded = json.dumps(metadata_of(unit_dir))
     for secret in (*SECRETS, BASIC.split()[1], "anna"):
         assert secret not in recorded
+    # Decided 18 November: the kinds are recorded, and nothing that names whose
+    # login it was - not even the header's name.
+    assert metadata_of(unit_dir)["login"] == ["cookies", "basic", "header"]
+    assert "X-Api-Key" not in recorded
+
+
+def test_a_page_fetched_without_a_login_records_an_empty_login(tmp_path, settings_for, sites):
+    start = sites()
+    start.routes["/"] = page()
+
+    unit_dir = run_url_import(settings_for(tmp_path / "archive"), f"{start.url}/")
+
+    assert metadata_of(unit_dir)["login"] == []
+
+
+def test_each_login_records_only_its_own_kind(tmp_path, settings_for, sites):
+    start = sites()
+    start.routes["/"] = page()
+    login = login_from_options(header="X-Token", env={"IMPORT_URL_HEADER_VALUE": HEADER_VALUE})
+
+    unit_dir = run_url_import(settings_for(tmp_path / "archive"), f"{start.url}/", login=login)
+
+    assert metadata_of(unit_dir)["login"] == ["header"]

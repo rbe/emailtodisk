@@ -27,7 +27,6 @@ from email_to_disk.acquire import imap as imap_module
 from email_to_disk.acquire.mail_exporter import (
     backfill_identities,
     ThreadingHeaders,
-    backfill_threading_headers,
     export_emails,
     extract_body_and_attachments,
     summarise_body_outcomes,
@@ -1499,86 +1498,6 @@ def test_extract_threading_headers_from_a_parsed_message():
     assert threading == ThreadingHeaders(
         message_id="m@x", in_reply_to=["p@x"], references=["root@x", "p@x"]
     )
-
-
-# --------------------------------------------------------------------------
-# Backfilling threading headers into existing exports
-# --------------------------------------------------------------------------
-
-
-def test_backfill_adds_threading_headers_from_existing_eml_files(tmp_path):
-    storage = ArchiveStorage(tmp_path / "Mailbox")
-    unit_dir = storage.create_unit_dir(datetime(2025, 3, 3, 10, 0), "Subj", "1")
-    (unit_dir / "email.eml").write_bytes(
-        raw_message(
-            "Subject: Subj\r\n"
-            "From: a@example.invalid\r\n"
-            f"Date: {DATE}\r\n"
-            "Message-ID: <old-1@example.invalid>\r\n"
-            "In-Reply-To: <old-parent@example.invalid>"
-        )
-    )
-    (unit_dir / UNIT_METADATA_FILENAME).write_text(
-        json.dumps({"uid": 1, "subject": "Subj"}), encoding="utf-8"
-    )
-
-    stats = backfill_threading_headers(storage)
-
-    assert stats.updated == 1
-    assert stats.already_present == 0
-    metadata = json.loads((unit_dir / UNIT_METADATA_FILENAME).read_text())
-    assert metadata["uid"] == 1  # pre-existing keys untouched
-    assert metadata["subject"] == "Subj"
-    assert metadata["message_id"] == "old-1@example.invalid"
-    assert metadata["in_reply_to"] == ["old-parent@example.invalid"]
-    assert metadata["references"] == []
-
-
-def test_backfill_is_idempotent(tmp_path):
-    storage = ArchiveStorage(tmp_path / "Mailbox")
-    unit_dir = storage.create_unit_dir(datetime(2025, 3, 3, 10, 0), "Subj", "1")
-    (unit_dir / "email.eml").write_bytes(
-        raw_message(f"Subject: Subj\r\nDate: {DATE}\r\nMessage-ID: <a@x>")
-    )
-    (unit_dir / UNIT_METADATA_FILENAME).write_text(json.dumps({"uid": 1}), encoding="utf-8")
-
-    first = backfill_threading_headers(storage)
-    content_after_first = (unit_dir / UNIT_METADATA_FILENAME).read_text()
-    second = backfill_threading_headers(storage)
-    content_after_second = (unit_dir / UNIT_METADATA_FILENAME).read_text()
-
-    assert first.updated == 1
-    assert second.updated == 0
-    assert second.already_present == 1
-    assert content_after_first == content_after_second
-
-
-def test_backfill_handles_a_message_without_any_threading_headers(tmp_path):
-    storage = ArchiveStorage(tmp_path / "Mailbox")
-    unit_dir = storage.create_unit_dir(datetime(2025, 3, 3, 10, 0), "Subj", "1")
-    (unit_dir / "email.eml").write_bytes(raw_message(f"Subject: Subj\r\nDate: {DATE}"))
-    (unit_dir / UNIT_METADATA_FILENAME).write_text(json.dumps({"uid": 1}), encoding="utf-8")
-
-    stats = backfill_threading_headers(storage)
-
-    metadata = json.loads((unit_dir / UNIT_METADATA_FILENAME).read_text())
-    assert stats.updated == 1
-    assert metadata["message_id"] == ""
-    assert metadata["in_reply_to"] == []
-    assert metadata["references"] == []
-
-
-def test_backfill_skips_a_folder_with_no_stored_eml(tmp_path):
-    storage = ArchiveStorage(tmp_path / "Mailbox")
-    unit_dir = storage.create_unit_dir(datetime(2025, 3, 3, 10, 0), "Subj", "1")
-    (unit_dir / UNIT_METADATA_FILENAME).write_text(json.dumps({"uid": 1}), encoding="utf-8")
-
-    stats = backfill_threading_headers(storage)
-
-    assert stats.missing_eml == 1
-    assert stats.updated == 0
-    metadata = json.loads((unit_dir / UNIT_METADATA_FILENAME).read_text())
-    assert "message_id" not in metadata
 
 
 # --------------------------------------------------------------------------

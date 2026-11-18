@@ -815,6 +815,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     (`build_index_for`); `INDEX_VERSION` 15. Nine new fixture groups,
     one expectation rule, and a bench with `--src`, `--relate` and
     `--dump-reply-edges`. The owner's command list is on the page.
+119. [`118-the-leftovers-had-answers.md`](118-the-leftovers-had-answers.md) — Wave 118, the
+    owner's 18 November answers to what modules 7 and 9 left: the threading-header backfill is
+    removed (the thread graph reads `email.eml` itself); `import-url` records which kinds of login
+    it sent, never a value; `correct` and the workshop set a payment's direction and state and a
+    decision's outcome, refused off their kind; the bench measures a group of two messages on its
+    first, as the fact test does.
 
 ## See also
 

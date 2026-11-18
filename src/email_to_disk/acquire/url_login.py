@@ -23,6 +23,11 @@ carry it either.
 cookie jar is read and never saved, so a ``Set-Cookie`` the site answers with is
 not kept), not onto the screen (a refusal names the option, never the value),
 and never read from ``config.json``, the URL or the command line.
+
+**What is recorded instead.** Decided 18 November: the unit's
+``unit_metadata.json["login"]`` lists the *kinds* the run sent (`Login.kinds`:
+``cookies``, ``basic``, ``header``), so the archive can say which pages came
+from behind a login. No value, user name, cookie or header name is written.
 """
 
 from __future__ import annotations
@@ -89,6 +94,21 @@ class Login:
         if self.header is not None:
             parts.append(f"header {self.header[0]}")
         return ", ".join(parts) or "nothing"
+
+    def kinds(self) -> list[str]:
+        """Which ways this login sends anything, as ``unit_metadata.json["login"]`` records them.
+
+        Kinds only: no value, no user name, no cookie and no header name, so
+        the record says a page came from behind a login without saying whose.
+        """
+        found = []
+        if self.cookies is not None:
+            found.append("cookies")
+        if self.authorization:
+            found.append("basic")
+        if self.header is not None:
+            found.append("header")
+        return found
 
     def headers_for(self, url: str) -> dict[str, str]:
         """The headers for a request to ``url``. The caller has checked it is the typed origin."""

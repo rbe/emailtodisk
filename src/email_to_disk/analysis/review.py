@@ -33,10 +33,13 @@ from typing import Any
 from email_to_disk.analysis.schema import (
     ActionItem,
     DatePrecision,
+    DecisionOutcome,
     EmailAnalysis,
     Event,
     EventKind,
     Participant,
+    PaymentDirection,
+    PaymentState,
     SourceRef,
     parse_date,
     precision_for,
@@ -82,10 +85,21 @@ AMENDABLE: dict[str, tuple[str, ...]] = {
         "amount",
         "currency",
         "actors",
+        "payment_direction",
+        "payment_state",
+        "decision_outcome",
     ),
     RECORD_ACTION_ITEM: ("description", "owner", "due"),
     RECORD_GIST: ("gist",),
     RECORD_PARTICIPANT: (),
+}
+#: What a payment or a decision states about itself (module 9), the values a
+#: correction may set, and the one kind each belongs to. Off its kind a field
+#: reads ``unstated`` (``Event.__post_init__``), so setting one there is refused.
+STATED_FIELDS: dict[str, tuple[tuple[str, ...], EventKind]] = {
+    "payment_direction": (tuple(m.value for m in PaymentDirection), EventKind.PAYMENT),
+    "payment_state": (tuple(m.value for m in PaymentState), EventKind.PAYMENT),
+    "decision_outcome": (tuple(m.value for m in DecisionOutcome), EventKind.DECISION),
 }
 #: Who said a record and to whom (feature 40), overridable on the records
 #: that carry a ``said:`` line. Applied by the attribution step, not here.
@@ -223,6 +237,9 @@ def field_values(record_type: str, record: object) -> dict[str, Any]:
             "amount": record.amount,
             "currency": record.currency,
             "actors": list(record.actors),
+            "payment_direction": record.payment_direction,
+            "payment_state": record.payment_state,
+            "decision_outcome": record.decision_outcome,
         }
     if record_type == RECORD_ACTION_ITEM:
         assert isinstance(record, ActionItem)
@@ -363,16 +380,19 @@ def apply(
             continue
         target = lists[record_type]
         original = field_values(record_type, target[position])
-        # Only what actually changed: a date set with the precision it already
-        # had replaced the date, not the precision.
+        updated = replace(target[position], **_as_record_fields(record_type, fields))
+        now = field_values(record_type, updated)
+        # Only what actually changed, read off the record as it now is: a date
+        # set with the precision it already had replaced the date, not the
+        # precision, and a payment state on what is no longer a payment reads
+        # "unstated" (`Event.__post_init__`), so it replaced nothing.
         was = {
             name: original[name]
             for name in fields
-            if name in original and not _same(original[name], fields[name])
+            if name in original and not _same(original[name], now[name])
         }
         target[position] = replace(
-            target[position],
-            **_as_record_fields(record_type, fields),
+            updated,
             review=REVIEW_HIDDEN if key in hidden else REVIEW_AMENDED,
             review_was=json.dumps(was, ensure_ascii=False, sort_keys=True) if was else "",
         )
@@ -452,6 +472,8 @@ def normalise_values(
         clean[name] = _clean_value(name, value)
     if record_type == RECORD_EVENT and clean.get("date") and "precision" not in clean:
         clean["precision"] = precision_for(clean["date"])
+    if record_type == RECORD_EVENT and "kind" in clean:
+        check_stated_kind(clean, clean["kind"])
     if action == ACTION_ADD:
         missing = [name for name in _REQUIRED_TO_ADD[record_type] if not clean.get(name)]
         if missing:
@@ -459,8 +481,32 @@ def normalise_values(
     return clean
 
 
+def check_stated_kind(values: Mapping[str, Any], kind: EventKind | str) -> None:
+    """Refuse a stated field set on an event of a kind it does not belong to.
+
+    ``kind`` is the kind the event will have: the one the same correction sets,
+    else the one it has with the unit's corrections applied. Off its kind the
+    field reads ``unstated`` whatever is set, so accepting it would write a
+    correction that changes nothing.
+    """
+    kind = EventKind.coerce(kind)
+    for name, (_, belongs_to) in STATED_FIELDS.items():
+        if name in values and kind != belongs_to:
+            article = "an" if kind.value[0] in "aeiou" else "a"
+            raise CorrectionError(
+                f"{name} belongs to a {belongs_to.value}, and this event is {article} {kind.value}. "
+                f"Set kind={belongs_to.value} in the same correction if that is what it is."
+            )
+
+
 def _clean_value(name: str, value: Any) -> Any:
     text = "" if value is None else value
+    if name in STATED_FIELDS:
+        allowed = STATED_FIELDS[name][0]
+        cleaned = str(text).strip().lower()
+        if cleaned not in allowed:
+            raise CorrectionError(f"{name} {cleaned!r} is not one of {', '.join(allowed)}.")
+        return cleaned
     if name in ("date", "due"):
         text = str(text).strip()
         if text.lower() in ("", "none", "null"):
@@ -579,6 +625,7 @@ def _added_record(
             confidence=1.0,
             amount=fields.get("amount"),
             currency=fields.get("currency", ""),
+            **{name: fields[name] for name in STATED_FIELDS if name in fields},
             verified=True,
             overlap=1.0,
             review=REVIEW_ADDED,

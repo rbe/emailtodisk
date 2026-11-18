@@ -16,9 +16,7 @@ only reads mail already on disk (``threads``, ``dedupe``) imports from
 
 # Re-export: IMAP session and export driver
 from email_to_disk.acquire.imap import (  # noqa: F401
-    BackfillStats,
     backfill_identities,
-    backfill_threading_headers,
     connect_and_select_folder,
     export_emails,
     export_one_stream,

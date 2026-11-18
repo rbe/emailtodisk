@@ -93,9 +93,9 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    - Splitting one conversation directory that holds two conversations is by hand, and so is
      rejoining blank segments of same-named conversations that do not overlap. Build a tool only
      if the owner's archive has one.
-   - `--backfill-threading-headers` outlived its console script: it runs only as
-     `python -m email_to_disk.acquire.mail_exporter --backfill-threading-headers`. For the owner:
-     give it a `corpus` flag, or drop it.
+   - `--backfill-threading-headers`, recording a login's kind, and `correct` for module 9's
+     fields: decided 18 November and built in
+     [wave 118](waves/118-the-leftovers-had-answers.md).
    - `storage`'s function-local imports of `analysis` and `convert` (the rest of
      [bug 112](bugs/config-cli.md)) are not queued: a layering fault with no behaviour to repair.
 8. **The record.** N7 is done,

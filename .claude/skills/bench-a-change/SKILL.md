@@ -39,7 +39,11 @@ project five squinting rounds on one prompt fix.
    with *this* checkout's corpus and script, so both arms see the same fixtures
    (including ones written for the change) and record the same things. Without
    `--src` the before is the old commit's own script and corpus, and only
-   fixtures both have can be compared.
+   fixtures both have can be compared. A group of two messages is measured on
+   its first, as the fact test reads it; a record written before
+   [wave 118](../../../docs/waves/118-the-leftovers-had-answers.md) measured
+   `answered_request` on its reply, so compare that group only between records
+   from the same side of that wave.
 3. **Read `docs/backends.md` first if the change touches decoding.**
    `enable_thinking` silently cancels constrained decoding on one backend, which
    presents as a model-quality problem and is not one.

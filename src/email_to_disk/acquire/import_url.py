@@ -734,6 +734,9 @@ def run_url_import(
         "subject": title,
         "source_url": requested,
         "source_url_final": without_userinfo(page.url),
+        # The kinds of login this run sent, never a value ([] when none). A
+        # unit imported before 18 November has no such key.
+        "login": login.kinds() if login else [],
         "imported_at": timestamps.now(),
         "register": unit_register({"register": register}),
         "documents": copied,
