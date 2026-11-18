@@ -821,6 +821,11 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     it sent, never a value; `correct` and the workshop set a payment's direction and state and a
     decision's outcome, refused off their kind; the bench measures a group of two messages on its
     first, as the fact test does.
+120. [`119-the-bench-read-the-operators-mail-account.md`](119-the-bench-read-the-operators-mail-account.md)
+    — Wave 119, an incident in module 9's measurement: the bench built its synthetic corpus
+    under the owner's `config.json` mail account, so every import refused the corpus's mail as
+    still to be nested; the corpus is now built as if no account were configured. Instruments
+    only.
 
 ## See also
 

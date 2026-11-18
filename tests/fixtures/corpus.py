@@ -8,6 +8,7 @@ same archive root, the real importers, no network.
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 from pathlib import Path
 from collections.abc import Callable
 
@@ -34,7 +35,15 @@ def materialise_fact_corpus(
     *outside* the archive. ``list_unit_dirs`` treats any directory whose name
     contains an underscore as a unit, so a source folder left in the tree
     would be walked as one.
+
+    ``settings`` usually come from the operator's ``config.json`` (the bench
+    and the fact tests want the model they actually run), and with it their
+    mail accounts. The corpus has no IMAP stream: its mail is written at the
+    root, which a configured account's ``<account>/<folder>/`` rule would have
+    every import refuse as mail still to be nested. So it is built as if no
+    account were configured; nothing else in ``settings`` changes.
     """
+    settings = replace(settings, imap=type(settings.imap)(), accounts=())
     build_mailbox(archive, MailboxSpec(groups=mail_fact_groups()))
     sources.mkdir(parents=True, exist_ok=True)
 

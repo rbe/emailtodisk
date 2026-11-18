@@ -667,3 +667,61 @@ def test_a_model_that_reads_them_right_passes_every_payment_and_decision_fixture
         assert all("not produced" in " ".join(record["groups"][g]["verdict"]) for g in groups)
         return
     assert {g: record["groups"][g]["verdict"] for g in groups} == {g: ["ok"] for g in groups}
+
+
+# ---------------------------------------------------------------------------
+# The fact corpus under the operator's own config.json
+# ---------------------------------------------------------------------------
+
+
+def _with_a_mail_account(settings_for, root):
+    """Settings as the operator's config.json gives them: a real IMAP stream configured."""
+    return settings_for(
+        root,
+        **{
+            "imap.server": "imap.example.invalid",
+            "imap.username": "anna@example.invalid",
+            "imap.folders": ["Archiv"],
+        },
+    )
+
+
+def test_the_fact_corpus_builds_under_a_config_with_a_mail_account(tmp_path, settings_for):
+    """The bench and the fact tests read config.json for the model, and with it the account.
+
+    The synthetic mail is written at the corpus root, where no configured
+    stream's ``<account>/<folder>/`` tree is, so every import refused it as
+    mail to be nested first (found on the owner's machine, 18 November). The
+    corpus has no IMAP stream; it is built as if none were configured.
+    """
+    archive = tmp_path / "corpus"
+    settings = _with_a_mail_account(settings_for, archive)
+    assert settings.imap.server  # the precondition: an account is configured
+
+    materialise_fact_corpus(archive, tmp_path / "sources", settings)
+
+    names = {path.name for path in ArchiveStorage(archive).list_unit_dirs()}
+    assert {group_for_folder(name) for name in names} >= set(SUBJECT_FOR)
+
+
+def test_a_second_bench_run_of_one_label_starts_from_a_fresh_corpus(
+    tmp_path, monkeypatch, settings_for
+):
+    """A run that stopped half way leaves its corpus; the next one must not build on it."""
+
+    class Empty(_Counting):
+        def generate_structured(self, prompt, system_prompt="", schema=None):
+            return {"language": "de", "gist": "", "participants": [], "events": [], "action_items": []}
+
+    monkeypatch.setattr(bench, "BENCH_DIR", tmp_path / ".bench")
+    monkeypatch.setattr(bench, "create_provider", lambda _llm: Empty([]))
+    settings = _with_a_mail_account(settings_for, tmp_path / "unused")
+
+    first = bench.measure(settings, "again")
+    units = sorted(p.name for p in ArchiveStorage(tmp_path / ".bench" / "corpus-again").list_unit_dirs())
+    second = bench.measure(settings, "again")
+
+    assert sorted(
+        p.name for p in ArchiveStorage(tmp_path / ".bench" / "corpus-again").list_unit_dirs()
+    ) == units
+    assert set(first["groups"]) == set(second["groups"]) == set(SUBJECT_FOR)
