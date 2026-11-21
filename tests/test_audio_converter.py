@@ -584,6 +584,16 @@ def test_audio_bytes_under_another_name_never_reach_markitdowns_audio_converter(
     assert reached == []
     engine_mod.reset_markitdown_engine()
 
+    # The control: without the guard the same bytes do reach it, so the
+    # assertion above is the guard's doing and not an accident of dispatch.
+    from markitdown import MarkItDown
+
+    try:
+        MarkItDown().convert(str(disguised))
+    except Exception:
+        pass
+    assert reached == ["convert"]
+
 
 def test_the_guard_refuses_a_markitdown_it_cannot_inspect():
     class Opaque:
@@ -611,7 +621,7 @@ def test_the_converter_never_raises(tmp_path, settings_for, engine, monkeypatch)
         note, settings_for(tmp_path / "archive", **engine.settings())
     )
 
-    assert not result.ok and result.error_message.startswith("Transcription error:")
+    assert not result.ok and result.error_message == "transcription failed (OSError)"
     # The lock is free again for the next file.
     assert state.ENGINE_LOCK.acquire(blocking=False)
     state.ENGINE_LOCK.release()
@@ -635,3 +645,90 @@ def test_a_registry_without_audio_still_counts_it_unreadable(tmp_path, settings_
     history = run_extraction(settings_for(tmp_path / "archive"), registry=registry)
 
     assert history.unreadable == [f"{UNIT}/note.ogg"]
+
+
+# ---------------------------------------------------------------------------
+# Review of wave 121
+# ---------------------------------------------------------------------------
+
+
+def test_redo_keeps_a_zip_whose_members_were_transcribed(tmp_path, settings_for, engine):
+    """A ZIP's voice notes take as long as any other; Redo must not hear them again."""
+    folder = unit(tmp_path)
+    (folder / "post.zip").write_bytes(
+        zipped([("gruss.ogg", b"OggS"), ("liste.txt", "Brot, Milch")])
+    )
+    (folder / "nur-text.zip").write_bytes(zipped([("liste.txt", "Brot")]))
+    root = tmp_path / "archive"
+    settings = settings_for(root, **engine.settings())
+    run_extraction(settings)
+    heard = len(engine.calls("ffmpeg"))
+
+    body = redo(root, settings)
+
+    assert len(engine.calls("ffmpeg")) == heard
+    assert body["kept_transcripts"] == 1
+    assert len(read_manifest(folder)["post.zip.md"].transcribed_members) == 1
+
+    redo(root, settings, retranscribe=True)
+
+    assert len(engine.calls("ffmpeg")) == heard + 1
+
+
+@pytest.mark.parametrize("model", ["~no-such-user-here/ggml.bin", "bad\x00name.bin"])
+def test_a_model_path_that_cannot_be_resolved_is_a_reason_not_a_crash(
+    tmp_path, settings_for, engine, model, capsys
+):
+    folder = unit(tmp_path)
+    audio(folder)
+    root = tmp_path / "archive"
+    run_extraction(settings_for(root, **engine.settings()))
+    capsys.readouterr()
+
+    # The skip compares the old row with this run's model; --force asks the converter.
+    run_extraction(settings_for(root, **{"extraction.asr_model": model}))
+    result = AudioConverter().to_markdown(audio(folder), settings_for(root, **{"extraction.asr_model": model}))
+
+    assert result.error_message.startswith(
+        "no speech model set (extraction.asr_model; see README)"
+    )
+
+
+def test_the_notice_does_not_promise_a_retry_that_never_comes(
+    tmp_path, settings_for, engine, monkeypatch, capsys
+):
+    """--retry-failed passes over every file that has a sidecar: a kept transcript, a ZIP."""
+    folder = unit(tmp_path)
+    audio(folder)
+    root = tmp_path / "archive"
+    run_extraction(settings_for(root, **engine.settings()))
+    monkeypatch.setattr(state, "which", lambda name: None)
+    capsys.readouterr()
+
+    run_extraction(settings_for(root, force=True))
+
+    out = capsys.readouterr().out
+    assert (
+        f"🔇 1 audio file not transcribed: {NOTHING_INSTALLED}. Once that is fixed,"
+        " convert --retry-failed transcribes a file that has no sidecar yet;"
+        " one inside a ZIP, or one whose earlier transcript was kept, needs"
+        " convert --force --only SUFFIX.\n"
+    ) in out
+
+
+def test_a_skipped_transcript_is_not_counted_as_transcribed_by_this_run(
+    tmp_path, settings_for, engine, capsys
+):
+    """As with OCR: the run's line counts what the run did, `stats` what the archive holds."""
+    folder = unit(tmp_path)
+    audio(folder)
+    root = tmp_path / "archive"
+    run_extraction(settings_for(root, **engine.settings()))
+    capsys.readouterr()
+
+    history = run_extraction(settings_for(root, **engine.settings()))
+
+    assert "   audio      0 converted, 1 skipped, 0 failed\n" in capsys.readouterr().out
+    assert history.counts_by_extractor()["audio"]["transcribed"] == 0
+    stored = ArchiveStorage(root, zone=None).load_history()
+    assert stored.counts_by_extractor()["audio"]["transcribed"] == 1

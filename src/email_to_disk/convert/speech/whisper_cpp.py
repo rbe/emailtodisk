@@ -142,6 +142,9 @@ def read_result(path: Path) -> Transcript:
     except OSError:
         raise SpeechError(NO_TRANSCRIPT) from None
     text = raw.decode("utf-8", errors="replace")
+    # Only what this decoding replaced: a U+FFFD the engine wrote itself is
+    # valid UTF-8 and is part of what it heard.
+    replaced = max(0, text.count("�") - raw.count("�".encode("utf-8")))
     try:
         payload = json.loads(text, strict=False)
     except ValueError:
@@ -165,7 +168,7 @@ def read_result(path: Path) -> Transcript:
     if segments:
         result = payload.get("result") if isinstance(payload.get("result"), dict) else {}
         language = str(result.get("language", "")).strip()
-    return Transcript(tuple(segments), language, replaced_bytes=text.count("�"))
+    return Transcript(tuple(segments), language, replaced_bytes=replaced)
 
 
 def _ms(value: object) -> int:

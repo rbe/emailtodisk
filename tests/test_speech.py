@@ -595,3 +595,17 @@ def test_synthesised_german_speech_is_transcribed_the_same_twice(
     assert "rechnung" in heard and "montag" in heard
     assert first.transcript.language == "de"
     assert first.transcript.local is True
+
+
+def test_a_replacement_character_the_engine_wrote_is_not_counted_as_damage(tmp_path):
+    out = tmp_path / "out.json"
+    out.write_bytes(
+        '{"result": {"language": "de"}, "transcription": ['
+        '{"offsets": {"from": 0, "to": 900}, "text": " ein � Zeichen"}]}'.encode("utf-8")
+    )
+
+    assert whisper_cpp.read_result(out).replaced_bytes == 0
+
+    out.write_bytes(out.read_bytes().replace(b"ein", b"ein\xc3"))
+
+    assert whisper_cpp.read_result(out).replaced_bytes == 1

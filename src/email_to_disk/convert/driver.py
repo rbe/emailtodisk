@@ -58,6 +58,10 @@ from email_to_disk.convert.sidecar import (
 )
 
 
+#: Why a ``keep_transcripts`` run skipped a file; ``kept_transcripts`` reads it back.
+TRANSCRIPT_KEPT = "Transcript kept"
+
+
 def _normalise_only(only: tuple[str, ...] | list[str] | None) -> set[str] | None:
     """Turn --only values ('pdf', '.PDF', 'pdf,docx') into a lowercase suffix set."""
     if not only:
@@ -83,7 +87,8 @@ def run_extraction(
     """Convert every convertible attachment under ``settings.output_dir``.
 
     ``keep_transcripts`` makes ``force`` pass over an audio file that already
-    has a sidecar. A transcription takes minutes where a re-read takes
+    has a sidecar, and over a ZIP whose row names transcribed members (the
+    whole ZIP: its other members are not re-read either). A transcription takes minutes where a re-read takes
     seconds, so the workshop's Redo, which runs inside one request, only
     re-transcribes when it is asked to.
 
@@ -179,11 +184,7 @@ def run_extraction(
 
     def process(path: Path) -> tuple[str, Path, ConversionResult, str]:
         """One file's outcome, plus the digest of the sidecar it wrote ("" otherwise)."""
-        kept_transcript = (
-            keep_transcripts
-            and is_audio_name(path.name)
-            and storage.existing_sidecar_for(path) is not None
-        )
+        kept_transcript = keep_transcripts and _holds_transcript(path, storage)
         if (path in target_set or overwrite) and not kept_transcript:
             status, sidecar, result = convert_file(
                 path,
@@ -213,7 +214,9 @@ def run_extraction(
             return (
                 "skipped",
                 existing,
-                ConversionResult.skipped(name, "Sidecar already exists"),
+                ConversionResult.skipped(
+                    name, TRANSCRIPT_KEPT if kept_transcript else "Sidecar already exists"
+                ),
                 "",
             )
         return (
@@ -291,11 +294,8 @@ def run_extraction(
         heard = result.transcript is not None or bool(result.transcribed_members)
         if status == "skipped":
             old = previous_row(sidecar)
-            if old is not None and old.status != STATUS_FAILED:
-                heard = old.transcribed or bool(old.transcribed_members)
-                if _made_otherwise(old, settings):
-                    other_engine.append(path.suffix.lower().lstrip("."))
-            heard = heard or is_audio_name(path.name)
+            if old is not None and old.status != STATUS_FAILED and _made_otherwise(old, settings):
+                other_engine.append(path.suffix.lower().lstrip("."))
         history.records.append(
             ConversionRecord(
                 # Named inside the archive, never as a location on this
@@ -313,7 +313,9 @@ def run_extraction(
                 extractor=result.extractor or None,
                 used_ocr=result.used_ocr,
                 page_count=result.page_count,
-                transcribed=heard and status != "failed",
+                # What this run heard, as `used_ocr` is what this run scanned;
+                # `stats` counts the archive's transcripts from the rows.
+                transcribed=heard and status == "converted",
             )
         )
 
@@ -435,8 +437,10 @@ def run_extraction(
     for reason, count in sorted(speech_state.not_transcribed().items()):
         files = "audio file" if count == 1 else "audio files"
         print(
-            f"\n🔇 {count:,} {files} not transcribed: {reason}."
-            f" convert --retry-failed picks them up once that is fixed."
+            f"\n🔇 {count:,} {files} not transcribed: {reason}. Once that is fixed,"
+            f" convert --retry-failed transcribes a file that has no sidecar yet;"
+            f" one inside a ZIP, or one whose earlier transcript was kept, needs"
+            f" convert --force --only SUFFIX."
         )
     if other_engine:
         only = ",".join(sorted(set(other_engine)))
@@ -448,6 +452,30 @@ def run_extraction(
 
     print_stats_summary(history, storage=storage, verbose=verbose)
     return history
+
+
+def _holds_transcript(path: Path, storage: ArchiveStorage) -> bool:
+    """Whether ``path`` already has a sidecar that an engine heard, in whole or in part.
+
+    An audio file with a sidecar, or a ZIP whose row names transcribed
+    members: re-reading that ZIP would transcribe each of them again.
+    """
+    existing = storage.existing_sidecar_for(path)
+    if existing is None:
+        return False
+    if is_audio_name(path.name):
+        return True
+    row = read_manifest(existing.parent).get(normalise_filename(existing.name))
+    return row is not None and row.status != STATUS_FAILED and bool(row.transcribed_members)
+
+
+def kept_transcripts(history: ConversionHistory) -> list[str]:
+    """The sidecars a ``keep_transcripts`` run passed over, archive-relative."""
+    return [
+        r.sidecar_path
+        for r in history.records
+        if r.status == "skipped" and r.error_message == TRANSCRIPT_KEPT
+    ]
 
 
 def _made_otherwise(row: SidecarRecord, settings: PipelineSettings) -> bool:

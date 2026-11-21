@@ -117,8 +117,29 @@ class Transcriber(ABC):
 
 
 def model_path(value: str) -> Path | None:
-    """The configured path, or None when nothing is configured."""
-    return Path(value).expanduser() if value.strip() else None
+    """The configured path, or None when nothing is configured.
+
+    Never raises: ``~nobody/model.bin`` names a user this machine does not
+    have, and is then simply a path that is no file.
+    """
+    if not value.strip():
+        return None
+    try:
+        return Path(value).expanduser()
+    except RuntimeError:
+        return Path(value)
+
+
+def _is_file(path: Path) -> bool:
+    """``path.is_file()``, False where the question itself cannot be asked.
+
+    A directory this user may not read raises ``PermissionError`` and a NUL in
+    the name raises ``ValueError``; both mean "not a model we can use".
+    """
+    try:
+        return path.is_file()
+    except (OSError, ValueError):
+        return False
 
 
 def model_reasons(settings: "PipelineSettings") -> list[str]:
@@ -128,10 +149,10 @@ def model_reasons(settings: "PipelineSettings") -> list[str]:
         return [NOT_A_URL]
     reasons: list[str] = []
     model = model_path(extraction.asr_model)
-    if model is None or not model.is_file():
+    if model is None or not _is_file(model):
         reasons.append(NO_MODEL)
     vad = model_path(extraction.asr_vad_model)
-    if vad is not None and not vad.is_file():
+    if vad is not None and not _is_file(vad):
         reasons.append(NO_VAD_MODEL)
     return reasons
 

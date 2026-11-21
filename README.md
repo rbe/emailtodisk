@@ -419,7 +419,8 @@ uv run corpus convert --force --only pdf --workers 4
 # .flac) are transcribed on this machine by whisper.cpp, once a model is set - see
 # "Transcribing audio" under Requirements. The transcript is note.ogg.md: the words,
 # no timestamps. Without a model or the engine each one is a counted failure whose
-# reason names what is missing; --retry-failed picks them up afterwards.
+# reason names what is missing; --retry-failed picks them up afterwards. One inside
+# a ZIP, or one whose earlier transcript was kept, needs --force --only SUFFIX instead.
 uv run corpus convert --only opus,ogg,m4a
 # Another model or engine later: existing transcripts stay until asked for again.
 # A transcript you corrected by hand is kept even then (see --discard-edits).
@@ -1074,7 +1075,8 @@ to a local file; a URL is refused.
 - `asr_vad_model`: optional voice-activity model (`ggml-silero-v6.2.0.bin`). Without it, silence
   can come back as words such as "Untertitel im Auftrag des ZDF". `convert` says so once per
   run, flags the phrases it recognises in `.sidecars.json` (`suspect`), and refuses a recording
-  that holds nothing else.
+  in which every segment is one of the subtitle credits it is certain of. A recording that
+  holds only weaker phrases ("Vielen Dank.") is transcribed and flagged, not refused.
 - `asr_lang`: `auto`, or a code such as `de` to pin the language. Nothing is ever translated.
 - `asr_engine` (`whisper.cpp`, the only engine so far), `asr_threads` (4), and
   `asr_max_minutes` (60): a longer recording is refused, not transcribed.

@@ -716,8 +716,11 @@ def _handle_reanalyze_job(
     if action == "convert":
         import shlex
 
-        from email_to_disk.archive.provenance import is_audio_name
-        from email_to_disk.convert.driver import kept_hand_edited, run_extraction
+        from email_to_disk.convert.driver import (
+            kept_hand_edited,
+            kept_transcripts as kept_transcript_paths,
+            run_extraction,
+        )
 
         # This runs inside the request, under the one write lock. Re-reading a
         # document takes seconds; re-transcribing a unit's voice notes takes
@@ -730,15 +733,7 @@ def _handle_reanalyze_job(
         # Redo runs with force, which keeps a hand-edited sidecar (feature 41);
         # the browser is told so rather than left to assume it was replaced.
         kept = kept_hand_edited(history)
-        kept_transcripts = (
-            0
-            if retranscribe
-            else sum(
-                1
-                for record in history.records
-                if record.status == "skipped" and is_audio_name(record.source_path)
-            )
-        )
+        kept_transcripts = len(kept_transcript_paths(history))
         notes: list[str] = []
         if kept:
             files = "file" if len(kept) == 1 else "files"

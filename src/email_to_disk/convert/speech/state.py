@@ -99,7 +99,7 @@ def file_digest(path: Path) -> str:
     """
     try:
         stat = path.stat()
-    except OSError:
+    except (OSError, ValueError):
         return ""
     key = (str(path), stat.st_size, stat.st_mtime_ns)
     run = _RUN
@@ -122,7 +122,7 @@ def computed_digest(path: Path) -> str:
     """A digest this run already computed for ``path``, or "" - never computes one."""
     try:
         stat = path.stat()
-    except OSError:
+    except (OSError, ValueError):
         return ""
     run = _RUN
     with run.lock:

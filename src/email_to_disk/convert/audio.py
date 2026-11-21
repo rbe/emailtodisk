@@ -54,16 +54,20 @@ class AudioConverter(Converter):
         except speech.UnknownEngine as e:
             return ConversionResult.failure(self.name, str(e))
 
-        reasons = _checks(engine, settings)
-        if reasons:
-            return self._not_transcribed(path, settings, "; ".join(reasons))
-
         try:
+            reasons = _checks(engine, settings)
+            if reasons:
+                return self._not_transcribed(path, settings, "; ".join(reasons))
             return self._transcribe(engine, path, settings)
         except SpeechError as e:
             return ConversionResult.failure(self.name, str(e))
         except Exception as e:  # the contract: never raise
-            return ConversionResult.failure(self.name, f"Transcription error: {e}")
+            # The exception's type and not its text: the text can hold this
+            # run's temporary directory, and a ZIP writes a member's reason
+            # into its own sidecar, which must not differ between runs.
+            return ConversionResult.failure(
+                self.name, f"transcription failed ({type(e).__name__})"
+            )
 
     def _not_transcribed(
         self, path: Path, settings: "PipelineSettings", reason: str

@@ -54,8 +54,8 @@ a program's path. The engine name is checked where `run_extraction` starts.
   row is kept and `last_error` says why the attempt failed. This holds for every format, not only
   audio. `tests/test_sidecar_edits.py` pinned the old `failed` row for a restored hand-edited
   sidecar; it now asserts the kept row, its digest and `last_error`.
-- `ConversionRecord.transcribed`, and `, N via transcription` on the stats line, from a run and
-  from `stats`.
+- `ConversionRecord.transcribed`, and `, N via transcription` on the stats line. A run counts
+  what it heard itself, as it does for OCR; `stats` counts the archive's transcripts.
 
 **What `convert` says.** `Converted (transcribed, de, 0:42): …`; the duration on `Unchanged:` too;
 `⏳ Waiting for the transcriber: …` for a file that waits on the lock; the setup's reason in full
@@ -67,7 +67,8 @@ on disk name another engine or model.
 - `import-url` does not follow a page's link to an audio file.
 - `import-* --process` says how many audio files it transcribed.
 - The workshop's Redo → Convert keeps a transcript that exists unless "Re-transcribe audio" is
-  ticked, and its response counts the ones it kept (`kept_transcripts`).
+  ticked, and its response counts the ones it kept (`kept_transcripts`). A ZIP whose row names
+  transcribed members is kept whole, so its other members are not re-read by that Redo either.
 - `convert/engine.py` builds the shared MarkItDown engine without MarkItDown's own
   `AudioConverter`, and refuses to build one it cannot inspect.
 - `make test-asr ASR_MODEL=…`, the `asr` marker, `--run-asr` and `--asr-model`; `make check-deps`
@@ -102,7 +103,7 @@ and struck from DECISIONS #35.
 
 ## What was checked, and what was not
 
-- `make test`: 4,968 passed, 31 skipped, 4 xfailed. Before the change: 4,880 passed, 30 skipped.
+- `make test`: 4,974 passed, 31 skipped, 4 xfailed. Before the change: 4,880 passed, 30 skipped.
 - The new tests were written after the code. So each guard was removed in turn and its test seen
   to fail: the protocol whitelist, the `file:` input, `-l`, the exit code, `reset_checks`, the
   kept row, the MarkItDown guard, the page-link exclusion, `keep_transcripts`, the local-only
@@ -114,6 +115,31 @@ and struck from DECISIONS #35.
   `whisper-cli`. `make test-asr` is the check, and it is the owner's to run.
 - Not checked: `whisper-cli --version` on the Homebrew build, determinism on the Mac, German
   accuracy, speed. These are the feature page's *Measuring it*, steps 1 to 3.
+
+## What an independent review found, and what was done
+
+A second reader went over the diff before it was called finished. Each finding got a test that
+was seen to fail first.
+
+- **Redo re-transcribed a ZIP's voice notes.** `keep_transcripts` looked at audio file names
+  only. It now also keeps a ZIP whose row has `transcribed_members`; the skip's reason is
+  `Transcript kept`, and `driver.kept_transcripts(history)` is what the workshop counts.
+- **`extraction.asr_model: "~nobody/model.bin"` crashed the run,** and a NUL in the name did
+  too: `expanduser` and `is_file` raise. Both now mean "not a file", and the converter's checks
+  run inside its `try`.
+- **The 🔇 line promised a retry that never comes** for a file that has a sidecar: a kept
+  transcript, or a ZIP. It now says `--retry-failed` for a file with no sidecar yet and
+  `--force --only SUFFIX` for the others. The feature page's sentence is the proposal's and
+  stays as written.
+- **The catch-all reason held the exception's text,** which can name the temporary directory.
+  It is `transcription failed (OSError)` now: the type, which does not vary.
+- **`replaced_bytes` counted a U+FFFD the engine wrote itself.** Only what the decoding replaced
+  is counted.
+- **A skipped transcript was counted as "via transcription" by the run** that skipped it.
+- The README said a recording holding "nothing else" than flagged phrases is refused. It is
+  refused only when every segment is a credit the list is certain of.
+- The test that WAV bytes named `.pdf` never reach MarkItDown's audio converter had no control.
+  It now shows a stock MarkItDown does reach it.
 
 ## What it deliberately left alone
 
