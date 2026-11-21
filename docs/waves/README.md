@@ -843,6 +843,18 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     basename are now two files; `--backfill-media-lines` fills it from a WhatsApp body. A Telegram
     unit without its export stays unlinked: decision 4 is open and the reconstruction is a named
     seam that returns nothing.
+124. [`123-a-lone-voice-note-is-found-again-without-its-export.md`](123-a-lone-voice-note-is-found-again-without-its-export.md) — Wave 123,
+    feature 42's Telegram reconstruction (decision 4a): `import-chat --backfill-media-lines` links
+    a Telegram voice note, `how: reconstructed`, when the burst has one `<voice message>` line and
+    one listed audio file in Telegram's voice name and nothing contradicts it; a refresh keeps such
+    a link the export no longer restates, counted apart. The review's five findings: four fixed,
+    one stated, a captioned voice note beside another speaker's line, which only the unread
+    filename stamp could refuse.
+125. [`124-a-transcript-belongs-to-whoever-spoke-the-line.md`](124-a-transcript-belongs-to-whoever-spoke-the-line.md) — Wave 124,
+    feature 42's module 4 (decision 1a): `index` reads `media_lines` through `carrying_line`, so
+    a chat voice note's transcript is a `voice` span with the envelope of the line that carried it,
+    a chat attachment has a passer, and the coverage block counts voice notes by `how`. Passages
+    and search (modules 5 to 8) are not built.
 
 ## See also
 

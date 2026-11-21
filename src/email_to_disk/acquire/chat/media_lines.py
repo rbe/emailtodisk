@@ -392,7 +392,16 @@ def reconstructed_telegram_lines(unit_dir: Path, body: str, metadata: dict) -> l
 _VOICE_NOTE_TEXTS = frozenset({TELEGRAM_VOICE_LINE, "<voice message, not included in the export>"})
 
 
-def carried_forward(computed: list[dict], stored: dict, body: str, unit_dir: Path) -> list[dict]:
+def _same_lines(before: str, body: str) -> bool:
+    """Whether a rewrite left every own line where it was: as many, each by the same speaker at the same minute."""
+    old = [_prefix(span) for _, span in own_lines(before).values()]
+    new = [_prefix(span) for _, span in own_lines(body).values()]
+    return bool(old) and old == new
+
+
+def carried_forward(
+    computed: list[dict], stored: dict, body: str, unit_dir: Path, *, before: str | None = None
+) -> list[dict]:
     """``computed`` plus each stored ``reconstructed`` link a refresh could not restate.
 
     A refresh whose export lost the voice file - its folder deleted, or the
@@ -402,9 +411,18 @@ def carried_forward(computed: list[dict], stored: dict, body: str, unit_dir: Pat
     line, the unit still holds the file, and the line at its ordinal in
     ``body`` still states its minute and speaker and reads as a voice note.
     The export's own link always wins: it names the file or claims the line.
+
+    ``before`` is the body a refresh has just replaced with ``body``; None
+    says the body was not rewritten. A stored ordinal counts lines of the old
+    body, so after a rewrite it is believed only when no own line was added,
+    removed or moved (`_same_lines`). Otherwise the link is dropped: the line
+    now at that place may be another voice note by the same speaker in the
+    same minute, and unknown beats a guess.
     """
     entries = stored.get(MEDIA_LINES)
     if not isinstance(entries, list):
+        return computed
+    if before is not None and not _same_lines(before, body):
         return computed
     files ={entry["file"] for entry in computed}
     ordinals = {entry["ordinal"] for entry in computed}

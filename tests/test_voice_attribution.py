@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 from email_to_disk.acquire.chat.importer import run_chat_import
+from email_to_disk.archive.carrying_line import is_voice_note
 from email_to_disk.analysis import attribution, store
 from email_to_disk.analysis.schema import (
     SCHEMA_VERSION,
@@ -261,6 +262,43 @@ def test_a_photo_in_a_chat_is_passed_on_by_the_speaker_of_its_line(tmp_path, set
     assert row["passed_on_at"] == "2024-03-12T14:01:00"
     # A document's records keep the model's actors.
     assert actors(conn, quote) == ["Anna"]
+
+
+def test_a_recording_sent_as_a_file_is_passed_on_not_said(tmp_path, settings_for):
+    """Telegram's ``<audio file>`` line: Anna sent a recording, she did not record
+    a voice note. Its words are nobody's by the line; she passed it on, and the
+    model's actors stay (decision 1a covers a voice note only)."""
+    root, unit = imported(tmp_path, settings_for, telegram_voice_notes())
+    assert "aufnahme.ogg" in [e["file"] for e in metadata_of(unit)["media_lines"]]
+    quote = "Die Sitzung ist eröffnet"
+    save(unit, event(quote, transcript(unit, "aufnahme.ogg", quote), actors=("Dr. Weber",)))
+
+    conn = indexed(root)
+    row = statement(conn, quote)
+
+    assert row["span_kind"] == "document"
+    assert roles(conn, quote, "speaker") == []
+    assert roles(conn, quote, "passed_on_by") == [("Anna", "headers")]
+    assert row["passed_on_at"] == "2024-03-12T15:03:00"
+    assert actors(conn, quote) == ["Dr. Weber"]
+
+
+@pytest.mark.parametrize(
+    "text, file, expected",
+    [
+        ("<voice message>", "audio_1@12-03-2024_14-41-00.ogg", True),
+        ("Hier, hör mal", "audio_1@12-03-2024_14-41-00_2.ogg", True),
+        ("<audio file>", "audio_1@12-03-2024_14-41-00.ogg", False),
+        ("<audio file>", "aufnahme.ogg", False),
+        ("Hier, hör mal", "aufnahme.ogg", False),
+        ("<angehängt: 00000012-AUDIO-2024-03-12-14-41-00.opus>", "00000012-AUDIO-2024-03-12-14-41-00.opus", True),
+        ("PTT-20240312-WA0001.opus (Datei angehängt)", "PTT-20240312-WA0001.OPUS", True),
+        ("AUD-20240312-WA0001.mp3 (Datei angehängt)", "AUD-20240312-WA0001.mp3", False),
+        ("lied.m4a (file attached)", "lied.m4a", False),
+    ],
+)
+def test_a_voice_note_is_told_from_a_recording_sent_as_a_file(text, file, expected):
+    assert is_voice_note(f"[2024-03-12 14:41] Anna: {text}\n", file) is expected
 
 
 # ---------------------------------------------------------------------------

@@ -754,6 +754,68 @@ def test_a_reconstructed_link_a_rewritten_line_no_longer_supports_is_dropped(tmp
     assert metadata_of(unit_dir)["media_lines"] == []
 
 
+def _two_voice_lines(extra: tuple = ()):
+    """The opened burst with a second voice note by Anna in the same minute, its file left out."""
+    spec = _opened_telegram()
+    voice = next(line for line in spec.lines if line.attachments)
+    second = replace(voice, attachments=(), missing_media="voice_message", message_id="message106")
+    lines = []
+    for line in spec.lines:
+        if line is voice:
+            lines.extend([*extra, voice, second])
+        elif not line.missing_media:
+            lines.append(line)
+    return replace(spec, lines=tuple(lines)), voice, second
+
+
+def _reconstructed_from(tmp_path: Path, settings, spec) -> tuple[Path, Path]:
+    export = write_chat_export(tmp_path / "export" / spec.name, spec)
+    run_chat_import(settings, export)
+    unit_dir = the_unit(settings)
+    as_older_unit(unit_dir)
+    run_media_lines_backfill(settings)
+    [entry] = metadata_of(unit_dir)["media_lines"]
+    assert (entry["file"], entry["how"]) == (LONE_VOICE, "reconstructed")
+    return export, unit_dir
+
+
+def test_a_reconstructed_link_is_not_carried_onto_another_line_when_its_own_was_deleted(
+    tmp_path, settings
+):
+    """The voice note's message is gone from the export, and the line now at its
+    place is another voice note by the same speaker in the same minute. The
+    burst's lines moved, so the link is dropped: unknown beats a guess."""
+    spec, voice, _ = _two_voice_lines()
+    export, unit_dir = _reconstructed_from(tmp_path, settings, spec)
+    write_chat_export(export, replace(spec, lines=tuple(l for l in spec.lines if l is not voice)))
+
+    report = run_chat_import(settings, export, refresh=True)
+
+    assert report.refreshed == 1
+    assert (metadata_of(unit_dir)["media_lines"], report.media_carried) == ([], 0)
+
+
+def test_a_reconstructed_link_is_dropped_when_a_line_before_it_was_deleted(tmp_path, settings):
+    """A line before the voice note is deleted and the export made again without
+    media: two voice-note lines by one speaker in one minute are left, and the
+    stored ordinal now points at the other one."""
+    _, voice, _ = _two_voice_lines()
+    kurz = replace(voice, attachments=(), text="kurz", message_id="message1015")
+    spec, voice, _ = _two_voice_lines(extra=(kurz,))
+    export, unit_dir = _reconstructed_from(tmp_path, settings, spec)
+    without = tuple(
+        replace(l, attachments=(), missing_media="voice_message") if l is voice else l
+        for l in spec.lines if l is not kurz
+    )
+    write_chat_export(export, replace(spec, lines=without))
+    (export / TELEGRAM_VOICE).unlink()
+
+    report = run_chat_import(settings, export, refresh=True)
+
+    assert report.refreshed == 1
+    assert (metadata_of(unit_dir)["media_lines"], report.media_carried) == ([], 0)
+
+
 @pytest.mark.parametrize(
     "extra, refusal",
     [

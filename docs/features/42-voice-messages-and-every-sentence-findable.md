@@ -5,13 +5,15 @@ One design idea proposed by the project owner, part of the set indexed in
 other.
 
 **Status: PARTLY BUILT.** Modules 1 and 2, the audio converter, shipped in
-[wave 121](../waves/121-a-voice-message-is-heard-on-this-machine.md) (21 November 2026), and
-module 3, without the Telegram reconstruction, in
-[wave 122](../waves/122-a-voice-note-belongs-to-the-line-that-carried-it.md); see
-[What shipped](#what-shipped). Modules 4 to 9 are not built. Three choices were the owner's and
-are recorded under [Decided](#decided). Decisions 5 to 7 were built as recommended. Four more
-await the owner under [Decisions for the owner](#decisions-for-the-owner) (DECISIONS #35,
-raised), each with a recommendation and each tied to the module that needs it.
+[wave 121](../waves/121-a-voice-message-is-heard-on-this-machine.md) (21 November 2026); module 3,
+the file-to-line map, in [wave 122](../waves/122-a-voice-note-belongs-to-the-line-that-carried-it.md)
+and, with the Telegram reconstruction, in
+[wave 123](../waves/123-a-lone-voice-note-is-found-again-without-its-export.md); module 4,
+attribution, in [wave 124](../waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md). See
+[What shipped](#what-shipped). Modules 5 to 9 are not built: passages and search (5 to 6), the
+marks and the player (7), words inside compounds (8), and other engines (9, only when the owner
+names one). Three choices were the owner's and are recorded under [Decided](#decided); all seven
+numbered decisions are settled under [Decisions for the owner](#decisions-for-the-owner).
 
 Code references are `path:line` at commit `0dbf826` (wave 97), relative to
 `src/email_to_disk/` unless they start with `tests/`, `docs/`, `Makefile` or `pyproject.toml`.
@@ -1118,7 +1120,8 @@ alone* says when that would be worth it.
 
 ## Decisions for the owner
 
-DECISIONS #35. Each has a recommendation, and **Decided:** paragraphs go here once settled.
+Formerly DECISIONS #35, now settled and removed from there. Each has a recommendation, and a
+**Decided:** paragraph below it.
 - A module that depends on an undecided one asks before it starts.
 - The exception is module 2. It builds on 5a, 6a and 7a unless the owner has decided otherwise
   before it starts. Its wave records them as **Decided** here, and strikes them from #35.
@@ -1131,6 +1134,10 @@ DECISIONS #35. Each has a recommendation, and **Decided:** paragraphs go here on
 
 **Recommendation: a.** A voice note is a chat message spoken rather than typed. The trust marker
 (from a transcript) carries the doubt about the words, not about who sent them.
+
+**Decided:** a (21 November 2026). A chat voice note is the speaker's own words: its span kind is
+`voice`, and it takes the envelope of the line that carried it. Built in
+[wave 124](../waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md).
 
 ### 2. Words inside compounds (module 8)
 
@@ -1153,6 +1160,13 @@ DECISIONS #35. Each has a recommendation, and **Decided:** paragraphs go here on
 reports both). German compounds are where a word search misses most. Module 8 probes whether the
 trigram tokenizer exists with `has_fts5`'s method, and degrades to (b) where it does not.
 
+**Decided:** a (21 November 2026). Words inside compounds are found with a trigram table, after
+measuring its size and build time, as module 8 does.
+
+**Open note, not a decision:** the owner also asked whether a German dictionary (c) would help in
+any case. It is not built. Whether it is worth its dependency and data file is weighed after
+module 8's measurements.
+
 ### 3. `--said-by` with `--text` (module 6)
 
 - **a. The text was said by that person** (row-level), as §5 describes.
@@ -1161,6 +1175,9 @@ trigram tokenizer exists with `has_fts5`'s method, and degrades to (b) where it 
 **Recommendation: a.** Feature 40's rule is that who said it is asked of records, not units, and
 passages make it answerable for text. Saved queries that combine the two change in both
 directions (§5), and the wave says so.
+
+**Decided:** a (21 November 2026). `--said-by` together with `--text` means that person said the
+text. Module 6 builds it; nothing is built yet.
 
 ### 4. Telegram voice notes when the export is gone (module 3)
 
@@ -1172,6 +1189,10 @@ directions (§5), and the wave says so.
 of mailbox exports, and this page assumes it of chat exports. Under (b), then, every older
 Telegram voice note stays without a speaker. A unique pairing that the unit's files do not
 contradict is a cross-check, not a guess.
+
+**Decided:** a (21 November 2026). Without the export, only the Telegram links nothing
+contradicts are reconstructed; the rest stay unlinked and counted. Built in
+[wave 123](../waves/123-a-lone-voice-note-is-found-again-without-its-export.md).
 
 ### 5. Audio inside ZIPs and behind web links (module 2)
 
@@ -1300,8 +1321,8 @@ it touches.
   - adds a row to the Built table in `docs/features/README.md`;
   - retags entry 42 there as partly delivered;
   - updates this page's Status line.
-- **When a decision is settled,** its **Decided:** paragraph goes here and its label is struck
-  from DECISIONS #35. The row is removed once all seven are settled.
+- **When a decision is settled,** its **Decided:** paragraph goes here. All seven are settled, and
+  DECISIONS #35 is removed.
 
 **Agents.** Paths are disjoint within a module.
 - [pipeline-agent](../../.claude/agents/pipeline-agent.md) writes `src/` and tests. Its definition
@@ -1518,12 +1539,11 @@ search finds records and not sentences, and nothing marks a record as coming fro
 `_write_metadata` keeping a stored map; and `import-chat --backfill-media-lines` for WhatsApp,
 from all three marker forms. The logic is in `acquire/chat/media_lines.py`.
 
-**Shipped without the Telegram reconstruction, because decision 4 is open.** Only what options 4a
-and 4b share is built. A Telegram unit's map is written by `--refresh` with the export present;
-the backfill counts that unit's files as awaiting the export and names `--refresh`. Path 3
-(`how: reconstructed`) is the seam `reconstructed_telegram_lines`, which returns `[]`, so those
-files count as unlinked. Option 4a adds that function; 4b needs nothing. The filename-stamp check
-is not built either.
+**Shipped without the Telegram reconstruction, because decision 4 was open.** Only what options 4a
+and 4b share was built: a Telegram unit's map was written by `--refresh` with the export present,
+and path 3 was a seam returning `[]`. The owner chose 4a on 21 November 2026 and
+[wave 123](../waves/123-a-lone-voice-note-is-found-again-without-its-export.md) filled it (below).
+The filename-stamp check is still not built.
 
 Where the build differs from §3: the page's `_unique_capped_path` is `attachments._destination`
 (its order is now `collision_candidates`); `_write_metadata`'s argument is `media_map`; each
@@ -1532,4 +1552,30 @@ longer has; and every older chat unit gains `media_lines: []` or a map on its ne
 
 **Not verified:** against a real WhatsApp or Telegram export.
 
-**Not built:** modules 4 to 9, and path 3.
+**Path 3, the Telegram reconstruction** (decision 4a), in
+[wave 123](../waves/123-a-lone-voice-note-is-found-again-without-its-export.md).
+`import-chat --backfill-media-lines` now links a Telegram voice note with `how: reconstructed`
+when the burst has exactly one own `<voice message>` line, no own `<audio file>` line, and one
+audio file that `documents` lists, the folder holds and Telegram's voice name fits. A refresh
+keeps such a link when the export no longer names the file (`carried_forward`), counted apart
+from the links the export made; after a rewritten body only when no own line was added, removed
+or moved, else the link is dropped. Where the build differs from §3: a listed audio file the folder
+lost, and an audio file the folder holds that `documents` does not list, each refuse the link.
+**Not built:** the filename-stamp check, `stamp_contradicts`, an unread seam until the owner
+confirms on one real export which clock Telegram writes the stamp in. Until then a captioned
+Telegram voice note beside another speaker's `<voice message>` line whose file the unit lacks can
+be linked to the wrong speaker (the wave states it).
+
+**Module 4**, in [wave 124](../waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md):
+`index` reads `media_lines`. In a chat unit a transcript is one `voice` span with the envelope of
+the line that carried the recording, after checking the line's minute and speaker against the
+link; a link the line disagrees with is refused and the transcript stays unattributed. Where the
+build narrows §3's "for a transcript" to decision 1a's voice note: a recording sent as a file
+(Telegram's `<audio file>` line, or a file that is neither in Telegram's voice form nor `.opus`)
+is a `document` span passed on by the line's speaker, and keeps the model's actors
+(`carrying_line.is_voice_note`). A photo or PDF a chat line carried gains a passer, the line's speaker at its minute. A mail's or an imported
+file's recording keeps what the model named in it. The coverage block counts the voice notes some
+record cites, by `how`. No `INDEX_VERSION` change. Not verified against a real transcript or a
+real export.
+
+**Not built:** modules 5 to 9.

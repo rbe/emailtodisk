@@ -73,7 +73,7 @@ from email_to_disk.analysis.verify import (
     normalise_whitespace,
     occurs_normalised,
 )
-from email_to_disk.archive.carrying_line import carrying_line, passer
+from email_to_disk.archive.carrying_line import carrying_line, is_voice_note, passer
 from email_to_disk.archive.chat_spans import chat_spans
 from email_to_disk.archive.envelope import (
     UNKNOWN_ENVELOPE,
@@ -404,6 +404,10 @@ def unit_spans(
                 if kind is UnitKind.CHAT and source
                 else None
             )
+            if transcribed and line is not None and not is_voice_note(line[0].text, source):
+                # A recording sent as a file: passed on by the line's speaker, said by nobody
+                # the line names.
+                transcribed = False
             if transcribed:
                 sender = mail_own if kind is UnitKind.MAIL else None
                 spans = _voice(name, text, analysis, kind, line, sender)

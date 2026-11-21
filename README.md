@@ -521,12 +521,22 @@ uv run corpus import-chat --from ./export --date-order dmy   # or mdy
 ```
 
 **Which line carried each file.** An import records, per chat unit, the line that carried each
-file (`media_lines` in `unit_metadata.json`), so a voice note can later be given to its speaker.
+file (`media_lines` in `unit_metadata.json`), and `index` gives a transcript of a voice note, or an
+attachment, to the person who spoke that line.
 A unit imported before this gets it on its next `--refresh` with the export. For a WhatsApp unit
 whose export is gone, `import-chat --backfill-media-lines` reads it from the stored body instead:
 metadata only, no export, no body rewrite, no model. `--dry-run` shows the count and writes nothing.
-A Telegram unit is not read from its body: the command counts its files as awaiting the export,
-and `--refresh` with the export links them. A file two lines could have carried stays unlinked.
+A Telegram unit's body says only `<voice message>`, so its voice note is linked from the body
+(`how: reconstructed`) only where nothing contradicts it: the burst has exactly one such line and
+the unit holds exactly one audio file, listed in its documents, named the way Telegram names a
+voice note. The report says how many were reconstructed; every other Telegram file is counted as
+awaiting the export, and `--refresh` with the export links it. A later `--refresh` whose export no
+longer holds the file keeps a reconstructed link and prints `Kept N reconstructed link(s)`, unless
+the refresh added, removed or moved a line of that burst: then the link is dropped. A recording
+sent as a file (Telegram's `<audio file>`, or anything that is not a voice note by name) is passed
+on by the line's speaker, not said by them. The
+stamp in the file name is not yet checked against the line's time. A file two lines could have
+carried stays unlinked.
 The flag is refused with `--refresh`, `--reparse`, `--process`, `--from` and
 `--backfill-fingerprints`.
 

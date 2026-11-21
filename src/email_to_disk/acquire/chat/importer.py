@@ -1145,6 +1145,13 @@ def import_segment(
                 conversation.platform, conversation.name
             ),
         )
+    replaced = ""
+    if stored is not None:
+        # The body about to be replaced: a stored link's ordinal counts its lines.
+        try:
+            replaced = (unit_dir / BODY_FILENAME).read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            pass
     (unit_dir / BODY_FILENAME).write_text(body, encoding="utf-8")
     destinations = _copy_media(
         part, source_root, unit_dir, report,
@@ -1154,7 +1161,9 @@ def import_segment(
     computed = lines = media_lines_for(part, body, destinations, by_id=by_id, zone=zone)
     if stored is not None:
         # A reconstructed link the export no longer restates (feature 42 §3, path 3).
-        lines = media_lines.carried_forward(computed, stored.metadata, body, unit_dir)
+        lines = media_lines.carried_forward(
+            computed, stored.metadata, body, unit_dir, before=replaced
+        )
     _count_links(part, computed, lines, report)
 
     documents = [BODY_FILENAME, *dict.fromkeys(destinations.values())]

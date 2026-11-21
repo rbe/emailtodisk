@@ -16,6 +16,7 @@ field of the wrong type, a ``how`` no writer writes: each is no link.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 
 from email_to_disk.archive.chat_spans import CHAT_LINE
@@ -64,6 +65,34 @@ def _carrying_line(metadata: Mapping | None, file: str, spans: Sequence[Span]) -
     if prefix is None or prefix.group(1) != minute or prefix.group("who") != speaker:
         return None
     return span, how
+
+
+#: A voice note's file as Telegram names it, with the suffix the collision walk may add.
+_TELEGRAM_VOICE_FILE = re.compile(r"audio_\d+@\d{2}-\d{2}-\d{4}_\d{2}-\d{2}-\d{2}(_\d+)?\.ogg")
+
+#: What Telegram writes for a recording sent as a file (``telegram._placeholder``).
+_AUDIO_FILE_LINE = "<audio file>"
+
+
+def is_voice_note(line: str, file: str) -> bool:
+    """Whether ``file``, carried by the chat line ``line``, was recorded in the app by its sender.
+
+    Decision 1a makes a voice note its speaker's own words; a recording sent
+    as a file is only passed on, and whose words it holds is not stated. The
+    two are told apart by what the export states, never by the audio:
+
+    - a line that reads ``<audio file>`` carried a file, whatever its name;
+    - a file in Telegram's voice form ``audio_N@DD-MM-YYYY_HH-MM-SS.ogg`` is a voice note;
+    - an ``.opus`` file is one: WhatsApp records voice notes in it and its
+      export says nothing more. A voice note someone forwarded reads the same
+      there, and is taken for the sender's own.
+
+    Anything else is a recording sent as a file.
+    """
+    match = CHAT_LINE.match(line.split("\n", 1)[0].rstrip())
+    if match is not None and (match.group("text") or "") == _AUDIO_FILE_LINE:
+        return False
+    return bool(_TELEGRAM_VOICE_FILE.fullmatch(file)) or file.lower().endswith(".opus")
 
 
 def passer(envelope: Envelope) -> tuple[Party | None, Moment | None]:

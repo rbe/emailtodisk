@@ -32,6 +32,7 @@ this table only resolves the number.
 | 32 | [wave 87](waves/87-a-day-belonged-to-whoever-ran-the-import.md) — one declared time zone |
 | 33 | [wave 88](waves/88-a-re-import-copied-the-history-it-meant-to-correct.md) — chat re-import identity |
 | 34 | [feature 41](features/41-a-correction-a-re-run-cannot-erase.md#what-shipped) — corrections |
+| 35 | [feature 42](features/42-voice-messages-and-every-sentence-findable.md#decisions-for-the-owner) — voice messages and search over every source text; each of the seven has its **Decided:** paragraph there |
 | 36 | [wave 100](waves/100-two-chats-called-anna-were-one-conversation-to-the-importer.md) — chat state by conversation |
 | 37 | [wave 116](waves/116-what-each-module-left-was-still-on-the-list.md) — a move journal for `nest` and `reorganize` |
 
@@ -45,7 +46,9 @@ measured with a local model on the owner's machine. The owner's archive run come
 measurement, once, because modules 3 and 9 each make part of that run happen again. A choice the owner made on 9 November is written into
 the module it governs, and moves to the wave that builds it. Details live on the linked pages; this
 list only says what comes next, in order.
-Open: none; raised: #31, #35. #11 was settled on 9 November and is recorded on
+Open: none; raised: #31. #35 (feature 42's seven) was settled on 21 November and is recorded on
+[the feature's page](features/42-voice-messages-and-every-sentence-findable.md#decisions-for-the-owner).
+#11 was settled on 9 November and is recorded on
 [feature 14](features/14-scale-sqlite-state-and-sharding.md); #37 on 13 November, and was built
 in [wave 116](waves/116-what-each-module-left-was-still-on-the-list.md). #34 (feature 41's seven) was settled on 17 October, all as recommended,
 and is recorded on [the feature's page](features/41-a-correction-a-re-run-cannot-erase.md#what-shipped)
@@ -140,13 +143,17 @@ What is left once the above is done is the feature list.
 - **[Feature 38](features/38-the-same-person-saying-the-opposite-later.md)** (#31), on the
   attribution [wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)
   built, in its own order of work. The sibling view follows it.
-- **[Feature 42](features/42-voice-messages-and-every-sentence-findable.md)** (#35): voice messages,
+- **[Feature 42](features/42-voice-messages-and-every-sentence-findable.md)**: voice messages,
   and search over every source text. Prefix matching, `ß → ss` and the passages are its modules
   5–6. The passages are the message bodies [RQ12](AUDIT-2026-09-28.md#rq12) found missing, so both
-  parts of RQ12 close there except stemming. Compounds are its decision 2. Audio is modules 1–4,
-  with its marks and player in module 7. Modules 1 and 2, the converter, are built
-  ([wave 121](waves/121-a-voice-message-is-heard-on-this-machine.md)); module 3 is next and needs
-  decision 4.
+  parts of RQ12 close there except stemming. Compounds are module 8, with the trigram table
+  decided; whether a German dictionary would help as well is weighed after module 8's measurements.
+  Audio is modules 1–4, with its marks and player in module 7. Modules 1 to 4 are built
+  ([wave 121](waves/121-a-voice-message-is-heard-on-this-machine.md),
+  [122](waves/122-a-voice-note-belongs-to-the-line-that-carried-it.md),
+  [123](waves/123-a-lone-voice-note-is-found-again-without-its-export.md),
+  [124](waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md)). Modules 5 to 8 are next and
+  all their decisions are made; module 9 (another engine) only when the owner names one.
 - **Review Phase 4: asking and handing over.** A person timeline and an evidence export.
   Natural-language questions, answered as a visible `QuerySpec`. The missing sources: Signal/SMS,
   `.msg`, mbox. `convert` already counts the attachments of these kinds it cannot read
@@ -186,7 +193,6 @@ These wait on a decision the owner has not made, or on a measurement.
 | 17 | Should a chat display name anchor an identity? | **Yes, scoped to the conversation — and the reader exists.** [Wave 24](waves/24-the-export-already-knew-who-spoke.md) feeds `unit_metadata.json["participants"]` into the person model with `provenance=headers`. The 46% should be re-measured after `index`. Across conversations a display name still names nothing; `people.json` is the merge path |
 | 30 | Was tightening tier 2 still right? | **Partly.** The chat cut is structural — "a shared resolved person" is true of every pair inside a conversation by construction — and survives regardless. The `appointment` cut rests only on the argument that a scheduled meeting is a thing arranged rather than a discharge; its supporting measurement is withdrawn, it is labelled a judgement in the code, and it is cheap to reverse |
 | 31 | [Reversals](features/38-the-same-person-saying-the-opposite-later.md): negation markers as data, grade floor, where reported speech is listed | **Markers as data** (de, en; they rank candidates, never decide). **Floor `verified`**, as for `--unanswered`. **Reported speech in its own labelled section** of the same output. Not blocking: the attribution it waited on is built ([wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)) |
-| 35 | [Voice messages and search over every source text](features/42-voice-messages-and-every-sentence-findable.md#decisions-for-the-owner): four choices left of seven | **1a** a chat voice note is the speaker's own words (`voice` span). **2a** a trigram table for words inside compounds ("Zahlung" in "Mietzahlung"), after measuring. **3a** `--said-by` with `--text` means that person said the text. **4a** reconstruct only the Telegram links nothing contradicts when the export is gone. Each blocks only the module that names it. 5–7 were built as recommended in [wave 121](waves/121-a-voice-message-is-heard-on-this-machine.md) and are recorded on the feature page |
 
 ## How to read the recommendations
 

@@ -376,8 +376,9 @@ uv run corpus query --list
 ## After wave 122: record which line carried each chat file
 
 Chat units imported earlier have no `media_lines`
-([wave 122](docs/waves/122-a-voice-note-belongs-to-the-line-that-carried-it.md)). Nothing reads it
-yet, so this step costs nothing and changes no body, analysis or inference. Run it per chat:
+([wave 122](docs/waves/122-a-voice-note-belongs-to-the-line-that-carried-it.md)). Writing it costs
+nothing and changes no body, analysis or inference; `index` reads it from wave 124 on (below).
+Run it per chat:
 
 1. **A chat whose export you still have** (WhatsApp or Telegram): step 6 already does it. A
    `--refresh` writes the map on its metadata-only path, and `media_lines: []` on a unit with no
@@ -394,10 +395,26 @@ yet, so this step costs nothing and changes no body, analysis or inference. Run 
    ```
 
    A unit that already has a map is left alone; a file two lines name stays unlinked.
-3. **A Telegram chat whose export is gone:** nothing can be done yet. The command counts its files
-   as awaiting the export. Whether they are rebuilt from the unit's files is decision 4
-   ([DECISIONS #35](docs/DECISIONS.md)), open. Do not delete the export if you want its voice notes
-   attributed without waiting for that.
+3. **A Telegram chat whose export is gone:** the same command now reconstructs a link where nothing
+   contradicts it ([wave 123](docs/waves/123-a-lone-voice-note-is-found-again-without-its-export.md)):
+   the burst's one `<voice message>` line and its one listed audio file. It prints how many it
+   reconstructed; every other Telegram file is counted as awaiting the export. Keep the export if
+   you want those attributed. The stamp in the file name is not checked yet, so a captioned
+   voice note beside another speaker's `<voice message>` line whose file the unit lacks can be
+   linked to the wrong speaker.
+
+Then rebuild the index, so it reads the map
+([wave 124](docs/waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md)):
+
+```bash
+uv run corpus index
+```
+
+A transcript of a chat voice note now has the speaker of its line, and a photo or PDF a chat line
+carried has a passer. This needs a transcript to exist (see *After wave 121*) and a record that
+cites it, so a record changes only after `convert` and `summarize --redo-changed-sources` have
+read the voice notes. The index is rebuilt in full on every run and its version is unchanged: no
+other step is needed.
 
 ## After module 9: optional
 
