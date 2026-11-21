@@ -153,3 +153,23 @@ def test_a_files_import_in_the_workshop_meets_the_same_refusal(tmp_path, setting
     assert "    web/www.example.org/: 1 unit(s)" in error
     assert str(root.resolve()) not in error
     assert not (root / "files").exists()
+
+
+def test_an_import_that_cannot_be_processed_still_gets_an_answer(tmp_path, settings_for):
+    """An unknown speech engine stops --process; in a request that is a 400, not a dead socket."""
+    root = tmp_path / "archive"
+    source = tmp_path / "Steuer"
+    source.mkdir()
+    (source / "bescheid.txt").write_text("Bescheid", encoding="utf-8")
+
+    response = dispatch(
+        root,
+        _req("POST", "/api/import", {"kind": "files", "source": str(source), "process": True}),
+        settings=settings_for(root, **{"extraction.asr_engine": "nope"}),
+    )
+
+    assert response.status == 400, response.body
+    error = json.loads(response.body)["error"]
+    assert "Unknown speech engine 'nope'" in error
+    assert "1 unit was imported; nothing was converted or summarized." in error
+    assert (root / "files").is_dir()

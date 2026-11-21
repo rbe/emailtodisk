@@ -789,6 +789,10 @@ def test_a_voice_note_is_not_taken_for_converted_by_another_files_legacy_sidecar
     assert read_manifest(folder)["memo.ogg.md"].transcribed is True
     legacy = read_manifest(folder).get("memo.md")
     assert legacy is None or legacy.transcribed is False
+    # memo.md is still memo.txt's only text: the transcript beside it must not
+    # make it look like a superseded sidecar of memo.ogg.
+    documents = ArchiveStorage(root, zone=None).load_unit(folder).documents
+    assert "memo.md" in documents and "memo.ogg.md" in documents
     assert redo(root, settings)["kept_transcripts"] == 1
 
 
@@ -822,8 +826,16 @@ def test_an_unknown_engine_stops_process_before_anything_is_summarized(
     )
     settings = settings_for(tmp_path / "archive", **{"extraction.asr_engine": "nope"})
 
-    with pytest.raises(SystemExit) as stopped:
+    import argparse
+
+    from email_to_disk import cli
+    from email_to_disk.convert.speech import UnknownEngine
+
+    # The workshop calls this inside a request, so it raises; the CLI exits.
+    with pytest.raises(UnknownEngine):
         process_new_units(settings, [folder])
+    with pytest.raises(SystemExit) as stopped:
+        cli.run_process_imported(settings, argparse.Namespace(process=True), [folder])
 
     assert stopped.value.code == 1 and summarized == []
     assert "Unknown speech engine 'nope'" in capsys.readouterr().out

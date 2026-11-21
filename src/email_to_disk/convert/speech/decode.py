@@ -32,7 +32,7 @@ SAMPLE_RATE = 16_000
 #: ``.m4a``). Nothing that reads other files: no concat, hls, dash, image2.
 DEMUXERS = (
     "ogg,mp3,wav,w64,mov,mp4,m4a,3gp,3g2,mj2,aac,amr,amrnb,amrwb,caf,flac,"
-    "matroska,webm,aiff,asf"
+    "matroska,webm,aiff,asf,loas"
 )
 
 

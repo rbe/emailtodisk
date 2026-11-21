@@ -665,3 +665,8 @@ def test_a_playlist_named_as_audio_does_not_decode_the_file_beside_it(tmp_path):
     with pytest.raises(SpeechError) as refused:
         decode.decode(script, tmp_path / "b.wav", ffmpeg=ffmpeg, max_minutes=5, run=run)
     assert str(refused.value) == "ffmpeg could not decode this file as audio"
+
+
+def test_aac_in_loas_framing_is_on_the_list():
+    """ffmpeg names that demuxer `loas`; an `.aac` voice memo can be one."""
+    assert "loas" in decode.DEMUXERS.split(",")

@@ -103,7 +103,7 @@ and struck from DECISIONS #35.
 
 ## What was checked, and what was not
 
-- `make test`: 4,983 passed, 31 skipped, 4 xfailed. Before the change: 4,880 passed, 30 skipped.
+- `make test`: 4,985 passed, 31 skipped, 4 xfailed. Before the change: 4,880 passed, 30 skipped.
 - The new tests were written after the code. So each guard was removed in turn and its test seen
   to fail: the protocol whitelist, the `file:` input, `-l`, the exit code, `reset_checks`, the
   kept row, the MarkItDown guard, the page-link exclusion, `keep_transcripts`, the local-only
@@ -171,6 +171,17 @@ All ten were fixed, again each with a test seen failing first.
   (`ConversionRecord.heard_files`).
 - `UPDATING_ARCHIVE.md` did not say that a ZIP converted earlier needs `--force --only zip`
   for its voice messages; the 🔇 line names that command too.
+
+A third pass, over those fixes only, confirmed three regressions and one gap.
+
+- **The legacy-name fix was half a fix.** `archive/units.py` still paired `memo.md` with
+  `memo.ogg`, so once `memo.ogg.md` existed, `memo.md` (another file's only text) read as a
+  superseded sidecar and left the unit's documents. The name rules there now leave audio out of
+  the legacy pairing too.
+- **`import … --process` from the workshop died with the unknown-engine exit** and the browser
+  got no answer. `process_new_units` raises `UnknownEngine` now; the CLI exits 1 and the
+  workshop answers 400, saying the import itself was written.
+- **AAC in LOAS framing was refused** by the new whitelist. `loas` is on it.
 
 ## What it deliberately left alone
 

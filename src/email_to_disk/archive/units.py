@@ -22,6 +22,7 @@ from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.conversion import HISTORY_FILENAME, LEGACY_HISTORY_FILENAME
+from email_to_disk.archive.provenance import is_audio_name
 from email_to_disk.archive.translation_record import parse_front_matter, read_provenance
 
 # ---------------------------------------------------------------------------
@@ -479,13 +480,19 @@ def _sidecar_sources(name: str, sibling_names: set[str]) -> set[str]:
 
     Both namings count: the current ``report.pdf`` -> ``report.pdf.md`` and the
     legacy ``report.pdf`` -> ``report.md`` that existing mailboxes are full of.
+
+    Audio has the current naming only: it became convertible after the legacy
+    name was retired, so ``memo.md`` beside ``memo.ogg`` is another file's text.
     """
     stem = name[:-3]
     return {
         other
         for other in sibling_names
         if not other.endswith(".md")
-        and (other == stem or Path(other).with_suffix(".md").name == name)
+        and (
+            other == stem
+            or (not is_audio_name(other) and Path(other).with_suffix(".md").name == name)
+        )
     }
 
 
@@ -495,8 +502,13 @@ def _is_superseded_legacy_sidecar(name: str, sibling_names: set[str]) -> bool:
     if "." in stem:
         return False  # already a new-style X.ext.md sidecar
     prefix = f"{stem}."
+    # Not an audio file and its transcript: `memo.ogg.md` supersedes nothing,
+    # because `memo.md` was never `memo.ogg`'s sidecar.
     return any(
-        other.startswith(prefix) and not other.endswith(".md") and f"{other}.md" in sibling_names
+        other.startswith(prefix)
+        and not other.endswith(".md")
+        and not is_audio_name(other)
+        and f"{other}.md" in sibling_names
         for other in sibling_names
     )
 

@@ -218,7 +218,13 @@ def run_process_imported(
     """``--process``: convert and summarize only the units this import wrote."""
     if args is None or not getattr(args, "process", False):
         return
-    process_new_units(settings, unit_dirs or ())
+    from email_to_disk.convert.speech import UnknownEngine
+
+    try:
+        process_new_units(settings, unit_dirs or ())
+    except UnknownEngine as e:
+        print(str(e))
+        raise SystemExit(1) from None
 
 
 def run_convert(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
