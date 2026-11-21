@@ -855,6 +855,15 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     a chat voice note's transcript is a `voice` span with the envelope of the line that carried it,
     a chat attachment has a passer, and the coverage block counts voice notes by `how`. Passages
     and search (modules 5 to 8) are not built.
+126. [`125-a-sentence-in-a-source-file-is-found-where-it-was-written.md`](125-a-sentence-in-a-source-file-is-found-where-it-was-written.md) — Wave 125,
+    feature 42's module 5: `index` cuts every file of every unit, analysed or not, into passages
+    (a chat message, a group of paragraphs, a page, a transcript part) with the envelope of the
+    span each lies in, and writes `passages`, `passage_roles` and a folded `passages_fts`;
+    `INDEX_VERSION` 16. `query --text` also searches them, with `ß` and `ss` the same, and a
+    quoted copy of an original in the archive is hidden unless `--with-quoted-copies`. The
+    knowledge path's 80,000-character cap is gone. A stale index is now called out of date rather
+    than missing. Prefix matching, the new query syntax, marks and the trigram table (modules 6 to
+    8) are not built, and the build-time gate was not run.
 
 ## See also
 

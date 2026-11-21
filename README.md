@@ -725,7 +725,9 @@ the record under the stretch its quote lies in. No model is called and nothing i
 - `index` prints a coverage block: how many records it located and how, how many speakers and
   addressees are known and by what, how many `about` people it found, how many quoted copies it
   hid, and how many records of mail with no plain-text part lie in quoted history. Counts only, no
-  name.
+  name. It also counts the passages (every sentence of every source file, found by `--text`):
+  by kind of file, how many have a known speaker, how many quoted copies are hidden, how many
+  come from OCR or a transcript, and how many files could not be cut.
 - An index built before this is refused by `query` until `corpus index` rebuilds it: `query`
   refuses any index of another `INDEX_VERSION` ([`docs/artifacts.md`](docs/artifacts.md) gives
   the current one).
@@ -1109,8 +1111,11 @@ engine and model heard a recording is stored in the folder's `.sidecars.json`. A
 transcription run, `summarize --redo-changed-sources` re-analyses the units that gained a
 transcript.
 
-Not there yet: a chat voice note's transcript is not tied to the person who sent it, and
-`query --text` finds records, not every sentence of a transcript.
+`query --text` now also finds the text of source files, a transcript's sentences among them
+(rebuild the index first: `corpus index`). It still matches one literal phrase, so there is no
+prefix matching yet, and nothing marks a hit as coming from a transcript. `ß` and `ss` are the
+same. A quoted copy of a mail that is itself in the archive is left out unless you give
+`--with-quoted-copies`.
 
 ## Development
 

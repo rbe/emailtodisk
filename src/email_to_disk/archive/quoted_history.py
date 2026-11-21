@@ -518,6 +518,8 @@ class _Piece:
     envelope: Envelope
     depth: int
     strip: int
+    #: The lines are the header that introduces a block: an attribution, a header block.
+    header: bool = False
 
 
 @dataclass(frozen=True)
@@ -667,7 +669,7 @@ class _Cutter:
         if index < limit and self._blank(index, 0):
             index += 1
         envelope = self._forward_envelope(fields, level, _EXPORTER)
-        pieces = [_Piece(opening, index, _FORWARDED, envelope, level.depth, 0)]
+        pieces = [_Piece(opening, index, _FORWARDED, envelope, level.depth, 0, header=True)]
         pieces += self._cut(index, limit, _forwarded(level, envelope))
         if close is not None:
             pieces.append(_Piece(close, close + 1, _FORWARDED, envelope, level.depth, 0))
@@ -680,6 +682,12 @@ class _Cutter:
         own_from = first
         carried: Envelope | None = None
         index = first if opened is None else opened
+        if opened is not None and first < opened <= last:
+            # The run's own header lines (a header block or an attribution at its top).
+            pieces.append(
+                _Piece(first, opened, level.kind, level.envelope, level.depth, strip, header=True)
+            )
+            own_from = opened
         while index < last:
             if self._deeper(index, strip):
                 end = self._run_end(index, last, strip)
@@ -693,7 +701,9 @@ class _Cutter:
                 top = self._separator_above(own_from, index, strip, headed)
                 pieces += self._own(own_from, index if top is None else top, level)
                 if top is not None:
-                    pieces.append(_Piece(top, index, _QUOTED, envelope, level.depth + 1, strip))
+                    pieces.append(
+                        _Piece(top, index, _QUOTED, envelope, level.depth + 1, strip, header=True)
+                    )
                 pieces += self._cut(index, end, _inside_markers(level, envelope), header_end)
                 own_from = index = end
                 continue
@@ -703,12 +713,16 @@ class _Cutter:
             found = self._client_forward(index, last, level)
             if found is not None:
                 pieces += self._own(own_from, index, level)
-                pieces.append(_Piece(index, found.end, _FORWARDED, found.envelope, level.depth, strip))
+                pieces.append(
+                    _Piece(index, found.end, _FORWARDED, found.envelope, level.depth, strip, header=True)
+                )
                 return pieces + self._cut(found.end, last, _forwarded(level, found.envelope))
             found = self._header_block(index, last, level)
             if found is not None:
                 pieces += self._own(own_from, index, level)
-                pieces.append(_Piece(index, found.end, _QUOTED, found.envelope, level.depth + 1, strip))
+                pieces.append(
+                    _Piece(index, found.end, _QUOTED, found.envelope, level.depth + 1, strip, header=True)
+                )
                 return pieces + self._cut(found.end, last, _unmarked(level, found.envelope))
             found = self._attribution(index, last, level)
             if found is not None:
@@ -716,7 +730,9 @@ class _Cutter:
                 if quote is not None:
                     end = self._run_end(quote, last, strip)
                     pieces += self._own(own_from, index, level)
-                    pieces.append(_Piece(index, quote, _QUOTED, found.envelope, level.depth + 1, strip))
+                    pieces.append(
+                        _Piece(index, quote, _QUOTED, found.envelope, level.depth + 1, strip, header=True)
+                    )
                     pieces += self._cut(quote, end, _inside_markers(level, found.envelope))
                     carried = found.envelope
                     own_from = index = end
@@ -724,7 +740,12 @@ class _Cutter:
                 if found.strong:
                     # Decision 6: no markers follow, so the rest of the block is the quote.
                     pieces += self._own(own_from, index, level)
-                    pieces.append(_Piece(index, found.end, _QUOTED, found.envelope, level.depth + 1, strip))
+                    pieces.append(
+                        _Piece(
+                            index, found.end, _QUOTED, found.envelope, level.depth + 1, strip,
+                            header=True,
+                        )
+                    )
                     return pieces + self._cut(found.end, last, _unmarked(level, found.envelope))
             index += 1
         return pieces + self._own(own_from, last, level)
@@ -998,6 +1019,17 @@ class _Cutter:
         start = self.lines[group[0].first].start
         end = self.lines[group[-1].last - 1].end
         head = group[0]
+        plain = self._plain(group)
+        header_end = plain_header_end = 0
+        for piece in group:
+            if not piece.header:
+                break
+            header_end = self.lines[piece.last - 1].end - start
+            plain_header_end += sum(
+                self.lines[index].end - self._begin(index, piece.strip) if plain else
+                self.lines[index].end - self.lines[index].start
+                for index in range(piece.first, piece.last)
+            )
         return Span(
             file=self.file,
             start=start,
@@ -1005,8 +1037,10 @@ class _Cutter:
             kind=head.kind,
             envelope=head.envelope,
             text=self.text[start:end],
-            plain=self._plain(group),
+            plain=plain,
             depth=head.depth,
+            header_end=header_end,
+            plain_header_end=plain_header_end,
         )
 
     def _plain(self, group: list[_Piece]) -> str:

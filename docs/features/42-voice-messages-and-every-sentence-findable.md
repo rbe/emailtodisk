@@ -9,8 +9,10 @@ other.
 the file-to-line map, in [wave 122](../waves/122-a-voice-note-belongs-to-the-line-that-carried-it.md)
 and, with the Telegram reconstruction, in
 [wave 123](../waves/123-a-lone-voice-note-is-found-again-without-its-export.md); module 4,
-attribution, in [wave 124](../waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md). See
-[What shipped](#what-shipped). Modules 5 to 9 are not built: passages and search (5 to 6), the
+attribution, in [wave 124](../waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md); module 5,
+passages in the index, in
+[wave 125](../waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md). See
+[What shipped](#what-shipped). Modules 6 to 9 are not built: the query over passages (6), the
 marks and the player (7), words inside compounds (8), and other engines (9, only when the owner
 names one). Three choices were the owner's and are recorded under [Decided](#decided); all seven
 numbered decisions are settled under [Decisions for the owner](#decisions-for-the-owner).
@@ -1481,8 +1483,9 @@ builds on their recommendations unless the owner has decided otherwise.
      - `README.md`: the report line, workshop audio and `check-deps`;
      - `artifacts.md`: the `unit_summary.md` source line.
 8. **Inside compounds** (decision 2). The trigram table and its second pass, if (a). Its size and
-   build time go in the wave. It is `INDEX_VERSION` 14, unless decided before module 5, in which
-   case it joins 13.
+   build time go in the wave. It was to be `INDEX_VERSION` 14, unless decided before module 5, in
+   which case it joined 13. Module 5 shipped at 16 without it ([wave 125](../waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md)),
+   so this module bumps to 17.
    - **Docs:** `.claude/skills/develop/reference.md` and `artifacts.md` (the index version).
 9. **Other engines, on demand.** One module per engine the owner asks for, from §2's table. Each
    needs:
@@ -1578,4 +1581,46 @@ file's recording keeps what the model named in it. The coverage block counts the
 record cites, by `how`. No `INDEX_VERSION` change. Not verified against a real transcript or a
 real export.
 
-**Not built:** modules 5 to 9.
+**Module 5**, in [wave 125](../waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md):
+`index` cuts every file of every unit, analysed or not, into passages (`index/passages.py`) and
+writes `passages`, `passage_roles` and a folded, contentless `passages_fts`. `INDEX_VERSION` is 16.
+`documents.transcribed` is added; the knowledge path's `KNOWLEDGE_FTS_CAP` is removed, and raw
+`.txt`, `.csv` and `.html` inputs with no sidecar are read by `index/raw_inputs.py`. A quoted passage
+whose paragraphs all occur in one thread ancestor's own text is marked `copy_of_unit`. `ß` and `ss`
+are one on both sides (`index/search_fold.py`). `query --text` also searches the passages with
+today's literal-phrase rule, and hides a quoted copy unless `--with-quoted-copies`. A stale index
+is now reported as out of date by the workshop and the timeline. The coverage block counts passages
+by source, speaker evidence, hidden copies, OCR and transcript origin, voice-note links, and files
+not cut or cut short.
+
+Where the build differs from this page:
+- the version is 16, not 13: the page was written at 12, and later waves took the index to 15;
+- no trigram table, so module 8 needs its own bump to 17 (the seam is commented in `FTS_SCHEMA`);
+- a transcript is labelled `transcript` wherever it lies, an imported audio file's included;
+- raw inputs are chosen by the index's input role, as the retired knowledge path did;
+- `## ` headings start a new part and stay in it, and a forwarded block loses its header lines
+  as a quoted one does;
+- a quoted passage's offsets start at its first word, after the `>` marker;
+- a passage is a copy only when all its paragraphs occur in the same ancestor, nearest first;
+- a cut that fails on a cited file still counts the unit as unattributed, but only that file's
+  records become no-source; the failed files are counted as `not cut`;
+- no new flag: the hidden copies are governed by the existing `--with-quoted-copies`.
+
+- the line that closes an exporter's forward is left out of the forwarded passage;
+- a passage writes no `conversation`-evidence addressee row (§4's remedy 1, applied).
+
+**The build-time gate tripped, on a stand-in, and module 6 waits on the owner.** The gate's own
+mixed archive and generator are not built. On a chat-only archive with no analyses (15 members,
+20,000 messages, 4,947 units) a rebuild went from about 3.5 s to 15.6 s as first built, and to
+about 9 s after remedy 1 and an index on `documents (unit_id)`: 2.5 times the earlier time, about
+18 s per 10,000 units, file 7.1 MB to 16.4 MB. The rest is reading and cutting every unit's text,
+which is what the module is for. The owner's choice, before module 6: accept that cost; or have
+remedy 2 built (a per-unit passage cache, so a rebuild after one annotation re-cuts only what
+changed); or first have the gate's own archive built and measured, since a mixed, analysed archive
+will show a smaller ratio. [Wave 125](../waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md)
+has the table.
+
+**Not verified:** the gate on its own archive; the SQLite-without-FTS5 path is written and not exercised; nothing
+was run on a real export, a real transcript or a large archive.
+
+**Not built:** modules 6 to 9.

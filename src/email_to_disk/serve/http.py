@@ -69,6 +69,7 @@ from email_to_disk.index.people_undo import apply_undo, undo_snapshot
 from email_to_disk.index.query import (
     combination_refusal,
     date_refusal,
+    index_unavailable,
     open_index,
     render_json,
     search,
@@ -630,7 +631,7 @@ def _handle_query_post(root: Path, parsed, payload: dict, *, near_miss_threshold
         return _json_error(400, refusal)
     conn = open_index(root, quiet=True)
     if conn is None:
-        return _json_error(404, "No index. Build one first: corpus index")
+        return _json_error(404, index_unavailable(root))
     try:
         result = search(conn, spec)
     finally:

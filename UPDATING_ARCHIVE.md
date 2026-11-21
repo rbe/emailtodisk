@@ -267,7 +267,9 @@ uv run corpus index
 - a `said:` line under each record of every `unit_summary.md` and timeline shard;
 - an event whose quote contradicts its date moves to `timeline/undated.md`.
 
-**What `index` changes.** The index rebuilds at version 15; `query` refuses an older one. Version 15
+**What `index` changes.** The index rebuilds at version 16; `query` refuses an older one. Version 16
+adds the passages ([wave 125](docs/waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md),
+*After wave 125* below). Version 15
 ([wave 117](docs/waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md))
 reads what a payment or a decision states about itself. Run it after step 7: before that, every
 analysis reads those fields as unstated. It now:
@@ -415,6 +417,36 @@ carried has a passer. This needs a transcript to exist (see *After wave 121*) an
 cites it, so a record changes only after `convert` and `summarize --redo-changed-sources` have
 read the voice notes. The index is rebuilt in full on every run and its version is unchanged: no
 other step is needed.
+
+## After wave 125: rebuild the index for the passages
+
+Every sentence of every source file is now cut into passages at `index` time, and `query --text`
+finds them ([wave 125](docs/waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md)).
+The index is at version 16, so every index you have (version 15) is refused until rebuilt; the
+workshop says "The index is out of date … Rebuild it". It needs no `convert`, `summarize` or
+re-import:
+
+```bash
+uv run corpus index
+```
+
+The workshop's Rebuild button does the same. Then read the coverage block it prints: its
+`searchable text` line now counts records and passages, and the lines under it give passages by
+source, who is known to have said them, quoted copies hidden, passages from OCR or a transcript,
+voice notes by link, and files not cut or cut short. Nothing in it names a person.
+
+What changes in a search:
+
+- `query --text` also matches the text of source files, not only what a record says about them. A
+  saved query's `text` in `queries.json` is unchanged in format and now matches more.
+- `ß` and `ss` are the same: "Strasse" finds "Straße".
+- A quoted copy of a mail that is itself in the archive is not searched, so a sentence is found
+  where it was first written. `--with-quoted-copies` searches it too.
+- A knowledge unit's files are read to 2,000,000 characters each, not 80,000.
+
+Prefix matching and the new syntax are not built yet. The time and size of this build on a large
+archive are unmeasured: if `index` is much slower than before, or `.index.sqlite3` much larger,
+say so.
 
 ## After module 9: optional
 

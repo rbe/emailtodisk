@@ -739,24 +739,35 @@ def resolve_people(conn: sqlite3.Connection, manual: list[ManualPerson]) -> Peop
     return stats
 
 
+#: The tables of parties `resolve_record_roles` resolves: a record's and a passage's.
+ROLE_TABLES = ("record_roles", "passage_roles")
+
+
 def resolve_record_roles(
-    conn: sqlite3.Connection, resolver: PersonResolver | None = None
+    conn: sqlite3.Connection,
+    resolver: PersonResolver | None = None,
+    *,
+    table: str = "record_roles",
 ) -> RecordRoleStats:
-    """Resolve every `record_roles` row by the rule mentions are resolved by.
+    """Resolve every row of a role table by the rule mentions are resolved by.
 
     Runs after `resolve_people`, whose tables the rule is read from. Fills
     ``normalised`` with the string the rule keyed on - the name, else the
     address, as for a participant - and ``person_id`` and ``resolution``. A
     row's conversation is its unit's, so a chat speaker resolves inside the
     conversation that stated them, exactly as their display name does as a
-    mention. Nothing is written to ``mentions``.
+    mention. Nothing is written to ``mentions``. ``table`` is ``record_roles``
+    or ``passage_roles`` (feature 42): both resolve by this one rule, so a
+    passage and a record name the same person alike.
     """
+    if table not in ROLE_TABLES:
+        raise ValueError(f"not a role table: {table!r}")
     resolver = resolver or PersonResolver.from_index(conn)
     stats = RecordRoleStats()
     rows = conn.execute(
-        """
+        f"""
         SELECT r.id, r.value, r.name, r.address, u.conversation
-        FROM record_roles r LEFT JOIN units u ON u.id = r.unit_id
+        FROM {table} r LEFT JOIN units u ON u.id = r.unit_id
         """
     ).fetchall()
     updates: list[tuple[str, int | None, str, int]] = []
@@ -767,7 +778,7 @@ def resolve_record_roles(
         stats.rows += 1
         _count(stats, found)
     conn.executemany(
-        "UPDATE record_roles SET normalised = ?, person_id = ?, resolution = ? WHERE id = ?",
+        f"UPDATE {table} SET normalised = ?, person_id = ?, resolution = ? WHERE id = ?",
         updates,
     )
     return stats

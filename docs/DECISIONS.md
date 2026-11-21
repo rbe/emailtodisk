@@ -148,12 +148,19 @@ What is left once the above is done is the feature list.
   5–6. The passages are the message bodies [RQ12](AUDIT-2026-09-28.md#rq12) found missing, so both
   parts of RQ12 close there except stemming. Compounds are module 8, with the trigram table
   decided; whether a German dictionary would help as well is weighed after module 8's measurements.
-  Audio is modules 1–4, with its marks and player in module 7. Modules 1 to 4 are built
+  Audio is modules 1–4, with its marks and player in module 7. Modules 1 to 5 are built
   ([wave 121](waves/121-a-voice-message-is-heard-on-this-machine.md),
   [122](waves/122-a-voice-note-belongs-to-the-line-that-carried-it.md),
   [123](waves/123-a-lone-voice-note-is-found-again-without-its-export.md),
-  [124](waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md)). Modules 5 to 8 are next and
-  all their decisions are made; module 9 (another engine) only when the owner names one.
+  [124](waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md),
+  [125](waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md)); module 5 put the
+  passages in the index and `query --text` finds them by the literal-phrase rule, so prefix
+  matching and the new syntax are module 6. Modules 6 to 8 are next and all their decisions are
+  made; module 8 needs its own `INDEX_VERSION` bump (to 17, the index being at 16). Module 5's
+  build-time gate tripped on a chat-only stand-in (2.5 times the earlier build after remedy 1), so
+  module 6 waits on the owner's choice, stated on the feature page under *What shipped*: accept
+  the cost, build the per-unit cache, or measure the gate's own archive first. Module
+  9 (another engine) only when the owner names one.
 - **Review Phase 4: asking and handing over.** A person timeline and an evidence export.
   Natural-language questions, answered as a visible `QuerySpec`. The missing sources: Signal/SMS,
   `.msg`, mbox. `convert` already counts the attachments of these kinds it cannot read

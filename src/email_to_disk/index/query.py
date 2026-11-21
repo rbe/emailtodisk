@@ -74,6 +74,7 @@ from email_to_disk.archive import time_frame
 from email_to_disk.archive.display import shown_path
 from email_to_disk.index.dates import UNCHECKED, date_problem, date_problem_text
 from email_to_disk.index.people import normalise
+from email_to_disk.index.search_fold import search_fold
 from email_to_disk.index.relations import (
     CLOSING_DERIVATIONS,
     DERIVATION_HEURISTIC,
@@ -763,15 +764,36 @@ def _fts_phrase(text: str) -> str:
     return '"' + text.replace('"', '""') + '"'
 
 
-def _units_for_text(conn: sqlite3.Connection, text: str, notes: list[str]) -> set[int]:
-    has_fts = conn.execute(
-        "SELECT count(*) FROM sqlite_master WHERE name = 'fts'"
-    ).fetchone()[0]
-    if has_fts:
-        rows = conn.execute(
-            "SELECT DISTINCT unit_id FROM fts WHERE fts MATCH ?", (_fts_phrase(text),)
-        ).fetchall()
-        return {int(r[0]) for r in rows}
+def _units_for_text(
+    conn: sqlite3.Connection, text: str, notes: list[str], *, with_copies: bool = False
+) -> set[int]:
+    """Units whose records or passages hold ``text`` as one literal phrase.
+
+    Feature 42, module 5: the passages (every sentence of every source file)
+    are searched beside the records, folded as they were indexed
+    (`search_fold`). A passage that is a quoted copy of an original in the
+    archive selects nothing unless ``with_copies``. Module 6 replaces this
+    with row-level selection and the new syntax.
+    """
+    names = {
+        str(row[0])
+        for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE name IN ('fts', 'passages_fts', 'passages')"
+        )
+    }
+    copies = "" if with_copies else " AND p.copy_of_unit IS NULL"
+    if "fts" in names:
+        phrase = _fts_phrase(search_fold(text))
+        rows = conn.execute("SELECT DISTINCT unit_id FROM fts WHERE fts MATCH ?", (phrase,)).fetchall()
+        units = {int(r[0]) for r in rows}
+        if "passages_fts" in names:
+            rows = conn.execute(
+                "SELECT DISTINCT p.unit_id FROM passages_fts f JOIN passages p ON p.id = f.rowid "
+                f"WHERE passages_fts MATCH ?{copies}",
+                (phrase,),
+            ).fetchall()
+            units.update(int(r[0]) for r in rows)
+        return units
 
     notes.append("No FTS5 in this SQLite: text matched with LIKE, which is slower.")
     like = f"%{text}%"
@@ -782,7 +804,13 @@ def _units_for_text(conn: sqlite3.Connection, text: str, notes: list[str]) -> se
         """,
         (like, like, like, like),
     ).fetchall()
-    return {int(r[0]) for r in rows}
+    units = {int(r[0]) for r in rows}
+    if "passages" in names:
+        rows = conn.execute(
+            f"SELECT DISTINCT p.unit_id FROM passages p WHERE p.text LIKE ?{copies}", (like,)
+        ).fetchall()
+        units.update(int(r[0]) for r in rows)
+    return units
 
 
 #: Whether a record's unit holds a dated record (`events.date_filed`).
@@ -1609,7 +1637,11 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
         selections.append(_units_for_role(conn, value, "recipient"))
     roles = _role_filters(conn, spec, result.notes) if statements else {}
     if spec.text:
-        selections.append(_units_for_text(conn, spec.text, result.notes))
+        selections.append(
+            _units_for_text(
+                conn, spec.text, result.notes, with_copies=spec.with_quoted_copies
+            )
+        )
     if spec.source_kinds:
         selections.append(_units_for_source_kinds(conn, spec.source_kinds))
     if spec.registers:
@@ -2618,6 +2650,32 @@ def open_index(archive_root, *, quiet: bool = False) -> sqlite3.Connection | Non
             )
         return None
     return conn
+
+
+def index_unavailable(archive_root) -> str:
+    """Why `open_index` returns None, for a caller that says it itself (the workshop).
+
+    A missing index and an outdated one are different findings: feature 42's
+    version bump makes every existing index outdated, and "build one first"
+    would tell the owner their index is gone.
+    """
+    from email_to_disk.index.schema import INDEX_VERSION, index_path
+
+    path = index_path(archive_root)
+    if not path.exists():
+        return "No index. Build one first: corpus index"
+    try:
+        conn = sqlite3.connect(path)
+        try:
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return "The index could not be read. Rebuild it: corpus index"
+    return (
+        f"The index is out of date (built by index version {version}, this is version "
+        f"{INDEX_VERSION}). Rebuild it: corpus index"
+    )
 
 
 def run_query(settings, args=None) -> None:

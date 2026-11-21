@@ -162,6 +162,13 @@ class Span:
     ``voice_link`` is, for a ``voice`` span in a chat, where the link to the
     line it takes its envelope from came from (``media_lines``' ``how``:
     ``export``, ``body`` or ``reconstructed``); "" when no line carries it.
+
+    ``header_end`` is, for a quoted or forwarded block, where the header that
+    introduces it ends: an offset into ``text``, at a line's start, 0 when the
+    block has no header. ``plain_header_end`` is the same place in ``plain``
+    (in ``text`` when ``plain`` is empty). A search passage leaves the header
+    out (feature 42 §4): the attribution line is the mail client's, not the
+    quoted author's words.
     """
 
     file: str
@@ -174,6 +181,8 @@ class Span:
     depth: int = 0
     reference_only: bool = False
     voice_link: str = ""
+    header_end: int = 0
+    plain_header_end: int = 0
 
     def searchable(self) -> tuple[str, ...]:
         """The texts a quote is looked for in: the span, and its plain form when that differs."""

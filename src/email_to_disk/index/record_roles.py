@@ -511,6 +511,19 @@ def _envelope_roles(envelope: Envelope) -> list[tuple[str, Party, str, int, str]
     return roles
 
 
+def envelope_roles(envelope: Envelope) -> list[tuple[str, Party, str, int, str]]:
+    """``(role, party, evidence, disputed, cue)`` for every party an envelope states.
+
+    The rows a record's span gives, and a passage's (feature 42): one rule for both.
+    """
+    return _envelope_roles(envelope)
+
+
+def strongest_evidence(parties: Iterable[Party]) -> str:
+    """The strongest evidence among ``parties``, or ``unknown`` when none names anyone."""
+    return _strongest(parties)
+
+
 def _actor_party(actor: str) -> tuple[str, str]:
     """``(name, address)`` of one actor string: ``Name <address>``, an address, or a name."""
     if not is_address(actor):
