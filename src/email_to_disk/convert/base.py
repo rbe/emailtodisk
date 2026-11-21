@@ -1,7 +1,7 @@
 """The converter contract: one attachment file in, Markdown plus provenance out.
 
 Every concrete converter lives in a sibling module (``pdf``, ``office``,
-``plain``, ``image``, ``opendocument``, ``doc``, ``ics``, ``zipped``) and is
+``plain``, ``image``, ``opendocument``, ``doc``, ``ics``, ``zipped``, ``audio``) and is
 registered in ``registry.py``.
 
 Fail-soft rule
@@ -25,6 +25,7 @@ import threading
 from typing import TYPE_CHECKING
 
 from email_to_disk.archive.display import shown_path
+from email_to_disk.archive.provenance import TranscriptRecord
 from email_to_disk.archive.text_decoding import DecodedText, decode_text  # noqa: F401 - re-exported
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -139,6 +140,15 @@ class ConversionResult:
     page_count: int | None = None
     error_message: str | None = None
     detail: str = ""
+    #: Which engine and model heard an audio file. Set for a transcript only,
+    #: and copied by the driver into the folder's manifest row.
+    transcript: TranscriptRecord | None = None
+    #: The same for each audio member a ZIP transcribed.
+    transcribed_members: tuple[TranscriptRecord, ...] = ()
+    #: What the console shows for a failure in place of ``error_message``,
+    #: when a run says a reason in full once and refers back to it afterwards.
+    #: Never stored: ``error_message`` is, and it must not vary between runs.
+    console_message: str = ""
 
     @property
     def ok(self) -> bool:

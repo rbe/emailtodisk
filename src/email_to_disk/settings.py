@@ -163,6 +163,27 @@ def parse_seed(value: Any, *, name: str = "value") -> int | None:
         raise ValueError(f"{name}: cannot read {value!r} as an integer") from None
 
 
+def _asr_engine(value: Any) -> str:
+    """A non-empty engine name. Whether an engine of that name exists is checked
+    where a run starts (``convert.driver``): importing the engines from here
+    would load the whole ``convert`` package for every command, and in a circle.
+    """
+    name = str(value or "").strip()
+    if not name:
+        raise ValueError("extraction.asr_engine: must name a speech engine, e.g. whisper.cpp")
+    return name
+
+
+def _asr_lang(value: Any) -> str:
+    code = str(value or "").strip().lower()
+    if not re.fullmatch(r"auto|[a-z]{2,3}", code):
+        raise ValueError(
+            f"extraction.asr_lang: expected 'auto' or a 2-3 letter language code"
+            f" such as 'de', got {value!r}"
+        )
+    return code
+
+
 def parse_int(
     value: Any,
     *,
@@ -317,6 +338,23 @@ class ExtractionSettings:
     # anyway, and a second concurrent slot needs its own KV cache, which on a
     # 16 GB machine at a large num_ctx buys swapping rather than throughput.
     workers: int = 1
+    # Speech to text for audio attachments (feature 42). Always on this
+    # machine: the engine is found by name in `convert.speech`, whose registry
+    # refuses one that is not local, and its program is found on PATH. There is
+    # deliberately no setting for the program's path - `config.json` naming an
+    # executable would be a config path that opens the local-only gate.
+    asr_engine: str = "whisper.cpp"
+    #: Path of the speech model file. Empty means nothing is transcribed: an
+    #: audio file is then a counted failure whose reason says what to set.
+    asr_model: str = ""
+    #: ``auto``, or a 2-3 letter code to pin the language. Never translated.
+    asr_lang: str = "auto"
+    #: Path of a voice-activity model, so silence never reaches the decoder.
+    #: Optional; without it a silent recording can come back as words.
+    asr_vad_model: str = ""
+    asr_threads: int = 4
+    #: A longer recording is refused, not transcribed for an hour by accident.
+    asr_max_minutes: int = 60
 
 
 @dataclass(frozen=True)
@@ -717,6 +755,12 @@ def _default_layer() -> dict[str, Any]:
         "extraction.ocr_lang": "deu+eng",
         "extraction.ocr_auto_rotate": True,
         "extraction.workers": 1,
+        "extraction.asr_engine": "whisper.cpp",
+        "extraction.asr_model": "",
+        "extraction.asr_lang": "auto",
+        "extraction.asr_vad_model": "",
+        "extraction.asr_threads": 4,
+        "extraction.asr_max_minutes": 60,
         "translation.source_language": "English",
         "translation.target_language": "German",
         "analysis.strategy": "structured",
@@ -1015,6 +1059,18 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
         layer["extraction.ocr_auto_rotate"] = bool(extraction_section["ocr_auto_rotate"])
     if "workers" in extraction_section:
         layer["extraction.workers"] = extraction_section["workers"]
+    # Explicit per key, like everything above: a key missing here is written
+    # to config.json and silently never read back.
+    for key in (
+        "asr_engine",
+        "asr_model",
+        "asr_lang",
+        "asr_vad_model",
+        "asr_threads",
+        "asr_max_minutes",
+    ):
+        if key in extraction_section:
+            layer[f"extraction.{key}"] = extraction_section[key]
     if "source_language" in translation_section:
         layer["translation.source_language"] = translation_section["source_language"]
     if "target_language" in translation_section:
@@ -1211,6 +1267,18 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
             ocr_lang=layer["extraction.ocr_lang"],
             ocr_auto_rotate=bool(layer["extraction.ocr_auto_rotate"]),
             workers=parse_worker_count(layer["extraction.workers"], name="extraction.workers"),
+            asr_engine=_asr_engine(layer["extraction.asr_engine"]),
+            asr_model=str(layer["extraction.asr_model"] or ""),
+            asr_lang=_asr_lang(layer["extraction.asr_lang"]),
+            asr_vad_model=str(layer["extraction.asr_vad_model"] or ""),
+            asr_threads=parse_int(
+                layer["extraction.asr_threads"], name="extraction.asr_threads", minimum=1
+            ),
+            asr_max_minutes=parse_int(
+                layer["extraction.asr_max_minutes"],
+                name="extraction.asr_max_minutes",
+                minimum=1,
+            ),
         ),
         translation=TranslationSettings(
             source_language=layer["translation.source_language"],
@@ -1260,6 +1328,9 @@ CLI_ARG_MAPPING: dict[str, str] = {
     "to_lang": "translation.target_language",
     "ocr_lang": "extraction.ocr_lang",
     "workers": "extraction.workers",
+    "asr_engine": "extraction.asr_engine",
+    "asr_model": "extraction.asr_model",
+    "asr_lang": "extraction.asr_lang",
     "strategy": "analysis.strategy",
     "prompt_dir": "analysis.prompt_dir",
     "min_confidence": "analysis.min_confidence",

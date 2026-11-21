@@ -69,6 +69,7 @@ from email_to_disk.index.people_undo import apply_undo, undo_snapshot
 from email_to_disk.index.query import (
     combination_refusal,
     date_refusal,
+    index_unavailable,
     open_index,
     render_json,
     search,
@@ -630,7 +631,7 @@ def _handle_query_post(root: Path, parsed, payload: dict, *, near_miss_threshold
         return _json_error(400, refusal)
     conn = open_index(root, quiet=True)
     if conn is None:
-        return _json_error(404, "No index. Build one first: corpus index")
+        return _json_error(404, index_unavailable(root))
     try:
         result = search(conn, spec)
     finally:
@@ -716,19 +717,51 @@ def _handle_reanalyze_job(
     if action == "convert":
         import shlex
 
-        from email_to_disk.convert.driver import kept_hand_edited, run_extraction
+        from email_to_disk.convert.driver import (
+            kept_hand_edited,
+            kept_transcripts as kept_transcript_paths,
+            run_extraction,
+        )
+        from email_to_disk.convert.speech import UnknownEngine
 
-        history = run_extraction(job, only_units=(normalised,))
+        # This runs inside the request, under the one write lock. Re-reading a
+        # document takes seconds; re-transcribing a unit's voice notes takes
+        # minutes and would hold every other write that long. So a transcript
+        # that exists is kept unless the request asks for it again.
+        retranscribe = payload.get("retranscribe") is True
+        try:
+            history = run_extraction(
+                job, only_units=(normalised,), keep_transcripts=not retranscribe
+            )
+        except UnknownEngine as exc:
+            return _json_error(400, str(exc))
         # Redo runs with force, which keeps a hand-edited sidecar (feature 41);
         # the browser is told so rather than left to assume it was replaced.
         kept = kept_hand_edited(history)
-        message = ""
+        kept_transcripts = len(kept_transcript_paths(history))
+        notes: list[str] = []
+        # Said first: the console that printed the reason is the server's, and
+        # "Convert finished." over an unchanged file reads as a fresh result.
+        failed = [record for record in history.records if record.status == "failed"]
+        if failed:
+            name = failed[0].source_path.rsplit("/", 1)[-1]
+            more = f" (and {len(failed) - 1:,} more)" if len(failed) > 1 else ""
+            notes.append(
+                f"Could not convert {name}{more}: {failed[0].error_message or 'failed'}."
+                f" What was there before is unchanged."
+            )
         if kept:
             files = "file" if len(kept) == 1 else "files"
-            message = (
+            notes.append(
                 f"Kept {len(kept)} hand-edited {files}; use convert --discard-edits"
                 f" --unit {shlex.quote(normalised)} to replace"
                 f" {'it' if len(kept) == 1 else 'them'}."
+            )
+        if kept_transcripts:
+            transcripts = "transcript" if kept_transcripts == 1 else "transcripts"
+            notes.append(
+                f"Kept {kept_transcripts} {transcripts}; tick \"Re-transcribe audio\""
+                f" to have {'it' if kept_transcripts == 1 else 'them'} made again."
             )
         return _json_ok(
             {
@@ -736,7 +769,9 @@ def _handle_reanalyze_job(
                 "action": "convert",
                 "found": history.total_found,
                 "kept_hand_edited": kept,
-                "message": message,
+                "kept_transcripts": kept_transcripts,
+                "failed": len(failed),
+                "message": " ".join(notes),
             }
         )
     from email_to_disk.analysis.pipeline import process_mailbox_timeline

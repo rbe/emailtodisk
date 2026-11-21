@@ -11,7 +11,10 @@ This module is the vocabulary and nothing else. Each source cuts its own text:
   quoted blocks and forwarded messages;
 - ``chat_spans.chat_spans``: a rendered chat body, one span per message;
 - ``letter_cues.document_envelope``: an attachment or imported file, whole;
-- ``page_cues.page_envelope``: an imported web page, whole.
+- ``page_cues.page_envelope``: an imported web page, whole;
+- a transcript, whole: a chat voice note takes the envelope of the line that
+  carried it (``carrying_line``), any other the people the model named in it
+  (``letter_cues.named_envelope``).
 
 Nothing here resolves a name to a person. The index does that, by the rules
 ``index/people.py`` applies to every other string that names someone. A field
@@ -49,6 +52,7 @@ class SpanKind(str, Enum):
     QUOTED = "quoted"  # quoted history in a reply
     FORWARDED = "forwarded"  # a forwarded message
     CHAT = "chat"  # one rendered chat message with its continuation lines
+    VOICE = "voice"  # a transcript, whole: a chat voice note takes its line's envelope
     DOCUMENT = "document"  # an attachment or an imported file, whole
     PAGE = "page"  # an imported web page, whole
     OTHER = "other"  # nobody's statement: a chat's header lines, a context marker
@@ -154,6 +158,17 @@ class Span:
     ``depth`` is the quoting level (0 for text that is not quoted).
     ``reference_only`` marks text acquisition carried in as context the model
     was told not to extract from (a chat's previous burst).
+
+    ``voice_link`` is, for a ``voice`` span in a chat, where the link to the
+    line it takes its envelope from came from (``media_lines``' ``how``:
+    ``export``, ``body`` or ``reconstructed``); "" when no line carries it.
+
+    ``header_end`` is, for a quoted or forwarded block, where the header that
+    introduces it ends: an offset into ``text``, at a line's start, 0 when the
+    block has no header. ``plain_header_end`` is the same place in ``plain``
+    (in ``text`` when ``plain`` is empty). A search passage leaves the header
+    out (feature 42 §4): the attribution line is the mail client's, not the
+    quoted author's words.
     """
 
     file: str
@@ -165,6 +180,9 @@ class Span:
     plain: str = ""
     depth: int = 0
     reference_only: bool = False
+    voice_link: str = ""
+    header_end: int = 0
+    plain_header_end: int = 0
 
     def searchable(self) -> tuple[str, ...]:
         """The texts a quote is looked for in: the span, and its plain form when that differs."""

@@ -21,6 +21,7 @@ from email_to_disk.archive.provenance import (
     STATUS_FAILED,
     STATUS_SKIPPED,
     SidecarRecord,
+    is_audio_name,
     read_manifest,
     written_sidecars,
 )
@@ -575,8 +576,8 @@ class ArchiveStorage:
             return None
 
         metadata = self.load_unit_metadata(unit_dir, archive_root=self.archive_root)
-        documents = dict(
-            analysable_inputs(unit_dir, translation_languages, metadata, self.archive_root)
+        documents = self.source_documents(
+            unit_dir, translation_languages, metadata=metadata
         )
         # A ``.md`` can never be named ``message_body.txt``.
         body_text = documents.pop(BODY_FILENAME, "")
@@ -608,6 +609,26 @@ class ArchiveStorage:
             kind=kind,
             recorded_participants=recorded_participants,
         )
+
+    def source_documents(
+            self,
+            unit_dir: Path,
+            translation_languages: Iterable[str] = (),
+            *,
+            metadata: dict | None,
+    ) -> dict[str, str]:
+        """``load_unit(unit_dir).source_documents()``, given the metadata already read.
+
+        The same texts, in the same order: the body first when it is not
+        empty, then the input Markdown files (``analysable_inputs``, which
+        ``load_unit`` reads them through). Empty where ``load_unit`` returns
+        None. For a caller that needs only the texts verification read (the
+        index cutting every unit), without the headers, addresses and
+        threading ``load_unit`` reads besides.
+        """
+        if not unit_dir.is_dir():
+            return {}
+        return dict(analysable_inputs(unit_dir, translation_languages, metadata, self.archive_root))
 
     @staticmethod
     def unit_metadata_path(unit_dir: Path) -> Path:
@@ -907,10 +928,13 @@ class ArchiveStorage:
         """
         attachment_path = Path(attachment_path)
         brought_in = ArchiveStorage.recorded_input_names(attachment_path.parent)
-        for candidate in (
-            ArchiveStorage.sidecar_path_for(attachment_path),
-            ArchiveStorage.legacy_sidecar_path_for(attachment_path),
-        ):
+        candidates = [ArchiveStorage.sidecar_path_for(attachment_path)]
+        # Audio became convertible long after the legacy name was retired, so
+        # `memo.md` beside `memo.ogg` is some other file's text, never its
+        # transcript. Taking it for one left the recording unheard for good.
+        if not is_audio_name(attachment_path.name):
+            candidates.append(ArchiveStorage.legacy_sidecar_path_for(attachment_path))
+        for candidate in candidates:
             if candidate.name in brought_in:
                 continue
             if candidate.exists() and candidate.stat().st_size > 0:
@@ -1012,6 +1036,14 @@ class ArchiveStorage:
             extractor=(recorded.extractor or None) if recorded is not None else None,
             used_ocr=recorded.used_ocr if recorded is not None else False,
             page_count=recorded.page_count if recorded is not None else None,
+            transcribed=existing is not None
+            and (
+                is_audio_name(path.name)
+                or (
+                    recorded is not None
+                    and (recorded.transcribed or bool(recorded.transcribed_members))
+                )
+            ),
         )
 
     # ── Timeline writes ───────────────────────────────────────────────

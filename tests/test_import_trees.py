@@ -28,6 +28,7 @@ from email_to_disk.acquire.importer import run_import
 from email_to_disk.analysis import store
 from email_to_disk.analysis.knowledge import STRATEGY_KNOWLEDGE
 from email_to_disk.archive.annotations import resolve_unit_dirs
+from email_to_disk.archive.conversion import ConversionHistory
 from email_to_disk.archive.refile import refile_unit
 from email_to_disk.archive.storage import BODY_FILENAME, UNIT_METADATA_FILENAME, ArchiveStorage
 from email_to_disk.archive.units import REGISTER_CORRESPONDENCE, REGISTER_KNOWLEDGE
@@ -373,6 +374,8 @@ def resolving_stages(monkeypatch, settings, seen: dict[str, list[Path]]) -> None
     def stage(name: str):
         def run(_settings, *args, only_units=(), **kwargs):
             seen[name] = resolve_unit_dirs(storage_of(settings), only_units)
+            # What convert returns; the summarize stage's result is not read.
+            return ConversionHistory()
 
         return run
 

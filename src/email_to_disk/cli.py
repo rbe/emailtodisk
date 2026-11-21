@@ -95,9 +95,28 @@ def run_import_chat(settings: PipelineSettings, args: argparse.Namespace | None 
     the same contract: it reads a place the pipeline does not own and writes
     only inside one it does.
     """
-    from email_to_disk.acquire.chat.importer import DEFAULT_OVERLAP, run_chat_import, run_fingerprint_backfill
+    from email_to_disk.acquire.chat.importer import (
+        DEFAULT_OVERLAP,
+        refuse_media_lines_backfill,
+        run_chat_import,
+        run_fingerprint_backfill,
+        run_media_lines_backfill,
+    )
 
     if _refuse_process_on_dry_run(args) or _refuse_show_output_without_model(args):
+        return
+    if args is not None and getattr(args, "backfill_media_lines", False):
+        refusal = refuse_media_lines_backfill(
+            refresh=bool(getattr(args, "refresh", False)),
+            reparse=bool(getattr(args, "reparse", False)),
+            process=bool(getattr(args, "process", False)),
+            source=getattr(args, "source", None),
+            fingerprints=bool(getattr(args, "backfill_fingerprints", False)),
+        )
+        if refusal:
+            print(refusal)
+            return
+        run_media_lines_backfill(settings, dry_run=bool(getattr(args, "dry_run", False)))
         return
     backfill = bool(getattr(args, "backfill_fingerprints", False)) if args is not None else False
     if backfill:
@@ -218,7 +237,13 @@ def run_process_imported(
     """``--process``: convert and summarize only the units this import wrote."""
     if args is None or not getattr(args, "process", False):
         return
-    process_new_units(settings, unit_dirs or ())
+    from email_to_disk.convert.speech import UnknownEngine
+
+    try:
+        process_new_units(settings, unit_dirs or ())
+    except UnknownEngine as e:
+        print(str(e))
+        raise SystemExit(1) from None
 
 
 def run_convert(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -246,9 +271,16 @@ def run_convert(settings: PipelineSettings, args: argparse.Namespace | None = No
     if mark_edited:
         mark_hand_edited(settings, mark_edited)
         return
-    run_extraction(
-        settings, only=only or None, only_units=only_units, discard_edits=discard_edits
-    )
+    from email_to_disk.convert.speech import UnknownEngine
+
+    try:
+        run_extraction(
+            settings, only=only or None, only_units=only_units, discard_edits=discard_edits
+        )
+    except UnknownEngine as e:
+        # Exit 1, so `all` does not go on to summarize units nothing converted.
+        print(str(e))
+        raise SystemExit(1) from None
 
 
 def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
@@ -950,6 +982,34 @@ def _add_show_output(
 def _add_extraction_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--ocr-lang", type=str, default=None, help="Tesseract OCR language codes (default: deu+eng)"
+    )
+    parser.add_argument(
+        "--asr-engine",
+        type=str,
+        default=None,
+        metavar="NAME",
+        help=(
+            "Speech engine that transcribes audio attachments, on this machine "
+            "(default: whisper.cpp). With --force --only opus,ogg,m4a it redoes "
+            "existing transcripts"
+        ),
+    )
+    parser.add_argument(
+        "--asr-model",
+        type=str,
+        default=None,
+        metavar="PATH",
+        help=(
+            "Speech model file for this run (default: extraction.asr_model in "
+            "config.json; with neither, audio is not transcribed)"
+        ),
+    )
+    parser.add_argument(
+        "--asr-lang",
+        type=str,
+        default=None,
+        metavar="CODE",
+        help="Language of the audio, e.g. de, or 'auto' to detect it (default: auto)",
     )
     parser.add_argument(
         "--retry-failed",
@@ -1772,6 +1832,17 @@ def build_parser() -> argparse.ArgumentParser:
             "Stamp conversation_fingerprint from stored chat bodies so a later "
             "--refresh can prove sameness. Writes metadata only. No export, no "
             "body rewrite, no model"
+        ),
+    )
+    sub["import-chat"].add_argument(
+        "--backfill-media-lines",
+        action="store_true",
+        default=False,
+        help=(
+            "Record which line carried each file of chat units imported before "
+            "media_lines existed, from the stored bodies (WhatsApp; a Telegram "
+            "unit needs --refresh with its export). Writes metadata only. No "
+            "export, no body rewrite, no model"
         ),
     )
     _add_llm_options(sub["import-chat"])

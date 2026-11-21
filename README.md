@@ -415,7 +415,19 @@ uv run corpus convert --force --only pdf
 # GIL. Check the "via OCR" count in `stats` before raising it. Default is 1.
 uv run corpus convert --force --only pdf --workers 4
 
-# What no extractor reads (.heic, .xls, winmail.dat, a voice message, ...) is kept
+# Audio attachments (voice messages: .opus .ogg .oga .m4a .mp3 .wav .aac .amr .caf
+# .flac) are transcribed on this machine by whisper.cpp, once a model is set - see
+# "Transcribing audio" under Requirements. The transcript is note.ogg.md: the words,
+# no timestamps. Without a model or the engine each one is a counted failure whose
+# reason names what is missing; --retry-failed picks them up afterwards. One inside
+# a ZIP needs --force --only zip instead, and one whose earlier transcript was kept
+# needs --force --only SUFFIX.
+uv run corpus convert --only opus,ogg,m4a
+# Another model or engine later: existing transcripts stay until asked for again.
+# A transcript you corrected by hand is kept even then (see --discard-edits).
+uv run corpus convert --force --only opus,ogg,m4a --asr-model ~/models/ggml-medium.bin
+
+# What no extractor reads (.heic, .xls, winmail.dat, a video, ...) is kept
 # and counted by suffix under "No Extractor For Format"; --verbose lists each file.
 # An S/MIME signature (.p7s) or an icon (.ico) is no document and is counted on its
 # own line, "Not A Document". Inside a ZIP, its sidecar lists what was not read.
@@ -507,6 +519,26 @@ file that shows both orders is refused. A file that never shows its order
 ```bash
 uv run corpus import-chat --from ./export --date-order dmy   # or mdy
 ```
+
+**Which line carried each file.** An import records, per chat unit, the line that carried each
+file (`media_lines` in `unit_metadata.json`), and `index` gives a transcript of a voice note, or an
+attachment, to the person who spoke that line.
+A unit imported before this gets it on its next `--refresh` with the export. For a WhatsApp unit
+whose export is gone, `import-chat --backfill-media-lines` reads it from the stored body instead:
+metadata only, no export, no body rewrite, no model. `--dry-run` shows the count and writes nothing.
+A Telegram unit's body says only `<voice message>`, so its voice note is linked from the body
+(`how: reconstructed`) only where nothing contradicts it: the burst has exactly one such line and
+the unit holds exactly one audio file, listed in its documents, named the way Telegram names a
+voice note. The report says how many were reconstructed; every other Telegram file is counted as
+awaiting the export, and `--refresh` with the export links it. A later `--refresh` whose export no
+longer holds the file keeps a reconstructed link and prints `Kept N reconstructed link(s)`, unless
+the refresh added, removed or moved a line of that burst: then the link is dropped. A recording
+sent as a file (Telegram's `<audio file>`, or anything that is not a voice note by name) is passed
+on by the line's speaker, not said by them. The
+stamp in the file name is not yet checked against the line's time. A file two lines could have
+carried stays unlinked.
+The flag is refused with `--refresh`, `--reparse`, `--process`, `--from` and
+`--backfill-fingerprints`.
 
 A line inside a message that merely starts with a date (a pasted list of
 appointments) is no longer taken for a new message: a header needs `[date, time]`
@@ -693,7 +725,9 @@ the record under the stretch its quote lies in. No model is called and nothing i
 - `index` prints a coverage block: how many records it located and how, how many speakers and
   addressees are known and by what, how many `about` people it found, how many quoted copies it
   hid, and how many records of mail with no plain-text part lie in quoted history. Counts only, no
-  name.
+  name. It also counts the passages (every sentence of every source file, found by `--text`):
+  by kind of file, how many have a known speaker, how many quoted copies are hidden, how many
+  come from OCR or a transcript, and how many files could not be cut.
 - An index built before this is refused by `query` until `corpus index` rebuilds it: `query`
   refuses any index of another `INDEX_VERSION` ([`docs/artifacts.md`](docs/artifacts.md) gives
   the current one).
@@ -1039,6 +1073,52 @@ ollama pull gemma4:12b
 the model is present before a batch starts, so a typo in the model name fails in the
 first second rather than on message 200.
 
+### Transcribing audio
+
+Optional. Voice messages and other audio attachments are transcribed by
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp), on this machine. Nothing is sent
+anywhere, and the pipeline never downloads a model: that step is yours.
+
+```bash
+brew install whisper.cpp ffmpeg
+```
+
+Then download a speech model file yourself and name it in `config.json`. The setting is a path
+to a local file; a URL is refused.
+
+```json
+"extraction": {
+  "asr_model": "~/models/ggml-large-v3-turbo.bin",
+  "asr_vad_model": "~/models/ggml-silero-v6.2.0.bin",
+  "asr_lang": "auto"
+}
+```
+
+- `asr_model`: the model file. Empty by default, and then nothing is transcribed.
+  `ggml-large-v3-turbo.bin` (about 1.5 GiB, from whisper.cpp's model list) is the suggestion;
+  its accuracy on German voice notes has not been measured here.
+- `asr_vad_model`: optional voice-activity model (`ggml-silero-v6.2.0.bin`). Without it, silence
+  can come back as words such as "Untertitel im Auftrag des ZDF". `convert` says so once per
+  run, flags the phrases it recognises in `.sidecars.json` (`suspect`), and refuses a recording
+  in which every segment is one of the subtitle credits it is certain of. A recording that
+  holds only weaker phrases ("Vielen Dank.") is transcribed and flagged, not refused.
+- `asr_lang`: `auto`, or a code such as `de` to pin the language. Nothing is ever translated.
+- `asr_engine` (`whisper.cpp`, the only engine so far), `asr_threads` (4), and
+  `asr_max_minutes` (60): a longer recording is refused, not transcribed.
+- Per run: `--asr-model PATH`, `--asr-lang CODE`, `--asr-engine NAME`.
+
+The programs are found on `PATH`; no setting names one. A transcript is a machine's hearing, as
+OCR is a machine's reading: a record "verified" against it says what the transcript says. Which
+engine and model heard a recording is stored in the folder's `.sidecars.json`. After the first
+transcription run, `summarize --redo-changed-sources` re-analyses the units that gained a
+transcript.
+
+`query --text` now also finds the text of source files, a transcript's sentences among them
+(rebuild the index first: `corpus index`). It still matches one literal phrase, so there is no
+prefix matching yet, and nothing marks a hit as coming from a transcript. `ß` and `ss` are the
+same. A quoted copy of a mail that is itself in the archive is left out unless you give
+`--with-quoted-copies`.
+
 ## Development
 
 ```bash
@@ -1046,6 +1126,8 @@ make testdata         # build a synthetic mailbox in .bench/mailbox/
 make quote-stall      # one nested-quote unit in .bench/quote-stall/ (not the testdata corpus)
 make test             # hermetic suite (pytest -q); no network, no model, no OCR
 make test-ocr         # real Tesseract (needs tesseract + osd data)
+make test-asr ASR_MODEL=~/models/ggml-large-v3-turbo.bin
+                      # real whisper.cpp over speech synthesised here (say or espeak-ng)
 make test-model       # fact fixtures against a local model
 make test-relations   # known answer-relation fixture against a local model
 ```

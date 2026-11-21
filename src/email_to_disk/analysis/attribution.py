@@ -73,6 +73,7 @@ from email_to_disk.analysis.verify import (
     normalise_whitespace,
     occurs_normalised,
 )
+from email_to_disk.archive.carrying_line import carrying_line, is_voice_note, passer
 from email_to_disk.archive.chat_spans import chat_spans
 from email_to_disk.archive.envelope import (
     UNKNOWN_ENVELOPE,
@@ -84,9 +85,9 @@ from email_to_disk.archive.envelope import (
     Span,
     SpanKind,
 )
-from email_to_disk.archive.letter_cues import document_envelope
+from email_to_disk.archive.letter_cues import document_envelope, named_envelope
 from email_to_disk.archive.page_cues import page_envelope
-from email_to_disk.archive.provenance import written_sidecars
+from email_to_disk.archive.provenance import is_audio_name, written_sidecars
 from email_to_disk.archive.quoted_history import mail_spans
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.archive.units import (
@@ -134,7 +135,9 @@ class SpanIndex:
 
     A file is searched once per record citing it, and a chat burst or a long
     letter is cited by many records; normalising per search would redo the
-    same work for each.
+    same work for each. Normalised on the first search, not when the file is
+    cut: the index cuts every file, and only a file some record cites is ever
+    searched.
     """
 
     def __init__(self, spans: Sequence[Span]) -> None:
@@ -143,10 +146,16 @@ class SpanIndex:
         self.statements: tuple[Span, ...] = tuple(
             span for span in self.spans if _is_statement(span)
         )
-        self._texts: tuple[tuple[str, ...], ...] = tuple(
-            tuple(normalise_for_matching(text) for text in span.searchable())
-            for span in self.spans
-        )
+        self._normalised: tuple[tuple[str, ...], ...] | None = None
+
+    @property
+    def _texts(self) -> tuple[tuple[str, ...], ...]:
+        if self._normalised is None:
+            self._normalised = tuple(
+                tuple(normalise_for_matching(text) for text in span.searchable())
+                for span in self.spans
+            )
+        return self._normalised
 
     def holding(self, quote: str) -> list[Span]:
         """Every span holding ``quote`` verbatim, ``other`` spans included, in text order.
@@ -358,11 +367,93 @@ def unit_spans(
     - Anything else - an attachment, an imported file, a body of any other
       unit: one ``document`` span, `letter_cues.document_envelope` with the
       people the model named in that file. A mail's attachment was passed on by
-      the mail's sender, at the mail's time.
+      the mail's sender, at the mail's time; a chat's, by the speaker of the
+      line that carried it (`carrying_line`), at that line's minute.
+    - A transcript (feature 42, decision 1a): one ``voice`` span. In a chat,
+      the envelope of the line that carried the recording, which is that
+      person's message heard by a machine; unknown when no line it agrees
+      with carried it. Anywhere else, only whom the model named in it
+      (`letter_cues.named_envelope`), passed on as a document is.
     """
-    kind = _read_unit_kind(dict(metadata) if metadata else None)
     cited = {record.source.file for record in (*analysis.events, *analysis.action_items)}
+    failed: list[str] = []
+    found = _cut_files(
+        sorted(name for name in cited if name in sources),
+        unit_dir=unit_dir,
+        sources=sources,
+        metadata=metadata,
+        analysis=analysis,
+        zone=zone,
+        members=members,
+        failed=failed,
+    )
+    if failed:
+        # A cited file a cutter failed on: the caller counts the unit as one it
+        # could not attribute, as it always has, rather than calling its records
+        # "no-source" as if the file were missing.
+        raise CutError(failed)
+    return found
+
+
+class CutError(RuntimeError):
+    """A file some record cites could not be cut. ``files`` names them."""
+
+    def __init__(self, files: Sequence[str]) -> None:
+        super().__init__(f"could not cut: {', '.join(files)}")
+        self.files = tuple(files)
+
+
+def source_spans(
+    *,
+    unit_dir: Path,
+    sources: Mapping[str, str],
+    metadata: Mapping | None,
+    analysis: EmailAnalysis | None,
+    zone: tzinfo | str,
+    members: Mapping[str, Sequence[str]] | None = None,
+    raw_inputs: Mapping[str, str] | None = None,
+    failed: list[str] | None = None,
+) -> dict[str, SpanIndex]:
+    """A ``SpanIndex`` for every source file of the unit, cited or not (feature 42 §4).
+
+    One cut serves records and search: `unit_spans` is this, filtered to the
+    files some record cites, so a sentence found by text and a record quoted
+    from it are attributed alike. ``analysis`` may be None: a unit nobody
+    analysed is cut too, and then nobody is named "in" a file. ``raw_inputs``
+    are the inputs `load_unit` never reads (a raw ``.txt``, ``.csv`` or
+    ``.html`` with no sidecar), already read as text; each is cut as a
+    document or a page. Each file is cut on its own, and one that fails is
+    left out and its name appended to ``failed``: a file nobody cites must not
+    cost the unit its records.
+    """
+    texts = {**(raw_inputs or {}), **sources}
+    return _cut_files(
+        sorted(texts),
+        unit_dir=unit_dir,
+        sources=texts,
+        metadata=metadata,
+        analysis=analysis,
+        zone=zone,
+        members=members,
+        failed=failed,
+    )
+
+
+def _cut_files(
+    names: Sequence[str],
+    *,
+    unit_dir: Path,
+    sources: Mapping[str, str],
+    metadata: Mapping | None,
+    analysis: EmailAnalysis | None,
+    zone: tzinfo | str,
+    members: Mapping[str, Sequence[str]] | None,
+    failed: list[str] | None = None,
+) -> dict[str, SpanIndex]:
+    """``names`` of ``sources``, each cut by its source's rules inside its own ``try``."""
+    kind = _read_unit_kind(dict(metadata) if metadata else None)
     own: Envelope | None = None
+    body: tuple[Span, ...] | None = None
 
     def mail_own() -> Envelope:
         # Read once, and only when a body or an attachment of a mail needs it.
@@ -371,20 +462,119 @@ def unit_spans(
             own = mail_envelope(unit_dir, metadata, analysis)
         return own
 
+    def chat_body() -> tuple[Span, ...]:
+        # Cut once, whether the body itself is cited or only a file a line carried.
+        nonlocal body
+        if body is None:
+            body = chat_spans(
+                sources.get(BODY_FILENAME) or "", members=members_for(members, metadata)
+            )
+        return body
+
+    def cut(name: str, text: str) -> tuple[Span, ...]:
+        if name == BODY_FILENAME and kind is UnitKind.MAIL:
+            return mail_spans(text, mail_own(), zone=zone, file=name)
+        if name == BODY_FILENAME and kind is UnitKind.CHAT:
+            return chat_body()
+        source, transcribed = source_of(unit_dir, name)
+        line = (
+            carrying_line(metadata, source, chat_body())
+            if kind is UnitKind.CHAT and source
+            else None
+        )
+        if transcribed and line is not None and not is_voice_note(line[0].text, source):
+            # A recording sent as a file: passed on by the line's speaker, said by nobody
+            # the line names.
+            transcribed = False
+        if transcribed:
+            sender = mail_own if kind is UnitKind.MAIL else None
+            return _voice(name, text, analysis, kind, line, sender)
+        if line is not None:
+            passed_on = passer(line[0].envelope)
+        elif kind is UnitKind.MAIL:
+            passed_on = _sent_by(mail_own())
+        else:
+            passed_on = (None, None)
+        return _whole_file(name, text, unit_dir, metadata, analysis, kind, passed_on)
+
     found: dict[str, SpanIndex] = {}
-    for name in sorted(cited):
+    for name in names:
         text = sources.get(name)
         if text is None:
             continue
-        if name == BODY_FILENAME and kind is UnitKind.MAIL:
-            spans = mail_spans(text, mail_own(), zone=zone, file=name)
-        elif name == BODY_FILENAME and kind is UnitKind.CHAT:
-            spans = chat_spans(text, members=members_for(members, metadata), file=name)
-        else:
-            sender = mail_own() if kind is UnitKind.MAIL else None
-            spans = _whole_file(name, text, unit_dir, metadata, analysis, kind, sender)
-        found[name] = SpanIndex(spans)
+        try:
+            found[name] = SpanIndex(cut(name, text))
+        except Exception:  # one file must never cost the unit its other files
+            if failed is not None:
+                failed.append(name)
     return found
+
+
+def source_of(unit_dir: Path, name: str) -> tuple[str, bool]:
+    """``(the file name is the text of, whether it is a transcript)``; ``("", False)`` for none.
+
+    Feature 42 §3 step 1. The manifest's row names the source when it has one
+    (`written_sidecars`, which skips a failed row); else the sibling a
+    sidecar's name derives from, ``audio_1.ogg.md`` -> ``audio_1.ogg``, when
+    that file is there. A transcript is a row that says so, or a source with
+    an audio suffix, the rule ``convert`` records ``transcribed`` by. Never
+    raises: a raise here would cost every record of the unit its envelope.
+    """
+    try:
+        record = written_sidecars(unit_dir).get(name)
+    except Exception:  # an unreadable manifest is no row; the sibling still names it
+        record = None
+    try:
+        source = record.source_file if record is not None else ""
+        if not source and name.endswith(".md") and (unit_dir / name[:-3]).is_file():
+            source = name[:-3]
+        transcribed = bool(record is not None and record.transcribed) or is_audio_name(source)
+        return source, transcribed
+    except Exception:  # an odd name or folder: no source, and nothing to link
+        return "", False
+
+
+def _sent_by(sender: Envelope) -> tuple[Party | None, Moment | None]:
+    """Who passed on a mail's attachment, and when: the mail's sender, at the mail's time."""
+    return (sender.authors[0] if sender.authors else None), sender.said_at
+
+
+def _voice(
+    name: str,
+    text: str,
+    analysis: EmailAnalysis,
+    kind: UnitKind,
+    line: tuple[Span, str] | None,
+    mail_own: Callable[[], Envelope] | None,
+) -> tuple[Span, ...]:
+    """One ``voice`` span over a transcript; none over an empty one.
+
+    Not `_whole_file`'s sender: that reads ``authors[0]`` as the passer, which
+    would make a forward's original author its passer. The line's envelope is
+    the transcript's own.
+    """
+    if not text:
+        return ()
+    if kind is UnitKind.CHAT:
+        envelope = line[0].envelope if line is not None else UNKNOWN_ENVELOPE
+        link = line[1] if line is not None else ""
+    else:
+        passed_by, passed_at = _sent_by(mail_own()) if mail_own is not None else (None, None)
+        envelope = named_envelope(
+            named=named_in(analysis, name), passed_on_by=passed_by, passed_on_at=passed_at
+        )
+        link = ""
+    return (
+        Span(
+            file=name,
+            start=0,
+            end=len(text),
+            kind=SpanKind.VOICE.value,
+            envelope=envelope,
+            text=text,
+            voice_link=link,
+        ),
+    )
 
 
 def _whole_file(
@@ -394,7 +584,7 @@ def _whole_file(
     metadata: Mapping | None,
     analysis: EmailAnalysis,
     kind: UnitKind,
-    sender: Envelope | None,
+    passed_on: tuple[Party | None, Moment | None],
 ) -> tuple[Span, ...]:
     """One span over a document or a page; none over an empty file."""
     if not text:
@@ -408,8 +598,8 @@ def _whole_file(
         envelope = document_envelope(
             text,
             named=named_in(analysis, name),
-            passed_on_by=sender.authors[0] if sender is not None and sender.authors else None,
-            passed_on_at=sender.said_at if sender is not None else None,
+            passed_on_by=passed_on[0],
+            passed_on_at=passed_on[1],
         )
         span_kind = SpanKind.DOCUMENT.value
     return (
@@ -428,9 +618,17 @@ def _page_url(metadata: Mapping | None) -> str:
 
 
 def _page_html(unit_dir: Path, name: str, text: str) -> str | None:
-    """The HTML a cited file is: itself, or the input its sidecar was converted from."""
+    """The HTML a cited file is: itself, or the input its sidecar was converted from.
+
+    A raw HTML input arrives as the text it was read to, so its markup is
+    read again from the file, where its metadata is.
+    """
     if name.lower().endswith(_HTML_SUFFIXES):
-        return text
+        path = unit_dir / name
+        try:
+            return path.read_text(encoding="utf-8", errors="ignore") if path.is_file() else text
+        except OSError:
+            return text
     record = written_sidecars(unit_dir).get(name)
     source = record.source_file if record is not None else ""
     if not source.lower().endswith(_HTML_SUFFIXES):
@@ -445,13 +643,18 @@ def _page_html(unit_dir: Path, name: str, text: str) -> str | None:
         return None
 
 
-def named_in(analysis: EmailAnalysis, file: str, *, role: str = "") -> tuple[NamedInText, ...]:
+def named_in(
+    analysis: EmailAnalysis | None, file: str, *, role: str = ""
+) -> tuple[NamedInText, ...]:
     """The people the model named in ``file`` with a verified quote, optionally in one role.
 
     Schema 7's document participants: ``sender``, ``recipient`` and
     ``mentioned``. A header participant is not read here, and neither is one
-    whose quote did not verify, nor one a correction hid (feature 41).
+    whose quote did not verify, nor one a correction hid (feature 41). With
+    no analysis, nobody: a unit nobody analysed is still cut for search.
     """
+    if analysis is None:
+        return ()
     document = ParticipantSource.DOCUMENT.value
     return tuple(
         NamedInText(

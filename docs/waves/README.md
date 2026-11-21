@@ -850,6 +850,45 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     — Wave 124, the relation fact tests at `a5ce611`: the fixture's two mails shared one sender and
     had no unit date, so the index rightly paired nothing; a new thread between two people, with
     export metadata, replaces it in those tests. Tests only.
+126. [`125-a-voice-message-is-heard-on-this-machine.md`](125-a-voice-message-is-heard-on-this-machine.md) — Wave 125,
+    feature 42's audio converter (modules 1 and 2): `convert` transcribes audio attachments on
+    this machine through ffmpeg and whisper.cpp behind an engine boundary that refuses a
+    non-local engine, writes the words alone as a sidecar and the engine and model into
+    `.sidecars.json`, and keeps a successful row when a later attempt fails. Decisions 5 to 7
+    built as recommended. No real transcription was run where it was built.
+127. [`126-a-voice-note-belongs-to-the-line-that-carried-it.md`](126-a-voice-note-belongs-to-the-line-that-carried-it.md) — Wave 126,
+    feature 42's module 3: `import-chat` records `media_lines` in `unit_metadata.json`, the line
+    that carried each file, on both import paths and on `--refresh`; two different files sharing a
+    basename are now two files; `--backfill-media-lines` fills it from a WhatsApp body. A Telegram
+    unit without its export stays unlinked: decision 4 is open and the reconstruction is a named
+    seam that returns nothing.
+128. [`127-a-lone-voice-note-is-found-again-without-its-export.md`](127-a-lone-voice-note-is-found-again-without-its-export.md) — Wave 127,
+    feature 42's Telegram reconstruction (decision 4a): `import-chat --backfill-media-lines` links
+    a Telegram voice note, `how: reconstructed`, when the burst has one `<voice message>` line and
+    one listed audio file in Telegram's voice name and nothing contradicts it; a refresh keeps such
+    a link the export no longer restates, counted apart. The review's five findings: four fixed,
+    one stated, a captioned voice note beside another speaker's line, which only the unread
+    filename stamp could refuse.
+129. [`128-a-transcript-belongs-to-whoever-spoke-the-line.md`](128-a-transcript-belongs-to-whoever-spoke-the-line.md) — Wave 128,
+    feature 42's module 4 (decision 1a): `index` reads `media_lines` through `carrying_line`, so
+    a chat voice note's transcript is a `voice` span with the envelope of the line that carried it,
+    a chat attachment has a passer, and the coverage block counts voice notes by `how`. Passages
+    and search (modules 5 to 8) are not built.
+130. [`129-a-sentence-in-a-source-file-is-found-where-it-was-written.md`](129-a-sentence-in-a-source-file-is-found-where-it-was-written.md) — Wave 129,
+    feature 42's module 5: `index` cuts every file of every unit, analysed or not, into passages
+    (a chat message, a group of paragraphs, a page, a transcript part) with the envelope of the
+    span each lies in, and writes `passages`, `passage_roles` and a folded `passages_fts`;
+    `INDEX_VERSION` 16. `query --text` also searches them, with `ß` and `ss` the same, and a
+    quoted copy of an original in the archive is hidden unless `--with-quoted-copies`. The
+    knowledge path's 80,000-character cap is gone. A stale index is now called out of date rather
+    than missing. Prefix matching, the new query syntax, marks and the trigram table (modules 6 to
+    8) are not built, and the build-time gate was not run.
+131. [`130-a-rebuild-compared-every-obligation-with-every-unit.md`](130-a-rebuild-compared-every-obligation-with-every-unit.md) — Wave 130,
+    after wave 129's build-time gate tripped: tier 2 of `derive_relations` picks its candidates
+    from a date-sorted map instead of walking every unit, `_cut_unit` reads a unit's texts once,
+    and quote normalisation waits for the first lookup. Every index row is the same, checked
+    table by table by two agents. On the gate's archive a rebuild is back to 1.09 times what it
+    was before module 5; the bound of 10 s per 10,000 units is still broken, as it was before.
 
 ## See also
 

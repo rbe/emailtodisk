@@ -47,7 +47,7 @@ from email_to_disk.archive.time_frame import DEFAULT_TIME_ZONE
 #: Bumped when the DDL below changes. A database built under an older version is
 #: rebuilt rather than migrated: it is derived, so migration would be work done
 #: to preserve something that costs seconds to recreate.
-INDEX_VERSION = 15
+INDEX_VERSION = 16
 
 #: A dotfile, for the same reason `.sidecars.json` is one: `is_pipeline_output`
 #: excludes every name starting with a dot, so the index cannot be mistaken for
@@ -122,9 +122,15 @@ CREATE TABLE documents (
     -- hand (feature 41). A record quoting it is verified against the human's
     -- reading of the original, not the extractor's.
     edited      INTEGER NOT NULL DEFAULT 0,
+    -- A transcript of an audio file (feature 42): the manifest row says so,
+    -- or the file it was made from has an audio suffix. NULL = nothing
+    -- recorded (not a sidecar, or a sidecar whose source is unknown).
+    transcribed INTEGER,
     UNIQUE (unit_id, filename)
 );
 CREATE INDEX documents_role ON documents (role);
+-- The build asks for each unit's inputs as it goes (`build._input_names`).
+CREATE INDEX documents_unit ON documents (unit_id);
 
 -- Records live in `all_*` tables; `events`, `action_items` and `participants`
 -- are views of them without the records a human correction hid (feature 41).
@@ -432,6 +438,62 @@ CREATE TABLE record_roles (
 CREATE INDEX record_roles_record ON record_roles (record_kind, record_id);
 CREATE INDEX record_roles_person ON record_roles (person_id, role);
 CREATE INDEX record_roles_normalised ON record_roles (normalised, role);
+
+-- Every sentence the archive holds (feature 42 §4): each source file of every
+-- unit, analysed or not, cut by the cutters records are attributed by and
+-- grouped into passages (`index/passages.py`). Beside the record tables, not
+-- a record kind in them: a passage is the files' text, a record what the
+-- model read in it, and a count of records must never count passages.
+CREATE TABLE passages (
+    id                INTEGER PRIMARY KEY,
+    unit_id           INTEGER NOT NULL REFERENCES units (id),
+    file              TEXT NOT NULL,      -- as load_unit keys it, or a raw input read with no sidecar
+    source            TEXT NOT NULL,      -- body | attachment | transcript | imported | page
+    ordinal           INTEGER NOT NULL,   -- position within the file, from 1
+    start_offset      INTEGER NOT NULL,   -- into the file's text as it was read
+    end_offset        INTEGER NOT NULL,
+    text              TEXT NOT NULL,      -- as shown; the FTS row holds its folded form
+    span_kind         TEXT NOT NULL,      -- own | quoted | forwarded | chat | voice | document | page | other
+    depth             INTEGER NOT NULL DEFAULT 0,
+    -- When it was said, in the shapes `statements` keeps; NULL is unknown.
+    said_at           TEXT,
+    said_at_instant   TEXT,
+    said_at_original  TEXT NOT NULL DEFAULT '',
+    said_at_precision TEXT NOT NULL DEFAULT '',
+    said_at_evidence  TEXT NOT NULL DEFAULT '',
+    passed_on_at      TEXT,
+    -- A quoted copy whose original is in the archive: hidden from a text
+    -- search unless asked for, never deleted.
+    copy_of_unit      INTEGER REFERENCES units (id),
+    voice_link        TEXT NOT NULL DEFAULT '',       -- export | body | reconstructed; '' unless a voice span
+    from_ocr          INTEGER NOT NULL DEFAULT 0,
+    from_transcript   INTEGER NOT NULL DEFAULT 0,
+    from_edited_text  INTEGER NOT NULL DEFAULT 0,
+    suspect           INTEGER NOT NULL DEFAULT 0      -- holds a segment the manifest flags
+);
+CREATE INDEX passages_unit ON passages (unit_id);
+CREATE INDEX passages_said_at_instant ON passages (said_at_instant);
+
+-- One row per party per passage: record_roles' columns, keyed by passage. No
+-- `about`: scanning every passage for every alias is left to records.
+CREATE TABLE passage_roles (
+    id          INTEGER PRIMARY KEY,
+    passage_id  INTEGER NOT NULL REFERENCES passages (id),
+    unit_id     INTEGER NOT NULL REFERENCES units (id),
+    role        TEXT NOT NULL,                -- speaker | addressee | passed_on_by | signer
+    value       TEXT NOT NULL DEFAULT '',
+    name        TEXT NOT NULL DEFAULT '',
+    address     TEXT NOT NULL DEFAULT '',
+    normalised  TEXT NOT NULL DEFAULT '',
+    person_id   INTEGER REFERENCES people (id),
+    resolution  TEXT NOT NULL DEFAULT '',
+    evidence    TEXT NOT NULL DEFAULT 'unknown',
+    disputed    INTEGER NOT NULL DEFAULT 0,
+    cue         TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX passage_roles_passage ON passage_roles (passage_id);
+CREATE INDEX passage_roles_person ON passage_roles (person_id, role);
+CREATE INDEX passage_roles_normalised ON passage_roles (normalised, role);
 """
 
 #: Built separately: FTS5 is a compile-time option, and a stdlib `sqlite3`
@@ -445,6 +507,11 @@ CREATE VIRTUAL TABLE fts USING fts5(
     unit_id UNINDEXED,
     ref_id  UNINDEXED
 );
+
+-- rowid = passages.id; the text is folded (`search_fold`). Contentless: the
+-- shown text is `passages.text`, so it is not stored twice. Module 8's
+-- trigram table, for words inside compounds, goes here too.
+CREATE VIRTUAL TABLE passages_fts USING fts5(text, content='');
 """
 
 

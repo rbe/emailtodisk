@@ -286,6 +286,9 @@ def test_every_telegram_coverage_spec_round_trips_exactly(tmp_path):
     placeholders = {
         "message102": "<voice message>",
         "message105": "<voice message, not included in the export>",
+        "message202": "<voice message>",
+        "message203": "<audio file>",
+        "message204": "<voice message>",
     }
 
     for spec in specs:

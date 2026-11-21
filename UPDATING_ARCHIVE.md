@@ -269,7 +269,9 @@ uv run corpus index
 - a `said:` line under each record of every `unit_summary.md` and timeline shard;
 - an event whose quote contradicts its date moves to `timeline/undated.md`.
 
-**What `index` changes.** The index rebuilds at version 15; `query` refuses an older one. Version 15
+**What `index` changes.** The index rebuilds at version 16; `query` refuses an older one. Version 16
+adds the passages ([wave 129](docs/waves/129-a-sentence-in-a-source-file-is-found-where-it-was-written.md),
+*After wave 129* below). Version 15
 ([wave 117](docs/waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md))
 reads what a payment or a decision states about itself. Run it after step 7: before that, every
 analysis reads those fields as unstated. It now:
@@ -375,6 +377,79 @@ date in that form. To list them:
 uv run corpus query --list
 ```
 
+## After wave 126: record which line carried each chat file
+
+Chat units imported earlier have no `media_lines`
+([wave 126](docs/waves/126-a-voice-note-belongs-to-the-line-that-carried-it.md)). Writing it costs
+nothing and changes no body, analysis or inference; `index` reads it from wave 128 on (below).
+Run it per chat:
+
+1. **A chat whose export you still have** (WhatsApp or Telegram): step 6 already does it. A
+   `--refresh` writes the map on its metadata-only path, and `media_lines: []` on a unit with no
+   media. Two different files that shared a name in one burst are copied as `NAME_2`, and a unit
+   that gained a file is converted and analysed again for it.
+2. **A WhatsApp chat whose export is gone:** preview, then write.
+
+   ```bash
+   uv run corpus import-chat --backfill-media-lines --dry-run
+   ```
+
+   ```bash
+   uv run corpus import-chat --backfill-media-lines
+   ```
+
+   A unit that already has a map is left alone; a file two lines name stays unlinked.
+3. **A Telegram chat whose export is gone:** the same command now reconstructs a link where nothing
+   contradicts it ([wave 127](docs/waves/127-a-lone-voice-note-is-found-again-without-its-export.md)):
+   the burst's one `<voice message>` line and its one listed audio file. It prints how many it
+   reconstructed; every other Telegram file is counted as awaiting the export. Keep the export if
+   you want those attributed. The stamp in the file name is not checked yet, so a captioned
+   voice note beside another speaker's `<voice message>` line whose file the unit lacks can be
+   linked to the wrong speaker.
+
+Then rebuild the index, so it reads the map
+([wave 128](docs/waves/128-a-transcript-belongs-to-whoever-spoke-the-line.md)):
+
+```bash
+uv run corpus index
+```
+
+A transcript of a chat voice note now has the speaker of its line, and a photo or PDF a chat line
+carried has a passer. This needs a transcript to exist (see *After wave 125*) and a record that
+cites it, so a record changes only after `convert` and `summarize --redo-changed-sources` have
+read the voice notes. The index is rebuilt in full on every run and its version is unchanged: no
+other step is needed.
+
+## After wave 129: rebuild the index for the passages
+
+Every sentence of every source file is now cut into passages at `index` time, and `query --text`
+finds them ([wave 129](docs/waves/129-a-sentence-in-a-source-file-is-found-where-it-was-written.md)).
+The index is at version 16, so every index you have (version 15) is refused until rebuilt; the
+workshop says "The index is out of date … Rebuild it". It needs no `convert`, `summarize` or
+re-import:
+
+```bash
+uv run corpus index
+```
+
+The workshop's Rebuild button does the same. Then read the coverage block it prints: its
+`searchable text` line now counts records and passages, and the lines under it give passages by
+source, who is known to have said them, quoted copies hidden, passages from OCR or a transcript,
+voice notes by link, and files not cut or cut short. Nothing in it names a person.
+
+What changes in a search:
+
+- `query --text` also matches the text of source files, not only what a record says about them. A
+  saved query's `text` in `queries.json` is unchanged in format and now matches more.
+- `ß` and `ss` are the same: "Strasse" finds "Straße".
+- A quoted copy of a mail that is itself in the archive is not searched, so a sentence is found
+  where it was first written. `--with-quoted-copies` searches it too.
+- A knowledge unit's files are read to 2,000,000 characters each, not 80,000.
+
+Prefix matching and the new syntax are not built yet. The time and size of this build on a large
+archive are unmeasured: if `index` is much slower than before, or `.index.sqlite3` much larger,
+say so.
+
 ## After module 9: optional
 
 `relate` re-asks nothing on its own. Module 9's measurement (the bench's `--relate fixtures` and
@@ -382,6 +457,46 @@ the reply-edge calibration, in
 [wave 117](docs/waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md#the-measurement))
 says whether the adjudicator still recognises a known answer. Only if it does is a run over the
 *possibly answered* obligations worth its inference. It needs no step here until then.
+
+## After wave 125: optional, transcribe voice messages
+
+Audio attachments were counted under "No Extractor For Format" and are now offered to the
+transcriber ([wave 125](docs/waves/125-a-voice-message-is-heard-on-this-machine.md)). Until you
+set a model, each one is counted as failed instead, with the reason. Nothing else changes.
+
+To transcribe them, on this machine:
+
+1. `brew install whisper.cpp ffmpeg`.
+2. Download a speech model, and the VAD model if you want silence filtered (README,
+   *Transcribing audio*).
+3. Set `extraction.asr_model` and `extraction.asr_vad_model` in `config.json`.
+4. Convert. A plain run touches only what has no sidecar:
+
+   ```bash
+   uv run corpus convert
+   ```
+
+   A voice message **inside a ZIP** that was converted earlier is not reached by that run: the
+   ZIP has its sidecar already, which lists the recording under "Not read". Those ZIPs are
+   re-read with the line below. It re-reads every ZIP; a sidecar you corrected by hand is kept.
+
+   ```bash
+   uv run corpus convert --force --only zip
+   ```
+
+5. Re-analyse the units that gained a transcript. This costs inference:
+
+   ```bash
+   uv run corpus summarize --redo-changed-sources
+   ```
+
+6. `render`, then `index`, as in step 8.
+
+Before step 4 on the whole archive, `make test-asr ASR_MODEL=<the model file>` transcribes one
+synthesised sentence with your install. It has been run once, on Linux with two small models and
+a synthetic voice, where everything worked except that one word of the sentence was misheard
+([wave 125](docs/waves/125-a-voice-message-is-heard-on-this-machine.md)); it has not been run on
+a Mac.
 
 ## What none of this repairs
 

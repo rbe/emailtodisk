@@ -52,7 +52,7 @@ a member is shown under is kept per thread by `shown_as`, for that member's read
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -63,6 +63,7 @@ import unicodedata
 import zipfile
 
 from email_to_disk.archive.email_tools import EmailTools
+from email_to_disk.archive.provenance import TranscriptRecord
 from email_to_disk.archive.units import NOT_DOCUMENT_SUFFIXES
 from email_to_disk.convert.base import (
     Converter,
@@ -125,6 +126,8 @@ class _Read:
     label: str
     text: str
     used_ocr: bool
+    #: Set for an audio member: which engine and model heard it.
+    transcript: TranscriptRecord | None = None
 
 
 @dataclass(frozen=True)
@@ -237,12 +240,22 @@ class ZipConverter(Converter):
                 f" {_count(walk.file_count, 'file')} inside not read - {_listing(walk.not_read)}"
             )
         scanned = sum(1 for member in walk.read if member.used_ocr)
-        return ConversionResult.success(
-            _render(path.name, walk),
-            self.name,
-            used_ocr=scanned > 0,
-            # "OCR" alone read as if the archive itself had been OCR'd.
-            detail=f"OCR in {scanned:,} of {_count(walk.file_count, 'file')}" if scanned else "",
+        heard = tuple(member.transcript for member in walk.read if member.transcript is not None)
+        of_files = f" of {_count(walk.file_count, 'file')}"
+        # "OCR" alone read as if the archive itself had been OCR'd.
+        how = [f"OCR in {scanned:,}{of_files}"] if scanned else []
+        if heard:
+            how.append(f"transcribed {len(heard):,}{of_files}")
+        return replace(
+            ConversionResult.success(
+                _render(path.name, walk),
+                self.name,
+                used_ocr=scanned > 0,
+                detail=", ".join(how),
+            ),
+            # One sidecar and one manifest row for the whole archive, so its
+            # members' provenance travels in that row.
+            transcribed_members=heard,
         )
 
     def _walk_archive(
@@ -362,7 +375,15 @@ class ZipConverter(Converter):
             return
         walk.attempted_ocr = walk.attempted_ocr or result.used_ocr
         if result.ok:
-            walk.read.append(_Read(label, result.text, result.used_ocr))
+            heard = result.transcript
+            walk.read.append(
+                _Read(
+                    label,
+                    result.text,
+                    result.used_ocr,
+                    replace(heard, member=label) if heard is not None else None,
+                )
+            )
         else:
             reason = result.error_message or "Extraction produced no text"
             walk.not_read.append(_NotRead(label, walk.tidy(reason, label, target)))

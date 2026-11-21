@@ -63,6 +63,7 @@ from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive.identity import identity_for_documents
 from email_to_disk.archive.nest_mail import refuse_until_nested
+from email_to_disk.archive.provenance import AUDIO_SUFFIXES
 from email_to_disk.archive.storage import (
     PIPELINE_OUTPUT_NAMES,
     UNIT_METADATA_FILENAME,
@@ -89,6 +90,10 @@ _HTML_SUFFIXES = frozenset({".html", ".htm"})
 #: download, or a "download all" bundle of the documents linked beside it, as a
 #: document. So a link to one is not followed.
 _ARCHIVE_SUFFIXES = frozenset({".zip"})
+#: Convert transcribes audio, but a recording linked from a page is a download
+#: nobody sent, and minutes of transcription nobody asked for. A link to one is
+#: not followed; a URL the operator names directly still is, whatever it holds.
+_AUDIO_SUFFIXES = frozenset(AUDIO_SUFFIXES)
 _FILENAME_HEADER = re.compile(
     r"filename\*?=(?:UTF-8''|utf-8'')?\"?([^\";]+)", re.IGNORECASE
 )
@@ -364,10 +369,12 @@ def https_url(url: str) -> str:
 
 
 def document_suffixes() -> frozenset[str]:
-    """Convert-known suffixes, minus HTML (linked HTML would be a crawl) and archives."""
+    """Convert-known suffixes, minus HTML (linked HTML would be a crawl), archives and audio."""
     from email_to_disk.convert.registry import default_registry
 
-    return default_registry().suffixes() - _HTML_SUFFIXES - _ARCHIVE_SUFFIXES
+    return (
+        default_registry().suffixes() - _HTML_SUFFIXES - _ARCHIVE_SUFFIXES - _AUDIO_SUFFIXES
+    )
 
 
 def fetch_https(

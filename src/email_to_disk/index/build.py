@@ -34,13 +34,18 @@ from email_to_disk.analysis.attribution import (
     SpanIndex,
     attribute,
     conversation_members,
-    unit_spans,
+    source_of,
+    source_spans,
 )
 from email_to_disk.analysis.quoted_readings import marker_free_readings
 from email_to_disk.analysis.schema import EmailAnalysis, Participant
 from email_to_disk.analysis.verify import normalise_for_matching
 from email_to_disk.archive.envelope import SpanKind
-from email_to_disk.index import record_roles
+from email_to_disk.index import passage_rows, record_roles
+from email_to_disk.index.passage_copies import mark_copies
+from email_to_disk.index.passages import PASSAGE_RULES
+from email_to_disk.index.raw_inputs import raw_inputs
+from email_to_disk.index.search_fold import SEARCH_FOLD, search_fold
 from email_to_disk.index.dates import CONTRADICTED, UNREADABLE, date_problem, filed_date
 from email_to_disk.index.attachment_claim import attachment_claim
 from email_to_disk.index.freshness import PEOPLE_DIGEST_KEY, people_digest
@@ -81,7 +86,7 @@ from email_to_disk.archive.storage import (
     recorded_header_participants,
     unit_register,
 )
-from email_to_disk.archive.units import CORRECTIONS_FILENAME, REGISTER_KNOWLEDGE, recorded_input_names
+from email_to_disk.archive.units import CORRECTIONS_FILENAME, recorded_input_names
 from email_to_disk.analysis.conversations import gap_reason
 from email_to_disk.analysis.threads import build_thread_graph, load_thread_messages
 from email_to_disk.archive import time_frame, timestamps
@@ -101,12 +106,6 @@ _BOOKKEEPING = frozenset(
 ROLE_INPUT = "input"
 ROLE_SIDECAR = "sidecar"
 ROLE_GENERATED = "generated"
-
-#: Converted text on a knowledge unit is what query --text can find: there are
-#: no event quotes. Cap so one scan does not become an FTS blob the size of the
-#: file.
-KNOWLEDGE_FTS_CAP = 80_000
-_KNOWLEDGE_FTS_SUFFIXES = frozenset({".md", ".txt", ".html", ".htm", ".csv"})
 
 STATE_ANALYSED = "analysed"
 STATE_NONE = "none"
@@ -140,6 +139,8 @@ class IndexStats:
         default_factory=record_roles.AttributionStats
     )
     relations: RelationStats = field(default_factory=RelationStats)
+    #: Feature 42: every sentence the archive holds, as passages.
+    passages: passage_rows.PassageStats = field(default_factory=passage_rows.PassageStats)
     fts_rows: int = 0
     fts_available: bool = True
     unanalysed: int = 0
@@ -406,8 +407,10 @@ def _insert_documents(
         record = manifest.get(name)
         cursor = conn.execute(
             """
-            INSERT INTO documents (unit_id, filename, role, extractor, source_file, used_ocr, edited)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO documents (
+                unit_id, filename, role, extractor, source_file, used_ocr, edited, transcribed
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 unit_id,
@@ -420,10 +423,23 @@ def _insert_documents(
                 # and a stored 0 would look like a recorded negative.
                 (1 if record.used_ocr else 0) if record else None,
                 int(name in edited),
+                _transcribed_column(unit_dir, name, role),
             ),
         )
         ids[name] = int(cursor.lastrowid)
     return ids
+
+
+def _transcribed_column(unit_dir: Path, name: str, role: str) -> int | None:
+    """``documents.transcribed``: by feature 42 §3 step 1's rule, so a kept transcript stays marked.
+
+    NULL for anything that is not a sidecar, and for a sidecar whose source
+    file is not known.
+    """
+    if role != ROLE_SIDECAR:
+        return None
+    source, transcribed = source_of(unit_dir, name)
+    return int(transcribed) if source else None
 
 
 def _insert_analysis(
@@ -756,6 +772,10 @@ def _insert_annotations(
         stats.annotations += 1
 
 
+#: The spans of a chat unit whose author is a line's speaker: a typed message and a voice note.
+_SPOKEN_IN_CHAT = frozenset({SpanKind.CHAT.value, SpanKind.VOICE.value})
+
+
 def _actors_for(event, *, kind: UnitKind, attribution: Attribution) -> tuple[str, ...]:
     """Who this event is attributed to.
 
@@ -766,6 +786,11 @@ def _actors_for(event, *, kind: UnitKind, attribution: Attribution) -> tuple[str
     (``analysis/attribution.py``), which refuses when two people's messages, or
     a person's and a system note, hold it (review RQ5). Mail, unverified
     records, and quotes not located that way keep ``event.actors``.
+
+    A chat voice note's transcript (a ``voice`` span in a chat unit) is its
+    line's message, so it is read the same way (feature 42, decision 1a). A
+    mail's or an imported file's recording keeps ``event.actors``: its
+    speakers come only from what the model named in it.
     """
     span = attribution.span
     authors = attribution.envelope.authors
@@ -774,7 +799,7 @@ def _actors_for(event, *, kind: UnitKind, attribution: Attribution) -> tuple[str
         and event.verified
         and attribution.location == LOCATION_QUOTE
         and span is not None
-        and span.kind == SpanKind.CHAT.value
+        and span.kind in _SPOKEN_IN_CHAT
         and len(authors) == 1
         and authors[0].name
     ):
@@ -782,87 +807,88 @@ def _actors_for(event, *, kind: UnitKind, attribution: Attribution) -> tuple[str
     return event.actors
 
 
-def _spans_for(
+@dataclass
+class _UnitCut:
+    """One unit's source files as read, each cut into spans, and those a cutter failed on."""
+
+    texts: dict[str, str]
+    spans: dict[str, SpanIndex]
+    failed: list[str]
+
+    def cited(self, analysis: EmailAnalysis) -> dict[str, SpanIndex]:
+        """The spans of the files the analysis's records cite: what `unit_spans` gives."""
+        files = {record.source.file for record in (*analysis.events, *analysis.action_items)}
+        return {name: spans for name, spans in self.spans.items() if name in files}
+
+
+def _cut_unit(
     storage: ArchiveStorage,
     unit_dir: Path,
     *,
     metadata: dict | None,
-    analysis: EmailAnalysis,
+    analysis: EmailAnalysis | None,
+    inputs: list[str],
     translation_languages: tuple[str, ...],
     members: dict[str, tuple[str, ...]],
-) -> dict[str, SpanIndex] | None:
-    """Every file one unit's records cite, cut into spans; None when the unit cannot be read for it.
+) -> _UnitCut | None:
+    """Every source file of one unit, cut into spans; None when the unit cannot be read at all.
 
-    The texts are read by ``load_unit``, which is what verification read, so a
-    span's offsets are into the text each quote was verified against.
+    The texts are what ``load_unit`` reads, which is what verification read, so
+    a span's offsets are into the text each quote was verified against; and the
+    raw inputs it never reads (`raw_inputs`). Read through
+    ``ArchiveStorage.source_documents``, ``load_unit``'s own reading, with the
+    metadata the build already holds: the rest of ``load_unit`` (the envelope's
+    addresses, the threading headers) cuts nothing. One cut serves the records
+    and the passages (feature 42 §4).
     """
     try:
-        unit = storage.load_unit(unit_dir, translation_languages=translation_languages)
-        return unit_spans(
+        sources = storage.source_documents(
+            unit_dir, translation_languages, metadata=metadata
+        )
+        raw = raw_inputs(unit_dir, metadata, inputs, sources)
+        failed: list[str] = []
+        spans = source_spans(
             unit_dir=unit_dir,
-            sources=unit.source_documents() if unit is not None else {},
+            sources=sources,
             metadata=metadata,
             analysis=analysis,
             zone=storage.zone,
             members=members,
+            raw_inputs=raw,
+            failed=failed,
         )
+        return _UnitCut({**raw, **sources}, spans, failed)
     except Exception:  # one odd unit must never stop the index; it is counted
         return None
+
+
+def _input_names(conn: sqlite3.Connection, unit_id: int) -> list[str]:
+    """The unit's files `_insert_documents` gave the role ``input``."""
+    return [
+        row[0]
+        for row in conn.execute(
+            "SELECT filename FROM documents WHERE unit_id = ? AND role = ?", (unit_id, ROLE_INPUT)
+        )
+    ]
+
+
+def _cites_any(analysis: EmailAnalysis, files: list[str]) -> bool:
+    """Whether a record cites one of ``files``: a failed cut then costs records, and is counted."""
+    cited = {record.source.file for record in (*analysis.events, *analysis.action_items)}
+    return any(name in cited for name in files)
 
 
 def _index_text(
     conn: sqlite3.Connection, unit_id: int, ref_id: int | None, field_name: str, text: str
 ) -> int:
-    """One searchable row, or none at all when there is nothing to search."""
+    """One searchable row, folded as every query is (`search_fold`); none when there is nothing."""
     if not text.strip():
         return 0
     conn.execute(
         "INSERT INTO fts (text, field, unit_id, ref_id) VALUES (?, ?, ?, ?)",
-        (text, field_name, unit_id, ref_id),
+        (search_fold(text), field_name, unit_id, ref_id),
     )
     return 1
-
-
-def _index_knowledge_sources(
-    conn: sqlite3.Connection,
-    unit_id: int,
-    unit_dir: Path,
-    metadata: dict | None,
-    translation_languages: tuple[str, ...],
-) -> int:
-    """Sidecar and input text for a knowledge unit, so --text can find it.
-
-    Correspondence is searchable through event quotes. Knowledge writes none,
-    so the converted page itself has to enter FTS or the unit is invisible.
-    """
-    if not unit_dir.is_dir():
-        return 0
-    manifest = written_sidecars(unit_dir)
-    recorded = frozenset(manifest)
-    declared = recorded_input_names(metadata)
-    names = sorted(p.name for p in unit_dir.iterdir() if p.is_file())
-    rows = 0
-    for name in names:
-        path = unit_dir / name
-        suffix = path.suffix.lower()
-        if suffix not in _KNOWLEDGE_FTS_SUFFIXES:
-            continue
-        role = _document_role(
-            name,
-            recorded_sidecars=recorded,
-            declared_inputs=declared,
-            sibling_names=names,
-            translation_languages=translation_languages,
-            unit_dir=unit_dir,
-        )
-        if role == ROLE_GENERATED:
-            continue
-        try:
-            text = path.read_text(encoding="utf-8", errors="ignore")[:KNOWLEDGE_FTS_CAP]
-        except OSError:
-            continue
-        rows += _index_text(conn, unit_id, None, "source", text)
-    return rows
 
 
 def _insert_threads(
@@ -955,6 +981,7 @@ def build_index(
         members = conversation_members(storage)
         failed: set[int] = set()
         actor_about: list[tuple] = []
+        copies: list[passage_rows.CopyCandidate] = []
 
         for unit_dir in storage.list_unit_dirs():
             metadata = ArchiveStorage.load_unit_metadata(
@@ -999,17 +1026,34 @@ def build_index(
                 conn, unit_dir, unit_id, metadata, translation_languages
             )
             stats.documents += len(document_ids)
+            cut = _cut_unit(
+                storage,
+                unit_dir,
+                metadata=metadata,
+                analysis=analysis,
+                inputs=_input_names(conn, unit_id),
+                translation_languages=translation_languages,
+                members=members,
+            )
+            if cut is None:
+                stats.passages.not_cut += 1
+            else:
+                copies += passage_rows.write_unit(
+                    conn,
+                    unit_id=unit_id,
+                    unit_dir=unit_dir,
+                    unit_kind=unit_kind,
+                    texts=cut.texts,
+                    spans=cut.spans,
+                    failed=cut.failed,
+                    zone=storage.zone,
+                    fts=stats.fts_available,
+                    stats=stats.passages,
+                )
             record_ids: dict[tuple[str, int], int] = {}
             if analysis is not None:
-                spans = _spans_for(
-                    storage,
-                    unit_dir,
-                    metadata=metadata,
-                    analysis=analysis,
-                    translation_languages=translation_languages,
-                    members=members,
-                )
-                if spans is None:
+                spans = cut.cited(analysis) if cut is not None else None
+                if cut is None or _cites_any(analysis, cut.failed):
                     failed.add(unit_id)
                 record_ids = _insert_analysis(
                     conn,
@@ -1037,14 +1081,6 @@ def build_index(
                 _insert_corrections(
                     conn, unit_id, relative, written, outcomes, record_ids, stats
                 )
-            if unit_register(metadata) == REGISTER_KNOWLEDGE and stats.fts_available:
-                stats.fts_rows += _index_knowledge_sources(
-                    conn,
-                    unit_id,
-                    unit_dir,
-                    metadata,
-                    translation_languages,
-                )
 
         stats.thread_rows, stats.reply_edges, stats.dangling_edges = _insert_threads(
             conn, storage, unit_ids
@@ -1059,7 +1095,9 @@ def build_index(
         record_roles.add_quote_about(conn)
         record_roles.add_actor_about(conn, actor_about)
         resolve_record_roles(conn)
+        resolve_record_roles(conn, table="passage_roles")
         record_roles.link_quoted_copies(conn, storage, stats.attribution)
+        stats.passages.copies_hidden = mark_copies(conn, storage, copies)
         record_roles.finish(conn, stats.attribution)
         stats.attribution.failed_units = len(failed)
         stats.relations = derive_relations(
@@ -1081,6 +1119,10 @@ def build_index(
                 (PEOPLE_DIGEST_KEY, people_file),
                 ("relations", str(stats.relations.total)),
                 ("fts", "yes" if stats.fts_available else "no"),
+                # Feature 42: how the text rows were folded, and which cutting
+                # rules made the passages; a change to either is a rebuild.
+                ("search_fold", SEARCH_FOLD),
+                ("passage_rules", PASSAGE_RULES),
             ],
         )
         stats.edited_documents = int(
@@ -1206,10 +1248,9 @@ def format_stats(stats: IndexStats, destination: Path | str) -> str:
     lines += record_roles.format_attribution(stats.attribution)
 
     lines += _relation_lines(stats.relations)
-    if stats.fts_available:
-        lines.append(f"  searchable text  {stats.fts_rows:>6}")
-    else:
-        lines.append("  searchable text       - (this SQLite has no FTS5; the rest is indexed)")
+    lines += passage_rows.format_passages(
+        stats.passages, records=stats.fts_rows, fts=stats.fts_available
+    )
     if stats.unanalysed or stats.unreadable:
         lines.append("")
         lines.append(

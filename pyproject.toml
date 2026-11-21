@@ -45,4 +45,6 @@ markers = [
     # default for the same reason: the hermetic suite must stay fast, and OCR
     # of a full page costs about a second each.
     "ocr: runs real Tesseract over a rendered page (needs tesseract + osd data)",
+    # Needs whisper.cpp, ffmpeg, a speech synthesiser and a model file.
+    "asr: transcribes synthesised speech with the real engine (needs --asr-model)",
 ]

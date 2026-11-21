@@ -16,6 +16,7 @@ the human's version aside as a hidden sibling.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 import os
 import threading
@@ -66,6 +67,7 @@ def convert_file(
         overwrite: bool = False,
         *,
         discard_edits: bool = False,
+        accept: Callable[[ConversionResult], str | None] | None = None,
 ) -> tuple[str, Path, ConversionResult]:
     """Convert one attachment. Returns (record status, sidecar path, result).
 
@@ -79,6 +81,10 @@ def convert_file(
     human's version is moved to ``.<name>.edited-<stamp>`` and the attachment
     is extracted again, whether or not ``overwrite`` is set - so that flag
     alone re-extracts exactly the edited sidecars and nothing else.
+
+    ``accept`` sees a successful extraction before anything is written and
+    returns a reason to refuse it, or None. A refusal is a failure that leaves
+    the sidecar on disk exactly as it was.
     """
     registry = registry or default_registry()
     sidecar_path = ArchiveStorage.sidecar_path_for(path)
@@ -180,13 +186,26 @@ def convert_file(
     shown = display_path(path, settings)
 
     if not result.ok:
-        msg = result.error_message or "Extraction produced no text"
+        msg = (
+            result.console_message
+            or result.error_message
+            or "Extraction produced no text"
+        )
         if headed:
             emit(f"   ❌ {_own_name(path, settings)}{msg}{took}")
         else:
             emit(f"❌ Error converting [{shown}]: {msg}{took}")
         _restore(set_aside, settings)
         return "failed", sidecar_path, result
+
+    refusal = accept(result) if accept is not None else None
+    if refusal:
+        if headed:
+            emit(f"   ❌ {_own_name(path, settings)}{refusal}{took}")
+        else:
+            emit(f"❌ Error converting [{shown}]: {refusal}{took}")
+        _restore(set_aside, settings)
+        return "failed", sidecar_path, ConversionResult.failure(extractor.name, refusal)
 
     # An extractor improvement usually changes a handful of documents, not all
     # of them. Rewriting a sidecar whose text is byte-identical would refresh
@@ -195,10 +214,13 @@ def convert_file(
     # --redo-changed-sources` uses to re-analyse the affected messages and
     # nothing else. So an unchanged result is left alone on disk.
     if _unchanged_on_disk(sidecar_path, result.text):
+        # A transcript says how long the recording is here too, so a re-run
+        # shows what the time went on.
+        heard = f"; {result.detail}" if result.transcript is not None else ""
         if headed:
-            emit(f"   👍 Unchanged: {sidecar_path.name} (re-extracted, same text){took}")
+            emit(f"   👍 Unchanged: {sidecar_path.name} (re-extracted, same text{heard}){took}")
         else:
-            emit(f" Unchanged: {shown} (re-extracted, same text){took}")
+            emit(f" Unchanged: {shown} (re-extracted, same text{heard}){took}")
         return "converted", sidecar_path, result
 
     try:

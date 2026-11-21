@@ -106,6 +106,10 @@ def write_whatsapp(directory: Path, spec: ChatExportSpec) -> Path:
     return directory
 
 
+#: What a ``files/`` link is written as an audio file for.
+_AUDIO_FILE_SUFFIXES = frozenset({".ogg", ".mp3", ".m4a", ".opus"})
+
+
 def _telegram_media(name: str) -> str:
     """One media reference, in the markup Telegram uses for its kind.
 
@@ -113,6 +117,17 @@ def _telegram_media(name: str) -> str:
     are not message text, and the parser has to walk past them without
     reading them as such.
     """
+    if name.startswith("files/") and Path(name).suffix.lower() in _AUDIO_FILE_SUFFIXES:
+        # An audio file sent as a file, not recorded in the app: Telegram
+        # names its kind "audio file", and the parser writes "<audio file>".
+        return (
+            f'<div class="media_wrap clearfix">'
+            f'<a class="media clearfix pull_left block_link media_audio_file" href="{name}">'
+            f'<div class="fill pull_left"></div><div class="body">'
+            f'<div class="title bold">{Path(name).name}</div>'
+            f'<div class="status details">00:42, 310.2 KB</div>'
+            f"</div></a></div>"
+        )
     if name.startswith("voice_messages/"):
         return (
             f'<div class="media_wrap clearfix">'
@@ -351,7 +366,8 @@ def telegram_forward_voice_and_line_break() -> ChatExportSpec:
                 "Anna",
                 "",
                 message_id="message102",
-                attachments=("voice_messages/audio_1.ogg",),
+                # The name a real export gives a voice note: its stamp in it.
+                attachments=("voice_messages/audio_1@12-03-2024_14-41-00.ogg",),
             ),
             ChatLine(
                 start + timedelta(minutes=2),
@@ -377,14 +393,79 @@ def telegram_forward_voice_and_line_break() -> ChatExportSpec:
     )
 
 
+#: The WhatsApp voice note's file, as an iPhone export names it.
+WHATSAPP_VOICE_FILE = "00000012-AUDIO-2024-03-12-14-41-00.opus"
+
+
+def whatsapp_voice_note() -> ChatExportSpec:
+    """A WhatsApp voice note: a line with no words of its own, only the marker.
+
+    Every other WhatsApp spec attaches a picture or nothing, and a voice note
+    is the file whose line feature 42 has to find again.
+    """
+    start = _at(12, 14, 40)
+    return ChatExportSpec(
+        name="WhatsApp Sprachnachricht",
+        kind="whatsapp",
+        clock="ios",
+        lines=(
+            ChatLine(start, "Anna", "Ich sprech dir das kurz drauf"),
+            ChatLine(start + timedelta(minutes=1), "Anna", "", attachments=(WHATSAPP_VOICE_FILE,)),
+            ChatLine(start + timedelta(minutes=2), "Ralf", "Hör ich mir an"),
+        ),
+    )
+
+
+def telegram_voice_notes() -> ChatExportSpec:
+    """A forwarded voice note, an audio file sent as a file, and one more voice note.
+
+    The forward is passed on by Bob and was recorded by Carol. The ``.ogg``
+    under ``files/`` is what Telegram writes ``<audio file>`` for, not a voice
+    note. The last voice note's file is one a test can delete, to leave its
+    line beside the audio file with nothing of its own.
+    """
+    start = _at(12, 15, 1)
+    return ChatExportSpec(
+        name="Telegram Sprachnachrichten",
+        kind="telegram",
+        lines=(
+            ChatLine(start, "Anna", "Hör dir das an", message_id="message201"),
+            ChatLine(
+                start + timedelta(minutes=1),
+                "Bob",
+                "",
+                message_id="message202",
+                attachments=("voice_messages/audio_2@12-03-2024_15-02-00.ogg",),
+                forwarded_from="Carol Example",
+            ),
+            ChatLine(
+                start + timedelta(minutes=2),
+                "Anna",
+                "",
+                message_id="message203",
+                attachments=("files/aufnahme.ogg",),
+            ),
+            ChatLine(
+                start + timedelta(minutes=3),
+                "Anna",
+                "",
+                message_id="message204",
+                attachments=("voice_messages/audio_3@12-03-2024_15-04-00.ogg",),
+            ),
+        ),
+    )
+
+
 COVERAGE_SPECS: tuple[ChatExportSpec, ...] = (
     ios_one_to_one(),
     android_group(),
     twelve_hour_one_to_one(),
     whatsapp_system_and_media(),
+    whatsapp_voice_note(),
     telegram_one_to_one_with_replies(),
     telegram_group_with_service_and_media(),
     telegram_forward_voice_and_line_break(),
+    telegram_voice_notes(),
 )
 
 

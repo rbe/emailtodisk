@@ -128,7 +128,7 @@ def test_a_forwarded_message_is_still_read_into_the_body_and_not_written_twice(t
 # Conversion counts what it cannot read
 # ---------------------------------------------------------------------------
 
-UNREADABLE = ("Tabelle.xls", "IMG_0001.heic", "Sprachnachricht.opus", "archiv.7z", "winmail.dat")
+UNREADABLE = ("Tabelle.xls", "IMG_0001.heic", "Videonachricht.mkv", "archiv.7z", "winmail.dat")
 
 
 def unit_with_formats(root: Path) -> Path:
@@ -149,7 +149,7 @@ def test_convert_counts_every_attachment_no_extractor_reads(tmp_path, settings_f
     assert sorted(Path(name).name for name in history.unreadable) == sorted(UNREADABLE)
     assert history.total_found == 1 and history.converted == 1
     assert (
-        " No Extractor For Format  : 5 (.7z 1, .dat 1, .heic 1, .opus 1, .xls 1)"
+        " No Extractor For Format  : 5 (.7z 1, .dat 1, .heic 1, .mkv 1, .xls 1)"
         in capsys.readouterr().out
     )
 
@@ -180,7 +180,7 @@ def test_stats_reads_the_same_count_from_the_archive(tmp_path):
     history = ArchiveStorage(tmp_path).load_history()
 
     assert sorted(Path(name).name for name in history.unreadable) == sorted(UNREADABLE)
-    assert history.unreadable_by_suffix() == {".7z": 1, ".dat": 1, ".heic": 1, ".opus": 1, ".xls": 1}
+    assert history.unreadable_by_suffix() == {".7z": 1, ".dat": 1, ".heic": 1, ".mkv": 1, ".xls": 1}
 
 
 def test_a_signature_and_an_icon_are_counted_as_not_documents_not_as_gaps(
@@ -197,7 +197,7 @@ def test_a_signature_and_an_icon_are_counted_as_not_documents_not_as_gaps(
     assert sorted(Path(n).name for n in history.unreadable) == sorted([*UNREADABLE, "smime.p7m"])
     assert sorted(Path(n).name for n in history.not_documents) == ["Logo.ICO", "smime.p7s"]
     out = capsys.readouterr().out
-    assert " No Extractor For Format  : 6 (.7z 1, .dat 1, .heic 1, .opus 1, .p7m 1, .xls 1)" in out
+    assert " No Extractor For Format  : 6 (.7z 1, .dat 1, .heic 1, .mkv 1, .p7m 1, .xls 1)" in out
     assert " Not A Document           : 2 (.ico 1, .p7s 1)" in out
 
 

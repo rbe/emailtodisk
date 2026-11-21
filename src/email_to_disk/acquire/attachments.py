@@ -24,6 +24,7 @@ copy.
 from __future__ import annotations
 
 import mimetypes
+from collections.abc import Iterator
 from email.message import Message
 from functools import lru_cache
 from pathlib import Path
@@ -180,17 +181,30 @@ def _destination(target_dir: Path, name: str, payload: bytes) -> tuple[Path, boo
     to push one that sits at the limit over it. The suffix has to be paid for
     out of the stem, so the stem is re-cut for every candidate.
     """
-    stem, extension = _split_extension(name)
-    candidate = target_dir / name
-    counter = 1
-    while candidate.exists():
+    for candidate_name in collision_candidates(name):
+        candidate = target_dir / candidate_name
+        if not candidate.exists():
+            return candidate, False
         if _holds(candidate, payload):
             return candidate, True
+    raise AssertionError("collision_candidates never ends")  # pragma: no cover
+
+
+def collision_candidates(name: str) -> Iterator[str]:
+    """``name``, ``stem_2.ext``, ``stem_3.ext`` ...: the names a clash is resolved through.
+
+    One order for every importer that walks it: ``_destination`` here, and
+    ``import-chat``'s media copy, which compares files rather than payloads.
+    Endless; the caller stops at the first free name.
+    """
+    yield name
+    stem, extension = _split_extension(name)
+    counter = 1
+    while True:
         counter += 1
         tail = f"_{counter}{extension}"
         room = MAX_FILENAME_BYTES - len(_utf8(tail))
-        candidate = target_dir / (_truncate_utf8(stem, room) + tail)
-    return candidate, False
+        yield _truncate_utf8(stem, room) + tail
 
 
 def attachment_payload(part: Message) -> bytes | None:

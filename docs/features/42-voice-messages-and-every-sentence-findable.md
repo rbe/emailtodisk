@@ -4,11 +4,18 @@ One design idea proposed by the project owner, part of the set indexed in
 [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each
 other.
 
-**Status: PROPOSED.** Not built (20 October 2026). Specified to be implemented in a later
-session, module by module, in the order at the end of this page. Three choices were the owner's
-and are recorded under [Decided](#decided). Seven more await the owner under
-[Decisions for the owner](#decisions-for-the-owner) (DECISIONS #35, raised), each with a
-recommendation and each tied to the module that needs it.
+**Status: PARTLY BUILT.** Modules 1 and 2, the audio converter, shipped in
+[wave 125](../waves/125-a-voice-message-is-heard-on-this-machine.md) (21 November 2026); module 3,
+the file-to-line map, in [wave 126](../waves/126-a-voice-note-belongs-to-the-line-that-carried-it.md)
+and, with the Telegram reconstruction, in
+[wave 127](../waves/127-a-lone-voice-note-is-found-again-without-its-export.md); module 4,
+attribution, in [wave 128](../waves/128-a-transcript-belongs-to-whoever-spoke-the-line.md); module 5,
+passages in the index, in
+[wave 129](../waves/129-a-sentence-in-a-source-file-is-found-where-it-was-written.md). See
+[What shipped](#what-shipped). Modules 6 to 9 are not built: the query over passages (6), the
+marks and the player (7), words inside compounds (8), and other engines (9, only when the owner
+names one). Three choices were the owner's and are recorded under [Decided](#decided); all seven
+numbered decisions are settled under [Decisions for the owner](#decisions-for-the-owner).
 
 Code references are `path:line` at commit `0dbf826` (wave 97), relative to
 `src/email_to_disk/` unless they start with `tests/`, `docs/`, `Makefile` or `pyproject.toml`.
@@ -1115,7 +1122,8 @@ alone* says when that would be worth it.
 
 ## Decisions for the owner
 
-DECISIONS #35. Each has a recommendation, and **Decided:** paragraphs go here once settled.
+Formerly DECISIONS #35, now settled and removed from there. Each has a recommendation, and a
+**Decided:** paragraph below it.
 - A module that depends on an undecided one asks before it starts.
 - The exception is module 2. It builds on 5a, 6a and 7a unless the owner has decided otherwise
   before it starts. Its wave records them as **Decided** here, and strikes them from #35.
@@ -1128,6 +1136,10 @@ DECISIONS #35. Each has a recommendation, and **Decided:** paragraphs go here on
 
 **Recommendation: a.** A voice note is a chat message spoken rather than typed. The trust marker
 (from a transcript) carries the doubt about the words, not about who sent them.
+
+**Decided:** a (21 November 2026). A chat voice note is the speaker's own words: its span kind is
+`voice`, and it takes the envelope of the line that carried it. Built in
+[wave 128](../waves/128-a-transcript-belongs-to-whoever-spoke-the-line.md).
 
 ### 2. Words inside compounds (module 8)
 
@@ -1150,6 +1162,13 @@ DECISIONS #35. Each has a recommendation, and **Decided:** paragraphs go here on
 reports both). German compounds are where a word search misses most. Module 8 probes whether the
 trigram tokenizer exists with `has_fts5`'s method, and degrades to (b) where it does not.
 
+**Decided:** a (21 November 2026). Words inside compounds are found with a trigram table, after
+measuring its size and build time, as module 8 does.
+
+**Open note, not a decision:** the owner also asked whether a German dictionary (c) would help in
+any case. It is not built. Whether it is worth its dependency and data file is weighed after
+module 8's measurements.
+
 ### 3. `--said-by` with `--text` (module 6)
 
 - **a. The text was said by that person** (row-level), as §5 describes.
@@ -1158,6 +1177,9 @@ trigram tokenizer exists with `has_fts5`'s method, and degrades to (b) where it 
 **Recommendation: a.** Feature 40's rule is that who said it is asked of records, not units, and
 passages make it answerable for text. Saved queries that combine the two change in both
 directions (§5), and the wave says so.
+
+**Decided:** a (21 November 2026). `--said-by` together with `--text` means that person said the
+text. Module 6 builds it; nothing is built yet.
 
 ### 4. Telegram voice notes when the export is gone (module 3)
 
@@ -1170,6 +1192,10 @@ of mailbox exports, and this page assumes it of chat exports. Under (b), then, e
 Telegram voice note stays without a speaker. A unique pairing that the unit's files do not
 contradict is a cross-check, not a guess.
 
+**Decided:** a (21 November 2026). Without the export, only the Telegram links nothing
+contradicts are reconstructed; the rest stay unlinked and counted. Built in
+[wave 127](../waves/127-a-lone-voice-note-is-found-again-without-its-export.md).
+
 ### 5. Audio inside ZIPs and behind web links (module 2)
 
 - **a. Transcribe audio inside ZIPs; do not fetch audio linked from a page in `import-url`.**
@@ -1178,6 +1204,9 @@ contradict is a cross-check, not a guess.
 
 **Recommendation: a.** A ZIP's member is something someone sent, and is bounded by the bomb limits
 (`convert/zipped.py:74-90`). A web page's audio is a download nobody sent.
+
+**Decided:** a, by this page's rule for module 2: the owner had not decided otherwise when
+[wave 125](../waves/125-a-voice-message-is-heard-on-this-machine.md) built it (21 November 2026).
 
 ### 6. Registering the converter where no engine is installed (module 2)
 
@@ -1188,6 +1217,9 @@ contradict is a cross-check, not a guess.
 
 **Recommendation: a.** The count should say what is missing and how to fix it, and the same
 archive should count the same way on every machine.
+
+**Decided:** a, by the same rule, in
+[wave 125](../waves/125-a-voice-message-is-heard-on-this-machine.md).
 
 ### 7. The default model in the README (module 2)
 
@@ -1202,6 +1234,10 @@ The setting is a path, so this is advice, not code:
 
 **Recommendation: a**, pending the owner's measurement below. Nobody has measured German accuracy
 on the owner's voice notes.
+
+**Decided:** a, by the same rule, as the README's advice
+([wave 125](../waves/125-a-voice-message-is-heard-on-this-machine.md)). It is still pending the
+owner's measurement, and changing it later changes one line of the README and no code.
 
 The VAD model is `ggml-silero-v6.2.0.bin` from `ggml-org/whisper-vad`. Its size, 885,098 bytes,
 equals v5.1.2's, so it is identified by digest (`vad_model_sha256`), not by size.
@@ -1287,8 +1323,8 @@ it touches.
   - adds a row to the Built table in `docs/features/README.md`;
   - retags entry 42 there as partly delivered;
   - updates this page's Status line.
-- **When a decision is settled,** its **Decided:** paragraph goes here and its label is struck
-  from DECISIONS #35. The row is removed once all seven are settled.
+- **When a decision is settled,** its **Decided:** paragraph goes here. All seven are settled, and
+  DECISIONS #35 is removed.
 
 **Agents.** Paths are disjoint within a module.
 - [pipeline-agent](../../.claude/agents/pipeline-agent.md) writes `src/` and tests. Its definition
@@ -1447,8 +1483,9 @@ builds on their recommendations unless the owner has decided otherwise.
      - `README.md`: the report line, workshop audio and `check-deps`;
      - `artifacts.md`: the `unit_summary.md` source line.
 8. **Inside compounds** (decision 2). The trigram table and its second pass, if (a). Its size and
-   build time go in the wave. It is `INDEX_VERSION` 14, unless decided before module 5, in which
-   case it joins 13.
+   build time go in the wave. It was to be `INDEX_VERSION` 14, unless decided before module 5, in
+   which case it joined 13. Module 5 shipped at 16 without it ([wave 129](../waves/129-a-sentence-in-a-source-file-is-found-where-it-was-written.md)),
+   so this module bumps to 17.
    - **Docs:** `.claude/skills/develop/reference.md` and `artifacts.md` (the index version).
 9. **Other engines, on demand.** One module per engine the owner asks for, from §2's table. Each
    needs:
@@ -1470,3 +1507,137 @@ builds on their recommendations unless the owner has decided otherwise.
   exists. Then confirm the Telegram stamp's clock on one real export, if Telegram chats are in
   the archive.
 - **After module 5:** `index`, then read the coverage block.
+
+## What shipped
+
+**Modules 1 and 2**, in [wave 125](../waves/125-a-voice-message-is-heard-on-this-machine.md)
+(21 November 2026): the engine boundary with whisper.cpp, the `audio` converter, and the record
+in `.sidecars.json`. `convert` transcribes an audio attachment on this machine and writes the
+words as a sidecar, which `summarize` reads like any other attachment's text.
+
+Decisions 5, 6 and 7 were built as recommended and are recorded as **Decided** above.
+
+Where the build differs from this page, in the wave's own section:
+- the run-scoped state is a module of its own (`convert/speech/state.py`);
+- `Transcriber` has a third method, `provenance`;
+- a VAD model that is set but is not a file is a failure;
+- a file ffmpeg cannot read fails with one fixed reason, not ffmpeg's own message;
+- the summary line counts "audio files", since a mail's `.m4a` is one;
+- `Untertitelung des ZDF für funk, 2017` is the entry `Untertitelung des ZDF`, matched with a
+  year, `für` or `funk` after it;
+- the engine's version is asked at the first transcription, once per run;
+- a failed attempt keeps a successful row for every format, not only for audio.
+
+**Not verified.** No real transcription was run: whisper.cpp was not installed where this was
+built, so the argv and the JSON shape were exercised against a fake `whisper-cli` only.
+`make test-asr ASR_MODEL=…` is the real run, and *Measuring it* steps 1 to 3 are still the
+owner's.
+
+**Not built after module 2:** modules 3 to 9. A chat voice note's transcript has no speaker yet,
+search finds records and not sentences, and nothing marks a record as coming from a transcript.
+
+**Module 3**, in [wave 126](../waves/126-a-voice-note-belongs-to-the-line-that-carried-it.md):
+`media_lines` in `unit_metadata.json`, written by `import-chat` on both import paths and on
+`--refresh`; the collision walk (two different files with one basename are `NAME` and `NAME_2`);
+`_write_metadata` keeping a stored map; and `import-chat --backfill-media-lines` for WhatsApp,
+from all three marker forms. The logic is in `acquire/chat/media_lines.py`.
+
+**Shipped without the Telegram reconstruction, because decision 4 was open.** Only what options 4a
+and 4b share was built: a Telegram unit's map was written by `--refresh` with the export present,
+and path 3 was a seam returning `[]`. The owner chose 4a on 21 November 2026 and
+[wave 127](../waves/127-a-lone-voice-note-is-found-again-without-its-export.md) filled it (below).
+The filename-stamp check is still not built.
+
+Where the build differs from §3: the page's `_unique_capped_path` is `attachments._destination`
+(its order is now `collision_candidates`); `_write_metadata`'s argument is `media_map`; each
+export path gets its own copy even with identical bytes; a refresh keeps a unit file the export no
+longer has; and every older chat unit gains `media_lines: []` or a map on its next refresh.
+
+**Not verified:** against a real WhatsApp or Telegram export.
+
+**Path 3, the Telegram reconstruction** (decision 4a), in
+[wave 127](../waves/127-a-lone-voice-note-is-found-again-without-its-export.md).
+`import-chat --backfill-media-lines` now links a Telegram voice note with `how: reconstructed`
+when the burst has exactly one own `<voice message>` line, no own `<audio file>` line, and one
+audio file that `documents` lists, the folder holds and Telegram's voice name fits. A refresh
+keeps such a link when the export no longer names the file (`carried_forward`), counted apart
+from the links the export made; after a rewritten body only when no own line was added, removed
+or moved, else the link is dropped. Where the build differs from §3: a listed audio file the folder
+lost, and an audio file the folder holds that `documents` does not list, each refuse the link.
+**Not built:** the filename-stamp check, `stamp_contradicts`, an unread seam until the owner
+confirms on one real export which clock Telegram writes the stamp in. Until then a captioned
+Telegram voice note beside another speaker's `<voice message>` line whose file the unit lacks can
+be linked to the wrong speaker (the wave states it).
+
+**Module 4**, in [wave 128](../waves/128-a-transcript-belongs-to-whoever-spoke-the-line.md):
+`index` reads `media_lines`. In a chat unit a transcript is one `voice` span with the envelope of
+the line that carried the recording, after checking the line's minute and speaker against the
+link; a link the line disagrees with is refused and the transcript stays unattributed. Where the
+build narrows §3's "for a transcript" to decision 1a's voice note: a recording sent as a file
+(Telegram's `<audio file>` line, or a file that is neither in Telegram's voice form nor `.opus`)
+is a `document` span passed on by the line's speaker, and keeps the model's actors
+(`carrying_line.is_voice_note`). A photo or PDF a chat line carried gains a passer, the line's speaker at its minute. A mail's or an imported
+file's recording keeps what the model named in it. The coverage block counts the voice notes some
+record cites, by `how`. No `INDEX_VERSION` change. Not verified against a real transcript or a
+real export.
+
+**Module 5**, in [wave 129](../waves/129-a-sentence-in-a-source-file-is-found-where-it-was-written.md):
+`index` cuts every file of every unit, analysed or not, into passages (`index/passages.py`) and
+writes `passages`, `passage_roles` and a folded, contentless `passages_fts`. `INDEX_VERSION` is 16.
+`documents.transcribed` is added; the knowledge path's `KNOWLEDGE_FTS_CAP` is removed, and raw
+`.txt`, `.csv` and `.html` inputs with no sidecar are read by `index/raw_inputs.py`. A quoted passage
+whose paragraphs all occur in one thread ancestor's own text is marked `copy_of_unit`. `ß` and `ss`
+are one on both sides (`index/search_fold.py`). `query --text` also searches the passages with
+today's literal-phrase rule, and hides a quoted copy unless `--with-quoted-copies`. A stale index
+is now reported as out of date by the workshop and the timeline. The coverage block counts passages
+by source, speaker evidence, hidden copies, OCR and transcript origin, voice-note links, and files
+not cut or cut short.
+
+Where the build differs from this page:
+- the version is 16, not 13: the page was written at 12, and later waves took the index to 15;
+- no trigram table, so module 8 needs its own bump to 17 (the seam is commented in `FTS_SCHEMA`);
+- a transcript is labelled `transcript` wherever it lies, an imported audio file's included;
+- raw inputs are chosen by the index's input role, as the retired knowledge path did;
+- `## ` headings start a new part and stay in it, and a forwarded block loses its header lines
+  as a quoted one does;
+- a quoted passage's offsets start at its first word, after the `>` marker;
+- a passage is a copy only when all its paragraphs occur in the same ancestor, nearest first;
+- a cut that fails on a cited file still counts the unit as unattributed, but only that file's
+  records become no-source; the failed files are counted as `not cut`;
+- no new flag: the hidden copies are governed by the existing `--with-quoted-copies`.
+
+- the line that closes an exporter's forward is left out of the forwarded passage;
+- a passage writes no `conversation`-evidence addressee row (§4's remedy 1, applied).
+
+**The build-time gate tripped, on a stand-in, and module 6 waits on the owner.** The gate's own
+mixed archive and generator are not built. On a chat-only archive with no analyses (15 members,
+20,000 messages, 4,947 units) a rebuild went from about 3.5 s to 15.6 s as first built, and to
+about 9 s after remedy 1 and an index on `documents (unit_id)`: 2.5 times the earlier time, about
+18 s per 10,000 units, file 7.1 MB to 16.4 MB. The rest is reading and cutting every unit's text,
+which is what the module is for. The owner's choice, before module 6: accept that cost; or have
+remedy 2 built (a per-unit passage cache, so a rebuild after one annotation re-cuts only what
+changed); or first have the gate's own archive built and measured, since a mixed, analysed archive
+will show a smaller ratio. [Wave 129](../waves/129-a-sentence-in-a-source-file-is-found-where-it-was-written.md)
+has the table.
+
+The owner chose the third on 21 November 2026, and it was measured the same day on the gate's own
+archive (`tests/fixtures/gate_archive.py`, 10,251 units, every second chat unit analysed), by two
+agents independently. A rebuild went from 21 to 22 s to 29 to 31 s: 1.4 times, so under double,
+but 28 to 30 s per 10,000 units against a bound of 10. That bound was already broken before
+module 5 (20 to 21 s), mostly by `relations.derive_relations`, whose tier 2 grows with obligations
+times units. With no chat analysed the rebuild more than doubles (8.6 s to 19.5 s). The choice
+between accepting the cost and building the cache is still the owner's, and module 6 still waits.
+
+[Wave 130](../waves/130-a-rebuild-compared-every-obligation-with-every-unit.md) then removed
+costs that need no cache, changing no row: on the same archive a rebuild takes 21.9 s, 1.09 times
+the build before module 5 (20.1 s). The doubling bound holds there. The 10-second bound does not
+(21.4 s per 10,000 units) and did not before module 5 (19.6 s). The archive with no chat unit
+analysed was not measured again.
+
+**Decided:** the owner accepts the build time (21 November 2026). The per-unit passage cache is
+not built, and module 6 goes ahead.
+
+**Not verified:** the gate on the owner's own archive; the SQLite-without-FTS5 path is written and not exercised; nothing
+was run on a real export, a real transcript or a large archive.
+
+**Not built:** modules 6 to 9.

@@ -23,6 +23,25 @@ from tests.fixtures import MailboxSpec, build_mailbox
 SettingsFactory = Callable[..., PipelineSettings]
 
 
+@pytest.fixture(autouse=True)
+def _no_speech_engine_on_this_machine(request, monkeypatch):
+    """No test finds a transcriber or ffmpeg the machine happens to have.
+
+    The audio converter looks its programs up on PATH. Left alone, a failure
+    reason - which a ZIP writes into its sidecar - would differ between a
+    machine with whisper.cpp and one without, and a test could start a real
+    transcription. A test that wants an engine replaces ``state.which`` itself;
+    the opt-in ``asr`` tests are the ones that use the real PATH.
+    """
+    from email_to_disk.convert.speech import state
+
+    state.reset_checks()
+    if "asr" not in request.keywords:
+        monkeypatch.setattr(state, "which", lambda name: None)
+    yield
+    state.reset_checks()
+
+
 @pytest.fixture
 def synthetic_mailbox(tmp_path: Path) -> Path:
     """The default synthetic mailbox corpus, exported into tmp_path."""
@@ -62,6 +81,20 @@ def pytest_addoption(parser):
         default=False,
         help="Run tests that shell out to Tesseract (see the ocr marker).",
     )
+    parser.addoption(
+        "--run-asr",
+        action="store_true",
+        default=False,
+        help="Run tests that transcribe synthesised speech (see the asr marker).",
+    )
+    # An option, not an EMAIL_TO_DISK_* variable: every unknown one of those
+    # makes each CLI run warn.
+    parser.addoption(
+        "--asr-model",
+        action="store",
+        default="",
+        help="Path of the speech model file the asr tests use.",
+    )
 
 
 def pytest_collection_modifyitems(config, items):
@@ -85,3 +118,13 @@ def pytest_collection_modifyitems(config, items):
         for item in items:
             if "ocr" in item.keywords:
                 item.add_marker(skip_ocr)
+
+    # A real transcription takes seconds to minutes and needs whisper.cpp,
+    # ffmpeg, a speech synthesiser and a model file nobody downloads for a test.
+    if not config.getoption("--run-asr"):
+        skip_asr = pytest.mark.skip(
+            reason="needs whisper.cpp, ffmpeg and a model: pass --run-asr --asr-model PATH"
+        )
+        for item in items:
+            if "asr" in item.keywords:
+                item.add_marker(skip_asr)

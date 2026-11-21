@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import time
 
+from email_to_disk.convert.audio import AudioConverter
 from email_to_disk.convert.opendocument import OpenDocumentConverter
 from email_to_disk.convert import (
     CalendarConverter,
@@ -282,7 +283,7 @@ def test_registry_rejects_duplicate_name_and_suffix():
 def test_registry_suffixes_cover_every_registered_extractor():
     registry = build_default_registry()
     assert registry.names() == (
-        "calendar", "doc", "image", "office", "opendocument", "pdf", "plain", "zip"
+        "audio", "calendar", "doc", "image", "office", "opendocument", "pdf", "plain", "zip"
     )
     for extractor in (
         PdfConverter(),
@@ -292,6 +293,7 @@ def test_registry_suffixes_cover_every_registered_extractor():
         ImageConverter(),
         DocConverter(),
         CalendarConverter(),
+        AudioConverter(),
         ZipConverter(registry),
     ):
         assert set(extractor.suffixes) <= registry.suffixes()

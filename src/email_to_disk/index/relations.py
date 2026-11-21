@@ -48,7 +48,9 @@ that reports the money already paid closes itself, fulfilled, with no edge
 from __future__ import annotations
 
 import sqlite3
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 
 from email_to_disk.index import stated
 
@@ -480,6 +482,87 @@ def _owner_people(conn: sqlite3.Connection, addresses: tuple[str, ...]) -> set[i
     }
 
 
+@dataclass
+class _DatedAnswers:
+    """One list of dated events, sorted by date, with the dates beside it for `bisect`."""
+
+    dates: list[date] = field(default_factory=list)
+    entries: list[tuple[int, int, date, sqlite3.Row]] = field(default_factory=list)
+
+
+def _dated_answers(
+    events: dict[int, list[sqlite3.Row]],
+    people: dict[int, set[int]],
+    chat_units: set[int],
+) -> dict[tuple[int, str, bool], _DatedAnswers]:
+    """Every dated event that could answer something, by ``(person, kind, in a chat)``.
+
+    Built once, so tier 2 asks for the events inside one obligation's window
+    instead of testing it against every unit. An entry is ``(unit_id, position
+    in the unit's event list, date, row)``; sorting what a window returns by its
+    first two puts the events back in the order the unit-by-unit walk took them.
+    """
+    answer_kinds = frozenset().union(*ANSWERING_KINDS.values())
+    found: dict[tuple[int, str, bool], list[tuple[date, int, int, sqlite3.Row]]] = {}
+    for unit_id in sorted(events):
+        persons = people.get(unit_id)
+        if not persons:
+            continue
+        in_chat = unit_id in chat_units
+        for position, row in enumerate(events[unit_id]):
+            if row["kind"] not in answer_kinds:
+                continue
+            when = _date_of(row["date"])
+            if when is None:
+                continue
+            for person in persons:
+                found.setdefault((person, row["kind"], in_chat), []).append(
+                    (when, unit_id, position, row)
+                )
+    out: dict[tuple[int, str, bool], _DatedAnswers] = {}
+    for key, items in found.items():
+        items.sort(key=lambda item: (item[0], item[1], item[2]))
+        out[key] = _DatedAnswers(
+            dates=[item[0] for item in items],
+            entries=[(unit_id, position, when, row) for when, unit_id, position, row in items],
+        )
+    return out
+
+
+def _window_end(start: date) -> date:
+    try:
+        return start + timedelta(days=HEURISTIC_WINDOW_DAYS)
+    except OverflowError:
+        return date.max
+
+
+def _in_window(
+    index: dict[tuple[int, str, bool], _DatedAnswers],
+    *,
+    shared_with: set[int],
+    kinds: frozenset[str],
+    chat_too: bool,
+    start: date,
+) -> list[tuple[int, int, date, sqlite3.Row]]:
+    """The events of ``kinds`` a shared person was in, dated ``start`` to the window's end.
+
+    In unit order, then the unit's own order: the order the cap is taken in.
+    """
+    end = _window_end(start)
+    picked: dict[tuple[int, int], tuple[int, int, date, sqlite3.Row]] = {}
+    for person in shared_with:
+        for kind in kinds:
+            for in_chat in (False, True) if chat_too else (False,):
+                answers = index.get((person, kind, in_chat))
+                if answers is None:
+                    continue
+                low = bisect_left(answers.dates, start)
+                high = bisect_right(answers.dates, end)
+                for entry in answers.entries[low:high]:
+                    picked.setdefault((entry[0], entry[1]), entry)
+    return [picked[key] for key in sorted(picked)]
+
+
 def _answering(
     kind: str, candidates: list[sqlite3.Row], vocabulary: dict | None = None
 ) -> list[sqlite3.Row]:
@@ -807,7 +890,11 @@ def derive_relations(
         unit_id: found - owners for unit_id, found in _people_by_unit(conn).items()
     }
     chat_units = _chat_units(conn)
-    dated_units = sorted(events)
+    # Candidates come from a map by person, kind and date rather than from a
+    # walk over every unit, which grew with obligations times units. Only the
+    # events the walk's window test let through are returned, in the walk's
+    # order, so the cap and the same-speaker count see what they saw before.
+    dated_answers = _dated_answers(events, people, chat_units)
     for obligation in obligations:
         if int(obligation["id"]) in answered:
             continue
@@ -828,47 +915,44 @@ def derive_relations(
         shared_with = people.get(int(obligation["unit_id"]), set())
         if not shared_with:
             continue
-        from_chat = int(obligation["unit_id"]) in chat_units
+        own_unit = int(obligation["unit_id"])
+        # Inside a chat, "a shared person" is true of every pair by
+        # construction - a conversation's units all have the same
+        # participants - so the predicate carries no information and this
+        # tier has nothing to go on. This one is structural rather than
+        # measured, which is why it survives the withdrawal above: the
+        # predicate is vacuous by construction, whatever any adjudicator
+        # says about the 2,516 candidates it produced. Chat's real answer is
+        # a reply edge from the export itself, which Telegram records and
+        # [feature 33](../../../docs/features/33-chat-replies-and-repeated-messages.md)
+        # now captures - so tier 1 above applies to conversations, and this
+        # tier is the guess it was always a substitute for.
+        from_chat = own_unit in chat_units
         found = 0
-        for unit_id in dated_units:
-            if unit_id == int(obligation["unit_id"]) or not (people.get(unit_id, set()) & shared_with):
+        for unit_id, _position, when, row in _in_window(
+            dated_answers,
+            shared_with=shared_with,
+            kinds=ANSWERING_KINDS.get(obligation["kind"], frozenset()),
+            chat_too=not from_chat,
+            start=start,
+        ):
+            if unit_id == own_unit:
                 continue
-            # Inside a chat, "a shared person" is true of every pair by
-            # construction - a conversation's units all have the same
-            # participants - so the predicate carries no information and this
-            # tier has nothing to go on. This one is structural rather than
-            # measured, which is why it survives the withdrawal above: the
-            # predicate is vacuous by construction, whatever any adjudicator
-            # says about the 2,516 candidates it produced. Chat's real answer is
-            # a reply edge from the export itself, which Telegram records and
-            # [feature 33](../../../docs/features/33-chat-replies-and-repeated-messages.md)
-            # now captures - so tier 1 above applies to conversations, and this
-            # tier is the guess it was always a substitute for.
-            if from_chat and unit_id in chat_units:
+            if _same_speaker(speakers, int(obligation["id"]), int(row["id"])):
+                stats.same_speaker += 1
                 continue
-            for row in _answering(obligation["kind"], events.get(unit_id, [])):
-                when = _date_of(row["date"])
-                if when is None or not (start <= when):
-                    continue
-                if (when - start).days > HEURISTIC_WINDOW_DAYS:
-                    continue
-                if _same_speaker(speakers, int(obligation["id"]), int(row["id"])):
-                    stats.same_speaker += 1
-                    continue
-                _insert(
-                    conn,
-                    stats,
-                    from_event=int(obligation["id"]),
-                    to_event=int(row["id"]),
-                    kind=obligation["kind"],
-                    answer_kind=row["kind"],
-                    decision_outcome=row["decision_outcome"] or "",
-                    derivation=DERIVATION_HEURISTIC,
-                    detail=f"shared person, {(when - start).days}d after it was stated",
-                )
-                found += 1
-                if found >= MAX_HEURISTIC_CANDIDATES:
-                    break
+            _insert(
+                conn,
+                stats,
+                from_event=int(obligation["id"]),
+                to_event=int(row["id"]),
+                kind=obligation["kind"],
+                answer_kind=row["kind"],
+                decision_outcome=row["decision_outcome"] or "",
+                derivation=DERIVATION_HEURISTIC,
+                detail=f"shared person, {(when - start).days}d after it was stated",
+            )
+            found += 1
             if found >= MAX_HEURISTIC_CANDIDATES:
                 break
 

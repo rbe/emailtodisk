@@ -1,4 +1,4 @@
-.PHONY: help setup config run clean check-deps testdata quote-stall test test-ocr test-model test-relations diag probe
+.PHONY: help setup config run clean check-deps testdata quote-stall test test-ocr test-asr test-model test-relations diag probe
 
 # Default target when running `make`
 help:
@@ -11,6 +11,7 @@ help:
 	@echo "  make quote-stall    - One nested-quote unit into .bench/quote-stall/ (not the testdata corpus)"
 	@echo "  make test           - Hermetic suite (pytest -q; no network, no model, no OCR)"
 	@echo "  make test-ocr       - Real Tesseract over a rendered page (needs tesseract + osd)"
+	@echo "  make test-asr       - Real transcription of synthesised speech (ASR_MODEL=/path/to/ggml-model.bin)"
 	@echo "  make test-model     - What the local model extracts from the fact fixtures"
 	@echo "  make test-relations - Whether tier 3 confirms a known answer (needs a local model)"
 	@echo "  make clean          - Remove virtual environment and build artifacts"
@@ -36,6 +37,7 @@ config:
 check-deps:
 	@echo "==> Checking system dependencies..."
 	@which ffmpeg > /dev/null 2>&1 && echo "  [✓] ffmpeg installed" || echo "  [!] ffmpeg missing. Install with 'brew install ffmpeg'"
+	@which whisper-cli > /dev/null 2>&1 && echo "  [✓] whisper.cpp installed" || echo "  [!] whisper.cpp missing (only needed to transcribe audio). Install with 'brew install whisper.cpp'"
 	@which ollama > /dev/null 2>&1 && echo "  [✓] ollama installed" || echo "  [!] ollama missing. Install with 'brew install ollama'"
 	@which tesseract > /dev/null 2>&1 && echo "  [✓] tesseract installed" || echo "  [!] tesseract missing. Install with 'brew install tesseract tesseract-lang'"
 	@which pdftoppm > /dev/null 2>&1 && echo "  [✓] poppler installed" || echo "  [!] poppler missing. Install with 'brew install poppler'"
@@ -78,6 +80,10 @@ test:
 
 test-ocr:
 	uv run pytest -q -m ocr --run-ocr
+
+# Local only: synthesises German speech on this machine and transcribes it.
+test-asr:
+	uv run pytest -q -m asr --run-asr --asr-model="$(ASR_MODEL)"
 
 test-model:
 	uv run pytest -q -m extraction_facts --run-model

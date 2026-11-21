@@ -58,6 +58,7 @@ from email_to_disk.analysis.attribution import (
 from email_to_disk.analysis.schema import EmailAnalysis
 from email_to_disk.analysis.verify import normalise_for_matching, occurs_normalised
 from email_to_disk.archive import time_frame
+from email_to_disk.archive.carrying_line import HOWS
 from email_to_disk.archive.envelope import EVIDENCE_ORDER, Envelope, Moment, Party, SpanKind
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.archive.units import BODY_FILENAME, UnitKind
@@ -79,6 +80,10 @@ SOURCE_MAIL = "mail"
 SOURCE_CHAT = "chat"
 SOURCE_DOCUMENT = "document"
 SOURCE_PAGE = "page"
+SOURCE_VOICE = "voice"
+
+#: A chat voice note no line it agrees with carried, in ``voice_notes``.
+UNLINKED = "unlinked"
 
 #: An envelope with no addressee that is addressed to everyone: a web page.
 PUBLIC = "public"
@@ -120,12 +125,16 @@ class AttributionStats:
     html_only: Counter = field(default_factory=Counter)
     #: Units whose files could not be attributed; their records count as no-source.
     failed_units: int = 0
+    #: Chat voice notes some record cites, each once, by where the link to its
+    #: line came from (``export`` | ``body`` | ``reconstructed``), or ``unlinked``.
+    voice_notes: Counter = field(default_factory=Counter)
 
     def merge(self, other: AttributionStats) -> None:
         self.records += other.records
         self.locations.update(other.locations)
         self.speakers.update(other.speakers)
         self.addressees.update(other.addressees)
+        self.voice_notes.update(other.voice_notes)
         self.from_quoted += other.from_quoted
         self.reference_only += other.reference_only
         self.html_only.update(other.html_only)
@@ -169,6 +178,7 @@ def rows_for(
     """
     rows = UnitRows()
     html_only = bool((metadata or {}).get("body_from_html")) and unit_kind is UnitKind.MAIL
+    voice_notes: dict[str, str] = {}
     for record in records:
         attribution = record.attribution
         envelope = attribution.envelope
@@ -204,6 +214,9 @@ def rows_for(
                     + (party.name, party.address, evidence, disputed, cue)
                 )
         _count(rows.stats, record, unit_kind, html_only)
+        if unit_kind is UnitKind.CHAT and span is not None and span.kind == SpanKind.VOICE.value:
+            voice_notes[span.file] = span.voice_link or UNLINKED
+    rows.stats.voice_notes.update(voice_notes.values())
     return rows
 
 
@@ -418,6 +431,13 @@ def format_attribution(stats: AttributionStats) -> list[str]:
             f"    about        {_listed(stats.about, (ABOUT_IN_QUOTE, ABOUT_NAMED, ABOUT_ACTORS))}"
             f"  (on {stats.records_with_about} record(s))"
         )
+    if stats.voice_notes:
+        linked = {how: stats.voice_notes.get(how, 0) for how in HOWS}
+        lines.append(
+            f"    voice notes  linked to their line {sum(linked.values())} ("
+            + ", ".join(f"{how} {n}" for how, n in linked.items())
+            + f"), {UNLINKED} {stats.voice_notes.get(UNLINKED, 0)}  (of those records cite)"
+        )
     if stats.from_quoted:
         lines.append(
             f"    quoted       {stats.from_quoted} read from quoted history: "
@@ -491,6 +511,19 @@ def _envelope_roles(envelope: Envelope) -> list[tuple[str, Party, str, int, str]
     return roles
 
 
+def envelope_roles(envelope: Envelope) -> list[tuple[str, Party, str, int, str]]:
+    """``(role, party, evidence, disputed, cue)`` for every party an envelope states.
+
+    The rows a record's span gives, and a passage's (feature 42): one rule for both.
+    """
+    return _envelope_roles(envelope)
+
+
+def strongest_evidence(parties: Iterable[Party]) -> str:
+    """The strongest evidence among ``parties``, or ``unknown`` when none names anyone."""
+    return _strongest(parties)
+
+
 def _actor_party(actor: str) -> tuple[str, str]:
     """``(name, address)`` of one actor string: ``Name <address>``, an address, or a name."""
     if not is_address(actor):
@@ -546,6 +579,8 @@ def _source(record: Located, unit_kind: UnitKind) -> str:
             return SOURCE_CHAT
         if span.kind == SpanKind.PAGE.value:
             return SOURCE_PAGE
+        if span.kind == SpanKind.VOICE.value:
+            return SOURCE_VOICE
         if span.kind == SpanKind.DOCUMENT.value:
             return SOURCE_DOCUMENT
     if record.file == BODY_FILENAME and unit_kind in (UnitKind.MAIL, UnitKind.CHAT):

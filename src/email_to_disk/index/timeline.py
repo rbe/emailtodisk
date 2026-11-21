@@ -31,7 +31,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from email_to_disk.index.dates import date_problem, known_to, period_key
-from email_to_disk.index.query import HIT_ROLES, open_index, said_at_shown
+from email_to_disk.index.query import HIT_ROLES, index_unavailable, open_index, said_at_shown
 from email_to_disk.index.schema import index_zone
 
 DEFAULT_BEFORE = 8
@@ -56,7 +56,7 @@ def timeline_window(
     conn = open_index(Path(root), quiet=True)
     if conn is None:
         return {
-            "error": "No index. Run corpus index.",
+            "error": index_unavailable(Path(root)),
             "status": 404,
             "months": [],
             "undated": {"key": "undated", "count": 0, "open": False, "records": []},

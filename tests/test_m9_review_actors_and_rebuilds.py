@@ -96,4 +96,4 @@ def test_every_rebuilding_command_goes_through_build_index_for():
             if re.search(r"(?<![\w.])build_index\(", line) and "def build_index" not in line:
                 offenders.append(f"{path.relative_to(root)}:{number}: {line.strip()}")
     # The workshop's settings-less dispatch (a test calling `dispatch` directly) is the one exception.
-    assert offenders == ["serve/http.py:383: return build_index(_archive(root, settings))"]
+    assert offenders == ["serve/http.py:384: return build_index(_archive(root, settings))"]

@@ -790,6 +790,14 @@ NON_DEFAULT_VALUES = {
     "llm.num_predict": 1234,
     "extraction.ocr_lang": "eng",
     "extraction.workers": 3,
+    # Settings accept any non-empty engine name; a run checks it against the
+    # engines there are.
+    "extraction.asr_engine": "another-engine",
+    "extraction.asr_model": "/models/ggml-other.bin",
+    "extraction.asr_lang": "de",
+    "extraction.asr_vad_model": "/models/ggml-silero.bin",
+    "extraction.asr_threads": 2,
+    "extraction.asr_max_minutes": 5,
     "translation.source_language": "Dutch",
     "translation.target_language": "Polish",
     "analysis.strategy": "prose",

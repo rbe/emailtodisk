@@ -16,6 +16,7 @@ function renderRedo(body) {
           ${reason}
         </div>
         <div class="actions">
+          <label class="caption" title="Convert keeps a voice note's transcript unless this is ticked: transcribing takes minutes."><input type="checkbox" data-retranscribe> Re-transcribe audio</label>
           <button type="button" class="keep" data-redo="convert" data-path="${escapeHtml(path)}">Convert</button>
           <button type="button" class="merge" data-redo="summarize" data-path="${escapeHtml(path)}">Summarize</button>
           <button type="button" class="secondary" data-redo="remove" data-path="${escapeHtml(path)}">Remove</button>
@@ -26,14 +27,16 @@ function renderRedo(body) {
   $("redo-list").querySelectorAll("[data-redo]").forEach((button) => {
     button.addEventListener("click", () => {
       // A second click on Summarize would run the model over the unit again.
-      whileBusy(button, () => redoAction(button.dataset.redo, button.dataset.path)).catch(
+      const box = button.closest("li").querySelector("[data-retranscribe]");
+      const retranscribe = Boolean(box && box.checked);
+      whileBusy(button, () => redoAction(button.dataset.redo, button.dataset.path, retranscribe)).catch(
         (err) => showError(err.message)
       );
     });
   });
 }
 
-async function redoAction(action, path) {
+async function redoAction(action, path, retranscribe = false) {
   showError("");
   const status = $("status");
   status.hidden = false;
@@ -44,11 +47,15 @@ async function redoAction(action, path) {
     return;
   }
   status.textContent = action === "convert" ? "Converting…" : "Summarizing…";
-  const body = await postJson(`/api/reanalyze/${action}`, { path });
+  const body = await postJson(
+    `/api/reanalyze/${action}`,
+    action === "convert" ? { path, retranscribe } : { path }
+  );
   if (action === "convert") {
     // A hand-edited sidecar is kept, not replaced (feature 41); the server says which.
     const message = String((body && body.message) || "").trim();
-    status.textContent = message ? `Convert finished. ${message}` : "Convert finished.";
+    const done = body && body.failed ? "Convert finished with failures." : "Convert finished.";
+    status.textContent = message ? `${done} ${message}` : done;
   } else {
     status.textContent = "Summarize finished.";
   }

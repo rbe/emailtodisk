@@ -103,6 +103,16 @@ PINNED = {
         "45fd5de705f3f8694262bd9d9741118e86b61ddf48157d3b1e48417e9ac5b12f",
         ["sha256:28d73da7d46f2be1c4499b6bb86234dbae4ee941b22519e72ce3f7000b613ab1"],
     ),
+    # Added with feature 42's voice-note fixtures, computed on the code before
+    # module 3: recording which file a line carried must not move a body.
+    "WhatsApp Sprachnachricht": (
+        "5a50c8b836f1af096efa4713ae78fdcc792c042ccc83be749d4df120ee6ad9e3",
+        ["sha256:b62a0423d7261a05bdd3c38cbaee41f7970412060732d9e60518a6dd08d4dc18"],
+    ),
+    "Telegram Sprachnachrichten": (
+        "187d7ec2ef3f5397a7f2f18864eba630e316a4b4898600dffe9274dc74b367ad",
+        ["sha256:641c5ead5caaffc822015cf22d67036a9c2b3985946e44cbd04625a1921f26ba"],
+    ),
     "Grüße ohne Einfügung": (
         "f39570e99084b26764363ba7af5f5d0bc6a03bb62a87573ea75b7b7fa9ca0198",
         [
