@@ -1,0 +1,130 @@
+# A voice message is heard on this machine
+
+Wave 121: the audio converter of
+[feature 42](../features/42-voice-messages-and-every-sentence-findable.md), its modules 1 and 2 in
+one change. Part of the development log split described in [`docs/waves/README.md`](README.md).
+
+---
+
+Before this wave an audio attachment was kept and never read. `convert` and `stats` counted every
+`.opus`, `.ogg` and `.m4a` under "No Extractor For Format", so what someone said in a voice note
+reached neither the model nor a query.
+
+Now `convert` transcribes it, on this machine, and writes the words as a sidecar beside the file
+(`note.ogg.md`). The sidecar is read by `summarize` like any other attachment's text
+(`load_unit` needs no change), so records extracted from it are indexed and found by `query`.
+
+The two modules were built together. Module 1's tests drive the converter and `run_extraction`,
+which are module 2's, so splitting them would have meant a commit whose tests could not import.
+
+## What changed
+
+**The engine boundary, `convert/speech/`.**
+- `base.py`: the `Transcriber` contract (`check`, `transcribe`, `provenance`), `Transcript`,
+  `Segment`, and `transcript_text`, which writes the sidecar's text.
+- `decode.py`: ffmpeg to 16 kHz mono WAV, with `-protocol_whitelist file`, a `file:` input and
+  `-t` one second past the cap. The WAV lives in a system temporary directory for one call.
+- `whisper_cpp.py`: the pinned `whisper-cli` argv from the feature page, `--version` once per run,
+  the JSON read as bytes with replacement and `strict=False`. Any non-zero exit is a failure, and
+  so is exit 0 without a `transcription` array.
+- `phantoms.py`: eight `CERTAIN` subtitle credits and six `SUSPECT` phrases, typed by hand.
+- `state.py`: what one run knows (the checks, the digests, the version, the once-per-run
+  notices), the engine lock, and the `which` and `runner` seams tests replace.
+- `__init__.py`: the engine registry. `register` refuses an engine whose `local` is not `True`.
+
+**The converter, `convert/audio.py`.** `AudioConverter`, name `audio`, for `.opus .ogg .oga .m4a
+.mp3 .wav .aac .amr .caf .flac`. Always registered. Its order is: the checks (no subprocess), the
+engine lock, decode, transcribe.
+
+**Settings.** `extraction.asr_engine` (`whisper.cpp`), `asr_model` (empty), `asr_lang` (`auto`),
+`asr_vad_model` (empty), `asr_threads` (4), `asr_max_minutes` (60), with the flags `--asr-engine`,
+`--asr-model` and `--asr-lang` on `convert` and `all`. No environment variable and no setting for
+a program's path. The engine name is checked where `run_extraction` starts.
+
+**The record.**
+- `ConversionResult` gains `transcript`, `transcribed_members` and `console_message`.
+- `SidecarRecord` gains the transcript fields of the feature page's table, `transcribed_members`
+  and `last_error`. `TranscriptRecord` and `AUDIO_SUFFIXES` live in `archive/provenance.py`,
+  because `archive` must not import `convert`.
+- `render_manifest` writes the transcript keys only for a transcript, so every other row keeps
+  its nine keys.
+- A skip carries the previous row's transcript fields. `transcribed` is true for any audio file's
+  sidecar, whoever wrote the row.
+- **A failed attempt no longer replaces a successful row whose sidecar is still on disk.** The
+  row is kept and `last_error` says why the attempt failed. This holds for every format, not only
+  audio. `tests/test_sidecar_edits.py` pinned the old `failed` row for a restored hand-edited
+  sidecar; it now asserts the kept row, its digest and `last_error`.
+- `ConversionRecord.transcribed`, and `, N via transcription` on the stats line, from a run and
+  from `stats`.
+
+**What `convert` says.** `Converted (transcribed, de, 0:42): …`; the duration on `Unchanged:` too;
+`⏳ Waiting for the transcriber: …` for a file that waits on the lock; the setup's reason in full
+for the first audio file and `not transcribed, for the reason given above` after it; one
+`🔇 N audio files not transcribed: <reason>` line before the summary; one line when transcripts
+on disk name another engine or model.
+
+**Elsewhere.**
+- `import-url` does not follow a page's link to an audio file.
+- `import-* --process` says how many audio files it transcribed.
+- The workshop's Redo → Convert keeps a transcript that exists unless "Re-transcribe audio" is
+  ticked, and its response counts the ones it kept (`kept_transcripts`).
+- `convert/engine.py` builds the shared MarkItDown engine without MarkItDown's own
+  `AudioConverter`, and refuses to build one it cannot inspect.
+- `make test-asr ASR_MODEL=…`, the `asr` marker, `--run-asr` and `--asr-model`; `make check-deps`
+  names whisper.cpp.
+- `tests/conftest.py` pins the program lookup to "nothing installed" for every test that is not
+  marked `asr`, so a machine with whisper.cpp runs the same suite.
+
+**Decisions 5, 6 and 7** of the feature page were built as recommended. The owner had not decided
+otherwise, which the page says is how module 2 proceeds. They are recorded there as **Decided**
+and struck from DECISIONS #35.
+
+## Where the build differs from the feature page
+
+- **The run-scoped state is its own module,** `speech/state.py`, re-exported from
+  `speech/__init__.py`. The engines need it and `__init__` imports the engines.
+- **`Transcriber.provenance`** is a third method. The page gave the contract two, and did not say
+  where the engine's version and digests come from.
+- **A VAD model that is set but is not a file is a failure:**
+  `the VAD model is not a file (extraction.asr_vad_model)`. The page's table covered only an
+  unset one.
+- **A file ffmpeg cannot read** fails with `ffmpeg could not decode this file as audio`. ffmpeg's
+  own message is not passed on: it names the temporary path, so it would differ on every run and
+  move a ZIP sidecar's bytes.
+- **The summary line says "audio files",** not "voice messages". A mail's `.m4a` is counted too.
+- **`Untertitelung des ZDF für funk, 2017`** is the entry `Untertitelung des ZDF`. A credit
+  matches when it is followed only by a year, `für` or `funk`.
+- **The version is asked at the first transcription,** not inside the checks. It is still once
+  per run and only when the model and the program were found.
+- **`run_extraction` gained `keep_transcripts`,** which is how Redo keeps them.
+- **There is no standalone parser in `convert/driver.py`** any more, so the flags are added in
+  one place, `cli._add_extraction_options`.
+
+## What was checked, and what was not
+
+- `make test`: 4,968 passed, 31 skipped, 4 xfailed. Before the change: 4,880 passed, 30 skipped.
+- The new tests were written after the code. So each guard was removed in turn and its test seen
+  to fail: the protocol whitelist, the `file:` input, `-l`, the exit code, `reset_checks`, the
+  kept row, the MarkItDown guard, the page-link exclusion, `keep_transcripts`, the local-only
+  refusal and the URL refusal.
+- The real ffmpeg in the build container (not the owner's) decoded a synthetic 3 s Opus tone with
+  the pinned argv, from a path containing spaces.
+- **No real transcription was run.** whisper.cpp is not installed where this was built. The argv
+  and the JSON shape are the feature page's reading of `cli.cpp`, exercised only against a fake
+  `whisper-cli`. `make test-asr` is the check, and it is the owner's to run.
+- Not checked: `whisper-cli --version` on the Homebrew build, determinism on the Mac, German
+  accuracy, speed. These are the feature page's *Measuring it*, steps 1 to 3.
+
+## What it deliberately left alone
+
+- **Modules 3 to 9.** A chat voice note's transcript has no speaker yet: it is attributed like
+  any other attachment. Search still finds records, not sentences. `report`, the unit summary and
+  the workshop do not yet mark a record as coming from a transcript, and the workshop has no
+  audio player.
+- **Units already analysed.** A unit that gains a transcript is re-analysed only by
+  `summarize --redo-changed-sources`, which the owner runs
+  ([UPDATING_ARCHIVE.md](../../UPDATING_ARCHIVE.md)).
+- **The slow-file notice.** A file waiting on the engine lock can still be reported as
+  `Still reading` after 20 seconds, below its `Waiting` line.
+- **`diag`.** It does not report the engine yet (module 7).
+- **A hosted engine.** None is built, and the registry refuses one.

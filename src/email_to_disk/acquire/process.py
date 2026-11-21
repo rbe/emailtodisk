@@ -53,7 +53,13 @@ def process_new_units(
         print("No new units to convert or summarize.")
         return
     print(f"\nConvert and summarize {len(only)} new unit(s) only.")
-    run_extraction(settings, only_units=only)
+    history = run_extraction(settings, only_units=only)
+    heard = sum(
+        1 for record in history.records if record.transcribed and record.status == "converted"
+    )
+    if heard:
+        files = "audio file" if heard == 1 else "audio files"
+        print(f"Transcribed {heard:,} {files} of these units, on this machine.")
     process_mailbox_timeline(
         settings,
         only_units=only,

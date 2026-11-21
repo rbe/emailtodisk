@@ -180,7 +180,11 @@ def convert_file(
     shown = display_path(path, settings)
 
     if not result.ok:
-        msg = result.error_message or "Extraction produced no text"
+        msg = (
+            result.console_message
+            or result.error_message
+            or "Extraction produced no text"
+        )
         if headed:
             emit(f"   ❌ {_own_name(path, settings)}{msg}{took}")
         else:
@@ -195,10 +199,13 @@ def convert_file(
     # --redo-changed-sources` uses to re-analyse the affected messages and
     # nothing else. So an unchanged result is left alone on disk.
     if _unchanged_on_disk(sidecar_path, result.text):
+        # A transcript says how long the recording is here too, so a re-run
+        # shows what the time went on.
+        heard = f"; {result.detail}" if result.transcript is not None else ""
         if headed:
-            emit(f"   👍 Unchanged: {sidecar_path.name} (re-extracted, same text){took}")
+            emit(f"   👍 Unchanged: {sidecar_path.name} (re-extracted, same text{heard}){took}")
         else:
-            emit(f" Unchanged: {shown} (re-extracted, same text){took}")
+            emit(f" Unchanged: {shown} (re-extracted, same text{heard}){took}")
         return "converted", sidecar_path, result
 
     try:

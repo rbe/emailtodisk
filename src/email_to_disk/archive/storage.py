@@ -21,6 +21,7 @@ from email_to_disk.archive.provenance import (
     STATUS_FAILED,
     STATUS_SKIPPED,
     SidecarRecord,
+    is_audio_name,
     read_manifest,
     written_sidecars,
 )
@@ -1012,6 +1013,14 @@ class ArchiveStorage:
             extractor=(recorded.extractor or None) if recorded is not None else None,
             used_ocr=recorded.used_ocr if recorded is not None else False,
             page_count=recorded.page_count if recorded is not None else None,
+            transcribed=existing is not None
+            and (
+                is_audio_name(path.name)
+                or (
+                    recorded is not None
+                    and (recorded.transcribed or bool(recorded.transcribed_members))
+                )
+            ),
         )
 
     # ── Timeline writes ───────────────────────────────────────────────

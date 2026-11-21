@@ -481,8 +481,12 @@ def test_a_failed_reextraction_puts_the_human_version_back(tmp_path, settings_fo
     assert (folder / "scan.txt.md").read_bytes() == human
     assert hidden_copies(folder) == []
     assert f" Restored hand-edited: {UNIT}/scan.txt.md (nothing replaced it)\n" in out
-    # The failed row keeps the digest, so the file is still protected.
-    assert row(folder).status == "failed"
+    # The sidecar of the earlier success is still on disk, so its row is kept
+    # rather than replaced by a failed one (feature 42): a failed row would
+    # drop the file from `written_sidecars`. It keeps the digest, so the file
+    # is still protected, and says why this attempt failed.
+    assert row(folder).status == "converted"
+    assert row(folder).last_error
     assert row(folder).sha256 == sha(ORIGINAL)
     converter.failing = False
     history = run_extraction(settings_for(tmp_path, force=True), registry=registry)

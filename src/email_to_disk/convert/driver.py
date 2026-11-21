@@ -33,9 +33,14 @@ from email_to_disk.archive.provenance import (
     merged_manifest,
     read_manifest,
     render_manifest,
+    is_audio_name,
     sidecar_digest,
     sidecar_shows_ocr,
+    transcript_fields,
 )
+from email_to_disk.convert import speech
+from email_to_disk.convert.speech import base as speech_base
+from email_to_disk.convert.speech import state as speech_state
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.storage import (
@@ -73,8 +78,14 @@ def run_extraction(
         only: tuple[str, ...] | list[str] | None = None,
         only_units: tuple[str, ...] = (),
         discard_edits: bool = False,
+        keep_transcripts: bool = False,
 ) -> ConversionHistory:
     """Convert every convertible attachment under ``settings.output_dir``.
+
+    ``keep_transcripts`` makes ``force`` pass over an audio file that already
+    has a sidecar. A transcription takes minutes where a re-read takes
+    seconds, so the workshop's Redo, which runs inside one request, only
+    re-transcribes when it is asked to.
 
     ``only_units`` is a restriction like ``--only``, not a fifth staleness
     axis: it names which folders may be touched. A missing folder is a
@@ -88,6 +99,16 @@ def run_extraction(
     overwrite = settings.force
     verbose = settings.verbose
     retry_failed_only = settings.retry_failed
+
+    # What the last run in this process learned about the transcriber is
+    # forgotten: the owner may have installed it since (the workshop converts
+    # again and again in one process).
+    speech.reset_checks()
+    try:
+        speech.engine_for(settings)
+    except speech.UnknownEngine as e:
+        print(str(e))
+        return ConversionHistory(last_run=timestamps.now(), total_found=0)
 
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
 
@@ -158,7 +179,12 @@ def run_extraction(
 
     def process(path: Path) -> tuple[str, Path, ConversionResult, str]:
         """One file's outcome, plus the digest of the sidecar it wrote ("" otherwise)."""
-        if path in target_set or overwrite:
+        kept_transcript = (
+            keep_transcripts
+            and is_audio_name(path.name)
+            and storage.existing_sidecar_for(path) is not None
+        )
+        if (path in target_set or overwrite) and not kept_transcript:
             status, sidecar, result = convert_file(
                 path,
                 settings,
@@ -252,12 +278,24 @@ def run_extraction(
             previous[sidecar.parent] = read_manifest(sidecar.parent)
         return previous[sidecar.parent].get(normalise_filename(sidecar.name))
 
+    # Transcripts this run passed over that another engine or model made:
+    # the suffixes to name in the notice, and how many.
+    other_engine: list[str] = []
+
     for path in all_files:
         status, sidecar, result, digest = outcomes[path]
         if result is None:
             # Left untouched by a stop; nothing to record, and the next run
             # picks it up exactly as it would have without this one.
             continue
+        heard = result.transcript is not None or bool(result.transcribed_members)
+        if status == "skipped":
+            old = previous_row(sidecar)
+            if old is not None and old.status != STATUS_FAILED:
+                heard = old.transcribed or bool(old.transcribed_members)
+                if _made_otherwise(old, settings):
+                    other_engine.append(path.suffix.lower().lstrip("."))
+            heard = heard or is_audio_name(path.name)
         history.records.append(
             ConversionRecord(
                 # Named inside the archive, never as a location on this
@@ -275,6 +313,7 @@ def run_extraction(
                 extractor=result.extractor or None,
                 used_ocr=result.used_ocr,
                 page_count=result.page_count,
+                transcribed=heard and status != "failed",
             )
         )
 
@@ -295,6 +334,12 @@ def run_extraction(
             )
             if status == "converted":
                 sha256, hand_edited = digest, False
+                transcript = result.transcript
+                provenance: dict[str, object] = {
+                    "transcribed": transcript is not None,
+                    "transcribed_members": result.transcribed_members,
+                    **(transcript_fields(transcript) if transcript is not None else {}),
+                }
             else:
                 # A skip wrote nothing, so a digest already recorded is still
                 # the one of convert's own text and is carried as it is.
@@ -304,6 +349,21 @@ def run_extraction(
                 old = previous_row(sidecar)
                 sha256 = old.sha256 if old is not None and old.sha256 else sidecar_digest(sidecar)
                 hand_edited = old.hand_edited if old is not None else False
+                # A skip heard nothing either, so what an earlier run recorded
+                # about the transcript is carried as it is. A failed row
+                # describes no file, so nothing is taken from one. An audio
+                # file's sidecar is a transcript whoever wrote its row.
+                carried = old if old is not None and old.status != STATUS_FAILED else None
+                provenance = {
+                    "transcribed": (carried is not None and carried.transcribed)
+                    or is_audio_name(path.name),
+                }
+                if carried is not None:
+                    provenance.update(
+                        transcript_fields(carried),
+                        transcribed_members=carried.transcribed_members,
+                        last_error=carried.last_error,
+                    )
             manifest_records.setdefault(sidecar.parent, {})[sidecar.name] = SidecarRecord(
                 source_file=path.name,
                 extractor=result.extractor or "",
@@ -313,6 +373,7 @@ def run_extraction(
                 page_count=result.page_count,
                 sha256=sha256,
                 hand_edited=hand_edited,
+                **provenance,
             )
         elif status == STATUS_KEPT_EDITED:
             # Nothing recorded: the folder's row stays exactly as it was, and
@@ -335,16 +396,26 @@ def run_extraction(
                 # digest still describes that file. Dropping it would let the
                 # next plain run baseline whatever the file holds by then.
                 old = previous_row(intended) if intended.is_file() else None
-                manifest_records.setdefault(intended.parent, {})[intended.name] = SidecarRecord(
-                    source_file=path.name,
-                    extractor=result.extractor or "",
-                    generated_at=timestamps.now(),
-                    status=status,
-                    error_message=result.error_message or "",
-                    page_count=result.page_count,
-                    sha256=old.sha256 if old is not None else "",
-                    hand_edited=old.hand_edited if old is not None else False,
-                )
+                if old is not None and old.status != STATUS_FAILED:
+                    # The sidecar of an earlier success is still there. A
+                    # `failed` row over it would drop it from
+                    # `written_sidecars`, and with it its provenance and its
+                    # link to the attachment: a `--force` on a machine without
+                    # the engine would orphan every transcript. So the row
+                    # stays, and says why this attempt failed.
+                    row = replace(old, last_error=result.error_message or "failed")
+                else:
+                    row = SidecarRecord(
+                        source_file=path.name,
+                        extractor=result.extractor or "",
+                        generated_at=timestamps.now(),
+                        status=status,
+                        error_message=result.error_message or "",
+                        page_count=result.page_count,
+                        sha256=old.sha256 if old is not None else "",
+                        hand_edited=old.hand_edited if old is not None else False,
+                    )
+                manifest_records.setdefault(intended.parent, {})[intended.name] = row
 
         if status == "converted":
             converted += 1
@@ -361,8 +432,50 @@ def run_extraction(
     history.skipped = skipped
     history.failed = failed
 
+    for reason, count in sorted(speech_state.not_transcribed().items()):
+        files = "audio file" if count == 1 else "audio files"
+        print(
+            f"\n🔇 {count:,} {files} not transcribed: {reason}."
+            f" convert --retry-failed picks them up once that is fixed."
+        )
+    if other_engine:
+        only = ",".join(sorted(set(other_engine)))
+        made = "transcript was" if len(other_engine) == 1 else "transcripts were"
+        print(
+            f"\nℹ️ {len(other_engine):,} {made} made with another engine or model;"
+            f" convert --force --only {only} re-transcribes them."
+        )
+
     print_stats_summary(history, storage=storage, verbose=verbose)
     return history
+
+
+def _made_otherwise(row: SidecarRecord, settings: PipelineSettings) -> bool:
+    """Whether a transcript's row names another engine or model than this run's.
+
+    For a ZIP, whether any member's does. The model is compared by file name;
+    by digest only when this run already computed it for a transcription, so a
+    plain ``convert`` never hashes a 1.5 GiB model just to compare.
+    """
+    extraction = settings.extraction
+    model = speech_base.model_path(extraction.asr_model)
+    digest = speech_state.computed_digest(model) if model is not None else ""
+
+    def differs(engine: str, name: str, sha256: str) -> bool:
+        if not engine:
+            return False
+        if engine != extraction.asr_engine:
+            return True
+        if model is None:
+            return False
+        return name != model.name or bool(digest and sha256 and digest != sha256)
+
+    if row.transcribed and differs(row.engine, row.model, row.model_sha256):
+        return True
+    return any(
+        differs(member.engine, member.model, member.model_sha256)
+        for member in row.transcribed_members
+    )
 
 
 def _write_manifests(
@@ -500,6 +613,8 @@ def _marked_record(sidecar: Path) -> SidecarRecord:
         used_ocr=sidecar_shows_ocr(sidecar),
         generated_at=timestamps.now(),
         hand_edited=True,
+        # An audio file's sidecar is a transcript, corrected or not.
+        transcribed=source is not None and is_audio_name(source.name),
     )
 
 
@@ -548,9 +663,12 @@ def print_stats_summary(
         for name in sorted(by_extractor):
             counts = by_extractor[name]
             ocr = f", {counts['ocr']} via OCR" if counts["ocr"] else ""
+            heard = (
+                f", {counts['transcribed']} via transcription" if counts["transcribed"] else ""
+            )
             print(
                 f"   {name:<10} {counts['converted']} converted,"
-                f" {counts['skipped']} skipped, {counts['failed']} failed{ocr}"
+                f" {counts['skipped']} skipped, {counts['failed']} failed{ocr}{heard}"
             )
     print("=" * 45)
 

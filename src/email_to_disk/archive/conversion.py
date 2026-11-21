@@ -42,6 +42,9 @@ class ConversionRecord:
     extractor: str | None = None
     used_ocr: bool = False
     page_count: int | None = None
+    #: The text is a transcript of audio, or a ZIP holding one: a machine's
+    #: hearing, as ``used_ocr`` is a machine's reading.
+    transcribed: bool = False
 
     @property
     def pdf_path(self) -> str:
@@ -87,17 +90,20 @@ class ConversionHistory:
         return _by_suffix(self.not_documents)
 
     def counts_by_extractor(self) -> dict[str, dict[str, int]]:
-        """Per-extractor tallies: ``{name: {converted, skipped, failed, ocr}}``."""
+        """Per-extractor tallies: ``{name: {converted, skipped, failed, ocr, transcribed}}``."""
         totals: dict[str, dict[str, int]] = {}
         for rec in self.records:
             name = rec.extractor or "unknown"
             bucket = totals.setdefault(
-                name, {"converted": 0, "skipped": 0, "failed": 0, "ocr": 0}
+                name,
+                {"converted": 0, "skipped": 0, "failed": 0, "ocr": 0, "transcribed": 0},
             )
-            if rec.status in bucket:
+            if rec.status in ("converted", "skipped", "failed"):
                 bucket[rec.status] += 1
             if rec.used_ocr:
                 bucket["ocr"] += 1
+            if rec.transcribed:
+                bucket["transcribed"] += 1
         return totals
 
 

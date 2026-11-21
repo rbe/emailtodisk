@@ -16,6 +16,7 @@ Layout
 ``doc``       .doc: Word 97-2003 and 6.0/95, or the RTF, HTML or .docx sent under that name
 ``ics``       .ics calendar invitations, replies and cancellations
 ``zipped``    .zip: each member through this registry, one sidecar for the archive
+``audio``     .opus / .ogg / .m4a / ...: a transcript, through ``speech`` (ffmpeg + a local engine)
 ``sidecar``   single-file sidecar write (``convert_file`` and guards)
 ``driver``    batch orchestration, worker pool, history, CLI (``run_extraction``)
 

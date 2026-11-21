@@ -415,7 +415,17 @@ uv run corpus convert --force --only pdf
 # GIL. Check the "via OCR" count in `stats` before raising it. Default is 1.
 uv run corpus convert --force --only pdf --workers 4
 
-# What no extractor reads (.heic, .xls, winmail.dat, a voice message, ...) is kept
+# Audio attachments (voice messages: .opus .ogg .oga .m4a .mp3 .wav .aac .amr .caf
+# .flac) are transcribed on this machine by whisper.cpp, once a model is set - see
+# "Transcribing audio" under Requirements. The transcript is note.ogg.md: the words,
+# no timestamps. Without a model or the engine each one is a counted failure whose
+# reason names what is missing; --retry-failed picks them up afterwards.
+uv run corpus convert --only opus,ogg,m4a
+# Another model or engine later: existing transcripts stay until asked for again.
+# A transcript you corrected by hand is kept even then (see --discard-edits).
+uv run corpus convert --force --only opus,ogg,m4a --asr-model ~/models/ggml-medium.bin
+
+# What no extractor reads (.heic, .xls, winmail.dat, a video, ...) is kept
 # and counted by suffix under "No Extractor For Format"; --verbose lists each file.
 # An S/MIME signature (.p7s) or an icon (.ico) is no document and is counted on its
 # own line, "Not A Document". Inside a ZIP, its sidecar lists what was not read.
@@ -1037,6 +1047,48 @@ ollama pull gemma4:12b
 the model is present before a batch starts, so a typo in the model name fails in the
 first second rather than on message 200.
 
+### Transcribing audio
+
+Optional. Voice messages and other audio attachments are transcribed by
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp), on this machine. Nothing is sent
+anywhere, and the pipeline never downloads a model: that step is yours.
+
+```bash
+brew install whisper.cpp ffmpeg
+```
+
+Then download a speech model file yourself and name it in `config.json`. The setting is a path
+to a local file; a URL is refused.
+
+```json
+"extraction": {
+  "asr_model": "~/models/ggml-large-v3-turbo.bin",
+  "asr_vad_model": "~/models/ggml-silero-v6.2.0.bin",
+  "asr_lang": "auto"
+}
+```
+
+- `asr_model`: the model file. Empty by default, and then nothing is transcribed.
+  `ggml-large-v3-turbo.bin` (about 1.5 GiB, from whisper.cpp's model list) is the suggestion;
+  its accuracy on German voice notes has not been measured here.
+- `asr_vad_model`: optional voice-activity model (`ggml-silero-v6.2.0.bin`). Without it, silence
+  can come back as words such as "Untertitel im Auftrag des ZDF". `convert` says so once per
+  run, flags the phrases it recognises in `.sidecars.json` (`suspect`), and refuses a recording
+  that holds nothing else.
+- `asr_lang`: `auto`, or a code such as `de` to pin the language. Nothing is ever translated.
+- `asr_engine` (`whisper.cpp`, the only engine so far), `asr_threads` (4), and
+  `asr_max_minutes` (60): a longer recording is refused, not transcribed.
+- Per run: `--asr-model PATH`, `--asr-lang CODE`, `--asr-engine NAME`.
+
+The programs are found on `PATH`; no setting names one. A transcript is a machine's hearing, as
+OCR is a machine's reading: a record "verified" against it says what the transcript says. Which
+engine and model heard a recording is stored in the folder's `.sidecars.json`. After the first
+transcription run, `summarize --redo-changed-sources` re-analyses the units that gained a
+transcript.
+
+Not there yet: a chat voice note's transcript is not tied to the person who sent it, and
+`query --text` finds records, not every sentence of a transcript.
+
 ## Development
 
 ```bash
@@ -1044,6 +1096,8 @@ make testdata         # build a synthetic mailbox in .bench/mailbox/
 make quote-stall      # one nested-quote unit in .bench/quote-stall/ (not the testdata corpus)
 make test             # hermetic suite (pytest -q); no network, no model, no OCR
 make test-ocr         # real Tesseract (needs tesseract + osd data)
+make test-asr ASR_MODEL=~/models/ggml-large-v3-turbo.bin
+                      # real whisper.cpp over speech synthesised here (say or espeak-ng)
 make test-model       # fact fixtures against a local model
 make test-relations   # known answer-relation fixture against a local model
 ```

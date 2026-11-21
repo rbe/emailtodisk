@@ -831,6 +831,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     so the IMAP test double reads its wire through `read`/`readline`; APFS folds case, so three
     tests ask the volume and assert what a folding one must do; and bug 141, `--cookies` dropping
     the session cookie on Python 3.14.6, fixed in `load_cookies`.
+122. [`121-a-voice-message-is-heard-on-this-machine.md`](121-a-voice-message-is-heard-on-this-machine.md) — Wave 121,
+    feature 42's audio converter (modules 1 and 2): `convert` transcribes audio attachments on
+    this machine through ffmpeg and whisper.cpp behind an engine boundary that refuses a
+    non-local engine, writes the words alone as a sidecar and the engine and model into
+    `.sidecars.json`, and keeps a successful row when a later attempt fails. Decisions 5 to 7
+    built as recommended. No real transcription was run where it was built.
 
 ## See also
 

@@ -99,6 +99,65 @@ def sidecar_shows_ocr(path: Path) -> bool:
         return False
 
 
+#: The suffixes the audio converter reads. Here, not in ``convert``, because a
+#: row for an audio file's sidecar is a transcript whoever writes the row, and
+#: this package must not import that one.
+AUDIO_SUFFIXES = (
+    ".opus", ".ogg", ".oga", ".m4a", ".mp3", ".wav", ".aac", ".amr", ".caf", ".flac",
+)
+
+
+def is_audio_name(name: str) -> bool:
+    """Whether a file of this name is one the audio converter transcribes."""
+    return Path(name).suffix.lower() in AUDIO_SUFFIXES
+
+
+@dataclass(frozen=True)
+class TranscriptRecord:
+    """Which engine and model heard one audio file, and what it reported.
+
+    Kept beside the transcript and never in it: the sidecar holds the words
+    alone, because a quote is verified against its bytes. ``member`` names the
+    file inside a ZIP and is empty otherwise.
+    """
+
+    engine: str = ""
+    engine_version: str = ""
+    engine_sha256: str = ""
+    model: str = ""
+    model_sha256: str = ""
+    vad_model: str = ""
+    vad_model_sha256: str = ""
+    language: str = ""
+    language_pinned: bool = False
+    vad: bool = False
+    duration_seconds: float | None = None
+    decoding: str = ""
+    suspect: tuple[str, ...] = ()
+    replaced_bytes: int = 0
+    local: bool | None = None
+    member: str = ""
+
+
+_TRANSCRIPT_FIELDS = (
+    "engine",
+    "engine_version",
+    "engine_sha256",
+    "model",
+    "model_sha256",
+    "vad_model",
+    "vad_model_sha256",
+    "language",
+    "language_pinned",
+    "vad",
+    "duration_seconds",
+    "decoding",
+    "suspect",
+    "replaced_bytes",
+    "local",
+)
+
+
 @dataclass(frozen=True)
 class SidecarRecord:
     """What one extraction recorded about the file it wrote - or tried to.
@@ -137,6 +196,80 @@ class SidecarRecord:
     page_count: int | None = None
     sha256: str = ""
     hand_edited: bool = False
+    #: True for a transcript of an audio file: the twin of ``used_ocr``. The
+    #: fields down to ``local`` say which engine and model heard it, and are
+    #: written only for such a row (feature 42).
+    transcribed: bool = False
+    engine: str = ""
+    engine_version: str = ""
+    engine_sha256: str = ""
+    model: str = ""
+    model_sha256: str = ""
+    vad_model: str = ""
+    vad_model_sha256: str = ""
+    language: str = ""
+    language_pinned: bool = False
+    vad: bool = False
+    duration_seconds: float | None = None
+    decoding: str = ""
+    suspect: tuple[str, ...] = ()
+    replaced_bytes: int = 0
+    #: Where it was computed. ``None`` is "not recorded", never "not local".
+    local: bool | None = None
+    #: A ZIP's transcribed members. The ZIP row's own ``transcribed`` stays False.
+    transcribed_members: tuple[TranscriptRecord, ...] = ()
+    #: Why the latest attempt failed, when the sidecar of an earlier success
+    #: is still on disk and its row was therefore kept.
+    last_error: str = ""
+
+
+def transcript_fields(record: SidecarRecord | TranscriptRecord) -> dict[str, object]:
+    """The transcript provenance of a row or a member, by field name."""
+    return {name: getattr(record, name) for name in _TRANSCRIPT_FIELDS}
+
+
+def _transcript_json(record: SidecarRecord | TranscriptRecord) -> dict[str, object]:
+    fields = transcript_fields(record)
+    fields["suspect"] = list(record.suspect)
+    return fields
+
+
+def _read_transcript(entry: dict) -> dict[str, object]:
+    """Transcript fields out of one JSON mapping, every absent key defaulted."""
+    duration = entry.get("duration_seconds")
+    replaced = entry.get("replaced_bytes")
+    suspect = entry.get("suspect")
+    local = entry.get("local")
+    return {
+        **{
+            name: str(entry.get(name, ""))
+            for name in (
+                "engine",
+                "engine_version",
+                "engine_sha256",
+                "model",
+                "model_sha256",
+                "vad_model",
+                "vad_model_sha256",
+                "language",
+                "decoding",
+            )
+        },
+        "language_pinned": entry.get("language_pinned") is True,
+        "vad": entry.get("vad") is True,
+        "duration_seconds": (
+            float(duration)
+            if isinstance(duration, (int, float)) and not isinstance(duration, bool)
+            else None
+        ),
+        "suspect": (
+            tuple(str(item) for item in suspect) if isinstance(suspect, list) else ()
+        ),
+        "replaced_bytes": (
+            replaced if isinstance(replaced, int) and not isinstance(replaced, bool) else 0
+        ),
+        "local": local if isinstance(local, bool) else None,
+    }
 
 
 def render_manifest(records: dict[str, SidecarRecord]) -> str:
@@ -153,22 +286,41 @@ def render_manifest(records: dict[str, SidecarRecord]) -> str:
             "generated_by": GENERATOR,
             "manifest_version": MANIFEST_VERSION,
             "sidecars": {
-                name: {
-                    "source_file": record.source_file,
-                    "extractor": record.extractor,
-                    "used_ocr": record.used_ocr,
-                    "generated_at": record.generated_at,
-                    "status": record.status,
-                    "error_message": record.error_message,
-                    "page_count": record.page_count,
-                    "sha256": record.sha256,
-                    "hand_edited": record.hand_edited,
-                }
-                for name, record in sorted(records.items())
+                name: _row_json(record) for name, record in sorted(records.items())
             },
         },
         indent=2,
     )
+
+
+def _row_json(record: SidecarRecord) -> dict[str, object]:
+    """One row. The transcript keys are written for a transcript only.
+
+    So an OCR or text row keeps the nine keys it always had, and none of them
+    is ever claimed to have been computed anywhere (``local``).
+    """
+    row: dict[str, object] = {
+        "source_file": record.source_file,
+        "extractor": record.extractor,
+        "used_ocr": record.used_ocr,
+        "generated_at": record.generated_at,
+        "status": record.status,
+        "error_message": record.error_message,
+        "page_count": record.page_count,
+        "sha256": record.sha256,
+        "hand_edited": record.hand_edited,
+    }
+    if record.transcribed:
+        row["transcribed"] = True
+        row.update(_transcript_json(record))
+    if record.transcribed_members:
+        row["transcribed_members"] = [
+            {"member": member.member, **_transcript_json(member)}
+            for member in record.transcribed_members
+        ]
+    if record.last_error:
+        row["last_error"] = record.last_error
+    return row
 
 
 def read_manifest(directory: Path) -> dict[str, SidecarRecord]:
@@ -215,8 +367,22 @@ def read_manifest(directory: Path) -> dict[str, SidecarRecord]:
             # Only a literal true marks a file: anything else read as "edited"
             # would make `convert --force` refuse a file nobody touched.
             hand_edited=entry.get("hand_edited") is True,
+            transcribed=entry.get("transcribed") is True,
+            transcribed_members=_read_members(entry.get("transcribed_members")),
+            last_error=str(entry.get("last_error", "")),
+            **_read_transcript(entry),
         )
     return records
+
+
+def _read_members(value: object) -> tuple[TranscriptRecord, ...]:
+    if not isinstance(value, list):
+        return ()
+    return tuple(
+        TranscriptRecord(member=str(item.get("member", "")), **_read_transcript(item))
+        for item in value
+        if isinstance(item, dict)
+    )
 
 
 def _digest_field(value: object) -> str:

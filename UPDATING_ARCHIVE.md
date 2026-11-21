@@ -381,6 +381,35 @@ the reply-edge calibration, in
 says whether the adjudicator still recognises a known answer. Only if it does is a run over the
 *possibly answered* obligations worth its inference. It needs no step here until then.
 
+## After wave 121: optional, transcribe voice messages
+
+Audio attachments were counted under "No Extractor For Format" and are now offered to the
+transcriber ([wave 121](docs/waves/121-a-voice-message-is-heard-on-this-machine.md)). Until you
+set a model, each one is counted as failed instead, with the reason. Nothing else changes.
+
+To transcribe them, on this machine:
+
+1. `brew install whisper.cpp ffmpeg`.
+2. Download a speech model, and the VAD model if you want silence filtered (README,
+   *Transcribing audio*).
+3. Set `extraction.asr_model` and `extraction.asr_vad_model` in `config.json`.
+4. Convert. A plain run touches only what has no sidecar:
+
+   ```bash
+   uv run corpus convert
+   ```
+
+5. Re-analyse the units that gained a transcript. This costs inference:
+
+   ```bash
+   uv run corpus summarize --redo-changed-sources
+   ```
+
+6. `render`, then `index`, as in step 8.
+
+Before step 4 on the whole archive, `make test-asr ASR_MODEL=<the model file>` transcribes one
+synthesised sentence with your install. It has not been run anywhere yet.
+
 ## What none of this repairs
 
 - **An invoice whose `email.eml` an earlier export overwrote.** Its attachment files may still sit

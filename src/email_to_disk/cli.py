@@ -952,6 +952,34 @@ def _add_extraction_options(parser: argparse.ArgumentParser) -> None:
         "--ocr-lang", type=str, default=None, help="Tesseract OCR language codes (default: deu+eng)"
     )
     parser.add_argument(
+        "--asr-engine",
+        type=str,
+        default=None,
+        metavar="NAME",
+        help=(
+            "Speech engine that transcribes audio attachments, on this machine "
+            "(default: whisper.cpp). With --force --only opus,ogg,m4a it redoes "
+            "existing transcripts"
+        ),
+    )
+    parser.add_argument(
+        "--asr-model",
+        type=str,
+        default=None,
+        metavar="PATH",
+        help=(
+            "Speech model file for this run (default: extraction.asr_model in "
+            "config.json; with neither, audio is not transcribed)"
+        ),
+    )
+    parser.add_argument(
+        "--asr-lang",
+        type=str,
+        default=None,
+        metavar="CODE",
+        help="Language of the audio, e.g. de, or 'auto' to detect it (default: auto)",
+    )
+    parser.add_argument(
         "--retry-failed",
         action="store_true",
         default=None,

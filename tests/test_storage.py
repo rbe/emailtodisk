@@ -491,7 +491,7 @@ def test_the_reconstructed_history_keeps_what_the_extractor_knew(tmp_path):
     assert history.records[0].timestamp == read_manifest(unit_dir)["done.pdf.md"].generated_at
     assert history.last_run == history.records[0].timestamp
     assert history.counts_by_extractor() == {
-        "pdf": {"converted": 1, "skipped": 0, "failed": 0, "ocr": 0}
+        "pdf": {"converted": 1, "skipped": 0, "failed": 0, "ocr": 0, "transcribed": 0}
     }
 
 

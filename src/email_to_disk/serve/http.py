@@ -716,19 +716,42 @@ def _handle_reanalyze_job(
     if action == "convert":
         import shlex
 
+        from email_to_disk.archive.provenance import is_audio_name
         from email_to_disk.convert.driver import kept_hand_edited, run_extraction
 
-        history = run_extraction(job, only_units=(normalised,))
+        # This runs inside the request, under the one write lock. Re-reading a
+        # document takes seconds; re-transcribing a unit's voice notes takes
+        # minutes and would hold every other write that long. So a transcript
+        # that exists is kept unless the request asks for it again.
+        retranscribe = payload.get("retranscribe") is True
+        history = run_extraction(
+            job, only_units=(normalised,), keep_transcripts=not retranscribe
+        )
         # Redo runs with force, which keeps a hand-edited sidecar (feature 41);
         # the browser is told so rather than left to assume it was replaced.
         kept = kept_hand_edited(history)
-        message = ""
+        kept_transcripts = (
+            0
+            if retranscribe
+            else sum(
+                1
+                for record in history.records
+                if record.status == "skipped" and is_audio_name(record.source_path)
+            )
+        )
+        notes: list[str] = []
         if kept:
             files = "file" if len(kept) == 1 else "files"
-            message = (
+            notes.append(
                 f"Kept {len(kept)} hand-edited {files}; use convert --discard-edits"
                 f" --unit {shlex.quote(normalised)} to replace"
                 f" {'it' if len(kept) == 1 else 'them'}."
+            )
+        if kept_transcripts:
+            transcripts = "transcript" if kept_transcripts == 1 else "transcripts"
+            notes.append(
+                f"Kept {kept_transcripts} {transcripts}; tick \"Re-transcribe audio\""
+                f" to have {'it' if kept_transcripts == 1 else 'them'} made again."
             )
         return _json_ok(
             {
@@ -736,7 +759,8 @@ def _handle_reanalyze_job(
                 "action": "convert",
                 "found": history.total_found,
                 "kept_hand_edited": kept,
-                "message": message,
+                "kept_transcripts": kept_transcripts,
+                "message": " ".join(notes),
             }
         )
     from email_to_disk.analysis.pipeline import process_mailbox_timeline

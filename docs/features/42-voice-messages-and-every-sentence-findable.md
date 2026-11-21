@@ -4,11 +4,12 @@ One design idea proposed by the project owner, part of the set indexed in
 [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each
 other.
 
-**Status: PROPOSED.** Not built (20 October 2026). Specified to be implemented in a later
-session, module by module, in the order at the end of this page. Three choices were the owner's
-and are recorded under [Decided](#decided). Seven more await the owner under
-[Decisions for the owner](#decisions-for-the-owner) (DECISIONS #35, raised), each with a
-recommendation and each tied to the module that needs it.
+**Status: PARTLY BUILT.** Modules 1 and 2, the audio converter, shipped in
+[wave 121](../waves/121-a-voice-message-is-heard-on-this-machine.md) (21 November 2026); see
+[What shipped](#what-shipped). Modules 3 to 9 are not built. Three choices were the owner's and
+are recorded under [Decided](#decided). Decisions 5 to 7 were built as recommended. Four more
+await the owner under [Decisions for the owner](#decisions-for-the-owner) (DECISIONS #35,
+raised), each with a recommendation and each tied to the module that needs it.
 
 Code references are `path:line` at commit `0dbf826` (wave 97), relative to
 `src/email_to_disk/` unless they start with `tests/`, `docs/`, `Makefile` or `pyproject.toml`.
@@ -1179,6 +1180,9 @@ contradict is a cross-check, not a guess.
 **Recommendation: a.** A ZIP's member is something someone sent, and is bounded by the bomb limits
 (`convert/zipped.py:74-90`). A web page's audio is a download nobody sent.
 
+**Decided:** a, by this page's rule for module 2: the owner had not decided otherwise when
+[wave 121](../waves/121-a-voice-message-is-heard-on-this-machine.md) built it (21 November 2026).
+
 ### 6. Registering the converter where no engine is installed (module 2)
 
 - **a. Always registered.** A voice note on a machine without whisper.cpp is a counted failure,
@@ -1188,6 +1192,9 @@ contradict is a cross-check, not a guess.
 
 **Recommendation: a.** The count should say what is missing and how to fix it, and the same
 archive should count the same way on every machine.
+
+**Decided:** a, by the same rule, in
+[wave 121](../waves/121-a-voice-message-is-heard-on-this-machine.md).
 
 ### 7. The default model in the README (module 2)
 
@@ -1202,6 +1209,10 @@ The setting is a path, so this is advice, not code:
 
 **Recommendation: a**, pending the owner's measurement below. Nobody has measured German accuracy
 on the owner's voice notes.
+
+**Decided:** a, by the same rule, as the README's advice
+([wave 121](../waves/121-a-voice-message-is-heard-on-this-machine.md)). It is still pending the
+owner's measurement, and changing it later changes one line of the README and no code.
 
 The VAD model is `ggml-silero-v6.2.0.bin` from `ggml-org/whisper-vad`. Its size, 885,098 bytes,
 equals v5.1.2's, so it is identified by digest (`vad_model_sha256`), not by size.
@@ -1470,3 +1481,31 @@ builds on their recommendations unless the owner has decided otherwise.
   exists. Then confirm the Telegram stamp's clock on one real export, if Telegram chats are in
   the archive.
 - **After module 5:** `index`, then read the coverage block.
+
+## What shipped
+
+**Modules 1 and 2**, in [wave 121](../waves/121-a-voice-message-is-heard-on-this-machine.md)
+(21 November 2026): the engine boundary with whisper.cpp, the `audio` converter, and the record
+in `.sidecars.json`. `convert` transcribes an audio attachment on this machine and writes the
+words as a sidecar, which `summarize` reads like any other attachment's text.
+
+Decisions 5, 6 and 7 were built as recommended and are recorded as **Decided** above.
+
+Where the build differs from this page, in the wave's own section:
+- the run-scoped state is a module of its own (`convert/speech/state.py`);
+- `Transcriber` has a third method, `provenance`;
+- a VAD model that is set but is not a file is a failure;
+- a file ffmpeg cannot read fails with one fixed reason, not ffmpeg's own message;
+- the summary line counts "audio files", since a mail's `.m4a` is one;
+- `Untertitelung des ZDF für funk, 2017` is the entry `Untertitelung des ZDF`, matched with a
+  year, `für` or `funk` after it;
+- the engine's version is asked at the first transcription, once per run;
+- a failed attempt keeps a successful row for every format, not only for audio.
+
+**Not verified.** No real transcription was run: whisper.cpp was not installed where this was
+built, so the argv and the JSON shape were exercised against a fake `whisper-cli` only.
+`make test-asr ASR_MODEL=…` is the real run, and *Measuring it* steps 1 to 3 are still the
+owner's.
+
+**Not built:** modules 3 to 9. A chat voice note's transcript has no speaker yet, search finds
+records and not sentences, and nothing marks a record as coming from a transcript.

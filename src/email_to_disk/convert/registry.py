@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from email_to_disk.convert.audio import AudioConverter
 from email_to_disk.convert.base import Converter, ConversionResult
 from email_to_disk.convert.doc import DocConverter
 from email_to_disk.convert.ics import CalendarConverter
@@ -153,6 +154,10 @@ def build_default_registry() -> ConverterRegistry:
     registry.register(ImageConverter())
     registry.register(DocConverter())
     registry.register(CalendarConverter())
+    # Always, engine installed or not: an audio file on a machine without one
+    # is a counted failure that says what to install, and the same archive
+    # counts the same way everywhere (feature 42, decision 6).
+    registry.register(AudioConverter())
     # Reads each member through this same registry, so whatever is registered
     # here is also read when it arrives inside a ZIP.
     registry.register(ZipConverter(registry))

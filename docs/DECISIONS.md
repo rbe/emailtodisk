@@ -144,7 +144,9 @@ What is left once the above is done is the feature list.
   and search over every source text. Prefix matching, `ß → ss` and the passages are its modules
   5–6. The passages are the message bodies [RQ12](AUDIT-2026-09-28.md#rq12) found missing, so both
   parts of RQ12 close there except stemming. Compounds are its decision 2. Audio is modules 1–4,
-  with its marks, player and `check-deps` in module 7, to be built in its own session.
+  with its marks and player in module 7. Modules 1 and 2, the converter, are built
+  ([wave 121](waves/121-a-voice-message-is-heard-on-this-machine.md)); module 3 is next and needs
+  decision 4.
 - **Review Phase 4: asking and handing over.** A person timeline and an evidence export.
   Natural-language questions, answered as a visible `QuerySpec`. The missing sources: Signal/SMS,
   `.msg`, mbox. `convert` already counts the attachments of these kinds it cannot read
@@ -184,7 +186,7 @@ These wait on a decision the owner has not made, or on a measurement.
 | 17 | Should a chat display name anchor an identity? | **Yes, scoped to the conversation — and the reader exists.** [Wave 24](waves/24-the-export-already-knew-who-spoke.md) feeds `unit_metadata.json["participants"]` into the person model with `provenance=headers`. The 46% should be re-measured after `index`. Across conversations a display name still names nothing; `people.json` is the merge path |
 | 30 | Was tightening tier 2 still right? | **Partly.** The chat cut is structural — "a shared resolved person" is true of every pair inside a conversation by construction — and survives regardless. The `appointment` cut rests only on the argument that a scheduled meeting is a thing arranged rather than a discharge; its supporting measurement is withdrawn, it is labelled a judgement in the code, and it is cheap to reverse |
 | 31 | [Reversals](features/38-the-same-person-saying-the-opposite-later.md): negation markers as data, grade floor, where reported speech is listed | **Markers as data** (de, en; they rank candidates, never decide). **Floor `verified`**, as for `--unanswered`. **Reported speech in its own labelled section** of the same output. Not blocking: the attribution it waited on is built ([wave 95](waves/95-the-record-knew-who-sent-the-message-not-who-wrote-the-sentence.md)) |
-| 35 | [Voice messages and search over every source text](features/42-voice-messages-and-every-sentence-findable.md#decisions-for-the-owner): seven choices | **1a** a chat voice note is the speaker's own words (`voice` span). **2a** a trigram table for words inside compounds ("Zahlung" in "Mietzahlung"), after measuring. **3a** `--said-by` with `--text` means that person said the text. **4a** reconstruct only the Telegram links nothing contradicts when the export is gone. **5a** audio inside ZIPs yes, audio links in `import-url` no. **6a** the converter always registered, a missing engine a counted failure. **7a** `ggml-large-v3-turbo` as the README's model, pending the owner's measurement. Each blocks only the module that names it, except 5–7, which module 2 builds on as recommended unless the owner has decided otherwise |
+| 35 | [Voice messages and search over every source text](features/42-voice-messages-and-every-sentence-findable.md#decisions-for-the-owner): four choices left of seven | **1a** a chat voice note is the speaker's own words (`voice` span). **2a** a trigram table for words inside compounds ("Zahlung" in "Mietzahlung"), after measuring. **3a** `--said-by` with `--text` means that person said the text. **4a** reconstruct only the Telegram links nothing contradicts when the export is gone. Each blocks only the module that names it. 5–7 were built as recommended in [wave 121](waves/121-a-voice-message-is-heard-on-this-machine.md) and are recorded on the feature page |
 
 ## How to read the recommendations
 
