@@ -362,6 +362,11 @@ DATE_CHECK_VALUES = (
     DATE_CHECK_UNCHECKED,
 )
 
+#: ``Event.added_from`` on a `request` the analyzer added for an action item
+#: the model wrote without one (wave 123). "" is a record the model wrote.
+ADDED_FROM_ACTION_ITEM = "action_item"
+ADDED_FROM_VALUES = ("", ADDED_FROM_ACTION_ITEM)
+
 
 def filed_date(event: "Event") -> str | None:
     """The date an event is filed under: its own, unless its quote contradicts it.
@@ -578,6 +583,10 @@ class Event:
     # DATE_CHECK_* below. A contradicted date stays here, and stays verified:
     # it is filed as undated and shown marked.
     date_check: str = ""
+    # Who wrote the record: "" for the model, ADDED_FROM_ACTION_ITEM for a
+    # `request` the analyzer added because the model wrote the request only as
+    # an action item (wave 123). Never read from a model's answer.
+    added_from: str = ""
     # Set only by `review.apply`, never stored: "" | amended | added | hidden,
     # the replaced values as JSON, and who a human said said it, to whom, as
     # JSON. `store.save` refuses a record carrying any, so a correction can

@@ -210,6 +210,14 @@ and a refusing `decision` is `relation_outcome`'s third source (note, `relate`'s
 field, then the kind). A new field the model fills joins `TOKENS_PER_EVENT` in `analysis/schema.py`
 (`113 + TOKENS_PER_EVENT_OUTCOMES`, 137), which `budget` reads.
 
+**Records the model did not write (wave 123).** `Event.added_from` is `""` for the model's record
+and `action_item` for a `request` that `structured.requests_for_action_items` added, after the
+merge, for an action item no event's quote covers (an event of any kind on the sentence stops it).
+`parse_extraction` clears the field on every model record. In `index/relations.py`,
+`REPLY_REPORTING_KINDS` lets an `other` or `statement` in a reply pair with a `request` as a
+`heuristic` candidate (`possibly answered`, put to `relate`) when nothing in the reply answers it
+by kind; it closes nothing on its own. `RelationStats.reported_in_reply` counts them.
+
 What the model is asked about is decided in one place: `pipeline.model_input(ctx, analyzer, originals)`
 (structured analyzer only). It moves a reply's quoted block whose original is in the archive into
 the reference-only context block (`quoted_readings.archived_quotes_as_context`, `QuotedOriginals`),

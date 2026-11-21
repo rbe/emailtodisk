@@ -772,3 +772,34 @@ def test_a_failing_group_shows_what_the_model_wrote(tmp_path, monkeypatch, setti
     printed = bench.summary(record)
     assert "FAIL invoice_due" in printed
     assert "event payment (sender_pays, due): d" in printed
+
+
+def test_a_request_the_analyzer_added_is_counted_and_shown(tmp_path, monkeypatch, settings_for):
+    """Wave 123: a group can pass on an added request, so the record says it was added.
+
+    The count is what still measures how often the model itself skipped rule 5.
+    """
+    ask = "bitte senden Sie mir bis zum 12.02.2024"
+
+    class ActionItemOnly(_Counting):
+        def generate_structured(self, prompt, system_prompt="", schema=None):
+            self.last_completion_tokens = 10
+            answer = _right_answer(prompt)
+            if ask in prompt:
+                answer["action_items"] = [
+                    {"description": "zuruecksenden", "owner": "", "due": "2024-02-12",
+                     "source": {"file": "message_body.txt", "quote": ask}}
+                ]
+            return answer
+
+    monkeypatch.setattr(bench, "BENCH_DIR", tmp_path / ".bench")
+    monkeypatch.setattr(bench, "create_provider", lambda _llm: ActionItemOnly([]))
+    record = bench.measure(settings_for(tmp_path / "unused"), "added")
+
+    group = record["groups"]["explicit_request"]
+    assert group["added_requests"] == 1
+    assert group["kinds"].get("request") == 1
+    assert record["groups"]["invoice_due"]["added_requests"] == 0
+    printed = bench.summary(record)
+    assert "1 request(s) added from action items, not written by the model" in printed
+    assert "action item: zuruecksenden" in printed

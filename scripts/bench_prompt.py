@@ -368,6 +368,13 @@ def _payload(analysis, group: str, seconds: float, calls: list[dict]) -> dict:
         "calls": calls,
         "verdict": verdict_for(group, kinds, amounts, currencies, precisions, observed=seen),
         "records": _record_lines(analysis),
+        # Requests the analyzer added because the model wrote them only as an
+        # action item (wave 123). A group can pass on them, so the count is what
+        # still says how often the model itself skipped rule 5. getattr: a
+        # package from before wave 123 (--src) has no such field.
+        "added_requests": sum(
+            1 for e in analysis.events if getattr(e, "added_from", "") == "action_item"
+        ),
     }
 
 
@@ -680,8 +687,12 @@ def summary(record: dict) -> str:
     for group, data in record["groups"].items():
         mark = "ok  " if data["verdict"] == ["ok"] else "FAIL"
         out.append(f"  {mark} {group:<26} {data['events']} ev  {data['kinds']}")
-        if data["verdict"] != ["ok"]:
-            out.append(f"{'':<38}{'; '.join(data['verdict'])}")
+        added = data.get("added_requests", 0)
+        if added:
+            out.append(f"{'':<38}{added} request(s) added from action items, not written by the model")
+        if data["verdict"] != ["ok"] or added:
+            if data["verdict"] != ["ok"]:
+                out.append(f"{'':<38}{'; '.join(data['verdict'])}")
             # What the model wrote, so a failure can be read from the record
             # alone. Fixture text only: no record carries archive content.
             for line in data.get("records", []):

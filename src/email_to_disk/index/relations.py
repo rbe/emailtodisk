@@ -108,6 +108,19 @@ REPLY_ANSWERING_KINDS: dict[str, frozenset[str]] = {
     kind: answers | {"appointment"} for kind, answers in ANSWERING_KINDS.items()
 }
 
+#: What may be put to `relate` as a request's answer along a reply edge, though
+#: it closes nothing by kind (wave 123, decided 21 November). "Die Vereinbarung
+#: haben wir Ihnen heute zugesandt" is, by the vocabulary, an occurrence
+#: reported for the record - `other` - and no kind in it means "I did what you
+#: asked"; so a reply reporting the asked-for thing done could never close a
+#: request. Both kinds are still what the model reaches for when unsure, which
+#: is why they answer nothing *by kind*: the pair is a candidate, `possibly
+#: answered`, until `relate` decides it. Requests only: deadlines and
+#: commitments were not part of the decision.
+REPLY_REPORTING_KINDS: dict[str, frozenset[str]] = {
+    "request": frozenset({"other", "statement"}),
+}
+
 DERIVATION_REPLY = "reply-edge"
 DERIVATION_HEURISTIC = "heuristic"
 #: A candidate the model was asked about and confirmed.
@@ -283,6 +296,9 @@ class RelationStats:
     owner_people: int = 0
     #: Obligations tier 2 could not open a window for: their unit has no date.
     no_window: int = 0
+    #: Requests a reply reports done in an `other` or `statement`, paired as a
+    #: candidate for `relate` rather than closed (`REPLY_REPORTING_KINDS`).
+    reported_in_reply: int = 0
     #: Payments that report themselves paid, every grade: closed by
     #: themselves (bug 119), and paired by neither tier.
     closed_by_itself: int = 0
@@ -723,10 +739,18 @@ def derive_relations(
     answered: set[int] = set()
     for obligation in obligations:
         best: tuple | None = None
+        # The nearest record that only reports something done, kept in case
+        # nothing answers by kind (`REPLY_REPORTING_KINDS`).
+        reported: tuple | None = None
         stated_on = _date_of(unit_dates.get(int(obligation["unit_id"])))
         for unit_id, depth in _descendants(children, int(obligation["unit_id"])):
             for row in _answering(
-                obligation["kind"], events.get(unit_id, []), REPLY_ANSWERING_KINDS
+                obligation["kind"],
+                events.get(unit_id, []),
+                {
+                    kind: answers | REPLY_REPORTING_KINDS.get(kind, frozenset())
+                    for kind, answers in REPLY_ANSWERING_KINDS.items()
+                },
             ):
                 if not _may_answer(stated_on, _date_of(row["date"])):
                     continue
@@ -734,8 +758,26 @@ def derive_relations(
                     stats.same_speaker += 1
                     continue
                 key = (depth, row["date"] or "9999", int(row["id"]))
-                if best is None or key < best[0]:
-                    best = (key, row)
+                if row["kind"] in REPLY_ANSWERING_KINDS.get(obligation["kind"], frozenset()):
+                    if best is None or key < best[0]:
+                        best = (key, row)
+                elif reported is None or key < reported[0]:
+                    reported = (key, row)
+        if best is None and reported is not None:
+            # Not answered: a candidate, as a tier-2 pair is, so `relate` is
+            # asked about it and nothing closes until it confirms. Tier 2 still
+            # runs for this obligation.
+            _insert(
+                conn,
+                stats,
+                from_event=int(obligation["id"]),
+                to_event=int(reported[1]["id"]),
+                kind=obligation["kind"],
+                answer_kind=reported[1]["kind"],
+                derivation=DERIVATION_HEURISTIC,
+                detail=f"reply depth {reported[0][0]}, reported in a reply",
+            )
+            stats.reported_in_reply += 1
         if best is not None:
             _insert(
                 conn,

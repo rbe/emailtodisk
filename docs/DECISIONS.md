@@ -114,13 +114,13 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    [wave 122](waves/122-the-model-read-the-direction-backwards.md): 7 failing groups to 3, bug 106
    fixed, both decisions and every payment state right, `relate` unchanged (recall 6/6, every
    outcome right), archive reply edges 28/100 to 24/100 (p ≈ 0.63). Direction was reversed on two
-   payments; the values are renamed. What it still waits on:
-   - the re-run in [wave 122](waves/122-the-model-read-the-direction-backwards.md#the-re-run): the
-     four payment fixtures under the new names, for bug 119;
-   - `explicit_request`, which lost its request after module 9 (bug 42's shape): fixed from the
-     records the re-run prints, not blind;
-   - the relation fact tests: two fail in both arms and `test_a_pair_is_produced_for_the_request`
-     fails after; their assertion lines decide whether the code or the expectations are wrong;
+   payments; the values are renamed. Re-run at `8d6e18a`: all four payment fixtures pass.
+   [Wave 123](waves/123-a-request-lived-only-as-a-to-do.md) fixed what the re-run found, by the
+   owner's decision of 21 November: a request written only as an action item gets its `request`
+   event ([bug 142](bugs/analysis.md)), and a reply reporting it done is put to `relate`
+   ([bug 143](bugs/index-and-chat.md)). What it still waits on:
+   - the owner's run in [wave 123](waves/123-a-request-lived-only-as-a-to-do.md#the-run): the
+     fact tests and the relation tests, about 6 minutes; when they pass, this item closes;
    - [bug 99](bugs/config-cli.md): the built-in `num_predict` and `response_reserve_tokens` fail
      two of `budget`'s own checks; choose the defaults from the archive run's measured response
      sizes and `timeout covers num_predict`, not by editing the numbers, and not from the bench's

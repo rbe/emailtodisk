@@ -27,6 +27,7 @@ from dataclasses import fields, is_dataclass
 from typing import Any
 
 from email_to_disk.analysis.schema import (
+    ADDED_FROM_VALUES,
     DATE_CHECK_VALUES,
     EVENT_KIND_DEFINITIONS,
     MAX_ACTION_ITEMS,
@@ -255,6 +256,15 @@ _DATE_CHECK_PROPERTY: dict[str, Any] = {
     "description": "Whether the quote states the event's date; empty when never checked.",
 }
 
+_ADDED_FROM_PROPERTY: dict[str, Any] = {
+    "type": "string",
+    "enum": list(ADDED_FROM_VALUES),
+    "description": (
+        "Empty when the model wrote the record; 'action_item' for a request the "
+        "analyzer added for an action item the model wrote without one."
+    ),
+}
+
 _VERIFICATION_REASON_PROPERTY: dict[str, Any] = {
     "type": "string",
     "enum": ["", "quote", "near-miss", "partial-word", "missing-source", "confidence"],
@@ -404,10 +414,12 @@ ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
                     "verification_reason": _VERIFICATION_REASON_PROPERTY,
                     "overlap": _OVERLAP_PROPERTY,
                     "date_check": _DATE_CHECK_PROPERTY,
+                    "added_from": _ADDED_FROM_PROPERTY,
                 },
                 # date_check is not required: a file written before it existed
                 # lacks it, and reads as "" - never checked (bug 107). The
-                # outcome fields likewise, reading as "unstated".
+                # outcome fields likewise, reading as "unstated", and
+                # added_from, reading as "" - written by the model.
                 "required": sorted(
                     [
                         *(p for p in _EVENT_PROPERTIES if p not in _EVENT_PROPERTIES_ADDED_LATER),

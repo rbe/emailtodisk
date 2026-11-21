@@ -1287,6 +1287,14 @@ def _relation_lines(rel: RelationStats) -> list[str]:
                 "verdict kind/quote no longer match the records under those keys",
             )
         )
+    if rel.reported_in_reply:
+        lines.append(
+            _relation_line(
+                "reported",
+                rel.reported_in_reply,
+                "request(s) reported in a reply as an occurrence or statement: relate decides",
+            )
+        )
     if rel.same_speaker:
         lines.append(
             _relation_line(

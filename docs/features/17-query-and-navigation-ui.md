@@ -688,6 +688,10 @@ between a number a reader can act on and one they will simply trust.
 
 - **A `statement` answers nothing.** It is the kind the model reaches for when unsure
   ([bug 39](../bugs/analysis.md)), so admitting it as an answer would let noise close obligations.
+  Since [wave 123](../waves/123-a-request-lived-only-as-a-to-do.md), an `other` or `statement`
+  in a reply is a *candidate* for the request it replies to, for `relate` to decide: the vocabulary
+  files "I have sent it" as `other`, so no reply reporting the asked-for thing done could close a
+  request before. It still closes nothing by its kind.
 - **An obligation with no readable date gets no window invented for it** - the same refusal
   [19](19-absence-queries.md) makes for overdue deadlines.
 - **`--unanswered` states its denominator every time**: how many units carry no analysis (687 on

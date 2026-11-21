@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Partially fixed: 1 · Fixed: 28 · Closed: 2 · **Total: 31**
+**In this file:** Partially fixed: 1 · Fixed: 29 · Closed: 2 · **Total: 32**
 
 ---
 
@@ -192,6 +192,33 @@ contradicted date ([bug 107](analysis.md)) is never overdue. Pinned in
 `tests/test_conversations.py::test_a_date_is_overdue_only_after_the_period_it_names` and
 `tests/test_index_dates.py::test_unanswered_marks_a_period_overdue_only_after_it_ends`, whose
 four mid-period cases fail on the old code.
+
+#### 142. A request the model wrote only as an action item never became an obligation
+
+**Severity:** Medium · **Status:** Fixed ([wave 123](../waves/123-a-request-lived-only-as-a-to-do.md)) · **Location:** `src/email_to_disk/analysis/analyzers/structured.py` — `requests_for_action_items`, called in `StructuredAnalyzer.analyze`; `src/email_to_disk/analysis/schema.py` — `Event.added_from` — found on 21 November in the owner's measurement of module 9 ([wave 122](../waves/122-the-model-read-the-direction-backwards.md))
+
+Rule 5 of the prompt says a request that becomes an action item is still a `request` event. The
+fixture sentence "bitte senden Sie mir bis zum 12.02.2024 die unterschriebene
+Einverständniserklärung" lost its `request` event on the owner's runs: the mail group in 3 of 3
+runs at `d0fa110` and 1 of 2 at `8d6e18a`, the WhatsApp group in 0 of 3 and 2 of 2. Before module
+9 neither lost it, in one run each. The one run whose records were printed shows the model wrote
+the sentence as an action item and nothing else. The
+only prompt change between `d0fa110` and `8d6e18a` was a payment sentence, and it moved the
+WhatsApp group from always kept to always lost. An action item takes no part in obligations, so
+such a request was never listed by `--unanswered` and never paired with its answer.
+
+**Fix (decided 21 November).** After the merge, the analyzer adds a `request` event for each
+action item whose quote no event's quote contains or is contained in. It takes the action item's
+quote, due date, description and owner, and `added_from = "action_item"`. An event of any kind on
+the sentence stops it: a payment asked for by a command is already an obligation. Verification
+checks the added quote like any other. `parse_extraction` clears `added_from` on the model's
+records, the summary marks an added one `_(added from an action item)_`, `summarize` prints how
+many it added, and the bench counts them per group. Pinned by
+`tests/test_requests_from_action_items.py` and
+`tests/test_m9d_fixtures.py::test_a_request_the_analyzer_added_is_counted_and_shown`.
+
+**Not fixed:** the model's own rate. A group can now pass on an added request, so the bench's
+`added from action items` line, not the verdict, says how often the model skipped the rule.
 
 ### Low
 

@@ -842,6 +842,10 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     on two of four, so the values are renamed `sender_receives` and `sender_pays`, and the bench
     prints a failing group's records. `explicit_request` and the relation fact tests wait on the
     re-run.
+124. [`123-a-request-lived-only-as-a-to-do.md`](123-a-request-lived-only-as-a-to-do.md) — Wave
+    123, the re-run at `8d6e18a`: every payment fixture passes; a request the model wrote only as
+    an action item now gets its `request` event, marked `added_from` (bug 142); and a reply
+    reporting the asked-for thing done is put to `relate` as a candidate (bug 143).
 
 ## See also
 

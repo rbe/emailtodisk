@@ -30,6 +30,7 @@ from email_to_disk.index.relations import (
     DERIVATION_HEURISTIC,
     DERIVATION_REPLY,
     HEURISTIC_WINDOW_DAYS,
+    count_open,
 )
 from email_to_disk.index.schema import index_path
 from email_to_disk.archive.storage import ArchiveStorage
@@ -139,8 +140,15 @@ def test_a_statement_answers_nothing(tmp_path):
     )
 
     # `statement` is what the model reaches for when it is unsure. Admitting it
-    # as an answer would let noise close obligations.
-    assert relations(indexed(tmp_path)) == []
+    # as an answer would let noise close obligations. Since wave 123 it is put
+    # to `relate` as a candidate along a reply edge (decided 21 November) -
+    # still closing nothing until `relate` confirms it.
+    assert relations(indexed(tmp_path)) == [("request", "response", DERIVATION_HEURISTIC)]
+    conn = sqlite3.connect(index_path(tmp_path))
+    try:
+        assert count_open(conn).unanswered == 1
+    finally:
+        conn.close()
 
 
 def test_one_obligation_gets_one_edge_not_a_thread_full(tmp_path):
