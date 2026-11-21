@@ -5,6 +5,12 @@ an ``.ogg`` whose bytes are an HLS or DASH playlist could make it open URLs.
 ``-protocol_whitelist file`` and a ``file:`` input mean neither the name nor
 anything inside the file can make ffmpeg open a network or pipe protocol:
 the local-only rule, applied to the decoder.
+
+A protocol is not the only way out of the file. An ``.ogg`` whose bytes are an
+ffconcat script names a *sibling* file, and ffmpeg would decode that one: the
+transcript of ``a.ogg`` would be the speech of ``b.wav``. So the demuxers are
+whitelisted too (``-format_whitelist``): the containers audio comes in, and no
+playlist or script format.
 """
 
 from __future__ import annotations
@@ -20,6 +26,14 @@ NOT_AUDIO = "ffmpeg could not decode this file as audio"
 NOTHING_HEARD = "no speech detected"
 
 SAMPLE_RATE = 16_000
+
+#: ffmpeg's demuxer names for the containers behind ``AUDIO_SUFFIXES``, and
+#: for what such a file often really is (a WebM named ``.ogg``, ADTS named
+#: ``.m4a``). Nothing that reads other files: no concat, hls, dash, image2.
+DEMUXERS = (
+    "ogg,mp3,wav,w64,mov,mp4,m4a,3gp,3g2,mj2,aac,amr,amrnb,amrwb,caf,flac,"
+    "matroska,webm,aiff,asf"
+)
 
 
 def too_long(max_minutes: int) -> str:
@@ -39,6 +53,7 @@ def ffmpeg_argv(ffmpeg: str, source: Path, wav: Path, max_minutes: int) -> list[
         "-loglevel", "error",
         "-y",
         "-protocol_whitelist", "file",
+        "-format_whitelist", DEMUXERS,
         "-i", f"file:{source.resolve()}",
         "-map", "0:a:0",
         "-t", str(max_minutes * 60 + 1),

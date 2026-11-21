@@ -246,9 +246,16 @@ def run_convert(settings: PipelineSettings, args: argparse.Namespace | None = No
     if mark_edited:
         mark_hand_edited(settings, mark_edited)
         return
-    run_extraction(
-        settings, only=only or None, only_units=only_units, discard_edits=discard_edits
-    )
+    from email_to_disk.convert.speech import UnknownEngine
+
+    try:
+        run_extraction(
+            settings, only=only or None, only_units=only_units, discard_edits=discard_edits
+        )
+    except UnknownEngine as e:
+        # Exit 1, so `all` does not go on to summarize units nothing converted.
+        print(str(e))
+        raise SystemExit(1) from None
 
 
 def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:

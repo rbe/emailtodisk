@@ -157,7 +157,10 @@ def read_result(path: Path) -> Transcript:
     for item in items:
         if not isinstance(item, dict):
             continue
-        words = str(item.get("text", "")).strip()
+        # A string or nothing: `str(None)` would be the spoken word "None",
+        # and quotes are verified against what this returns.
+        said = item.get("text")
+        words = said.strip() if isinstance(said, str) else ""
         if not words:
             continue
         offsets = item.get("offsets") if isinstance(item.get("offsets"), dict) else {}
@@ -167,7 +170,8 @@ def read_result(path: Path) -> Transcript:
     language = ""
     if segments:
         result = payload.get("result") if isinstance(payload.get("result"), dict) else {}
-        language = str(result.get("language", "")).strip()
+        named = result.get("language")
+        language = named.strip() if isinstance(named, str) else ""
     return Transcript(tuple(segments), language, replaced_bytes=replaced)
 
 

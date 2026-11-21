@@ -75,7 +75,8 @@ class Transcript:
 
     segments: tuple[Segment, ...] = ()
     language: str = ""
-    #: Invalid bytes in the engine's output, each replaced by U+FFFD.
+    #: How many U+FFFD the decoding put in for invalid UTF-8 in the engine's
+    #: output. One stands for a whole invalid sequence, so for 1 to 3 bytes.
     replaced_bytes: int = 0
 
 

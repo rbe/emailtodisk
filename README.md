@@ -420,7 +420,8 @@ uv run corpus convert --force --only pdf --workers 4
 # "Transcribing audio" under Requirements. The transcript is note.ogg.md: the words,
 # no timestamps. Without a model or the engine each one is a counted failure whose
 # reason names what is missing; --retry-failed picks them up afterwards. One inside
-# a ZIP, or one whose earlier transcript was kept, needs --force --only SUFFIX instead.
+# a ZIP needs --force --only zip instead, and one whose earlier transcript was kept
+# needs --force --only SUFFIX.
 uv run corpus convert --only opus,ogg,m4a
 # Another model or engine later: existing transcripts stay until asked for again.
 # A transcript you corrected by hand is kept even then (see --discard-edits).

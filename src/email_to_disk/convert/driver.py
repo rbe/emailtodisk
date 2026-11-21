@@ -15,7 +15,7 @@ notice so the user is not surprised later.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
@@ -109,11 +109,10 @@ def run_extraction(
     # forgotten: the owner may have installed it since (the workshop converts
     # again and again in one process).
     speech.reset_checks()
-    try:
-        speech.engine_for(settings)
-    except speech.UnknownEngine as e:
-        print(str(e))
-        return ConversionHistory(last_run=timestamps.now(), total_found=0)
+    # Raises `speech.UnknownEngine` before anything is walked. Not an empty
+    # history: a caller that went on from one summarized every unit without
+    # its attachments' text. Each entry point says it and stops.
+    speech.engine_for(settings)
 
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
 
@@ -192,6 +191,7 @@ def run_extraction(
                 registry=registry,
                 overwrite=(overwrite or retry_failed_only),
                 discard_edits=discard_edits,
+                accept=_heard_members_guard(path, storage),
             )
             # Taken here, in the worker, straight after the write: read at the
             # end of a long run instead, it could record an edit made meanwhile
@@ -316,6 +316,11 @@ def run_extraction(
                 # What this run heard, as `used_ocr` is what this run scanned;
                 # `stats` counts the archive's transcripts from the rows.
                 transcribed=heard and status == "converted",
+                heard_files=(
+                    0
+                    if status != "converted"
+                    else (result.transcript is not None) + len(result.transcribed_members)
+                ),
             )
         )
 
@@ -439,8 +444,8 @@ def run_extraction(
         print(
             f"\n🔇 {count:,} {files} not transcribed: {reason}. Once that is fixed,"
             f" convert --retry-failed transcribes a file that has no sidecar yet;"
-            f" one inside a ZIP, or one whose earlier transcript was kept, needs"
-            f" convert --force --only SUFFIX."
+            f" one inside a ZIP needs convert --force --only zip, and one whose"
+            f" earlier transcript was kept needs convert --force --only SUFFIX."
         )
     if other_engine:
         only = ",".join(sorted(set(other_engine)))
@@ -467,6 +472,38 @@ def _holds_transcript(path: Path, storage: ArchiveStorage) -> bool:
         return True
     row = read_manifest(existing.parent).get(normalise_filename(existing.name))
     return row is not None and row.status != STATUS_FAILED and bool(row.transcribed_members)
+
+
+def _heard_members_guard(
+        path: Path, storage: ArchiveStorage
+) -> Callable[[ConversionResult], str | None] | None:
+    """What refuses a re-read of a ZIP that would lose a transcript it holds.
+
+    One readable member makes a ZIP a success, so a re-read on a machine
+    without the engine would write "not read" where the words of its voice
+    notes were, and a row without their provenance. The new text is refused
+    when a member the row names as transcribed is no longer transcribed; the
+    sidecar and the row then stay, as they do for a single audio file.
+    """
+    existing = storage.existing_sidecar_for(path)
+    if existing is None or is_audio_name(path.name):
+        return None
+    row = read_manifest(existing.parent).get(normalise_filename(existing.name))
+    if row is None or row.status == STATUS_FAILED or not row.transcribed_members:
+        return None
+    before = {member.member for member in row.transcribed_members}
+
+    def accept(result: ConversionResult) -> str | None:
+        lost = before - {member.member for member in result.transcribed_members}
+        if not lost:
+            return None
+        files = "audio file" if len(lost) == 1 else "audio files"
+        return (
+            f"{len(lost):,} {files} inside could not be transcribed again;"
+            f" the earlier transcript is kept"
+        )
+
+    return accept
 
 
 def kept_transcripts(history: ConversionHistory) -> list[str]:

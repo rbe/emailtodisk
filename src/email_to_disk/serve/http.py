@@ -721,20 +721,34 @@ def _handle_reanalyze_job(
             kept_transcripts as kept_transcript_paths,
             run_extraction,
         )
+        from email_to_disk.convert.speech import UnknownEngine
 
         # This runs inside the request, under the one write lock. Re-reading a
         # document takes seconds; re-transcribing a unit's voice notes takes
         # minutes and would hold every other write that long. So a transcript
         # that exists is kept unless the request asks for it again.
         retranscribe = payload.get("retranscribe") is True
-        history = run_extraction(
-            job, only_units=(normalised,), keep_transcripts=not retranscribe
-        )
+        try:
+            history = run_extraction(
+                job, only_units=(normalised,), keep_transcripts=not retranscribe
+            )
+        except UnknownEngine as exc:
+            return _json_error(400, str(exc))
         # Redo runs with force, which keeps a hand-edited sidecar (feature 41);
         # the browser is told so rather than left to assume it was replaced.
         kept = kept_hand_edited(history)
         kept_transcripts = len(kept_transcript_paths(history))
         notes: list[str] = []
+        # Said first: the console that printed the reason is the server's, and
+        # "Convert finished." over an unchanged file reads as a fresh result.
+        failed = [record for record in history.records if record.status == "failed"]
+        if failed:
+            name = failed[0].source_path.rsplit("/", 1)[-1]
+            more = f" (and {len(failed) - 1:,} more)" if len(failed) > 1 else ""
+            notes.append(
+                f"Could not convert {name}{more}: {failed[0].error_message or 'failed'}."
+                f" What was there before is unchanged."
+            )
         if kept:
             files = "file" if len(kept) == 1 else "files"
             notes.append(
@@ -755,6 +769,7 @@ def _handle_reanalyze_job(
                 "found": history.total_found,
                 "kept_hand_edited": kept,
                 "kept_transcripts": kept_transcripts,
+                "failed": len(failed),
                 "message": " ".join(notes),
             }
         )

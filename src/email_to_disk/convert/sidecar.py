@@ -16,6 +16,7 @@ the human's version aside as a hidden sibling.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 import os
 import threading
@@ -66,6 +67,7 @@ def convert_file(
         overwrite: bool = False,
         *,
         discard_edits: bool = False,
+        accept: Callable[[ConversionResult], str | None] | None = None,
 ) -> tuple[str, Path, ConversionResult]:
     """Convert one attachment. Returns (record status, sidecar path, result).
 
@@ -79,6 +81,10 @@ def convert_file(
     human's version is moved to ``.<name>.edited-<stamp>`` and the attachment
     is extracted again, whether or not ``overwrite`` is set - so that flag
     alone re-extracts exactly the edited sidecars and nothing else.
+
+    ``accept`` sees a successful extraction before anything is written and
+    returns a reason to refuse it, or None. A refusal is a failure that leaves
+    the sidecar on disk exactly as it was.
     """
     registry = registry or default_registry()
     sidecar_path = ArchiveStorage.sidecar_path_for(path)
@@ -191,6 +197,15 @@ def convert_file(
             emit(f"❌ Error converting [{shown}]: {msg}{took}")
         _restore(set_aside, settings)
         return "failed", sidecar_path, result
+
+    refusal = accept(result) if accept is not None else None
+    if refusal:
+        if headed:
+            emit(f"   ❌ {_own_name(path, settings)}{refusal}{took}")
+        else:
+            emit(f"❌ Error converting [{shown}]: {refusal}{took}")
+        _restore(set_aside, settings)
+        return "failed", sidecar_path, ConversionResult.failure(extractor.name, refusal)
 
     # An extractor improvement usually changes a handful of documents, not all
     # of them. Rewriting a sidecar whose text is byte-identical would refresh

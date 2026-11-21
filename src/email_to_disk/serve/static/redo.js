@@ -54,7 +54,8 @@ async function redoAction(action, path, retranscribe = false) {
   if (action === "convert") {
     // A hand-edited sidecar is kept, not replaced (feature 41); the server says which.
     const message = String((body && body.message) || "").trim();
-    status.textContent = message ? `Convert finished. ${message}` : "Convert finished.";
+    const done = body && body.failed ? "Convert finished with failures." : "Convert finished.";
+    status.textContent = message ? `${done} ${message}` : done;
   } else {
     status.textContent = "Summarize finished.";
   }

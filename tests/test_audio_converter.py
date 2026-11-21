@@ -711,8 +711,8 @@ def test_the_notice_does_not_promise_a_retry_that_never_comes(
     assert (
         f"🔇 1 audio file not transcribed: {NOTHING_INSTALLED}. Once that is fixed,"
         " convert --retry-failed transcribes a file that has no sidecar yet;"
-        " one inside a ZIP, or one whose earlier transcript was kept, needs"
-        " convert --force --only SUFFIX.\n"
+        " one inside a ZIP needs convert --force --only zip, and one whose"
+        " earlier transcript was kept needs convert --force --only SUFFIX.\n"
     ) in out
 
 
@@ -732,3 +732,135 @@ def test_a_skipped_transcript_is_not_counted_as_transcribed_by_this_run(
     assert history.counts_by_extractor()["audio"]["transcribed"] == 0
     stored = ArchiveStorage(root, zone=None).load_history()
     assert stored.counts_by_extractor()["audio"]["transcribed"] == 1
+
+
+# ---------------------------------------------------------------------------
+# Second review of wave 121
+# ---------------------------------------------------------------------------
+
+
+def test_a_forced_zip_that_can_no_longer_be_heard_keeps_its_transcript(
+    tmp_path, settings_for, engine, capsys
+):
+    """One readable member made the ZIP a success, and the success overwrote the words."""
+    folder = unit(tmp_path)
+    (folder / "post.zip").write_bytes(
+        zipped([("gruss.ogg", b"OggS"), ("liste.txt", "Brot, Milch")])
+    )
+    root = tmp_path / "archive"
+    settings = settings_for(root, **engine.settings())
+    run_extraction(settings)
+    before = (folder / "post.zip.md").read_bytes()
+    members = read_manifest(folder)["post.zip.md"].transcribed_members
+    engine.remove("whisper-cli")
+    capsys.readouterr()
+
+    history = run_extraction(settings_for(root, force=True, **engine.settings()))
+
+    assert (folder / "post.zip.md").read_bytes() == before
+    row = read_manifest(folder)["post.zip.md"]
+    assert row.status == "converted" and row.transcribed_members == members
+    assert row.last_error == (
+        "1 audio file inside could not be transcribed again; the earlier transcript is kept"
+    )
+    assert history.failed == 1
+    assert "whisper-cli not found" in capsys.readouterr().out
+    # And so the next Redo still knows there is a transcript to keep.
+    heard = len(engine.calls("ffmpeg"))
+    body = redo(root, settings)
+    assert body["kept_transcripts"] == 1 and len(engine.calls("ffmpeg")) == heard
+
+
+def test_a_voice_note_is_not_taken_for_converted_by_another_files_legacy_sidecar(
+    tmp_path, settings_for, engine
+):
+    """`memo.md` is the old name of memo.txt's sidecar; audio never had an old name."""
+    folder = unit(tmp_path)
+    (folder / "memo.txt").write_text("Notiz", encoding="utf-8")
+    (folder / "memo.md").write_text("Notiz\n", encoding="utf-8")
+    audio(folder, "memo.ogg")
+    root = tmp_path / "archive"
+    settings = settings_for(root, **engine.settings())
+
+    run_extraction(settings)
+
+    assert "morgen vorbei" in (folder / "memo.ogg.md").read_text(encoding="utf-8")
+    assert (folder / "memo.md").read_text(encoding="utf-8") == "Notiz\n"
+    assert read_manifest(folder)["memo.ogg.md"].transcribed is True
+    legacy = read_manifest(folder).get("memo.md")
+    assert legacy is None or legacy.transcribed is False
+    assert redo(root, settings)["kept_transcripts"] == 1
+
+
+def test_redo_says_when_the_requested_re_transcription_failed(tmp_path, settings_for, engine):
+    folder = unit(tmp_path)
+    audio(folder)
+    root = tmp_path / "archive"
+    settings = settings_for(root, **engine.settings())
+    run_extraction(settings)
+    engine.remove("whisper-cli")
+
+    body = redo(root, settings, retranscribe=True)
+
+    assert body["failed"] == 1
+    assert body["message"] == (
+        "Could not convert note.ogg: whisper-cli not found (brew install whisper.cpp)."
+        " What was there before is unchanged."
+    )
+    assert "morgen vorbei" in (folder / "note.ogg.md").read_text(encoding="utf-8")
+
+
+def test_an_unknown_engine_stops_process_before_anything_is_summarized(
+    tmp_path, settings_for, monkeypatch, capsys
+):
+    folder = unit(tmp_path)
+    (folder / "brief.txt").write_text("Brief", encoding="utf-8")
+    summarized: list[int] = []
+    monkeypatch.setattr(
+        "email_to_disk.acquire.process.process_mailbox_timeline",
+        lambda *a, **k: summarized.append(1),
+    )
+    settings = settings_for(tmp_path / "archive", **{"extraction.asr_engine": "nope"})
+
+    with pytest.raises(SystemExit) as stopped:
+        process_new_units(settings, [folder])
+
+    assert stopped.value.code == 1 and summarized == []
+    assert "Unknown speech engine 'nope'" in capsys.readouterr().out
+
+
+def test_redo_refuses_an_unknown_engine(tmp_path, settings_for):
+    from email_to_disk.serve.http import ServeRequest, dispatch
+
+    unit(tmp_path)
+    root = tmp_path / "archive"
+    response = dispatch(
+        root,
+        ServeRequest(
+            "POST",
+            "/api/reanalyze/convert",
+            json.dumps({"path": UNIT}).encode("utf-8"),
+            {"Host": "127.0.0.1:8765"},
+            "127.0.0.1",
+            8765,
+        ),
+        settings=settings_for(root, **{"extraction.asr_engine": "nope"}),
+    )
+
+    assert response.status == 400
+    assert "Unknown speech engine 'nope'" in json.loads(response.body)["error"]
+
+
+def test_process_counts_the_recordings_inside_a_zip(
+    tmp_path, settings_for, engine, monkeypatch, capsys
+):
+    folder = unit(tmp_path)
+    (folder / "stimmen.zip").write_bytes(zipped([("a.ogg", b"OggS"), ("b.ogg", b"OggS")]))
+    audio(folder)
+    monkeypatch.setattr(
+        "email_to_disk.acquire.process.process_mailbox_timeline", lambda *a, **k: None
+    )
+
+    process_new_units(settings_for(tmp_path / "archive", **engine.settings()), [folder])
+
+    assert "Transcribed 3 audio files of these units, on this machine.\n" in capsys.readouterr().out

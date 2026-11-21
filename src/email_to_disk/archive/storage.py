@@ -908,10 +908,13 @@ class ArchiveStorage:
         """
         attachment_path = Path(attachment_path)
         brought_in = ArchiveStorage.recorded_input_names(attachment_path.parent)
-        for candidate in (
-            ArchiveStorage.sidecar_path_for(attachment_path),
-            ArchiveStorage.legacy_sidecar_path_for(attachment_path),
-        ):
+        candidates = [ArchiveStorage.sidecar_path_for(attachment_path)]
+        # Audio became convertible long after the legacy name was retired, so
+        # `memo.md` beside `memo.ogg` is some other file's text, never its
+        # transcript. Taking it for one left the recording unheard for good.
+        if not is_audio_name(attachment_path.name):
+            candidates.append(ArchiveStorage.legacy_sidecar_path_for(attachment_path))
+        for candidate in candidates:
             if candidate.name in brought_in:
                 continue
             if candidate.exists() and candidate.stat().st_size > 0:

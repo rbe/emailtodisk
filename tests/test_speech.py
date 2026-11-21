@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import wave
 
 import pytest
 
@@ -512,11 +513,11 @@ def test_an_unknown_engine_stops_the_run_and_names_the_known_ones(
 ):
     note = voice_note(tmp_path)
 
-    history = run_extraction(settings_for(tmp_path, **{"extraction.asr_engine": "nope"}))
+    with pytest.raises(speech.UnknownEngine) as refused:
+        run_extraction(settings_for(tmp_path, **{"extraction.asr_engine": "nope"}))
 
-    out = capsys.readouterr().out
-    assert "Unknown speech engine 'nope'" in out and "Known: whisper.cpp" in out
-    assert history.total_found == 0 and history.records == []
+    assert "Unknown speech engine 'nope'" in str(refused.value)
+    assert "Known: whisper.cpp" in str(refused.value)
     assert not (note.parent / ".sidecars.json").exists()
 
 
@@ -609,3 +610,58 @@ def test_a_replacement_character_the_engine_wrote_is_not_counted_as_damage(tmp_p
     out.write_bytes(out.read_bytes().replace(b"ein", b"ein\xc3"))
 
     assert whisper_cpp.read_result(out).replaced_bytes == 1
+
+
+def test_only_a_string_is_taken_for_words_or_for_a_language(tmp_path):
+    """A reader this lenient must not turn `null` into the spoken word "None"."""
+    out = tmp_path / "out.json"
+    out.write_text(
+        '{"result": {"language": null}, "transcription": ['
+        '{"offsets": {"from": 0, "to": 10}, "text": null},'
+        '{"offsets": {"from": 10, "to": 20}, "text": ["a"]},'
+        '{"offsets": {"from": 20, "to": 30}, "text": 5},'
+        '{"offsets": {"from": 30, "to": 40}, "text": " doch "}]}',
+        encoding="utf-8",
+    )
+
+    heard = whisper_cpp.read_result(out)
+
+    assert [segment.text for segment in heard.segments] == ["doch"]
+    assert heard.language == ""
+
+
+def test_ffmpeg_may_open_audio_containers_only(tmp_path):
+    argv = decode.ffmpeg_argv("ffmpeg", tmp_path / "a.ogg", tmp_path / "in.wav", 5)
+
+    assert argv.index("-format_whitelist") < argv.index("-i")
+    allowed = set(flag(argv, "-format_whitelist").split(","))
+    assert {"ogg", "mov", "mp3", "wav", "aac", "amr", "caf", "flac"} <= allowed
+    assert not allowed & {"concat", "hls", "dash", "lavfi", "image2"}
+
+
+def test_a_playlist_named_as_audio_does_not_decode_the_file_beside_it(tmp_path):
+    """Needs the real ffmpeg, which reads the bytes and not the name; local, no network."""
+    import shutil
+    import subprocess
+
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        pytest.skip("ffmpeg is not installed")
+    with wave.open(str(tmp_path / "real.wav"), "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(16000)
+        out.writeframes(b"\x00\x01" * 16000)
+    script = tmp_path / "cc.ogg"
+    script.write_text("ffconcat version 1.0\nfile real.wav\n", encoding="utf-8")
+
+    def run(argv):
+        return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, check=False)
+
+    # The control: the audio itself still decodes under the same command.
+    assert decode.decode(
+        tmp_path / "real.wav", tmp_path / "a.wav", ffmpeg=ffmpeg, max_minutes=5, run=run
+    ) == pytest.approx(1.0)
+    with pytest.raises(SpeechError) as refused:
+        decode.decode(script, tmp_path / "b.wav", ffmpeg=ffmpeg, max_minutes=5, run=run)
+    assert str(refused.value) == "ffmpeg could not decode this file as audio"

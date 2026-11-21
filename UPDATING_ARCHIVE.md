@@ -399,6 +399,14 @@ To transcribe them, on this machine:
    uv run corpus convert
    ```
 
+   A voice message **inside a ZIP** that was converted earlier is not reached by that run: the
+   ZIP has its sidecar already, which lists the recording under "Not read". Those ZIPs are
+   re-read with the line below. It re-reads every ZIP; a sidecar you corrected by hand is kept.
+
+   ```bash
+   uv run corpus convert --force --only zip
+   ```
+
 5. Re-analyse the units that gained a transcript. This costs inference:
 
    ```bash

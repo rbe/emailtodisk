@@ -103,7 +103,7 @@ and struck from DECISIONS #35.
 
 ## What was checked, and what was not
 
-- `make test`: 4,974 passed, 31 skipped, 4 xfailed. Before the change: 4,880 passed, 30 skipped.
+- `make test`: 4,983 passed, 31 skipped, 4 xfailed. Before the change: 4,880 passed, 30 skipped.
 - The new tests were written after the code. So each guard was removed in turn and its test seen
   to fail: the protocol whitelist, the `file:` input, `-l`, the exit code, `reset_checks`, the
   kept row, the MarkItDown guard, the page-link exclusion, `keep_transcripts`, the local-only
@@ -129,7 +129,7 @@ was seen to fail first.
   run inside its `try`.
 - **The 🔇 line promised a retry that never comes** for a file that has a sidecar: a kept
   transcript, or a ZIP. It now says `--retry-failed` for a file with no sidecar yet and
-  `--force --only SUFFIX` for the others. The feature page's sentence is the proposal's and
+  `--force --only zip` or `--force --only SUFFIX` for the others. The feature page's sentence is the proposal's and
   stays as written.
 - **The catch-all reason held the exception's text,** which can name the temporary directory.
   It is `transcription failed (OSError)` now: the type, which does not vary.
@@ -140,6 +140,37 @@ was seen to fail first.
   refused only when every segment is a credit the list is certain of.
 - The test that WAV bytes named `.pdf` never reach MarkItDown's audio converter had no control.
   It now shows a stock MarkItDown does reach it.
+
+A second pass, three readers and a separate attempt to refute each finding, confirmed ten more.
+All ten were fixed, again each with a test seen failing first.
+
+- **`--force` without the engine erased a ZIP's transcripts.** One readable member makes a ZIP a
+  success, so the re-read wrote "not read" over the words and a row without their provenance.
+  `convert_file` now takes `accept`, which sees a successful extraction before the write; the
+  driver refuses one that no longer transcribes a member the row names. The sidecar and the row
+  stay and `last_error` says so, as for a single audio file.
+- **A voice note beside another file's legacy sidecar was never heard.** `memo.md` (the old name
+  of `memo.txt`'s sidecar) was taken for `memo.ogg`'s transcript. Audio has no legacy name:
+  `existing_sidecar_for` no longer offers one for it.
+- **An unknown `asr_engine` made the whole stage a silent no-op,** and `all`, `--process` and
+  Redo went on. `run_extraction` now raises `speech.UnknownEngine`; `convert`, `all` and
+  `--process` print it and exit 1 before anything is summarized, and Redo answers 400.
+- **Redo said "Convert finished." when the re-transcription it was asked for had failed.** The
+  response now carries `failed` and names the first failure and its reason.
+- **An ffconcat script named `.ogg` made ffmpeg decode the file beside it,** so one attachment's
+  transcript held another's speech. No network was involved, but the attribution was wrong.
+  `-format_whitelist` now names the audio containers and nothing that reads other files.
+  Checked with the container's ffmpeg 6.1.1 against Opus, Vorbis, M4A, MP3, WAV, AAC, CAF, FLAC,
+  and WebM, Wave64, AIFF, MP4, Matroska and ADTS under another suffix; AMR could not be made
+  here (no encoder) and is on the list by its demuxer names only.
+- `read_result` turned a non-string `text` or `language` into words (`null` became "None").
+  Only a string is taken.
+- `replaced_bytes` counts replacement characters, one per invalid sequence, not bytes. The name
+  stays (it is in the schema); the comment says what it counts.
+- `import-* --process` counted a ZIP as one recording whatever it held
+  (`ConversionRecord.heard_files`).
+- `UPDATING_ARCHIVE.md` did not say that a ZIP converted earlier needs `--force --only zip`
+  for its voice messages; the 🔇 line names that command too.
 
 ## What it deliberately left alone
 

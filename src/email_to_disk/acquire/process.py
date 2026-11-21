@@ -8,6 +8,7 @@ from pathlib import Path
 from email_to_disk.analysis.pipeline import process_mailbox_timeline
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.convert.driver import run_extraction
+from email_to_disk.convert.speech import UnknownEngine
 from email_to_disk.settings import PipelineSettings
 
 
@@ -53,10 +54,14 @@ def process_new_units(
         print("No new units to convert or summarize.")
         return
     print(f"\nConvert and summarize {len(only)} new unit(s) only.")
-    history = run_extraction(settings, only_units=only)
-    heard = sum(
-        1 for record in history.records if record.transcribed and record.status == "converted"
-    )
+    try:
+        history = run_extraction(settings, only_units=only)
+    except UnknownEngine as e:
+        # Nothing was converted, so nothing is summarized either: an analysis
+        # made now would be one without its attachments' text.
+        print(str(e))
+        raise SystemExit(1) from None
+    heard = sum(record.heard_files for record in history.records)
     if heard:
         files = "audio file" if heard == 1 else "audio files"
         print(f"Transcribed {heard:,} {files} of these units, on this machine.")

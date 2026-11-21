@@ -45,6 +45,9 @@ class ConversionRecord:
     #: The text is a transcript of audio, or a ZIP holding one: a machine's
     #: hearing, as ``used_ocr`` is a machine's reading.
     transcribed: bool = False
+    #: How many recordings this run heard for it: 1 for an audio file, the
+    #: number of transcribed members for a ZIP, 0 for a record read back.
+    heard_files: int = 0
 
     @property
     def pdf_path(self) -> str:
