@@ -118,11 +118,12 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    [Wave 123](waves/123-a-request-lived-only-as-a-to-do.md) fixed what the re-run found, by the
    owner's decision of 21 November: a request written only as an action item gets its `request`
    event ([bug 142](bugs/analysis.md)), and a reply reporting it done is put to `relate`
-   ([bug 143](bugs/index-and-chat.md)). What it still waits on:
-   - run at `a5ce611`: bench 21 of 21, fact tests 22 of 22. The relation tests failed on their
-     fixture ([wave 124](waves/124-the-fixture-answered-its-own-request.md)); its
-     [run](waves/124-the-fixture-answered-its-own-request.md#the-run) is the last check, and when
-     all three pass this item closes;
+   ([bug 143](bugs/index-and-chat.md)). Run at `a5ce611`: bench 21 of 21, fact tests 22 of 22.
+   The relation tests failed on their fixture
+   ([wave 124](waves/124-the-fixture-answered-its-own-request.md)); at `627bffb` all three
+   passed. **Measurement done, 21 November.** What remains comes from the archive run, which the
+   owner started the same day:
+   - [bug 119](bugs/index-and-chat.md): no received payment listed as unanswered;
    - [bug 99](bugs/config-cli.md): the built-in `num_predict` and `response_reserve_tokens` fail
      two of `budget`'s own checks; choose the defaults from the archive run's measured response
      sizes and `timeout covers num_predict`, not by editing the numbers, and not from the bench's

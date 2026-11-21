@@ -56,6 +56,10 @@ About 30 seconds. It runs beside step 7 of `UPDATING_ARCHIVE.md`, sharing the lo
 may take longer. Paste back the last line, and the `E` lines if any test fails. Module 9 closes
 when all three pass.
 
+**Result (21 November, at `627bffb`):** `3 passed`. Module 9's measurement is done; what is left
+of it comes from the archive run. A first run on `a5ce611` still had the old fixture and failed
+as before: main had not yet taken this wave.
+
 ## What it deliberately left alone
 
 - **The pinned `answered_request` group.** It stays as it was, so the bench can still compare it
