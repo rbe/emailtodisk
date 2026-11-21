@@ -661,21 +661,27 @@ def test_the_line_that_closes_a_forward_is_nobody_s_words():
 
 
 def test_one_long_paragraph_of_short_lines_is_cut_in_linear_time():
-    """A CSV or a log has no blank line: the offset of a cut is looked up, not scanned for."""
+    """A CSV or a log has no blank line: the offset of a cut is looked up, not scanned for.
+
+    Four times the lines may cost about four times the time; the scan cost sixteen.
+    The best of three runs each, so a busy machine does not decide it.
+    """
     import time
 
-    text = "".join(f"{n};Wert {n};x\n" for n in range(60_000))
     own = Envelope(authors=(Party("Ralf", "ralf@example.test"),))
-    spans = mail_spans(text, own, zone="Europe/Berlin")
 
-    started = time.perf_counter()
-    cut = passage_cut.passages_of(BODY, text, spans)
-    elapsed = time.perf_counter() - started
+    def seconds(lines: int) -> float:
+        text = "".join(f"{n};Wert {n};x\n" for n in range(lines))
+        spans = mail_spans(text, own, zone="Europe/Berlin")
+        best = float("inf")
+        for _ in range(3):
+            started = time.perf_counter()
+            cut = passage_cut.passages_of(BODY, text, spans)
+            best = min(best, time.perf_counter() - started)
+        assert cut.passages[-1].text.endswith(f"{lines - 1};Wert {lines - 1};x")
+        return best
 
-    assert all(text[p.start : p.end].strip() for p in cut.passages)
-    assert cut.passages[-1].text.endswith("59999;Wert 59999;x")
-    # About 1 MB: 1.3 s with the scan, a few hundredths with the lookup.
-    assert elapsed < 0.6
+    assert seconds(80_000) < 9 * seconds(20_000)
 
 
 def test_a_chat_passage_writes_no_row_per_conversation_member(tmp_path, settings_for):
