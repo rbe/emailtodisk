@@ -157,9 +157,11 @@ What is left once the above is done is the feature list.
   passages in the index and `query --text` finds them by the literal-phrase rule, so prefix
   matching and the new syntax are module 6. Modules 6 to 8 are next and all their decisions are
   made; module 8 needs its own `INDEX_VERSION` bump (to 17, the index being at 16). Module 5's
-  build-time gate tripped on a chat-only stand-in (2.5 times the earlier build after remedy 1), so
-  module 6 waits on the owner's choice, stated on the feature page under *What shipped*: accept
-  the cost, build the per-unit cache, or measure the gate's own archive first. Module
+  build-time gate trips on its own archive too (1.4 times the earlier build, but 28 to 30 s per
+  10,000 units against a bound of 10, which was already broken before module 5), so module 6
+  waits on the owner's choice, stated on the feature page under *What shipped*: accept the cost,
+  or build the per-unit cache. Apart from that, `relations.derive_relations` tier 2 grows with
+  obligations times units and is the largest single cost of a rebuild. Module
   9 (another engine) only when the owner names one.
 - **Review Phase 4: asking and handing over.** A person timeline and an evidence export.
   Natural-language questions, answered as a visible `QuerySpec`. The missing sources: Signal/SMS,

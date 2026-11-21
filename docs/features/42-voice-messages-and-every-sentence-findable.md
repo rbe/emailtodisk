@@ -1620,7 +1620,15 @@ changed); or first have the gate's own archive built and measured, since a mixed
 will show a smaller ratio. [Wave 125](../waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md)
 has the table.
 
-**Not verified:** the gate on its own archive; the SQLite-without-FTS5 path is written and not exercised; nothing
+The owner chose the third on 21 November 2026, and it was measured the same day on the gate's own
+archive (`tests/fixtures/gate_archive.py`, 10,251 units, every second chat unit analysed), by two
+agents independently. A rebuild went from 21 to 22 s to 29 to 31 s: 1.4 times, so under double,
+but 28 to 30 s per 10,000 units against a bound of 10. That bound was already broken before
+module 5 (20 to 21 s), mostly by `relations.derive_relations`, whose tier 2 grows with obligations
+times units. With no chat analysed the rebuild more than doubles (8.6 s to 19.5 s). The choice
+between accepting the cost and building the cache is still the owner's, and module 6 still waits.
+
+**Not verified:** the gate on the owner's own archive; the SQLite-without-FTS5 path is written and not exercised; nothing
 was run on a real export, a real transcript or a large archive.
 
 **Not built:** modules 6 to 9.

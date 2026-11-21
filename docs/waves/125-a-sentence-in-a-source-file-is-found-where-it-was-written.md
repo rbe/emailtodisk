@@ -148,6 +148,49 @@ session on the same machine, two runs each. The machine's timings vary by about 
 So module 6 has not been started. What the owner needs to decide is on the feature page under
 *What shipped*.
 
+## The build-time gate on its own archive
+
+The generator the page asks for is `tests/fixtures/gate_archive.py`
+(`python -m tests.fixtures.gate_archive [DIR]`, default `.bench/gate/`; it refuses a directory that
+is not empty). It writes 10,251 units: `make testdata`'s 43 mails, the nine chat coverage fixtures
+repeated to 10,008 units, and 200 knowledge units, with 7,994 sidecars written as files. All mail
+and knowledge units and every second chat unit have an `analysis.json`, 12,603 events and 1,514
+action items in all, each citing text its file holds. No `convert`, no model, no network.
+`tests/test_gate_archive.py` holds it to that.
+
+Two agents measured a full `build_index_for` on it, one after the other, each on its own freshly
+generated archive, three alternating runs per arm. "Before" is commit `a57d1bf`, "after" `98b9008`.
+
+| chat units analysed | before | after | ratio | after, per 10,000 units |
+|---|---|---|---|---|
+| none | 8.6 s | 19.5 s | 2.3 | 19 s |
+| every second (the generator's default) | 21.1 s and 22.1 s | 28.9 s and 30.9 s | 1.37 and 1.40 | 28 s and 30 s |
+| all (one run, first agent only) | 45.6 s | 51.7 s | 1.13 | 50 s |
+
+Where two figures stand, they are the two agents' means; the "none" row is the second agent's.
+After module 5 there are 33,283 passages and 34,621 `passage_roles` rows, 1.04 per passage, and
+the index grows from 32 MB to 47 MB. Events, statements and `record_roles` are the same in both
+arms.
+
+- **The 10-second bound is broken at every share, and was broken before module 5** wherever chat
+  is analysed: 20 to 21 s per 10,000 units at the default. Module 5 adds 6 to 12 s per 10,000
+  units, the more the less is analysed.
+- **The doubling bound depends on how much chat is analysed:** more than double with none, under
+  double from somewhere below half. That share is the generator's choice; the owner's archive was
+  not measured.
+- **Where the time goes** (first agent, phase timers on the default archive, after): the older
+  `relations.derive_relations` 5.6 s; `_cut_unit` 7.9 s, up from 3.5 s because every unit is cut
+  now; `passage_rows.write_unit` 3.3 s; `_insert_documents` 2.8 s; `_insert_analysis` 2.6 s.
+- **A cost older than this module:** `derive_relations` tier 2 tests every unanswered obligation
+  against every analysed unit (`index/relations.py`, the loop over `dated_units`), so it grows
+  with obligations times units: 28 to 31 s at "all". Both agents read the loop; neither fixed it.
+- **Costs in module 5 that need no cache** (named by the first agent, not built):
+  `_cut_unit` calls `ArchiveStorage.load_unit`, which reads `unit_metadata.json` and classifies
+  every Markdown file again; `SpanIndex` normalises every span for quote lookup, which only a
+  cited file needs; `write_unit` inserts row by row.
+- **What the archive is not:** its chat units are 2 to 5 short lines between 2 or 3 people, in
+  nine conversations; real bursts are longer and groups larger, which costs more, not less.
+
 `make test`, run by the main session after the fixes: 5,094 passed, 31 skipped, 4 xfailed (the
 baseline was 5,062; 32 added in `tests/test_passages.py`).
 
