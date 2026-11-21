@@ -833,14 +833,18 @@ def _cut_unit(
 ) -> _UnitCut | None:
     """Every source file of one unit, cut into spans; None when the unit cannot be read at all.
 
-    The texts are read by ``load_unit``, which is what verification read, so a
-    span's offsets are into the text each quote was verified against; and the
-    raw inputs it never reads (`raw_inputs`). One cut serves the records and
-    the passages (feature 42 §4).
+    The texts are what ``load_unit`` reads, which is what verification read, so
+    a span's offsets are into the text each quote was verified against; and the
+    raw inputs it never reads (`raw_inputs`). Read through
+    ``ArchiveStorage.source_documents``, ``load_unit``'s own reading, with the
+    metadata the build already holds: the rest of ``load_unit`` (the envelope's
+    addresses, the threading headers) cuts nothing. One cut serves the records
+    and the passages (feature 42 §4).
     """
     try:
-        unit = storage.load_unit(unit_dir, translation_languages=translation_languages)
-        sources = unit.source_documents() if unit is not None else {}
+        sources = storage.source_documents(
+            unit_dir, translation_languages, metadata=metadata
+        )
         raw = raw_inputs(unit_dir, metadata, inputs, sources)
         failed: list[str] = []
         spans = source_spans(

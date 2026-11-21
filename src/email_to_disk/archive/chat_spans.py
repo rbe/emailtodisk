@@ -49,6 +49,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime
+from functools import lru_cache
 import re
 
 from email_to_disk.archive.envelope import (
@@ -256,21 +257,30 @@ def _envelope(line: str, match: re.Match[str], members: tuple[str, ...]) -> Enve
         return Envelope(said_at=minute)
     return Envelope(
         authors=(speaker,),
-        addressees=_addressees(reply, reply_marker, {who}, members),
+        addressees=_addressees(reply, reply_marker, who, members),
         said_at=minute,
     )
 
 
 def _addressees(
-    reply: str, reply_marker: str, own: set[str], members: tuple[str, ...]
+    reply: str, reply_marker: str, who: str, members: tuple[str, ...]
 ) -> tuple[Party, ...]:
     """The reply target the export names, else everyone else in the conversation."""
     found = _REPLY_TARGET.fullmatch(reply)
     target = found.group("name") if found else ""
-    if target.strip() and target != _SYSTEM and target not in own:
+    if target.strip() and target != _SYSTEM and target != who:
         return (Party(name=target, evidence=Evidence.HEADERS.value, cue=reply_marker),)
+    return _everyone_else(who, members)
+
+
+@lru_cache(maxsize=1024)
+def _everyone_else(who: str, members: tuple[str, ...]) -> tuple[Party, ...]:
+    """The members but ``who``, as ``conversation`` parties: one tuple per speaker, not per line.
+
+    ``Party`` is frozen, so the lines of one speaker can share it.
+    """
     conversation = Evidence.CONVERSATION.value
-    return tuple(Party(name=name, evidence=conversation) for name in members if name not in own)
+    return tuple(Party(name=name, evidence=conversation) for name in members if name != who)
 
 
 def _minute(stamp: str) -> Moment | None:

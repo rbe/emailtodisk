@@ -1628,6 +1628,12 @@ module 5 (20 to 21 s), mostly by `relations.derive_relations`, whose tier 2 grow
 times units. With no chat analysed the rebuild more than doubles (8.6 s to 19.5 s). The choice
 between accepting the cost and building the cache is still the owner's, and module 6 still waits.
 
+[Wave 126](../waves/126-a-rebuild-compared-every-obligation-with-every-unit.md) then removed
+costs that need no cache, changing no row: on the same archive a rebuild takes 21.9 s, 1.09 times
+the build before module 5 (20.1 s). The doubling bound holds there. The 10-second bound does not
+(21.4 s per 10,000 units) and did not before module 5 (19.6 s). The archive with no chat unit
+analysed was not measured again.
+
 **Not verified:** the gate on the owner's own archive; the SQLite-without-FTS5 path is written and not exercised; nothing
 was run on a real export, a real transcript or a large archive.
 

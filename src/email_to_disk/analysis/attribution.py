@@ -135,7 +135,9 @@ class SpanIndex:
 
     A file is searched once per record citing it, and a chat burst or a long
     letter is cited by many records; normalising per search would redo the
-    same work for each.
+    same work for each. Normalised on the first search, not when the file is
+    cut: the index cuts every file, and only a file some record cites is ever
+    searched.
     """
 
     def __init__(self, spans: Sequence[Span]) -> None:
@@ -144,10 +146,16 @@ class SpanIndex:
         self.statements: tuple[Span, ...] = tuple(
             span for span in self.spans if _is_statement(span)
         )
-        self._texts: tuple[tuple[str, ...], ...] = tuple(
-            tuple(normalise_for_matching(text) for text in span.searchable())
-            for span in self.spans
-        )
+        self._normalised: tuple[tuple[str, ...], ...] | None = None
+
+    @property
+    def _texts(self) -> tuple[tuple[str, ...], ...]:
+        if self._normalised is None:
+            self._normalised = tuple(
+                tuple(normalise_for_matching(text) for text in span.searchable())
+                for span in self.spans
+            )
+        return self._normalised
 
     def holding(self, quote: str) -> list[Span]:
         """Every span holding ``quote`` verbatim, ``other`` spans included, in text order.

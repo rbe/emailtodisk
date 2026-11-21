@@ -864,6 +864,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     knowledge path's 80,000-character cap is gone. A stale index is now called out of date rather
     than missing. Prefix matching, the new query syntax, marks and the trigram table (modules 6 to
     8) are not built, and the build-time gate was not run.
+127. [`126-a-rebuild-compared-every-obligation-with-every-unit.md`](126-a-rebuild-compared-every-obligation-with-every-unit.md) — Wave 126,
+    after wave 125's build-time gate tripped: tier 2 of `derive_relations` picks its candidates
+    from a date-sorted map instead of walking every unit, `_cut_unit` reads a unit's texts once,
+    and quote normalisation waits for the first lookup. Every index row is the same, checked
+    table by table by two agents. On the gate's archive a rebuild is back to 1.09 times what it
+    was before module 5; the bound of 10 s per 10,000 units is still broken, as it was before.
 
 ## See also
 

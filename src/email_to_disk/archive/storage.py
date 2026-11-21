@@ -576,8 +576,8 @@ class ArchiveStorage:
             return None
 
         metadata = self.load_unit_metadata(unit_dir, archive_root=self.archive_root)
-        documents = dict(
-            analysable_inputs(unit_dir, translation_languages, metadata, self.archive_root)
+        documents = self.source_documents(
+            unit_dir, translation_languages, metadata=metadata
         )
         # A ``.md`` can never be named ``message_body.txt``.
         body_text = documents.pop(BODY_FILENAME, "")
@@ -609,6 +609,26 @@ class ArchiveStorage:
             kind=kind,
             recorded_participants=recorded_participants,
         )
+
+    def source_documents(
+            self,
+            unit_dir: Path,
+            translation_languages: Iterable[str] = (),
+            *,
+            metadata: dict | None,
+    ) -> dict[str, str]:
+        """``load_unit(unit_dir).source_documents()``, given the metadata already read.
+
+        The same texts, in the same order: the body first when it is not
+        empty, then the input Markdown files (``analysable_inputs``, which
+        ``load_unit`` reads them through). Empty where ``load_unit`` returns
+        None. For a caller that needs only the texts verification read (the
+        index cutting every unit), without the headers, addresses and
+        threading ``load_unit`` reads besides.
+        """
+        if not unit_dir.is_dir():
+            return {}
+        return dict(analysable_inputs(unit_dir, translation_languages, metadata, self.archive_root))
 
     @staticmethod
     def unit_metadata_path(unit_dir: Path) -> Path:
