@@ -756,6 +756,10 @@ def _insert_annotations(
         stats.annotations += 1
 
 
+#: The spans of a chat unit whose author is a line's speaker: a typed message and a voice note.
+_SPOKEN_IN_CHAT = frozenset({SpanKind.CHAT.value, SpanKind.VOICE.value})
+
+
 def _actors_for(event, *, kind: UnitKind, attribution: Attribution) -> tuple[str, ...]:
     """Who this event is attributed to.
 
@@ -766,6 +770,11 @@ def _actors_for(event, *, kind: UnitKind, attribution: Attribution) -> tuple[str
     (``analysis/attribution.py``), which refuses when two people's messages, or
     a person's and a system note, hold it (review RQ5). Mail, unverified
     records, and quotes not located that way keep ``event.actors``.
+
+    A chat voice note's transcript (a ``voice`` span in a chat unit) is its
+    line's message, so it is read the same way (feature 42, decision 1a). A
+    mail's or an imported file's recording keeps ``event.actors``: its
+    speakers come only from what the model named in it.
     """
     span = attribution.span
     authors = attribution.envelope.authors
@@ -774,7 +783,7 @@ def _actors_for(event, *, kind: UnitKind, attribution: Attribution) -> tuple[str
         and event.verified
         and attribution.location == LOCATION_QUOTE
         and span is not None
-        and span.kind == SpanKind.CHAT.value
+        and span.kind in _SPOKEN_IN_CHAT
         and len(authors) == 1
         and authors[0].name
     ):

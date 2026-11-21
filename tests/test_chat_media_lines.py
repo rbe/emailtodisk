@@ -7,9 +7,10 @@ import records it, as ``media_lines`` in ``unit_metadata.json``, keyed by the
 line's ordinal among the burst's own chat spans and cross-checked by its minute
 and speaker.
 
-Older units get the map from ``--refresh`` with the export, or for WhatsApp from
-the body alone (``--backfill-media-lines``). Rebuilding a Telegram map without
-the export is decision 4 and is not built: those files are counted unlinked.
+Older units get the map from ``--refresh`` with the export, or from the body
+alone (``--backfill-media-lines``): WhatsApp's markers name the file; a Telegram
+map is reconstructed only where nothing contradicts it (decision 4a), and every
+other Telegram file is counted unlinked.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from email_to_disk.acquire.chat.importer import (
     run_chat_import,
     run_media_lines_backfill,
 )
+from email_to_disk.acquire.chat.media_lines import carried_forward, reconstructed_telegram_lines
 from email_to_disk.acquire.chat.messages import ChatMessage
 from email_to_disk.acquire.chat.segmentation import Segment
 from email_to_disk.archive.chat_spans import CHAT_LINE, chat_spans
@@ -472,8 +474,9 @@ def test_the_backfill_leaves_a_unit_that_has_a_map_alone(tmp_path, settings):
 
 
 def test_a_telegram_unit_without_its_export_is_counted_not_reconstructed(tmp_path, settings, capsys):
-    """Decision 4 is open: the body says only ``<voice message>``, so the backfill
-    writes nothing and says the export is what links it."""
+    """Two own ``<voice message>`` lines and an audio file: the body cannot say
+    which line carried which, so the backfill writes nothing (decision 4a) and
+    says the export is what links them."""
     spec = telegram_voice_notes()
     run_chat_import(settings, write_chat_export(tmp_path / "export" / spec.name, spec))
     unit_dir = the_unit(settings)
@@ -487,6 +490,268 @@ def test_a_telegram_unit_without_its_export_is_counted_not_reconstructed(tmp_pat
     assert (unit_dir / UNIT_METADATA_FILENAME).read_bytes() == before
     assert (report.linked, report.awaiting_export) == (0, 3)
     assert "import-chat --refresh" in out
+
+
+# ---------------------------------------------------------------------------
+# Telegram without the export: reconstructed where nothing contradicts it
+# ---------------------------------------------------------------------------
+
+LONE_VOICE = "audio_1@12-03-2024_14-41-00.ogg"
+
+
+def test_a_lone_telegram_voice_note_is_reconstructed_where_nothing_contradicts_it(
+    tmp_path, settings, capsys
+):
+    """One own ``<voice message>`` line, one file in Telegram's voice form, no
+    audio file beside it: the line is the one import found. The link says it
+    was reconstructed and names no export path or message id. The
+    ``<voice message, not included in the export>`` line carried no file, so it
+    contradicts nothing."""
+    spec = telegram_forward_voice_and_line_break()
+    run_chat_import(settings, write_chat_export(tmp_path / "export" / spec.name, spec))
+    unit_dir = the_unit(settings)
+    [imported] = metadata_of(unit_dir)["media_lines"]
+    as_older_unit(unit_dir)
+    capsys.readouterr()
+
+    preview = run_media_lines_backfill(settings, dry_run=True)
+    assert "media_lines" not in metadata_of(unit_dir)
+    report = run_media_lines_backfill(settings)
+    out = capsys.readouterr().out
+    [entry] = metadata_of(unit_dir)["media_lines"]
+
+    assert entry == {**imported, "source": "", "message_id": "", "how": "reconstructed"}
+    assert entry["file"] == LONE_VOICE
+    assert_line_agrees(unit_dir, entry)
+    assert (preview.reconstructed, report.reconstructed, report.awaiting_export) == (1, 1, 0)
+    assert (report.units, report.linked) == (1, 0)
+    assert "Reconstructed 1 Telegram voice note(s)" in out
+
+
+def _telegram_unit(tmp_path: Path, lines: list[str], files: list[str]) -> tuple[Path, str, dict]:
+    """A Telegram unit written by hand: its body's own lines and the files it holds."""
+    unit_dir = tmp_path / "unit"
+    unit_dir.mkdir()
+    body = "# Telegram Probe\n# Segment 1 of 1\n\n" + "".join(f"{line}\n" for line in lines)
+    (unit_dir / BODY_FILENAME).write_text(body, encoding="utf-8")
+    for name in files:
+        (unit_dir / name).write_bytes(b"placeholder")
+    metadata = {
+        "kind": "chat", "platform": "telegram", "message_id": "message1",
+        "documents": [BODY_FILENAME, *files],
+    }
+    return unit_dir, body, metadata
+
+
+HELLO = "[2024-03-12 14:40] Anna: Hallo"
+VOICE = "[2024-03-12 14:41] Anna: <voice message>"
+
+
+@pytest.mark.parametrize(
+    "lines, files",
+    [
+        pytest.param(
+            [HELLO, VOICE, "[2024-03-12 14:43] Bob: <voice message>"], [LONE_VOICE],
+            id="two-voice-lines",
+        ),
+        pytest.param([HELLO, "[2024-03-12 14:42] Bob: Hallo"], [LONE_VOICE], id="no-voice-line"),
+        pytest.param(
+            [HELLO, VOICE], [LONE_VOICE, "audio_2@12-03-2024_14-43-00.ogg"], id="two-voice-files",
+        ),
+        pytest.param([HELLO, VOICE], ["audio_1.ogg"], id="not-telegram-voice-form"),
+        pytest.param([HELLO, VOICE], ["audio_1@12-03-2024_14-41-00_2.ogg"], id="collision-suffixed"),
+        pytest.param(
+            [HELLO, VOICE, "[2024-03-12 14:42] Bob: <audio file>"], [LONE_VOICE], id="audio-file-line",
+        ),
+        pytest.param([HELLO, VOICE], [LONE_VOICE, "aufnahme.opus"], id="other-audio-file"),
+        pytest.param([HELLO, VOICE], [LONE_VOICE, "AUFNAHME.OGG"], id="other-audio-file-upper"),
+    ],
+)
+def test_a_telegram_link_anything_contradicts_is_not_reconstructed(tmp_path, lines, files):
+    """Decision 4a: unknown beats a guess. Each case leaves the voice file open to
+    another line, or the line open to another file."""
+    unit_dir, body, metadata = _telegram_unit(tmp_path, lines, files)
+
+    assert reconstructed_telegram_lines(unit_dir, body, metadata) == []
+
+
+def test_an_audio_file_outside_the_documents_still_contradicts(tmp_path):
+    """The unit's folder is what holds the files: one the stored list forgot is still there."""
+    unit_dir, body, metadata = _telegram_unit(tmp_path, [HELLO, VOICE], [LONE_VOICE, "aufnahme.ogg"])
+    metadata["documents"] = [BODY_FILENAME, LONE_VOICE]
+
+    assert reconstructed_telegram_lines(unit_dir, body, metadata) == []
+
+
+def test_a_listed_voice_file_the_unit_lost_refuses_the_reconstruction(tmp_path):
+    """The stored list names a second audio file the folder no longer holds: the
+    file that is left may be that other line's, so nothing is linked."""
+    unit_dir, body, metadata = _telegram_unit(
+        tmp_path, [HELLO, "[2024-03-12 14:40] Bob: Hier die Aufnahme", VOICE], [LONE_VOICE]
+    )
+    metadata["documents"].append("audio_2@12-03-2024_14-40-30.ogg")
+
+    assert reconstructed_telegram_lines(unit_dir, body, metadata) == []
+
+
+def test_a_voice_file_the_documents_do_not_list_is_not_linked(tmp_path, settings):
+    """Only a file the unit claims as its input is linked; one merely lying in
+    the folder refuses, and is never the link."""
+    unit_dir, body, metadata = _telegram_unit(tmp_path, [HELLO, VOICE], [LONE_VOICE])
+    metadata["documents"] = [BODY_FILENAME]
+
+    assert reconstructed_telegram_lines(unit_dir, body, metadata) == []
+
+
+def test_a_stored_link_whose_ordinal_is_no_integer_is_not_carried_forward(tmp_path):
+    unit_dir, body, _ = _telegram_unit(tmp_path, [VOICE], [LONE_VOICE])
+    stored = {"media_lines": [{
+        "file": LONE_VOICE, "source": "", "message_id": "", "ordinal": True,
+        "minute": "2024-03-12 14:41", "speaker": "Anna", "how": "reconstructed",
+    }]}
+
+    assert carried_forward([], stored, body, unit_dir) == []
+
+
+@pytest.mark.parametrize(
+    "lines, ordinal, speaker",
+    [
+        pytest.param([HELLO, VOICE, "[2024-03-12 14:42] Bob: <photo>"], 2, "Anna", id="beside-a-photo"),
+        pytest.param(
+            [HELLO, "[2024-03-12 14:41] Bob (forwarded from Carol Example): <voice message>"], 2, "Bob",
+            id="a-forward-is-its-forwarder's",
+        ),
+        pytest.param(
+            [HELLO, "[2024-03-12 14:42] Bob: <audio file, not included in the export>", VOICE], 3, "Anna",
+            id="an-audio-file-the-export-left-out",
+        ),
+    ],
+)
+def test_a_lone_voice_note_is_linked_whatever_else_the_burst_holds(tmp_path, lines, ordinal, speaker):
+    """A photo is no audio, a forward's line is its forwarder's, and a line whose
+    file the export left out carried none."""
+    unit_dir, body, metadata = _telegram_unit(tmp_path, lines, [LONE_VOICE, "photo_1@12-03-2024.jpg"])
+
+    [entry] = reconstructed_telegram_lines(unit_dir, body, metadata)
+
+    assert (entry["file"], entry["ordinal"], entry["speaker"]) == (LONE_VOICE, ordinal, speaker)
+    assert (entry["source"], entry["message_id"], entry["how"]) == ("", "", "reconstructed")
+
+
+def test_the_stamp_in_the_file_name_is_not_read_yet(tmp_path):
+    """Which clock Telegram writes the stamp in is unconfirmed (feature 42 §3), so
+    a stamp that disagrees with the line's minute does not refuse the link yet."""
+    unit_dir, body, metadata = _telegram_unit(
+        tmp_path, [HELLO, VOICE], ["audio_1@12-03-2024_09-41-00.ogg"]
+    )
+
+    [entry] = reconstructed_telegram_lines(unit_dir, body, metadata)
+
+    assert (entry["file"], entry["minute"]) == ("audio_1@12-03-2024_09-41-00.ogg", "2024-03-12 14:41")
+
+
+def _opened_telegram():
+    """The lone voice note after eight opening lines: the fingerprint reads only
+    those, so a change to the voice note's line is a refresh, not another chat."""
+    voice = telegram_forward_voice_and_line_break()
+    first = voice.lines[0]
+    opening = tuple(
+        replace(first, sent_at=first.sent_at - timedelta(minutes=10 - i), text=f"Zeile {i}",
+                message_id=f"message9{i}")
+        for i in range(8)
+    )
+    return replace(voice, lines=(*opening, *voice.lines))
+
+
+def _reconstructed_unit(tmp_path: Path, settings) -> tuple[Path, Path, dict, dict]:
+    spec = _opened_telegram()
+    export = write_chat_export(tmp_path / "export" / spec.name, spec)
+    run_chat_import(settings, export)
+    unit_dir = the_unit(settings)
+    [imported] = metadata_of(unit_dir)["media_lines"]
+    as_older_unit(unit_dir)
+    run_media_lines_backfill(settings)
+    [reconstructed] = metadata_of(unit_dir)["media_lines"]
+    assert reconstructed["how"] == "reconstructed"
+    return export, unit_dir, imported, reconstructed
+
+
+def _keyed(entry: dict) -> tuple:
+    return entry["file"], entry["ordinal"], entry["minute"], entry["speaker"]
+
+
+def test_a_reconstructed_link_survives_a_refresh_whose_page_names_a_deleted_file(tmp_path, settings):
+    """The export's media folder was deleted, its page kept: the page still names
+    the file for that line, and the unit still holds it, so the line keeps it -
+    restated from the page, which is the export's own statement."""
+    export, unit_dir, imported, reconstructed = _reconstructed_unit(tmp_path, settings)
+
+    (export / TELEGRAM_VOICE).unlink()
+    report = run_chat_import(settings, export, refresh=True)
+    [kept] = metadata_of(unit_dir)["media_lines"]
+
+    assert report.metadata_refreshed == 1
+    assert _keyed(kept) == _keyed(reconstructed)
+    assert kept == imported
+    assert LONE_VOICE in metadata_of(unit_dir)["documents"]
+
+
+def test_a_reconstructed_link_survives_a_refresh_from_an_export_made_without_media(tmp_path, settings):
+    """The export was made again without media: the line now reads ``<voice
+    message, not included in the export>`` and the export names no file. The
+    unit still holds the file, so the reconstructed link is carried forward."""
+    export, unit_dir, _, reconstructed = _reconstructed_unit(tmp_path, settings)
+    spec = _opened_telegram()
+    without_media = tuple(
+        replace(line, attachments=(), missing_media="voice_message") if line.attachments else line
+        for line in spec.lines
+    )
+    write_chat_export(export, replace(spec, lines=without_media))
+    (export / TELEGRAM_VOICE).unlink()
+
+    report = run_chat_import(settings, export, refresh=True)
+    [after_rewrite] = metadata_of(unit_dir)["media_lines"]
+
+    assert report.refreshed == 1
+    assert (report.media_linked, report.media_unlinked, report.media_carried) == (0, 0, 1)
+    assert "<voice message, not included in the export>" in (unit_dir / BODY_FILENAME).read_text(
+        encoding="utf-8"
+    )
+    assert after_rewrite == reconstructed
+    assert_line_agrees(unit_dir, after_rewrite)
+    assert LONE_VOICE in metadata_of(unit_dir)["documents"]
+    # And a second refresh from the same export has nothing new to say.
+    again = run_chat_import(settings, export, refresh=True)
+    assert (again.refreshed, again.metadata_refreshed) == (0, 0)
+    assert metadata_of(unit_dir)["media_lines"] == [reconstructed]
+
+
+def test_the_export_replaces_a_reconstructed_map(tmp_path, settings):
+    """With the export, the link is the export's: its path, its message id."""
+    export, unit_dir, imported, _ = _reconstructed_unit(tmp_path, settings)
+
+    report = run_chat_import(settings, export, refresh=True)
+
+    assert metadata_of(unit_dir)["media_lines"] == [imported]
+    assert imported["how"] == "export" and imported["message_id"] == "message102"
+    assert report.metadata_refreshed == 1
+
+
+def test_a_reconstructed_link_a_rewritten_line_no_longer_supports_is_dropped(tmp_path, settings):
+    """The carried-forward link is checked against the body it now stands in: a
+    line that is no longer a voice note at that place keeps no file."""
+    export, unit_dir, _, _ = _reconstructed_unit(tmp_path, settings)
+    spec = _opened_telegram()
+    edited = tuple(
+        replace(line, attachments=(), text="Text statt Sprachnachricht") if line.attachments else line
+        for line in spec.lines
+    )
+    write_chat_export(export, replace(spec, lines=edited))
+
+    report = run_chat_import(settings, export, refresh=True)
+
+    assert report.refreshed == 1
+    assert metadata_of(unit_dir)["media_lines"] == []
 
 
 @pytest.mark.parametrize(

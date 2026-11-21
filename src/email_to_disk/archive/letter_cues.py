@@ -854,6 +854,27 @@ def _sent_on(moment: Moment | None) -> date | None:
         return None
 
 
+def named_envelope(
+    *,
+    named: Sequence[NamedInText] = (),
+    passed_on_by: Party | None = None,
+    passed_on_at: Moment | None = None,
+) -> Envelope:
+    """The envelope of a recording no chat line carried: only whom the model named in it.
+
+    A transcript is speech, so no letter cue is read: "Hallo Anna, ..." is
+    not a salutation. Senders are its authors and recipients its addressees,
+    each with its verified quote as the cue; with none named, both are
+    unknown. ``passed_on_by``/``passed_on_at`` are as for `document_envelope`.
+    """
+    return Envelope(
+        authors=tuple(_named(named, "sender")),
+        addressees=tuple(_named(named, "recipient")),
+        passed_on_by=passed_on_by,
+        passed_on_at=passed_on_at,
+    )
+
+
 def document_envelope(
     text: str,
     *,

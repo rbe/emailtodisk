@@ -73,6 +73,7 @@ from email_to_disk.analysis.verify import (
     normalise_whitespace,
     occurs_normalised,
 )
+from email_to_disk.archive.carrying_line import carrying_line, passer
 from email_to_disk.archive.chat_spans import chat_spans
 from email_to_disk.archive.envelope import (
     UNKNOWN_ENVELOPE,
@@ -84,9 +85,9 @@ from email_to_disk.archive.envelope import (
     Span,
     SpanKind,
 )
-from email_to_disk.archive.letter_cues import document_envelope
+from email_to_disk.archive.letter_cues import document_envelope, named_envelope
 from email_to_disk.archive.page_cues import page_envelope
-from email_to_disk.archive.provenance import written_sidecars
+from email_to_disk.archive.provenance import is_audio_name, written_sidecars
 from email_to_disk.archive.quoted_history import mail_spans
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.archive.units import (
@@ -358,11 +359,18 @@ def unit_spans(
     - Anything else - an attachment, an imported file, a body of any other
       unit: one ``document`` span, `letter_cues.document_envelope` with the
       people the model named in that file. A mail's attachment was passed on by
-      the mail's sender, at the mail's time.
+      the mail's sender, at the mail's time; a chat's, by the speaker of the
+      line that carried it (`carrying_line`), at that line's minute.
+    - A transcript (feature 42, decision 1a): one ``voice`` span. In a chat,
+      the envelope of the line that carried the recording, which is that
+      person's message heard by a machine; unknown when no line it agrees
+      with carried it. Anywhere else, only whom the model named in it
+      (`letter_cues.named_envelope`), passed on as a document is.
     """
     kind = _read_unit_kind(dict(metadata) if metadata else None)
     cited = {record.source.file for record in (*analysis.events, *analysis.action_items)}
     own: Envelope | None = None
+    body: tuple[Span, ...] | None = None
 
     def mail_own() -> Envelope:
         # Read once, and only when a body or an attachment of a mail needs it.
@@ -370,6 +378,15 @@ def unit_spans(
         if own is None:
             own = mail_envelope(unit_dir, metadata, analysis)
         return own
+
+    def chat_body() -> tuple[Span, ...]:
+        # Cut once, whether the body itself is cited or only a file a line carried.
+        nonlocal body
+        if body is None:
+            body = chat_spans(
+                sources.get(BODY_FILENAME) or "", members=members_for(members, metadata)
+            )
+        return body
 
     found: dict[str, SpanIndex] = {}
     for name in sorted(cited):
@@ -379,12 +396,94 @@ def unit_spans(
         if name == BODY_FILENAME and kind is UnitKind.MAIL:
             spans = mail_spans(text, mail_own(), zone=zone, file=name)
         elif name == BODY_FILENAME and kind is UnitKind.CHAT:
-            spans = chat_spans(text, members=members_for(members, metadata), file=name)
+            spans = chat_body()
         else:
-            sender = mail_own() if kind is UnitKind.MAIL else None
-            spans = _whole_file(name, text, unit_dir, metadata, analysis, kind, sender)
+            source, transcribed = source_of(unit_dir, name)
+            line = (
+                carrying_line(metadata, source, chat_body())
+                if kind is UnitKind.CHAT and source
+                else None
+            )
+            if transcribed:
+                sender = mail_own if kind is UnitKind.MAIL else None
+                spans = _voice(name, text, analysis, kind, line, sender)
+            else:
+                if line is not None:
+                    passed_on = passer(line[0].envelope)
+                elif kind is UnitKind.MAIL:
+                    passed_on = _sent_by(mail_own())
+                else:
+                    passed_on = (None, None)
+                spans = _whole_file(name, text, unit_dir, metadata, analysis, kind, passed_on)
         found[name] = SpanIndex(spans)
     return found
+
+
+def source_of(unit_dir: Path, name: str) -> tuple[str, bool]:
+    """``(the file name is the text of, whether it is a transcript)``; ``("", False)`` for none.
+
+    Feature 42 §3 step 1. The manifest's row names the source when it has one
+    (`written_sidecars`, which skips a failed row); else the sibling a
+    sidecar's name derives from, ``audio_1.ogg.md`` -> ``audio_1.ogg``, when
+    that file is there. A transcript is a row that says so, or a source with
+    an audio suffix, the rule ``convert`` records ``transcribed`` by. Never
+    raises: a raise here would cost every record of the unit its envelope.
+    """
+    try:
+        record = written_sidecars(unit_dir).get(name)
+    except Exception:  # an unreadable manifest is no row; the sibling still names it
+        record = None
+    try:
+        source = record.source_file if record is not None else ""
+        if not source and name.endswith(".md") and (unit_dir / name[:-3]).is_file():
+            source = name[:-3]
+        transcribed = bool(record is not None and record.transcribed) or is_audio_name(source)
+        return source, transcribed
+    except Exception:  # an odd name or folder: no source, and nothing to link
+        return "", False
+
+
+def _sent_by(sender: Envelope) -> tuple[Party | None, Moment | None]:
+    """Who passed on a mail's attachment, and when: the mail's sender, at the mail's time."""
+    return (sender.authors[0] if sender.authors else None), sender.said_at
+
+
+def _voice(
+    name: str,
+    text: str,
+    analysis: EmailAnalysis,
+    kind: UnitKind,
+    line: tuple[Span, str] | None,
+    mail_own: Callable[[], Envelope] | None,
+) -> tuple[Span, ...]:
+    """One ``voice`` span over a transcript; none over an empty one.
+
+    Not `_whole_file`'s sender: that reads ``authors[0]`` as the passer, which
+    would make a forward's original author its passer. The line's envelope is
+    the transcript's own.
+    """
+    if not text:
+        return ()
+    if kind is UnitKind.CHAT:
+        envelope = line[0].envelope if line is not None else UNKNOWN_ENVELOPE
+        link = line[1] if line is not None else ""
+    else:
+        passed_by, passed_at = _sent_by(mail_own()) if mail_own is not None else (None, None)
+        envelope = named_envelope(
+            named=named_in(analysis, name), passed_on_by=passed_by, passed_on_at=passed_at
+        )
+        link = ""
+    return (
+        Span(
+            file=name,
+            start=0,
+            end=len(text),
+            kind=SpanKind.VOICE.value,
+            envelope=envelope,
+            text=text,
+            voice_link=link,
+        ),
+    )
 
 
 def _whole_file(
@@ -394,7 +493,7 @@ def _whole_file(
     metadata: Mapping | None,
     analysis: EmailAnalysis,
     kind: UnitKind,
-    sender: Envelope | None,
+    passed_on: tuple[Party | None, Moment | None],
 ) -> tuple[Span, ...]:
     """One span over a document or a page; none over an empty file."""
     if not text:
@@ -408,8 +507,8 @@ def _whole_file(
         envelope = document_envelope(
             text,
             named=named_in(analysis, name),
-            passed_on_by=sender.authors[0] if sender is not None and sender.authors else None,
-            passed_on_at=sender.said_at if sender is not None else None,
+            passed_on_by=passed_on[0],
+            passed_on_at=passed_on[1],
         )
         span_kind = SpanKind.DOCUMENT.value
     return (

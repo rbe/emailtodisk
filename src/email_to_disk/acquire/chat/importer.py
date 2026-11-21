@@ -190,6 +190,9 @@ class ImportReport:
     #: references it could not link: absent, refused, or named by two lines.
     media_linked: int = 0
     media_unlinked: int = 0
+    #: Reconstructed links kept because the export no longer names their file
+    #: and the unit still holds it (``media_lines.carried_forward``).
+    media_carried: int = 0
     #: Archive-relative files copied under ``NAME_2`` and on, because another
     #: file of their burst already had the name. On a refresh of an older
     #: unit that is a file brought in for the first time, so its burst is
@@ -871,9 +874,15 @@ def _known_destinations(part: Segment, source_root: Path, unit_dir: Path, stored
     return destinations
 
 
-def _count_links(part: Segment, lines: list[dict], report: ImportReport) -> None:
-    report.media_linked += len(lines)
-    report.media_unlinked += len(media_lines.attachments_of(part.messages)) - len(lines)
+def _count_links(part: Segment, computed: list[dict], lines: list[dict], report: ImportReport) -> None:
+    """Count what this run linked from the export, and apart from it what it only kept.
+
+    ``lines`` is ``computed`` plus the reconstructed links carried forward; the
+    export names no reference for those, so they are neither linked nor unlinked.
+    """
+    report.media_linked += len(computed)
+    report.media_unlinked += len(media_lines.attachments_of(part.messages)) - len(computed)
+    report.media_carried += len(lines) - len(computed)
 
 
 def _metadata_needs_update(
@@ -1094,11 +1103,12 @@ def import_segment(
             on_disk = (stored.unit_dir / BODY_FILENAME).read_text(encoding="utf-8")
         except (OSError, ValueError):
             on_disk = body
-        lines = media_lines_for(
+        computed = media_lines_for(
             part, on_disk,
             _known_destinations(part, source_root, stored.unit_dir, stored.metadata),
             by_id=by_id, zone=zone,
         )
+        lines = media_lines.carried_forward(computed, stored.metadata, on_disk, stored.unit_dir)
         if not _metadata_needs_update(
             stored.unit_dir, unit_id, parents, edges,
             fingerprint=conversation_fingerprint(conversation.messages, zone),
@@ -1111,7 +1121,7 @@ def import_segment(
         _write_metadata(stored.unit_dir, conversation, part, index, total, source_root, kept,
                         unit_id, parents, edges, documents=None, media_map=lines,
                         archive_root=storage.archive_root, **stamps)
-        _count_links(part, lines, report)
+        _count_links(part, computed, lines, report)
         return "metadata_refreshed", stored.unit_dir
 
     if stored is None and identity in known:
@@ -1141,8 +1151,11 @@ def import_segment(
         stored=stored.metadata if stored is not None else None,
         shown_dir=storage.relative_dir(unit_dir),
     )
-    lines = media_lines_for(part, body, destinations, by_id=by_id, zone=zone)
-    _count_links(part, lines, report)
+    computed = lines = media_lines_for(part, body, destinations, by_id=by_id, zone=zone)
+    if stored is not None:
+        # A reconstructed link the export no longer restates (feature 42 §3, path 3).
+        lines = media_lines.carried_forward(computed, stored.metadata, body, unit_dir)
+    _count_links(part, computed, lines, report)
 
     documents = [BODY_FILENAME, *dict.fromkeys(destinations.values())]
     if stored is not None:
@@ -2097,6 +2110,12 @@ def run_chat_import(
                 if report.media_unlinked
                 else "."
             )
+        )
+    if report.media_carried:
+        print(
+            f"  Kept {report.media_carried} reconstructed link(s) (media_lines): the export no "
+            f"longer names the file, the unit still holds it, and its line still reads as a "
+            f"voice note at the same minute by the same speaker."
         )
     if report.media_suffixed:
         print(

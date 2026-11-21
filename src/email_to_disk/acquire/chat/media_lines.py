@@ -17,7 +17,9 @@ prefix (``CHAT_LINE``'s group 1 and ``who``; for a forward, the forwarder), the
 cross-check a reader makes before it believes the link. ``how`` says where the
 link came from: ``export`` (an import or ``--refresh``), ``body``
 (``--backfill-media-lines`` on WhatsApp) or ``reconstructed`` (Telegram without
-the export, decision 4: not built, see ``reconstructed_telegram_lines``).
+the export, decision 4a: only where nothing contradicts it, see
+``reconstructed_telegram_lines``; a refresh keeps it until the export restates
+it, see ``carried_forward``).
 
 **A file two lines could have carried is linked to neither.** Unknown beats a
 guess: one ``file`` appears in a map at most once.
@@ -31,6 +33,7 @@ from __future__ import annotations
 
 import filecmp
 import json
+import re
 import shutil
 from collections import Counter
 from collections.abc import Iterable, Sequence
@@ -43,6 +46,7 @@ from email_to_disk.acquire.chat.messages import ChatMessage
 from email_to_disk.archive import layout
 from email_to_disk.archive.chat_spans import CHAT_LINE, chat_spans
 from email_to_disk.archive.envelope import Span, SpanKind
+from email_to_disk.archive.provenance import is_audio_name
 from email_to_disk.archive.storage import (
     BODY_FILENAME,
     UNIT_METADATA_FILENAME,
@@ -262,13 +266,15 @@ class Destinations:
 class MediaLinesBackfillReport:
     #: Units given a map (by a dry run: that would be).
     units: int = 0
-    #: Files linked to a line.
+    #: WhatsApp files linked to a line by their marker (``how: body``).
     linked: int = 0
+    #: Telegram voice notes linked where nothing contradicts it (``how: reconstructed``).
+    reconstructed: int = 0
     #: WhatsApp files no line of their body can be shown to have carried.
     unlinked: int = 0
     #: Units that already hold a map, left as they are.
     already_had: int = 0
-    #: Files of Telegram units: their line is found again only from the export.
+    #: Files of Telegram units still unlinked: their line is found again only from the export.
     awaiting_export: int = 0
     #: Units whose body could not be read.
     unreadable: int = 0
@@ -295,16 +301,135 @@ def whatsapp_lines(body: str, files: Sequence[str]) -> list[dict]:
     return [entry for entry in _each_file_once(entries) if entry["file"] in present]
 
 
-def reconstructed_telegram_lines(unit_dir: Path, body: str, metadata: dict) -> list[dict]:
-    """Path 3 of feature 42 §3: a Telegram map rebuilt where nothing contradicts it. **Not built.**
+#: The text Telegram writes for a voice note whose file came with the export
+#: (``telegram._placeholder``), and for an audio file sent as a file.
+TELEGRAM_VOICE_LINE = "<voice message>"
+TELEGRAM_AUDIO_FILE_LINE = "<audio file>"
 
-    Whether to rebuild links at all without the export is the owner's decision 4
-    (``docs/DECISIONS.md`` #35), still open. Until it is decided this returns
-    nothing, and every file of such a unit is counted as awaiting its export:
-    ``import-chat --refresh`` with the export links them (``how: export``). A
-    link made here would carry ``how: reconstructed``.
+#: A voice note's file as Telegram names it: ``audio_N@DD-MM-YYYY_HH-MM-SS.ogg``.
+#: A name the collision walk suffixed (``..._2.ogg``) is not this form.
+TELEGRAM_VOICE_FILE = re.compile(r"audio_\d+@\d{2}-\d{2}-\d{4}_\d{2}-\d{2}-\d{2}\.ogg")
+
+
+def _line_text(span: Span) -> str | None:
+    """The text of a one-line span after its prefix, or None for any other span."""
+    match = CHAT_LINE.match(span.text.rstrip("\n"))
+    return None if match is None else (match.group("text") or "")
+
+
+def _lone_audio_file(unit_dir: Path, metadata: dict) -> str | None:
+    """The unit's one audio file, or None when anything leaves a second one possible.
+
+    The file must be listed in ``documents`` and be on disk. A listed audio
+    file the folder no longer holds refuses: the one that is left may have
+    been that other line's. So does an audio file lying in the folder that
+    ``documents`` does not list, which is counted but never the link.
     """
-    return []
+    documents = metadata.get("documents")
+    listed = {str(d) for d in documents if is_audio_name(str(d))} if isinstance(documents, list) else set()
+    try:
+        in_folder = {path.name for path in unit_dir.iterdir() if is_audio_name(path.name)}
+    except OSError:
+        return None
+    if len(listed) != 1 or in_folder != listed:
+        return None
+    [file] = listed
+    return file if (unit_dir / file).is_file() else None
+
+
+def stamp_contradicts(file: str, minute: str) -> bool:
+    """Whether the stamp in a voice file's name refuses the line's minute. **Not read yet.**
+
+    Seam for feature 42 §3, path 3. The body's minute is on the declared
+    zone's clock; which clock Telegram writes the name's stamp in is
+    unverified, and reading it early could refuse every correct link. Once the
+    owner confirms that clock on one real export (and the spec records it),
+    this compares the two and a disagreement refuses the link. Until then it
+    contradicts nothing.
+    """
+    return False
+
+
+def reconstructed_telegram_lines(unit_dir: Path, body: str, metadata: dict) -> list[dict]:
+    """Path 3 of feature 42 §3: a Telegram map rebuilt where nothing contradicts it (decision 4a).
+
+    Telegram's body says only ``<voice message>``, so the line is found again
+    only when the burst leaves no choice. All of these must hold:
+
+    - exactly one own line reads ``<voice message>``;
+    - no own line reads ``<audio file>``;
+    - ``documents`` lists exactly one audio-suffixed file, the folder holds
+      that one and no other, and it is in Telegram's voice form
+      ``audio_N@DD-MM-YYYY_HH-MM-SS.ogg``.
+
+    A line whose file the export left out (``<voice message, not included in
+    the export>``) carried no file, so it contradicts nothing. The stamp in
+    the file name is not read (``stamp_contradicts``). The one link has
+    ``how: reconstructed``, ``source: ""`` and ``message_id: ""``: the export
+    path and the message id are what the export alone states.
+    """
+    voice_lines: list[tuple[int, Span]] = []
+    for ordinal, span in own_lines(body).values():
+        text = _line_text(span)
+        if text == TELEGRAM_AUDIO_FILE_LINE:
+            return []
+        if text == TELEGRAM_VOICE_LINE:
+            voice_lines.append((ordinal, span))
+    file = _lone_audio_file(unit_dir, metadata)
+    if len(voice_lines) != 1 or file is None:
+        return []
+    if not TELEGRAM_VOICE_FILE.fullmatch(file):
+        return []
+    [(ordinal, span)] = voice_lines
+    entry = _entry(file, "", "", ordinal, span, HOW_RECONSTRUCTED)
+    if entry is None or stamp_contradicts(file, entry["minute"]):
+        return []
+    return [entry]
+
+
+#: What a line that carried a Telegram voice note can read on a later body:
+#: the export it came from, or one made without media.
+_VOICE_NOTE_TEXTS = frozenset({TELEGRAM_VOICE_LINE, "<voice message, not included in the export>"})
+
+
+def carried_forward(computed: list[dict], stored: dict, body: str, unit_dir: Path) -> list[dict]:
+    """``computed`` plus each stored ``reconstructed`` link a refresh could not restate.
+
+    A refresh whose export lost the voice file - its folder deleted, or the
+    export made again without media - computes no link for it, and writing
+    that map would drop the only one the unit had. So a stored reconstructed
+    link is kept when the computed map neither names its file nor links its
+    line, the unit still holds the file, and the line at its ordinal in
+    ``body`` still states its minute and speaker and reads as a voice note.
+    The export's own link always wins: it names the file or claims the line.
+    """
+    entries = stored.get(MEDIA_LINES)
+    if not isinstance(entries, list):
+        return computed
+    files ={entry["file"] for entry in computed}
+    ordinals = {entry["ordinal"] for entry in computed}
+    lines = own_lines(body)
+    by_ordinal = {ordinal: span for ordinal, span in lines.values()}
+    kept: list[dict] = []
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("how") != HOW_RECONSTRUCTED:
+            continue
+        file, ordinal = entry.get("file"), entry.get("ordinal")
+        if not isinstance(file, str) or type(ordinal) is not int:
+            continue
+        if file in files or ordinal in ordinals or not (unit_dir / file).is_file():
+            continue
+        span = by_ordinal.get(ordinal)
+        if span is None or _line_text(span) not in _VOICE_NOTE_TEXTS:
+            continue
+        if _prefix(span) != (entry.get("minute"), entry.get("speaker")):
+            continue
+        kept.append(_entry(file, "", "", ordinal, span, HOW_RECONSTRUCTED))
+        files.add(file)
+        ordinals.add(ordinal)
+    if not kept:
+        return computed
+    return sorted([*computed, *kept], key=lambda entry: entry["ordinal"])
 
 
 def _is_telegram(metadata: dict) -> bool:
@@ -346,32 +471,42 @@ def run_media_lines_backfill(settings, *, dry_run: bool = False) -> MediaLinesBa
         if _is_telegram(metadata):
             lines = reconstructed_telegram_lines(unit_dir, body, metadata)
             report.awaiting_export += len(files) - len(lines)
+            report.reconstructed += len(lines)
         else:
             lines = whatsapp_lines(body, files)
             report.unlinked += len(files) - len(lines)
+            report.linked += len(lines)
         if not lines:
             continue
         report.units += 1
-        report.linked += len(lines)
         if not dry_run:
             metadata[MEDIA_LINES] = lines
             atomic_write_text(unit_dir / UNIT_METADATA_FILENAME, json.dumps(metadata, indent=2))
 
     action = "Would link" if dry_run else "Linked"
     print(
-        f"\n{action} {report.linked} file(s) in {report.units} unit(s) to the line that carried "
-        f"them, from the bodies alone: unit_metadata.json only, nothing to re-analyse."
+        f"\n{action} {report.linked + report.reconstructed} file(s) in {report.units} unit(s) "
+        f"to the line that carried them, from the bodies alone: unit_metadata.json only, "
+        f"nothing to re-analyse."
     )
     if report.unlinked:
         print(
             f"  {report.unlinked} WhatsApp file(s) stay unlinked: no line names them, or two "
             f"lines name the same file."
         )
+    if report.reconstructed:
+        verb = "Would reconstruct" if dry_run else "Reconstructed"
+        print(
+            f"  {verb} {report.reconstructed} Telegram voice note(s) among them: the burst's only "
+            f"'<voice message>' line and its only audio file, a voice note by name "
+            f"(how: reconstructed)."
+        )
     if report.awaiting_export:
         print(
             f"  {report.awaiting_export} file(s) of Telegram units stay unlinked: their lines "
-            f"read only '<voice message>' and the like, so the line is found again from the "
-            f"export - 'import-chat --refresh --from EXPORT'."
+            f"read only '<voice message>' and the like, and the body alone does not tie each "
+            f"to one line, so the line is found again from the export - "
+            f"'import-chat --refresh --from EXPORT'."
         )
     if report.already_had:
         print(f"  {report.already_had} chat unit(s) already had a map and were left as they are.")
