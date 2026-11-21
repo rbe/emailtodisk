@@ -83,7 +83,7 @@ test-ocr:
 
 # Local only: synthesises German speech on this machine and transcribes it.
 test-asr:
-	uv run pytest -q -m asr --run-asr --asr-model "$(ASR_MODEL)"
+	uv run pytest -q -m asr --run-asr --asr-model="$(ASR_MODEL)"
 
 test-model:
 	uv run pytest -q -m extraction_facts --run-model

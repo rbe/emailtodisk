@@ -110,11 +110,25 @@ and struck from DECISIONS #35.
   refusal and the URL refusal.
 - The real ffmpeg in the build container (not the owner's) decoded a synthetic 3 s Opus tone with
   the pinned argv, from a path containing spaces.
-- **No real transcription was run.** whisper.cpp is not installed where this was built. The argv
-  and the JSON shape are the feature page's reading of `cli.cpp`, exercised only against a fake
-  `whisper-cli`. `make test-asr` is the check, and it is the owner's to run.
-- Not checked: `whisper-cli --version` on the Homebrew build, determinism on the Mac, German
-  accuracy, speed. These are the feature page's *Measuring it*, steps 1 to 3.
+- **No real transcription was run when this was built.** whisper.cpp was not installed there. The
+  argv and the JSON shape were the feature page's reading of `cli.cpp`, exercised only against a
+  fake `whisper-cli`.
+- **One was run on 21 November 2026,** in the build container: Linux, CPU only, whisper.cpp
+  built from source (`whisper.cpp version: 1.9.6-dev`), ffmpeg 6.1.1, `ggml-base.bin` and
+  `ggml-small.bin`, with and without `ggml-silero-v6.2.0.bin`, on a sentence spoken by
+  `espeak-ng`.
+  - Every pinned flag is accepted, `--version` is read, the JSON is parsed, the language comes
+    back as `de`, the row's fields are filled, and two runs give the same text.
+  - **`make test-asr` could not start:** pytest took the model path after `--asr-model` for a
+    test path and never loaded the option. The target now passes `--asr-model=PATH`.
+  - **`make test-asr` then fails on one word.** The sentence is "Die Rechnung für den
+    Kindergarten kommt am Montag."; `small` hears "Die Technik für den Kindergarten kommt am
+    Montag." and `base` "Die Echen und für …". The test asserts "rechnung". Whether that is the
+    synthetic voice or the small models is not known: the suggested model was not tried, and
+    macOS's `say -v Anna`, which the test prefers, is not available there. The assertion is left
+    as written.
+- Still not checked: the Homebrew build and Metal on the Mac, determinism there, accuracy on real
+  voice notes, speed. These are the feature page's *Measuring it*, steps 1 to 3.
 
 ## What an independent review found, and what was done
 

@@ -442,7 +442,10 @@ To transcribe them, on this machine:
 6. `render`, then `index`, as in step 8.
 
 Before step 4 on the whole archive, `make test-asr ASR_MODEL=<the model file>` transcribes one
-synthesised sentence with your install. It has not been run anywhere yet.
+synthesised sentence with your install. It has been run once, on Linux with two small models and
+a synthetic voice, where everything worked except that one word of the sentence was misheard
+([wave 121](docs/waves/121-a-voice-message-is-heard-on-this-machine.md)); it has not been run on
+a Mac.
 
 ## What none of this repairs
 
