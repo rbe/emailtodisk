@@ -826,6 +826,11 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     under the owner's `config.json` mail account, so every import refused the corpus's mail as
     still to be nested; the corpus is now built as if no account were configured. Instruments
     only.
+121. [`120-the-suite-assumed-this-machine.md`](120-the-suite-assumed-this-machine.md) — Wave 120,
+    the five tests that failed on the owner's Mac: Python 3.14's `imaplib` reads the socket itself,
+    so the IMAP test double reads its wire through `read`/`readline`; APFS folds case, so three
+    tests ask the volume and assert what a folding one must do; and bug 141, `--cookies` dropping
+    the session cookie on Python 3.14.6, fixed in `load_cookies`.
 
 ## See also
 

@@ -36,6 +36,7 @@ import base64
 import http.cookiejar
 import re
 import sys
+import time
 import urllib.request
 import warnings
 from collections.abc import Callable, Mapping
@@ -169,13 +170,18 @@ def load_cookies(path: str) -> http.cookiejar.MozillaCookieJar:
     Session cookies (expiry 0) are kept: a browser export marks the login
     cookie that way. Expired ones are not. A file that cannot be read is
     refused without quoting it, since a line of it is a credential.
+
+    Expiry is decided here, not by the standard library's loader: whether it
+    reads ``0`` as a session cookie differs between Python releases (3.13 and
+    3.14.9 do, 3.14.6 reads it as long expired and drops it), and the login
+    cookie would silently not be sent on one of them (bug 141).
     """
     jar = http.cookiejar.MozillaCookieJar()
     try:
         with warnings.catch_warnings():
             # The loader warns with a traceback before it raises LoadError.
             warnings.simplefilter("ignore")
-            jar.load(path, ignore_discard=True, ignore_expires=False)
+            jar.load(path, ignore_discard=True, ignore_expires=True)
     except http.cookiejar.LoadError:
         raise LoginRefused(
             "--cookies: the file is not a Netscape cookies.txt (a browser's cookie "
@@ -183,6 +189,13 @@ def load_cookies(path: str) -> http.cookiejar.MozillaCookieJar:
         ) from None
     except OSError as exc:
         raise LoginRefused(f"--cookies: cannot read the file ({exc.strerror or 'unreadable'}).") from None
+    now = time.time()
+    for cookie in list(jar):
+        if not cookie.expires:  # 0 or none: a session cookie, as curl, Wget and browsers write it
+            cookie.expires = None
+            cookie.discard = True
+        elif cookie.is_expired(now):
+            jar.clear(cookie.domain, cookie.path, cookie.name)
     for cookie in jar:
         if not _printable_latin1(cookie.name) or not _printable_latin1(cookie.value or ""):
             raise LoginRefused(

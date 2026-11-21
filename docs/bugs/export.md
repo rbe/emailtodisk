@@ -6,13 +6,30 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Fixed: 24 · Closed: 1 · **Total: 25**
+**In this file:** Fixed: 25 · Closed: 1 · **Total: 26**
 
 ---
 
 ## Fixed
 
 ### Medium
+
+#### 141. `import-url --cookies` drops the login cookie on a Python release that reads expiry `0` as expired
+
+**Severity:** Medium · **Status:** Fixed ([wave 120](../waves/120-the-suite-assumed-this-machine.md)) · **Location:** `src/email_to_disk/acquire/url_login.py` — `load_cookies` — found on 21 November running the suite on the owner's machine and under Python 3.14.6
+
+A browser or curl export writes a session cookie, the usual login cookie, with expiry `0`.
+`load_cookies` left it to `MozillaCookieJar.load(ignore_expires=False)` to keep it, and the
+standard library's reading of `0` differs between releases: 3.13 reads it as a session cookie, and
+so does 3.14.9 (the owner's machine passed), but 3.14.6 reads it as expired in 1970 and drops it.
+On such a release `--cookies` loaded an empty jar, sent no cookie, and the site's 401 read as "the
+login given was not accepted" although no login had been sent. `requires-python` is `>=3.10`, so
+any of them may run it.
+
+**Fixed:** the loader reads every line (`ignore_expires=True`) and `load_cookies` decides expiry
+itself: no expiry or `0` is a session cookie and is kept, a past one is dropped.
+`tests/test_m7a_url_login.py::test_a_session_cookie_is_kept_whatever_the_python_release_reads_expiry_0_as`
+makes the loader behave as 3.14.6's does, so it fails on the old code under any interpreter.
 
 #### 139. `import-url` keys a page's documents by name alone, so two linked files of one name count as one in its identity
 

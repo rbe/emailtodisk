@@ -27,6 +27,7 @@ from email_to_disk.archive.reorganize import (
 )
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.reanalyze import REANALYZE_FILENAME
+from tests.fixtures.filesystem import folds_case
 
 UNIT = "2024-03-02_0900_Anna-1-1_wa2"
 OLD = f"2024-03-02/{UNIT}"
@@ -129,10 +130,20 @@ def test_a_move_folded_onto_an_existing_tree_records_the_spelling_on_disk(
 
 
 def test_an_exact_name_wins_over_one_that_only_folds_to_it(tmp_path):
-    """On a case-sensitive file system ``anna`` is its own directory beside ``Anna``."""
+    """On a case-sensitive file system ``anna`` is its own directory beside ``Anna``.
+
+    On one that folds case (APFS, HFS+ as macOS formats them) there is one
+    directory, and the move is recorded under the spelling it has on disk: on a
+    real volume, what ``folding_file_system`` simulates above.
+    """
+    folding = folds_case(tmp_path)
     archive = archive_with(tmp_path, "Anna")
 
     moved = move_into(archive, "anna")
 
+    if folding:
+        assert os.listdir(archive / "whatsapp") == ["Anna"]
+        assert moved == [Move(old=OLD, new=f"whatsapp/Anna/{OLD}")]
+        return
     assert sorted(os.listdir(archive / "whatsapp")) == ["Anna", "anna"]
     assert moved == [Move(old=OLD, new=f"whatsapp/anna/{OLD}")]

@@ -22,6 +22,7 @@ import pytest
 
 from email_to_disk.archive.reorganize import Move, ReorganizePlan, apply_moves
 from email_to_disk.archive.storage import ArchiveStorage
+from tests.fixtures.filesystem import folds_case
 
 
 def _folded(name: str) -> str:
@@ -129,7 +130,13 @@ def test_a_name_this_run_made_still_catches_a_later_move_that_folds_onto_it(
 
 
 def test_an_exact_name_still_wins_over_one_this_run_made(tmp_path):
-    """On a case-sensitive file system ``anna`` is made beside ``Anna``, not folded onto it."""
+    """On a case-sensitive file system ``anna`` is made beside ``Anna``, not folded onto it.
+
+    On one that folds case (APFS) the second move lands in the ``Anna`` this
+    run made and is recorded so: on a real volume, what the simulated test
+    above asserts.
+    """
+    folding = folds_case(tmp_path)
     archive = tmp_path / "archive"
 
     moved, _ = run(
@@ -138,6 +145,13 @@ def test_an_exact_name_still_wins_over_one_this_run_made(tmp_path):
         ("2024-03-02/u2", "whatsapp/anna/2024-03-02/u2"),
     )
 
+    if folding:
+        assert os.listdir(archive / "whatsapp") == ["Anna"]
+        assert [move.new for move in moved] == [
+            "whatsapp/Anna/2024-03-01/u1",
+            "whatsapp/Anna/2024-03-02/u2",
+        ]
+        return
     assert sorted(os.listdir(archive / "whatsapp")) == ["Anna", "anna"]
     assert [move.new for move in moved] == [
         "whatsapp/Anna/2024-03-01/u1",

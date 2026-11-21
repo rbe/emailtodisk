@@ -535,3 +535,30 @@ def test_each_login_records_only_its_own_kind(tmp_path, settings_for, sites):
     unit_dir = run_url_import(settings_for(tmp_path / "archive"), f"{start.url}/", login=login)
 
     assert metadata_of(unit_dir)["login"] == ["header"]
+
+
+def test_a_session_cookie_is_kept_whatever_the_python_release_reads_expiry_0_as(tmp_path, monkeypatch):
+    """Bug 141: Python 3.14.6's loader reads expiry ``0`` as long expired; 3.13 and 3.14.9 as a session.
+
+    The loader is made to behave as 3.14.6 does here, so the check does not
+    depend on the interpreter the suite happens to run on.
+    """
+    import http.cookiejar
+
+    real_load = http.cookiejar.MozillaCookieJar.load
+
+    def as_3_14_6(self, filename=None, ignore_discard=False, ignore_expires=False):
+        real_load(self, filename, ignore_discard=True, ignore_expires=True)
+        for cookie in list(self):
+            if cookie.expires == "0" or cookie.expires is None or cookie.discard:
+                cookie.expires, cookie.discard = 0, False  # what 3.14.6 makes of "0"
+            if not ignore_expires and cookie.is_expired():
+                self.clear(cookie.domain, cookie.path, cookie.name)
+
+    monkeypatch.setattr(http.cookiejar.MozillaCookieJar, "load", as_3_14_6)
+
+    jar = load_cookies(str(cookie_file(tmp_path / "cookies.txt")))
+
+    names = sorted(cookie.name for cookie in jar)
+    assert names == ["foreign", "private", "session"]  # the expired one is still dropped
+    assert Login(cookies=jar).headers_for("https://127.0.0.1:8443/")["Cookie"] == f"session={COOKIE_VALUE}"

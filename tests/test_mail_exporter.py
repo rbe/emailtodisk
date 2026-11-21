@@ -272,10 +272,19 @@ class WireIMAP(imaplib.IMAP4):
 
     def open(self, host: str = "", port: int = 143, timeout=None) -> None:
         self.host, self.port = host, port
-        self.file = _Wire()
-        self.file.feed(b"* OK [CAPABILITY IMAP4rev1] scripted\r\n")
+        # Not ``self.file``: Python 3.14 made it a read-only property and reads
+        # through the socket with a buffer of its own. Overriding read() and
+        # readline() reads the scripted wire on every version.
+        self._wire = _Wire()
+        self._wire.feed(b"* OK [CAPABILITY IMAP4rev1] scripted\r\n")
         self.sent: list[str] = []
         WireIMAP.instances.append(self)
+
+    def read(self, size: int) -> bytes:
+        return self._wire.read(size)
+
+    def readline(self) -> bytes:
+        return self._wire.readline()
 
     def shutdown(self) -> None:
         pass
@@ -312,7 +321,7 @@ class WireIMAP(imaplib.IMAP4):
             reply = b"* BYE scripted\r\n"
         # LOGIN, CLOSE, EXPUNGE, STORE and the rest simply succeed: the test
         # reads `sent` to see whether the client ever asked.
-        self.file.feed(reply + done)
+        self._wire.feed(reply + done)
 
 
 @pytest.fixture(autouse=True)

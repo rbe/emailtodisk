@@ -24,6 +24,7 @@ from email_to_disk.acquire.mail_exporter import extract_body_and_attachments
 from email_to_disk.archive.identity import digest_file, identity_for_documents
 from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 from tests.fixtures.mailbox import Attachment, build_eml
+from tests.fixtures.filesystem import folds_case
 
 PAGE = "https://example.org/akte/"
 
@@ -97,6 +98,9 @@ def test_import_url_keys_its_digests_as_import_files_does_and_keeps_the_identity
 ):
     served = akte_site()
     configured = settings_for(tmp_path / "archive")
+    # On a volume that folds case (APFS) the second summary's copy meets the
+    # first's name and takes a suffix; its digest key, and the identity, do not.
+    lower_copy = "imported_unit_summary_2.md" if folds_case(tmp_path) else "imported_unit_summary.md"
 
     run_url_import(configured, PAGE, fetcher=lambda url: served[url])
 
@@ -105,7 +109,7 @@ def test_import_url_keys_its_digests_as_import_files_does_and_keeps_the_identity
         "akte.html",
         "bescheid.pdf",
         "imported_Unit_Summary.md",
-        "imported_unit_summary.md",
+        lower_copy,
         "imported_brief.txt.md",
     ]
     assert metadata["message_identity"] == URL_IDENTITY
