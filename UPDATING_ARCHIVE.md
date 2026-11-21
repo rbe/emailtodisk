@@ -373,6 +373,32 @@ date in that form. To list them:
 uv run corpus query --list
 ```
 
+## After wave 122: record which line carried each chat file
+
+Chat units imported earlier have no `media_lines`
+([wave 122](docs/waves/122-a-voice-note-belongs-to-the-line-that-carried-it.md)). Nothing reads it
+yet, so this step costs nothing and changes no body, analysis or inference. Run it per chat:
+
+1. **A chat whose export you still have** (WhatsApp or Telegram): step 6 already does it. A
+   `--refresh` writes the map on its metadata-only path, and `media_lines: []` on a unit with no
+   media. Two different files that shared a name in one burst are copied as `NAME_2`, and a unit
+   that gained a file is converted and analysed again for it.
+2. **A WhatsApp chat whose export is gone:** preview, then write.
+
+   ```bash
+   uv run corpus import-chat --backfill-media-lines --dry-run
+   ```
+
+   ```bash
+   uv run corpus import-chat --backfill-media-lines
+   ```
+
+   A unit that already has a map is left alone; a file two lines name stays unlinked.
+3. **A Telegram chat whose export is gone:** nothing can be done yet. The command counts its files
+   as awaiting the export. Whether they are rebuilt from the unit's files is decision 4
+   ([DECISIONS #35](docs/DECISIONS.md)), open. Do not delete the export if you want its voice notes
+   attributed without waiting for that.
+
 ## After module 9: optional
 
 `relate` re-asks nothing on its own. Module 9's measurement (the bench's `--relate fixtures` and

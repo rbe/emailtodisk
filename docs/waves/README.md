@@ -837,6 +837,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     non-local engine, writes the words alone as a sidecar and the engine and model into
     `.sidecars.json`, and keeps a successful row when a later attempt fails. Decisions 5 to 7
     built as recommended. No real transcription was run where it was built.
+123. [`122-a-voice-note-belongs-to-the-line-that-carried-it.md`](122-a-voice-note-belongs-to-the-line-that-carried-it.md) — Wave 122,
+    feature 42's module 3: `import-chat` records `media_lines` in `unit_metadata.json`, the line
+    that carried each file, on both import paths and on `--refresh`; two different files sharing a
+    basename are now two files; `--backfill-media-lines` fills it from a WhatsApp body. A Telegram
+    unit without its export stays unlinked: decision 4 is open and the reconstruction is a named
+    seam that returns nothing.
 
 ## See also
 

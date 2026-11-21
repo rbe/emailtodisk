@@ -123,11 +123,14 @@ from datetime import datetime, timedelta, tzinfo
 import json
 from pathlib import Path
 import re
-import shutil
 
-from email_to_disk.acquire.chat import export_text, settling, telegram, whatsapp
+from email_to_disk.acquire.chat import export_text, media_lines, settling, telegram, whatsapp
 from email_to_disk.acquire.chat.body_lines import escape_text, unescape_text
 from email_to_disk.acquire.chat.export_text import read_export_text
+from email_to_disk.acquire.chat.media_lines import (  # noqa: F401 - re-exported for callers
+    MediaLinesBackfillReport,
+    run_media_lines_backfill,
+)
 from email_to_disk.acquire.chat.messages import ChatMessage, ChatConversation
 from email_to_disk.acquire.chat.segmentation import Segment, adaptive_threshold, segment
 from email_to_disk.acquire.chat.state import (
@@ -183,6 +186,15 @@ class ImportReport:
     #: a ``..`` escape, a symlink out - as the export wrote them. Never copied
     #: (RC14); counted apart from ``media_missing``, which were simply absent.
     media_refused: list[str] = field(default_factory=list)
+    #: Files this run recorded the carrying line of (``media_lines``), and
+    #: references it could not link: absent, refused, or named by two lines.
+    media_linked: int = 0
+    media_unlinked: int = 0
+    #: Archive-relative files copied under ``NAME_2`` and on, because another
+    #: file of their burst already had the name. On a refresh of an older
+    #: unit that is a file brought in for the first time, so its burst is
+    #: analysed again.
+    media_suffixed: list[str] = field(default_factory=list)
     refreshed: int = 0
     #: Bursts whose body was already correct but whose metadata gained the
     #: reply fields. Free: `unit_metadata.json` is not a source
@@ -490,6 +502,8 @@ def _line(
     message: ChatMessage,
     by_id: dict[str, ChatMessage] | None = None,
     zone: tzinfo | str = time_frame.DEFAULT_TIME_ZONE,
+    *,
+    escape: bool = True,
 ) -> str:
     """One rendered message. A stated reply or forward says so, in the line itself.
 
@@ -505,7 +519,8 @@ def _line(
 
     Every time is written on the declared ``zone``'s clock (``_wall``), and a
     line of the text that would read as a message of its own is escaped
-    (``body_lines``).
+    (``body_lines``). ``escape=False`` is the line as a body written before
+    that rule held it, which ``media_lines_for`` still has to find.
     """
     who = message.sender or "(system)"
     if message.forwarded_from:
@@ -521,8 +536,33 @@ def _line(
             # never dropped: the same treatment `threads.py` gives a dangling
             # In-Reply-To, and for the same reason - the gap is data.
             marker = " (reply to a message not in this export)"
-    text = escape_text(message.text)
+    text = escape_text(message.text) if escape else message.text
     return f"[{_wall(message.sent_at, zone):%Y-%m-%d %H:%M}] {who}{marker}: {text}".rstrip()
+
+
+def media_lines_for(
+    part: Segment,
+    body: str,
+    destinations: dict[str, str],
+    *,
+    by_id: dict[str, ChatMessage] | None,
+    zone: tzinfo | str,
+) -> list[dict]:
+    """Which line of ``body`` carried each file of ``part``: the burst's ``media_lines``.
+
+    ``destinations`` maps an attachment as the export wrote it to the unit file
+    it landed as; nothing is copied here. Each own message is rendered as
+    ``_line`` writes it and found by offset in the body on disk, at the start
+    of a chat span that is not ``reference_only``; its ordinal among those is
+    the key (``acquire/chat/media_lines.py``). A body written before RC22's
+    escape is found by the unescaped rendering.
+    """
+    renderings = []
+    for message in part.messages:
+        escaped = _line(message, by_id, zone)
+        plain = _line(message, by_id, zone, escape=False)
+        renderings.append((message, (escaped,) if plain == escaped else (escaped, plain)))
+    return media_lines.link_messages(renderings, body, destinations)
 
 
 def _rendered_messages(body: str) -> list[tuple[str, str]]:
@@ -755,43 +795,92 @@ def reference_outside(export_dir: Path, name: str) -> tuple[bool, Path | None]:
         return False, None
 
 
-def _copy_media(part: Segment, source_root: Path, unit_dir: Path, report: ImportReport) -> list[str]:
-    """Bring in the files this segment refers to, if the export included them.
+def _copy_media(
+    part: Segment,
+    source_root: Path,
+    unit_dir: Path,
+    report: ImportReport,
+    *,
+    stored: dict | None = None,
+    shown_dir: str = "",
+) -> dict[str, str]:
+    """Bring in the files this segment refers to: ``destinations``, export path to unit file.
 
     A reference is a stranger's text, so only a regular file inside the
     export's folder is copied (RC14): resolved, every ``..`` and symlink
     followed, an absolute path, an escape and a link out all land outside and
     are refused. The body keeps the reference as written: it is what the
     conversation fingerprint digests.
+
+    Where each lands is ``media_lines.Destinations``: the stored map first,
+    then the collision walk, which reuses a file holding the same bytes and
+    copies to the first free ``NAME_2``, ``NAME_3`` ... only when none does.
+    So a refresh never adds a copy, and two different files sharing a
+    basename are two files, not one listed twice. ``stored`` is the unit's
+    metadata when it already exists. A file the export no longer has keeps
+    the unit file it already is (``Destinations.kept``): still counted
+    missing, still listed and linked.
     """
     export_dir = source_root.resolve()
-    copied: list[str] = []
-    for message in part.messages:
-        for name in message.attachments:
-            outside, resolved = reference_outside(export_dir, name)
-            try:
-                present = resolved is not None and not outside and resolved.is_file()
-            except (OSError, ValueError):
-                present = False
-            if outside:
-                report.media_refused.append(name)
-                continue
-            if not present:
-                report.media_missing.append(name)
-                continue
-            destination = unit_dir / Path(name).name
-            if not destination.exists():
-                # The resolved path, so what is copied is what was checked.
-                shutil.copy2(resolved, destination)
-                report.media_copied += 1
-            copied.append(destination.name)
-    return copied
+    names = media_lines.attachments_of(part.messages)
+    places = media_lines.Destinations(unit_dir, stored or {}, names)
+    destinations: dict[str, str] = {}
+    for name in names:
+        if name in destinations:
+            continue
+        outside, resolved = reference_outside(export_dir, name)
+        try:
+            present = resolved is not None and not outside and resolved.is_file()
+        except (OSError, ValueError):
+            present = False
+        if outside:
+            report.media_refused.append(name)
+            continue
+        if not present:
+            report.media_missing.append(name)
+            kept = places.kept(name)
+            if kept is not None:
+                destinations[name] = kept
+            continue
+        file, copied = places.place(name, resolved)
+        if copied:
+            report.media_copied += 1
+            if file != Path(name).name:
+                report.media_suffixed.append(f"{shown_dir}/{file}" if shown_dir else file)
+        destinations[name] = file
+    return destinations
+
+
+def _known_destinations(part: Segment, source_root: Path, unit_dir: Path, stored: dict) -> dict[str, str]:
+    """``destinations`` for a metadata-only write, which copies nothing.
+
+    Each attachment is the file the stored map names for it, else the file of
+    its basename that the stored ``documents`` list, when no other own line
+    names that basename. A reference outside the export is never one.
+    """
+    export_dir = source_root.resolve()
+    names = media_lines.attachments_of(part.messages)
+    places = media_lines.Destinations(unit_dir, stored, names)
+    destinations: dict[str, str] = {}
+    for name in names:
+        if name in destinations or reference_outside(export_dir, name)[0]:
+            continue
+        kept = places.kept(name)
+        if kept is not None:
+            destinations[name] = kept
+    return destinations
+
+
+def _count_links(part: Segment, lines: list[dict], report: ImportReport) -> None:
+    report.media_linked += len(lines)
+    report.media_unlinked += len(media_lines.attachments_of(part.messages)) - len(lines)
 
 
 def _metadata_needs_update(
     unit_dir: Path, unit_id: str, parents: list[str], edges: list[dict[str, str]],
     *, fingerprint: str = "", segment: int | None = None, total: int | None = None,
     platform: str = "", archive_root: Path | None = None,
+    media_map: list[dict] | None = None,
 ) -> bool:
     """Would rewriting this unit's metadata actually say anything new?
 
@@ -802,9 +891,13 @@ def _metadata_needs_update(
     correct because `unit_metadata.json` is not an analysis source. So does a
     missing ``platform``, though a re-import normally records it before any
     burst is compared (``record_platform``): this is for a burst that gains a
-    platform no other way.
+    platform no other way. So does ``media_map``, the computed ``media_lines``,
+    when it differs from the stored one or none is stored: that is how an
+    unchanged export gives an older unit its map for free.
     """
     stored = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root) or {}
+    if media_map is not None and stored.get(media_lines.MEDIA_LINES) != media_map:
+        return True
     if fingerprint and str(stored.get("conversation_fingerprint") or "") != fingerprint:
         return True
     if platform and stored.get("platform") != platform:
@@ -833,6 +926,7 @@ def _write_metadata(
     edges: list[dict[str, str]],
     *,
     documents: list[str] | None,
+    media_map: list[dict] | None,
     zone: tzinfo | str,
     source_zone: tzinfo | str,
     archive_root: Path | None = None,
@@ -843,6 +937,11 @@ def _write_metadata(
     rewritten and no media were copied, so the stored list is the truth and
     regenerating it from a segment that copied nothing would drop every
     attachment the first import brought in.
+
+    ``media_map`` is ``media_lines``, required at every call so no writer
+    forgets it. ``None`` means it could not be computed, and the stored map
+    is kept as ``documents`` is: this function builds metadata from scratch,
+    and dropping the key would lose a map ``--backfill-media-lines`` wrote.
 
     ``zone`` is the archive's declared zone, which ``date`` and ``ended_at``
     are written in; ``source_zone`` is the one the export's own clock was read
@@ -891,6 +990,11 @@ def _write_metadata(
         # one answers "which burst answered which", this one is the evidence.
         "reply_edges": edges,
     }
+    if media_map is None and media_lines.MEDIA_LINES in stored:
+        media_map = stored[media_lines.MEDIA_LINES]
+    if media_map is not None:
+        # Which line carried each file (feature 42 §3). Metadata, not identity.
+        metadata[media_lines.MEDIA_LINES] = media_map
     _store_metadata(unit_dir, metadata)
 
 
@@ -982,18 +1086,32 @@ def import_segment(
         # the *target* of a cross-segment reply - which usually contains no
         # reply itself, and therefore does not change - never gets one, and
         # every edge pointing at it dangles.
-        if not refresh or not _metadata_needs_update(
+        if not refresh:
+            return "already_present", stored.unit_dir
+        # The map is computed from the body on disk, whose header may be the
+        # older one: headers are nobody's line, so no ordinal moves with it.
+        try:
+            on_disk = (stored.unit_dir / BODY_FILENAME).read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            on_disk = body
+        lines = media_lines_for(
+            part, on_disk,
+            _known_destinations(part, source_root, stored.unit_dir, stored.metadata),
+            by_id=by_id, zone=zone,
+        )
+        if not _metadata_needs_update(
             stored.unit_dir, unit_id, parents, edges,
             fingerprint=conversation_fingerprint(conversation.messages, zone),
             segment=index, total=total, platform=conversation.platform,
-            archive_root=storage.archive_root,
+            archive_root=storage.archive_root, media_map=lines,
         ):
             return "already_present", stored.unit_dir
         # The identity stays the one of the body on disk, which is not rewritten.
         kept = str(stored.metadata.get("message_identity") or identity)
         _write_metadata(stored.unit_dir, conversation, part, index, total, source_root, kept,
-                        unit_id, parents, edges, documents=None,
+                        unit_id, parents, edges, documents=None, media_map=lines,
                         archive_root=storage.archive_root, **stamps)
+        _count_links(part, lines, report)
         return "metadata_refreshed", stored.unit_dir
 
     if stored is None and identity in known:
@@ -1018,12 +1136,31 @@ def import_segment(
             ),
         )
     (unit_dir / BODY_FILENAME).write_text(body, encoding="utf-8")
-    media = _copy_media(part, source_root, unit_dir, report)
+    destinations = _copy_media(
+        part, source_root, unit_dir, report,
+        stored=stored.metadata if stored is not None else None,
+        shown_dir=storage.relative_dir(unit_dir),
+    )
+    lines = media_lines_for(part, body, destinations, by_id=by_id, zone=zone)
+    _count_links(part, lines, report)
+
+    documents = [BODY_FILENAME, *dict.fromkeys(destinations.values())]
+    if stored is not None:
+        # A document the unit already had and still holds stays one, whether
+        # or not this export names it: its bytes changed in the export and
+        # came in under a new name, say. Dropped from the list, the old file
+        # would no longer be claimed as an input of the unit, with whatever
+        # was made from it left behind unowned.
+        for name in stored.metadata.get("documents") or []:
+            name = str(name)
+            if name == Path(name).name and name not in documents and (unit_dir / name).is_file():
+                documents.append(name)
 
     _write_metadata(
         unit_dir, conversation, part, index, total, source_root, identity,
-        unit_id, parents, edges, documents=[BODY_FILENAME, *media],
-        archive_root=storage.archive_root, **stamps,
+        unit_id, parents, edges,
+        documents=documents,
+        media_map=lines, archive_root=storage.archive_root, **stamps,
     )
     known[identity] = storage.relative_dir(unit_dir)
     return status, unit_dir
@@ -1951,6 +2088,23 @@ def run_chat_import(
             f"  {len(report.media_refused)} referenced file(s) point outside the export "
             f"(an absolute path, a '..' or a symlink) and were not copied."
         )
+    if report.media_linked or report.media_unlinked:
+        print(
+            f"  Recorded the line that carried {report.media_linked} file(s) (media_lines)"
+            + (
+                f"; {report.media_unlinked} reference(s) stay unlinked: not in the export, "
+                f"refused, or named by two lines."
+                if report.media_unlinked
+                else "."
+            )
+        )
+    if report.media_suffixed:
+        print(
+            f"  {len(report.media_suffixed)} file(s) shared a name with another file of their "
+            f"burst and were copied under a name of their own, e.g. "
+            f"{report.media_suffixed[0]}. Nothing already there was renamed; a unit that "
+            f"gained a file is converted and analysed again for it."
+        )
     print(
         "Next: 'convert' then 'summarize' (walks the archive), "
         "or pass --process on this import for only these new units."
@@ -2122,6 +2276,25 @@ def run_fingerprint_backfill(settings, *, dry_run: bool = False) -> BackfillRepo
     return report
 
 
+def refuse_media_lines_backfill(
+    *, refresh: bool, reparse: bool, process: bool, source: str | None, fingerprints: bool
+) -> str:
+    """Why ``--backfill-media-lines`` cannot run beside these flags, or "" when it can.
+
+    One check for ``cli`` and ``main``: it reads the archive, not an export,
+    as ``--backfill-fingerprints`` does, and is run on its own.
+    """
+    if refresh or reparse:
+        return "--backfill-media-lines cannot be combined with --refresh or --reparse."
+    if process:
+        return "--process and --backfill-media-lines cannot be combined."
+    if source:
+        return "--backfill-media-lines reads the archive, not an export; omit --from."
+    if fingerprints:
+        return "--backfill-media-lines and --backfill-fingerprints are run one at a time."
+    return ""
+
+
 def main(argv: list[str] | None = None) -> int:
     from email_to_disk.settings import build_overrides, resolve_or_exit
 
@@ -2148,9 +2321,29 @@ def main(argv: list[str] | None = None) -> int:
             "body rewrite, no model."
         ),
     )
+    parser.add_argument(
+        "--backfill-media-lines",
+        action="store_true",
+        help=(
+            "Record which line carried each file of older chat units, from the "
+            "stored bodies (WhatsApp). Writes metadata only. No export, no body "
+            "rewrite, no model."
+        ),
+    )
     args = parser.parse_args(argv)
 
     settings = resolve_or_exit(overrides=build_overrides(args))
+
+    if args.backfill_media_lines:
+        refusal = refuse_media_lines_backfill(
+            refresh=args.refresh, reparse=args.reparse, process=False,
+            source=args.source, fingerprints=args.backfill_fingerprints,
+        )
+        if refusal:
+            print(refusal)
+            return 1
+        run_media_lines_backfill(settings, dry_run=args.dry_run)
+        return 0
 
     if args.backfill_fingerprints:
         if args.refresh or args.reparse:

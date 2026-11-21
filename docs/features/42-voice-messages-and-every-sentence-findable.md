@@ -5,8 +5,10 @@ One design idea proposed by the project owner, part of the set indexed in
 other.
 
 **Status: PARTLY BUILT.** Modules 1 and 2, the audio converter, shipped in
-[wave 121](../waves/121-a-voice-message-is-heard-on-this-machine.md) (21 November 2026); see
-[What shipped](#what-shipped). Modules 3 to 9 are not built. Three choices were the owner's and
+[wave 121](../waves/121-a-voice-message-is-heard-on-this-machine.md) (21 November 2026), and
+module 3, without the Telegram reconstruction, in
+[wave 122](../waves/122-a-voice-note-belongs-to-the-line-that-carried-it.md); see
+[What shipped](#what-shipped). Modules 4 to 9 are not built. Three choices were the owner's and
 are recorded under [Decided](#decided). Decisions 5 to 7 were built as recommended. Four more
 await the owner under [Decisions for the owner](#decisions-for-the-owner) (DECISIONS #35,
 raised), each with a recommendation and each tied to the module that needs it.
@@ -1507,5 +1509,27 @@ built, so the argv and the JSON shape were exercised against a fake `whisper-cli
 `make test-asr ASR_MODEL=…` is the real run, and *Measuring it* steps 1 to 3 are still the
 owner's.
 
-**Not built:** modules 3 to 9. A chat voice note's transcript has no speaker yet, search finds
-records and not sentences, and nothing marks a record as coming from a transcript.
+**Not built after module 2:** modules 3 to 9. A chat voice note's transcript has no speaker yet,
+search finds records and not sentences, and nothing marks a record as coming from a transcript.
+
+**Module 3**, in [wave 122](../waves/122-a-voice-note-belongs-to-the-line-that-carried-it.md):
+`media_lines` in `unit_metadata.json`, written by `import-chat` on both import paths and on
+`--refresh`; the collision walk (two different files with one basename are `NAME` and `NAME_2`);
+`_write_metadata` keeping a stored map; and `import-chat --backfill-media-lines` for WhatsApp,
+from all three marker forms. The logic is in `acquire/chat/media_lines.py`.
+
+**Shipped without the Telegram reconstruction, because decision 4 is open.** Only what options 4a
+and 4b share is built. A Telegram unit's map is written by `--refresh` with the export present;
+the backfill counts that unit's files as awaiting the export and names `--refresh`. Path 3
+(`how: reconstructed`) is the seam `reconstructed_telegram_lines`, which returns `[]`, so those
+files count as unlinked. Option 4a adds that function; 4b needs nothing. The filename-stamp check
+is not built either.
+
+Where the build differs from §3: the page's `_unique_capped_path` is `attachments._destination`
+(its order is now `collision_candidates`); `_write_metadata`'s argument is `media_map`; each
+export path gets its own copy even with identical bytes; a refresh keeps a unit file the export no
+longer has; and every older chat unit gains `media_lines: []` or a map on its next refresh.
+
+**Not verified:** against a real WhatsApp or Telegram export.
+
+**Not built:** modules 4 to 9, and path 3.

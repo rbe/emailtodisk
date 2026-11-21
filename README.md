@@ -520,6 +520,16 @@ file that shows both orders is refused. A file that never shows its order
 uv run corpus import-chat --from ./export --date-order dmy   # or mdy
 ```
 
+**Which line carried each file.** An import records, per chat unit, the line that carried each
+file (`media_lines` in `unit_metadata.json`), so a voice note can later be given to its speaker.
+A unit imported before this gets it on its next `--refresh` with the export. For a WhatsApp unit
+whose export is gone, `import-chat --backfill-media-lines` reads it from the stored body instead:
+metadata only, no export, no body rewrite, no model. `--dry-run` shows the count and writes nothing.
+A Telegram unit is not read from its body: the command counts its files as awaiting the export,
+and `--refresh` with the export links them. A file two lines could have carried stays unlinked.
+The flag is refused with `--refresh`, `--reparse`, `--process`, `--from` and
+`--backfill-fingerprints`.
+
 A line inside a message that merely starts with a date (a pasted list of
 appointments) is no longer taken for a new message: a header needs `[date, time]`
 or `date, time - `.

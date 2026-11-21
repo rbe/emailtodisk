@@ -95,9 +95,28 @@ def run_import_chat(settings: PipelineSettings, args: argparse.Namespace | None 
     the same contract: it reads a place the pipeline does not own and writes
     only inside one it does.
     """
-    from email_to_disk.acquire.chat.importer import DEFAULT_OVERLAP, run_chat_import, run_fingerprint_backfill
+    from email_to_disk.acquire.chat.importer import (
+        DEFAULT_OVERLAP,
+        refuse_media_lines_backfill,
+        run_chat_import,
+        run_fingerprint_backfill,
+        run_media_lines_backfill,
+    )
 
     if _refuse_process_on_dry_run(args) or _refuse_show_output_without_model(args):
+        return
+    if args is not None and getattr(args, "backfill_media_lines", False):
+        refusal = refuse_media_lines_backfill(
+            refresh=bool(getattr(args, "refresh", False)),
+            reparse=bool(getattr(args, "reparse", False)),
+            process=bool(getattr(args, "process", False)),
+            source=getattr(args, "source", None),
+            fingerprints=bool(getattr(args, "backfill_fingerprints", False)),
+        )
+        if refusal:
+            print(refusal)
+            return
+        run_media_lines_backfill(settings, dry_run=bool(getattr(args, "dry_run", False)))
         return
     backfill = bool(getattr(args, "backfill_fingerprints", False)) if args is not None else False
     if backfill:
@@ -1813,6 +1832,17 @@ def build_parser() -> argparse.ArgumentParser:
             "Stamp conversation_fingerprint from stored chat bodies so a later "
             "--refresh can prove sameness. Writes metadata only. No export, no "
             "body rewrite, no model"
+        ),
+    )
+    sub["import-chat"].add_argument(
+        "--backfill-media-lines",
+        action="store_true",
+        default=False,
+        help=(
+            "Record which line carried each file of chat units imported before "
+            "media_lines existed, from the stored bodies (WhatsApp; a Telegram "
+            "unit needs --refresh with its export). Writes metadata only. No "
+            "export, no body rewrite, no model"
         ),
     )
     _add_llm_options(sub["import-chat"])

@@ -1,0 +1,382 @@
+"""Which line of a chat burst carried which file: ``media_lines`` in ``unit_metadata.json``.
+
+[Feature 42](../../../../docs/features/42-voice-messages-and-every-sentence-findable.md) §3.
+A voice note's transcript is someone's words only once the archive knows the
+line that carried the file, and the line cannot be found again by its text:
+Telegram writes every voice note as ``[t] Anna: <voice message>``. So import
+records it::
+
+    {"file": "audio_1.ogg", "source": "voice_messages/audio_1.ogg",
+     "message_id": "message102", "ordinal": 2, "minute": "2024-03-12 14:41",
+     "speaker": "Anna", "how": "export"}
+
+``ordinal`` is the line's 1-based place among ``chat_spans(body)``'s chat spans
+that are not ``reference_only``, counted on the body on disk, so import and
+index agree by construction. ``minute`` and ``speaker`` are the line's own
+prefix (``CHAT_LINE``'s group 1 and ``who``; for a forward, the forwarder), the
+cross-check a reader makes before it believes the link. ``how`` says where the
+link came from: ``export`` (an import or ``--refresh``), ``body``
+(``--backfill-media-lines`` on WhatsApp) or ``reconstructed`` (Telegram without
+the export, decision 4: not built, see ``reconstructed_telegram_lines``).
+
+**A file two lines could have carried is linked to neither.** Unknown beats a
+guess: one ``file`` appears in a map at most once.
+
+The map is metadata, not identity: ``segment_identity`` digests the body only,
+and ``unit_metadata.json`` is no source ``--redo-changed-sources`` reads, so
+writing it re-analyses nothing.
+"""
+
+from __future__ import annotations
+
+import filecmp
+import json
+import shutil
+from collections import Counter
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from email_to_disk.acquire.attachments import collision_candidates
+from email_to_disk.acquire.chat import whatsapp
+from email_to_disk.acquire.chat.messages import ChatMessage
+from email_to_disk.archive import layout
+from email_to_disk.archive.chat_spans import CHAT_LINE, chat_spans
+from email_to_disk.archive.envelope import Span, SpanKind
+from email_to_disk.archive.storage import (
+    BODY_FILENAME,
+    UNIT_METADATA_FILENAME,
+    ArchiveStorage,
+    UnitKind,
+)
+from email_to_disk.archive.units import atomic_write_text
+
+#: Where a link came from.
+HOW_EXPORT = "export"
+HOW_BODY = "body"
+HOW_RECONSTRUCTED = "reconstructed"
+
+#: The key in ``unit_metadata.json``.
+MEDIA_LINES = "media_lines"
+
+
+# ---------------------------------------------------------------------------
+# Lines and their ordinals
+# ---------------------------------------------------------------------------
+
+
+def own_lines(body: str) -> dict[int, tuple[int, Span]]:
+    """Start offset -> ``(ordinal, span)`` for every own chat span of ``body``.
+
+    Own: a ``chat`` span that is not ``reference_only``. A system note counts;
+    so does a span an unescaped pasted prefix started in a body written before
+    RC22's escape (``archive/chat_spans.py``).
+    """
+    lines: dict[int, tuple[int, Span]] = {}
+    for span in chat_spans(body):
+        if span.kind == SpanKind.CHAT.value and not span.reference_only:
+            lines[span.start] = (len(lines) + 1, span)
+    return lines
+
+
+def _prefix(span: Span) -> tuple[str, str] | None:
+    """``(minute, speaker)`` as the span's first line states them."""
+    match = CHAT_LINE.match(span.text.split("\n", 1)[0].rstrip())
+    if match is None:
+        return None
+    return match.group(1), match.group("who")
+
+
+def _entry(file: str, source: str, message_id: str, ordinal: int, span: Span, how: str) -> dict | None:
+    prefix = _prefix(span)
+    if prefix is None:
+        return None
+    minute, speaker = prefix
+    return {
+        "file": file,
+        "source": source,
+        "message_id": message_id,
+        "ordinal": ordinal,
+        "minute": minute,
+        "speaker": speaker,
+        "how": how,
+    }
+
+
+def _each_file_once(entries: list[dict]) -> list[dict]:
+    """The entries whose file no other entry names: which line carried it is otherwise not known."""
+    counts = Counter(entry["file"] for entry in entries)
+    return [entry for entry in entries if counts[entry["file"]] == 1]
+
+
+def _found_at(body: str, rendered: str, cursor: int, starts: dict[int, tuple[int, Span]]) -> int | None:
+    """Where ``rendered`` stands in ``body`` as a whole message: at a line's start, to its end."""
+    position = body.find(rendered, cursor)
+    while position != -1:
+        end = position + len(rendered)
+        if position in starts and (end == len(body) or body[end] == "\n"):
+            return position
+        position = body.find(rendered, position + 1)
+    return None
+
+
+def link_messages(
+    messages: Sequence[tuple[ChatMessage, Sequence[str]]],
+    body: str,
+    destinations: dict[str, str],
+) -> list[dict]:
+    """The map for one burst: each own message, found by offset, with the files it carried.
+
+    ``messages`` are the burst's own messages in order, each with the ways
+    ``_line`` renders it (escaped first, then as a body written before the
+    escape held it). A message is found at the first own span at or after the
+    previous one's end that starts with one of them, so two identical lines -
+    every Telegram voice note in one minute - are told apart by order.
+    ``destinations`` maps an attachment as the export wrote it to the unit
+    file it is; one missing there is unlinked.
+    """
+    starts = own_lines(body)
+    entries: list[dict] = []
+    cursor = 0
+    for message, renderings in messages:
+        found = None
+        for rendered in renderings:
+            position = _found_at(body, rendered, cursor, starts)
+            if position is not None:
+                found = (position, len(rendered))
+                break
+        if found is None:
+            # ``_line`` always writes ``[time] who:``, so this is defensive.
+            continue
+        position, length = found
+        cursor = position + length
+        ordinal, span = starts[position]
+        for name in dict.fromkeys(message.attachments):
+            file = destinations.get(name)
+            if not file:
+                continue
+            entry = _entry(file, name, message.message_id, ordinal, span, HOW_EXPORT)
+            if entry is not None:
+                entries.append(entry)
+    return _each_file_once(entries)
+
+
+def attachments_of(messages: Iterable[ChatMessage]) -> list[str]:
+    """Every attachment the burst's own messages name, once per message."""
+    return [name for message in messages for name in dict.fromkeys(message.attachments)]
+
+
+# ---------------------------------------------------------------------------
+# Destinations: which unit file an export path is
+# ---------------------------------------------------------------------------
+
+
+def stored_sources(metadata: dict) -> dict[str, str]:
+    """``source -> file`` from a stored map, for the links that name their source."""
+    found: dict[str, str] = {}
+    # A map that is no list (edited by hand, or another writer's) is no map:
+    # the refresh then rebuilds it, where a TypeError would stop the whole run.
+    entries = metadata.get(MEDIA_LINES)
+    for entry in entries if isinstance(entries, list) else []:
+        if isinstance(entry, dict) and entry.get("source") and entry.get("file"):
+            found.setdefault(str(entry["source"]), str(entry["file"]))
+    return found
+
+
+class Destinations:
+    """Where each export path of one burst lands in its unit, decided once per write.
+
+    First the stored map (``source -> file``), when that file is still in the
+    unit. Then, for a copy, the collision walk (``place``); for a file the
+    export no longer has, its basename when the stored ``documents`` list it
+    and no other own line names that basename (``kept``).
+    """
+
+    def __init__(self, unit_dir: Path, stored: dict, names: Sequence[str]) -> None:
+        self.unit_dir = unit_dir
+        self.sources = stored_sources(stored)
+        self.documents = {str(d) for d in (stored.get("documents") or [])}
+        self.basenames = Counter(Path(name).name for name in dict.fromkeys(names))
+        #: unit file -> the export path it is, so no second path reuses it.
+        self.taken: dict[str, str] = {file: source for source, file in self.sources.items()}
+
+    def _stored(self, name: str) -> str | None:
+        file = self.sources.get(name)
+        if file and (self.unit_dir / file).is_file():
+            self.taken[file] = name
+            return file
+        return None
+
+    def _free_for(self, candidate: str, name: str) -> bool:
+        return self.taken.get(candidate, name) == name
+
+    def place(self, name: str, resolved: Path) -> tuple[str, bool]:
+        """The unit file ``resolved`` is, copying it in when no file there holds its bytes.
+
+        Walks ``NAME``, ``NAME_2``, ... in ``collision_candidates``' order. A
+        candidate another export path already is, is passed over; the first
+        holding the same bytes is reused, and the first free one is copied to.
+        So a refresh never adds a copy, and two different files under one
+        basename are two files. ``(file, copied)``.
+        """
+        stored = self._stored(name)
+        if stored is not None:
+            return stored, False
+        for candidate in collision_candidates(Path(name).name):
+            if not self._free_for(candidate, name):
+                continue
+            path = self.unit_dir / candidate
+            if not path.exists():
+                # The resolved path, so what is copied is what was checked.
+                shutil.copy2(resolved, path)
+                self.taken[candidate] = name
+                return candidate, True
+            if path.is_file() and filecmp.cmp(path, resolved, shallow=False):
+                self.taken[candidate] = name
+                return candidate, False
+        raise AssertionError("collision_candidates never ends")  # pragma: no cover
+
+    def kept(self, name: str) -> str | None:
+        """The unit file an export path already is, without the export's copy of it."""
+        stored = self._stored(name)
+        if stored is not None:
+            return stored
+        base = Path(name).name
+        if (
+            self.basenames[base] == 1
+            and base in self.documents
+            and self._free_for(base, name)
+            and (self.unit_dir / base).is_file()
+        ):
+            self.taken[base] = name
+            return base
+        return None
+
+
+# ---------------------------------------------------------------------------
+# --backfill-media-lines: older units, from the archive alone
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class MediaLinesBackfillReport:
+    #: Units given a map (by a dry run: that would be).
+    units: int = 0
+    #: Files linked to a line.
+    linked: int = 0
+    #: WhatsApp files no line of their body can be shown to have carried.
+    unlinked: int = 0
+    #: Units that already hold a map, left as they are.
+    already_had: int = 0
+    #: Files of Telegram units: their line is found again only from the export.
+    awaiting_export: int = 0
+    #: Units whose body could not be read.
+    unreadable: int = 0
+
+
+def whatsapp_lines(body: str, files: Sequence[str]) -> list[dict]:
+    """The map a WhatsApp body states: each own line's attachment markers, by basename.
+
+    The body keeps every marker as the export wrote it, in all three forms
+    ``whatsapp._ATTACHMENT`` reads. ``NAME`` is matched to the unit's file
+    ``Path(NAME).name``; a basename two own lines name links neither.
+    """
+    present = set(files)
+    entries: list[dict] = []
+    for ordinal, span in own_lines(body).values():
+        names = [
+            (match.group("name") or match.group("name2") or "").strip()
+            for match in whatsapp._ATTACHMENT.finditer(span.text)
+        ]
+        for base in dict.fromkeys(Path(name).name for name in names if name):
+            entry = _entry(base, "", "", ordinal, span, HOW_BODY)
+            if entry is not None:
+                entries.append(entry)
+    return [entry for entry in _each_file_once(entries) if entry["file"] in present]
+
+
+def reconstructed_telegram_lines(unit_dir: Path, body: str, metadata: dict) -> list[dict]:
+    """Path 3 of feature 42 §3: a Telegram map rebuilt where nothing contradicts it. **Not built.**
+
+    Whether to rebuild links at all without the export is the owner's decision 4
+    (``docs/DECISIONS.md`` #35), still open. Until it is decided this returns
+    nothing, and every file of such a unit is counted as awaiting its export:
+    ``import-chat --refresh`` with the export links them (``how: export``). A
+    link made here would carry ``how: reconstructed``.
+    """
+    return []
+
+
+def _is_telegram(metadata: dict) -> bool:
+    """A unit with a stated message id is Telegram's: WhatsApp states none (``unit_message_id``).
+
+    A recorded platform says so too, so a Telegram burst whose messages
+    stated no id is never read for WhatsApp's markers.
+    """
+    return bool(str(metadata.get("message_id") or "")) or metadata.get("platform") == layout.TELEGRAM
+
+
+def run_media_lines_backfill(settings, *, dry_run: bool = False) -> MediaLinesBackfillReport:
+    """``import-chat --backfill-media-lines``: give older chat units their map from the archive alone.
+
+    Reads every chat unit that holds media and no ``media_lines``, and writes
+    ``unit_metadata.json`` only: no export, no body rewrite, no model. A dry
+    run counts and writes nothing.
+    """
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
+    report = MediaLinesBackfillReport()
+    for unit_dir in sorted(storage.list_unit_dirs()):
+        metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=storage.archive_root) or {}
+        if metadata.get("kind") != UnitKind.CHAT.value:
+            continue
+        if MEDIA_LINES in metadata:
+            report.already_had += 1
+            continue
+        files = [
+            str(d) for d in dict.fromkeys(metadata.get("documents") or [])
+            if str(d) != BODY_FILENAME and (unit_dir / str(d)).is_file()
+        ]
+        if not files:
+            continue
+        try:
+            body = (unit_dir / BODY_FILENAME).read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            report.unreadable += 1
+            continue
+        if _is_telegram(metadata):
+            lines = reconstructed_telegram_lines(unit_dir, body, metadata)
+            report.awaiting_export += len(files) - len(lines)
+        else:
+            lines = whatsapp_lines(body, files)
+            report.unlinked += len(files) - len(lines)
+        if not lines:
+            continue
+        report.units += 1
+        report.linked += len(lines)
+        if not dry_run:
+            metadata[MEDIA_LINES] = lines
+            atomic_write_text(unit_dir / UNIT_METADATA_FILENAME, json.dumps(metadata, indent=2))
+
+    action = "Would link" if dry_run else "Linked"
+    print(
+        f"\n{action} {report.linked} file(s) in {report.units} unit(s) to the line that carried "
+        f"them, from the bodies alone: unit_metadata.json only, nothing to re-analyse."
+    )
+    if report.unlinked:
+        print(
+            f"  {report.unlinked} WhatsApp file(s) stay unlinked: no line names them, or two "
+            f"lines name the same file."
+        )
+    if report.awaiting_export:
+        print(
+            f"  {report.awaiting_export} file(s) of Telegram units stay unlinked: their lines "
+            f"read only '<voice message>' and the like, so the line is found again from the "
+            f"export - 'import-chat --refresh --from EXPORT'."
+        )
+    if report.already_had:
+        print(f"  {report.already_had} chat unit(s) already had a map and were left as they are.")
+    if report.unreadable:
+        print(f"  {report.unreadable} unit(s) were skipped: their body could not be read.")
+    if dry_run:
+        print("Dry run: nothing was written.")
+    return report
