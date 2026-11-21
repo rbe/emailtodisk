@@ -769,7 +769,11 @@ def relation_pairs(source: str) -> list[dict]:
         ]
     path = Path(source)
     if not path.is_file():
-        raise SystemExit(f"--relate {source}: neither 'fixtures' nor a file from --dump-reply-edges.")
+        raise SystemExit(
+            f"--relate {source}: no such file, and not 'fixtures'. Write it first with "
+            "'--dump-reply-edges ARCHIVE --label NAME', which writes .bench/reply-edges-NAME.json "
+            "and says how many pairs it wrote."
+        )
     data = json.loads(path.read_text(encoding="utf-8"))
     return [
         {"id": _pair_key(row), "row": row, "answers": None, "outcomes": []}
@@ -964,7 +968,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{taken}  {label}")
         return 0
 
-    if args.dump_reply_edges:
+    if args.dump_reply_edges is not None:
+        # Tested for None, not truth: an unset shell variable makes this ""
+        # (`--dump-reply-edges "$ARCHIVE"` in a new terminal), and a falsy
+        # test then ran an extraction bench under the label and wrote no dump.
+        if not args.dump_reply_edges.strip():
+            raise SystemExit(
+                "--dump-reply-edges needs the archive's path, and it was given an empty one. "
+                "Is ARCHIVE set in this shell? Nothing was measured or written."
+            )
         name = args.label or "sample"
         rows = dump_reply_edges(Path(args.dump_reply_edges).expanduser(), args.limit)
         BENCH_DIR.mkdir(parents=True, exist_ok=True)

@@ -831,6 +831,11 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     so the IMAP test double reads its wire through `read`/`readline`; APFS folds case, so three
     tests ask the volume and assert what a folding one must do; and bug 141, `--cookies` dropping
     the session cookie on Python 3.14.6, fixed in `load_cookies`.
+122. [`121-an-empty-archive-path-ran-the-wrong-bench.md`](121-an-empty-archive-path-ran-the-wrong-bench.md)
+    — Wave 121, an incident in module 9's measurement: `--dump-reply-edges "$ARCHIVE"` with
+    `ARCHIVE` unset read as "not given" and ran an extraction bench instead of writing the dump;
+    an empty path is now refused, and `--relate FILE` says when the file is missing. Instruments
+    only.
 
 ## See also
 

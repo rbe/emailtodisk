@@ -725,3 +725,24 @@ def test_a_second_bench_run_of_one_label_starts_from_a_fresh_corpus(
         p.name for p in ArchiveStorage(tmp_path / ".bench" / "corpus-again").list_unit_dirs()
     ) == units
     assert set(first["groups"]) == set(second["groups"]) == set(SUBJECT_FOR)
+
+
+def test_an_empty_archive_path_for_the_dump_is_refused_and_measures_nothing(tmp_path, monkeypatch):
+    """`--dump-reply-edges "$ARCHIVE"` in a shell where ARCHIVE is unset passes "".
+
+    A truth test read that as "not given" and ran an extraction bench under the
+    label instead, writing no dump; the next step then found no file (found on
+    the owner's machine, 21 November).
+    """
+    monkeypatch.setattr(bench, "BENCH_DIR", tmp_path / ".bench")
+    monkeypatch.setattr(bench, "measure", lambda *a, **k: pytest.fail("measured"))
+
+    with pytest.raises(SystemExit, match="empty one"):
+        bench.main(["--dump-reply-edges", "", "--limit", "100", "--label", "archive"])
+
+    assert not (tmp_path / ".bench").exists()
+
+
+def test_a_missing_pairs_file_says_how_to_write_it():
+    with pytest.raises(SystemExit, match="--dump-reply-edges ARCHIVE --label NAME"):
+        bench.relation_pairs("/nonexistent/reply-edges-archive.json")
