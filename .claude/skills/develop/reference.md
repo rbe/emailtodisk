@@ -198,7 +198,8 @@ escapes every value, since every name in it came from a stranger's file. The
 timeline still orders by event date, and the workshop shows no action items.
 
 **What a record states about itself (module 9, wave 117).** An `Event` carries
-`payment_direction` (`to_sender`, `from_sender`, `unstated`: relative to the message's sender),
+`payment_direction` (`sender_receives`, `sender_pays`, `unstated`: what the message's sender does
+with the money; `to_sender`/`from_sender` until wave 122, which a stored record reads as `unstated`),
 `payment_state` (`due`, `paid`, `unstated`) and `decision_outcome` (`accepted`, `refused`,
 `unstated`). `Event.__post_init__` makes each `unstated` off its kind, so a correction that
 changes the kind drops them; a file stored before them reads as `unstated` with no migration, which

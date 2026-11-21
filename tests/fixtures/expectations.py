@@ -110,7 +110,7 @@ SUBJECT_FOR: dict[str, str] = {
 }
 
 #: Payment and decision fields module 9 adds, and the values each may take.
-PAYMENT_DIRECTIONS = frozenset({"to_sender", "from_sender", "unstated"})
+PAYMENT_DIRECTIONS = frozenset({"sender_receives", "sender_pays", "unstated"})
 PAYMENT_STATES = frozenset({"due", "paid", "unstated"})
 DECISION_OUTCOMES = frozenset({"accepted", "refused", "unstated"})
 PARTICIPANT_ROLES = frozenset({"sender", "recipient", "mentioned"})
@@ -269,21 +269,21 @@ EXPECTATIONS: tuple[FactExpectation, ...] = (
         kinds=frozenset({"payment"}),
         amounts=frozenset({120.00}),
         currencies=frozenset({"EUR"}),
-        payment_direction="to_sender",
+        payment_direction="sender_receives",
         payment_state="paid",
     ),
     FactExpectation(
         group="invoice_due",
         why=(
             "An English invoice from the party that is owed: the reader must pay "
-            "the sender, so to_sender, and the due date has not passed, so due. "
+            "the sender, so sender_receives, and the due date has not passed, so due. "
             "The ordinary obligation, as the control for fee_received: same "
             "direction, opposite state."
         ),
         kinds=frozenset({"payment"}),
         amounts=frozenset({480.00}),
         currencies=frozenset({"EUR"}),
-        payment_direction="to_sender",
+        payment_direction="sender_receives",
         payment_state="due",
     ),
     FactExpectation(
@@ -297,20 +297,20 @@ EXPECTATIONS: tuple[FactExpectation, ...] = (
         kinds=frozenset({"payment"}),
         amounts=frozenset({1500.00}),
         currencies=frozenset({"EUR"}),
-        payment_direction="from_sender",
+        payment_direction="sender_pays",
         payment_state="due",
     ),
     FactExpectation(
         group="refund_sent",
         why=(
-            "The sender reports having refunded the reader: from_sender and paid. "
+            "The sender reports having refunded the reader: sender_pays and paid. "
             "The fourth pairing, so a model that learned only 'received means "
-            "to_sender' or only 'paid means received' fails somewhere."
+            "sender_receives' or only 'paid means received' fails somewhere."
         ),
         kinds=frozenset({"payment"}),
         amounts=frozenset({75.50}),
         currencies=frozenset({"EUR"}),
-        payment_direction="from_sender",
+        payment_direction="sender_pays",
         payment_state="paid",
     ),
     FactExpectation(

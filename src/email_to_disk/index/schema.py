@@ -162,7 +162,7 @@ CREATE TABLE all_events (
     review              TEXT NOT NULL DEFAULT '',
     review_was          TEXT NOT NULL DEFAULT '',
     -- What a payment or a decision states about itself (`index/stated.py`):
-    -- on a payment, to_sender | from_sender | unstated and due | paid |
+    -- on a payment, sender_receives | sender_pays | unstated and due | paid |
     -- unstated; on a decision, accepted | refused | unstated. '' on every
     -- other kind. An analysis written before the fields existed is unstated.
     payment_direction   TEXT NOT NULL DEFAULT '',

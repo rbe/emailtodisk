@@ -6,39 +6,11 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Partially fixed: 2 · Fixed: 27 · Closed: 2 · **Total: 31**
+**In this file:** Partially fixed: 1 · Fixed: 28 · Closed: 2 · **Total: 31**
 
 ---
 
 ## Partially fixed
-
-### High
-
-#### 106. A mail reply's quoted history is inside the extraction region
-
-**Severity:** High · **Status:** Partially fixed — built in [wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md), the model run is pending · **Location:** `src/email_to_disk/analysis/quoted_readings.py`; `src/email_to_disk/analysis/pipeline.py` (`model_input`); `src/email_to_disk/analysis/context_block.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv4) (RV4)
-
-The other party's quoted sentence can be extracted from a reply, passes verification, and is filed
-under the replier's unit and date, then again under every later reply that quotes it. A chat
-carries the previous burst as a context block; mail had no equivalent. The review confirmed the
-boundary admits it; whether a given model takes the bait was not run.
-
-**Fixed so far.** The index attributes a record read from quoted history to its own author, and
-hides a copy whose original is in the archive
-([feature 40](../features/40-who-said-it-and-when.md)). Since wave 117 the model is not asked
-about that history either: `pipeline.model_input` moves a quoted block whose original is in the
-archive into the reference-only context block a chat's previous burst uses
-(`quoted_readings.archived_quotes_as_context`, feature 40's decision 2). A block whose original is
-absent stays extractable, a forward is never lifted, and `message_body.txt` and verification are
-untouched. Pinned by `tests/test_m9b_quoted_history_as_context.py`.
-
-**Still open.** Whether a model leaves the context block alone is not measured. No model has run
-on any of this. The two fixture groups `quoted_original_in_archive` and
-`quoted_original_absent` are the check (`pytest -m extraction_facts --run-model`, after the owner's
-run in [wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md#the-measurement)).
-Fixed when the first never quotes from history and the second still does.
-
-**Fixed first.** [Bug 91](analysis.md), the verifier reading `>` markers (wave 111).
 
 ### Medium
 
@@ -141,6 +113,32 @@ three outcome fields, and a test compares the example's keys with the grammar's
 `actors` is (the people a record is about, never who wrote it) and what a document's participant
 roles mean. The defect was in the prompt text and is gone from it. How a model behaves under the
 corrected prompt is [bug 106](analysis.md)'s and the fact tests' measurement, not this entry's.
+
+#### 106. A mail reply's quoted history is inside the extraction region
+
+**Severity:** High · **Status:** Fixed — built in [wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md), measured in [wave 122](../waves/122-the-model-read-the-direction-backwards.md) · **Location:** `src/email_to_disk/analysis/quoted_readings.py`; `src/email_to_disk/analysis/pipeline.py` (`model_input`); `src/email_to_disk/analysis/context_block.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv4) (RV4)
+
+The other party's quoted sentence can be extracted from a reply, passes verification, and is filed
+under the replier's unit and date, then again under every later reply that quotes it. A chat
+carries the previous burst as a context block; mail had no equivalent. The review confirmed the
+boundary admits it; whether a given model takes the bait was not run.
+
+**Fixed.** The index attributes a record read from quoted history to its own author, and
+hides a copy whose original is in the archive
+([feature 40](../features/40-who-said-it-and-when.md)). Since wave 117 the model is not asked
+about that history either: `pipeline.model_input` moves a quoted block whose original is in the
+archive into the reference-only context block a chat's previous burst uses
+(`quoted_readings.archived_quotes_as_context`, feature 40's decision 2). A block whose original is
+absent stays extractable, a forward is never lifted, and `message_body.txt` and verification are
+untouched. Pinned by `tests/test_m9b_quoted_history_as_context.py`.
+
+**Measured (wave 122).** The acceptance check was the two fixture groups: fixed when
+`quoted_original_in_archive` never quotes from history and `quoted_original_absent` still does. On
+the owner's run (local model, 21 November) the first failed before module 9 and passed after it,
+and the second passed in both arms. That is one run of one model; a model or prompt change
+measures it again through the same two groups.
+
+**Fixed first.** [Bug 91](analysis.md), the verifier reading `>` markers (wave 111).
 
 ### Medium
 

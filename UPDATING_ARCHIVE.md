@@ -62,7 +62,9 @@ Set these before the steps that read them.
 - **`label`** on an IMAP account. Set it only if the account's directory should not be its address.
   It cannot be `whatsapp`, `telegram`, `chat`, `files` or `web`.
 - **`owner_addresses`.** List every address you send from that is not an IMAP account's username.
-  Obligations use it to tell your replies from everyone else's
+  It is a top-level key, beside `output_dir`, not inside `imap`:
+  `{ "owner_addresses": ["ich@example.test"], "imap": { ... } }`. Inside `imap` it is ignored, with
+  the warning `config.json has unknown keys (ignored): imap.owner_addresses`. Obligations use it to tell your replies from everyone else's
   ([wave 114](docs/waves/114-a-refusal-was-counted-as-an-answer.md)). `index`'s `owner:` line in
   step 8 says whom it dropped.
 

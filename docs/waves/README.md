@@ -836,6 +836,12 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     `ARCHIVE` unset read as "not given" and ran an extraction bench instead of writing the dump;
     an empty path is now refused, and `--relate FILE` says when the file is missing. Instruments
     only.
+123. [`122-the-model-read-the-direction-backwards.md`](122-the-model-read-the-direction-backwards.md)
+    — Wave 122, the owner's measurement of module 9: 7 failing groups to 3, bug 106 fixed,
+    `relate` kept its recall under the required outcome; a payment's direction came back reversed
+    on two of four, so the values are renamed `sender_receives` and `sender_pays`, and the bench
+    prints a failing group's records. `explicit_request` and the relation fact tests wait on the
+    re-run.
 
 ## See also
 

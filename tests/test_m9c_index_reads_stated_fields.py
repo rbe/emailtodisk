@@ -99,8 +99,8 @@ def index_version_14_shape(conn) -> list[tuple]:
 
 
 def test_the_fields_are_read_by_kind_and_anything_else_is_unstated():
-    assert stated_columns({"kind": "payment", "payment_direction": "to_sender", "payment_state": "PAID"}) == (
-        "to_sender", "paid", "",
+    assert stated_columns({"kind": "payment", "payment_direction": "sender_receives", "payment_state": "PAID"}) == (
+        "sender_receives", "paid", "",
     )
     # Missing, unknown and off-kind alike: never a guess.
     assert stated_columns({"kind": "payment"}) == ("unstated", "unstated", "")
@@ -197,12 +197,12 @@ def test_the_closure_is_named_reported_paid_in_the_json(tmp_path):
 
 def _directions(root: Path) -> None:
     rows = [
-        ("2024-01-15_0930_a_1001", ANNA, BOB, "from_sender", "Anna zahlt"),       # owner pays
-        ("2024-01-16_0930_b_1002", ANNA, BOB, "to_sender", "an Anna zu zahlen"),  # owner is paid
-        ("2024-01-17_0930_c_1003", BOB, ANNA, "to_sender", "an Bob zu zahlen"),   # owner pays
-        ("2024-01-18_0930_d_1004", BOB, ANNA, "from_sender", "Bob zahlt Anna"),   # owner is paid
+        ("2024-01-15_0930_a_1001", ANNA, BOB, "sender_pays", "Anna zahlt"),       # owner pays
+        ("2024-01-16_0930_b_1002", ANNA, BOB, "sender_receives", "an Anna zu zahlen"),  # owner is paid
+        ("2024-01-17_0930_c_1003", BOB, ANNA, "sender_receives", "an Bob zu zahlen"),   # owner pays
+        ("2024-01-18_0930_d_1004", BOB, ANNA, "sender_pays", "Bob zahlt Anna"),   # owner is paid
         ("2024-01-19_0930_e_1005", BOB, ANNA, "unstated", "irgendeine Zahlung"),  # unstated
-        ("2024-01-21_0930_f_1006", BOB, ZOE, "to_sender", "Zoe zahlt Bob"),       # owner not in it
+        ("2024-01-21_0930_f_1006", BOB, ZOE, "sender_receives", "Zoe zahlt Bob"),       # owner not in it
     ]
     for day, (name, sender, recipient, direction, description) in enumerate(rows, start=15):
         unit(root, name, [payment(state="due", direction=direction, description=description)],
@@ -462,7 +462,7 @@ def test_a_payment_in_an_attached_letter_is_read_against_the_letters_writer(tmp_
     # for money to go to its writer: Bernd, whom it addresses, owes it.
     _attached(
         tmp_path, "2018-06-08_0900_letter_0001", sender=RALF, to=BERND, text=LETTER,
-        events=[_payment_in("die Miete für März ist offen", "brief.pdf.md", "to_sender")],
+        events=[_payment_in("die Miete für März ist offen", "brief.pdf.md", "sender_receives")],
         named=[Participant("Bernd Krause", "", "recipient", provenance="document",
                            source=SourceRef("brief.pdf.md", "Herr Krause"))],
     )
@@ -472,8 +472,8 @@ def test_a_payment_in_an_attached_letter_is_read_against_the_letters_writer(tmp_
         tmp_path, "2018-06-09_0900_plain_0002", sender=BERND, to=RALF,
         text="Zahlungsaufstellung\n\nBitte zahlen Sie 300 EUR.\n",
         events=[
-            _payment_in("Bitte zahlen Sie 300 EUR.", "brief.pdf.md", "to_sender"),
-            _payment_in("Bitte zahlen Sie 300 EUR.", BODY, "to_sender"),
+            _payment_in("Bitte zahlen Sie 300 EUR.", "brief.pdf.md", "sender_receives"),
+            _payment_in("Bitte zahlen Sie 300 EUR.", BODY, "sender_receives"),
         ],
     )
 

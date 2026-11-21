@@ -500,15 +500,15 @@ def format_event(
 _OUTCOME_WORDS = {
     "due": "due",
     "paid": "paid",
-    "to_sender": "to sender",
-    "from_sender": "from sender",
+    "sender_receives": "sender receives",
+    "sender_pays": "sender pays",
     "accepted": "accepted",
     "refused": "refused",
 }
 
 
 def _outcome_words(event: Event) -> str:
-    """"paid, to sender" on a payment, "refused" on a decision; "" when nothing is stated.
+    """"paid, sender receives" on a payment, "refused" on a decision; "" when nothing is stated.
 
     ``Event`` already holds these to their kind, so reading all three is safe.
     """

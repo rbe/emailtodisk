@@ -201,8 +201,8 @@ _EVENT_PROPERTIES: dict[str, Any] = {
         "type": "string",
         "enum": [m.value for m in PaymentDirection],
         "description": (
-            "On a payment: 'to_sender' when the money goes to the sender - whom "
-            "the document is from - and 'from_sender' when it comes from them. "
+            "On a payment: 'sender_receives' when whoever the document is from gets "
+            "the money, 'sender_pays' when they pay it. "
             "'unstated' when the "
             "text does not say, and on every other kind."
         ),

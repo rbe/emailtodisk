@@ -27,9 +27,9 @@ import sqlite3
 
 UNSTATED = "unstated"
 
-TO_SENDER = "to_sender"
-FROM_SENDER = "from_sender"
-PAYMENT_DIRECTIONS = (TO_SENDER, FROM_SENDER, UNSTATED)
+SENDER_RECEIVES = "sender_receives"
+SENDER_PAYS = "sender_pays"
+PAYMENT_DIRECTIONS = (SENDER_RECEIVES, SENDER_PAYS, UNSTATED)
 
 DUE = "due"
 PAID = "paid"
@@ -86,17 +86,17 @@ def owner_side(direction: str, *, owner_said_it: bool, owner_addressed: bool) ->
     """Whether the owner pays (``payer``) or is paid (``payee``); ``''`` when unknown.
 
     The direction is relative to the record's sender. When the owner said it,
-    "to the sender" is money owed to the owner. When someone else said it to
-    the owner, the owner is taken as the other party: "to the sender" is the
-    owner paying. Anything else - the direction unstated, the speaker unknown,
-    the owner neither saying nor addressed - names no side.
+    "the sender receives" is money owed to the owner. When someone else said
+    it to the owner, the owner is taken as the other party: "the sender
+    receives" is the owner paying. Anything else - the direction unstated, the
+    speaker unknown, the owner neither saying nor addressed - names no side.
     """
-    if direction not in (TO_SENDER, FROM_SENDER):
+    if direction not in (SENDER_RECEIVES, SENDER_PAYS):
         return ""
     if owner_said_it:
-        return OWNER_PAYEE if direction == TO_SENDER else OWNER_PAYER
+        return OWNER_PAYEE if direction == SENDER_RECEIVES else OWNER_PAYER
     if owner_addressed:
-        return OWNER_PAYER if direction == TO_SENDER else OWNER_PAYEE
+        return OWNER_PAYER if direction == SENDER_RECEIVES else OWNER_PAYEE
     return ""
 
 
@@ -129,7 +129,7 @@ def mark_owner_side(conn: sqlite3.Connection, owners: set[int]) -> tuple[int, in
     for event_id, direction in conn.execute(
         "SELECT id, payment_direction FROM all_events WHERE kind = 'payment' "
         "AND payment_direction IN (?, ?)",
-        (TO_SENDER, FROM_SENDER),
+        (SENDER_RECEIVES, SENDER_PAYS),
     ).fetchall():
         found = authors.get(int(event_id), [])
         stated = bool(found) and not any(disputed for _, disputed in found)

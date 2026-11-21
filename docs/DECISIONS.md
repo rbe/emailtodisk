@@ -110,16 +110,17 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    modules above keep their register ids; each register's banner maps them to their bugs.
 9. **The prompt batch:** built,
    [wave 117](waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md)
-   (bugs 105 fixed; 106 and 119 built and awaiting the model run; RQ2's third source), **awaiting
-   the owner's measurement.** The command list and what to paste back are on that page
-   ([the measurement](waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md#the-measurement)).
-   Close this item when the numbers are recorded. What it still waits on:
-   - the extraction before and after, and the fact tests, for bugs 106 and 119;
-   - `relate` measured too: wave 114 gave its answer a required `outcome` and changed its prompt
-     without a local model to bench it, and one more required field can cost the adjudicator
-     recall. The instrument is the bench's `--relate fixtures` (six known answers, six known
-     non-answers) and its reply-edge calibration, `--dump-reply-edges` then `--relate FILE`
-     (tier 1 measures agreement, not recall);
+   (bugs 105 fixed; 106 and 119 built; RQ2's third source), **measured once on 21 November**,
+   [wave 122](waves/122-the-model-read-the-direction-backwards.md): 7 failing groups to 3, bug 106
+   fixed, both decisions and every payment state right, `relate` unchanged (recall 6/6, every
+   outcome right), archive reply edges 28/100 to 24/100 (p ≈ 0.63). Direction was reversed on two
+   payments; the values are renamed. What it still waits on:
+   - the re-run in [wave 122](waves/122-the-model-read-the-direction-backwards.md#the-re-run): the
+     four payment fixtures under the new names, for bug 119;
+   - `explicit_request`, which lost its request after module 9 (bug 42's shape): fixed from the
+     records the re-run prints, not blind;
+   - the relation fact tests: two fail in both arms and `test_a_pair_is_produced_for_the_request`
+     fails after; their assertion lines decide whether the code or the expectations are wrong;
    - [bug 99](bugs/config-cli.md): the built-in `num_predict` and `response_reserve_tokens` fail
      two of `budget`'s own checks; choose the defaults from the archive run's measured response
      sizes and `timeout covers num_predict`, not by editing the numbers, and not from the bench's

@@ -450,10 +450,15 @@ class _Outcome(str, Enum):
 
 
 class PaymentDirection(_Outcome):
-    """Whether a payment's money goes to whoever the text is from, or comes from them (bug 119)."""
+    """Whether whoever the text is from receives the money, or pays it (bug 119).
 
-    TO_SENDER = "to_sender"
-    FROM_SENDER = "from_sender"
+    Named for what the sender does, not where the money goes: as
+    ``to_sender``/``from_sender`` the model read the direction backwards on
+    two of four fixtures (wave 122).
+    """
+
+    SENDER_RECEIVES = "sender_receives"
+    SENDER_PAYS = "sender_pays"
     UNSTATED = UNSTATED
 
 

@@ -301,7 +301,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help=(
             "A value to correct. Repeatable. Event: date, precision, kind, subtype, "
             "description, amount, currency, actors (comma-separated); on a payment also "
-            "payment_direction (to_sender, from_sender, unstated) and payment_state "
+            "payment_direction (sender_receives, sender_pays, unstated) and payment_state "
             "(due, paid, unstated), on a decision decision_outcome (accepted, refused, "
             "unstated). Action item: description, owner, due. Gist: gist. Both records "
             "also take said_by and said_to (who said it, and to whom). An empty value "

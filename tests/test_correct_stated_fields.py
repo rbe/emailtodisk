@@ -1,7 +1,7 @@
 """A correction can set what a payment or a decision says about itself.
 
-Module 9 (wave 117) gave an event ``payment_direction`` (``to_sender``,
-``from_sender``, ``unstated``), ``payment_state`` (``due``, ``paid``,
+Module 9 (wave 117) gave an event ``payment_direction`` (``sender_receives``,
+``sender_pays``, ``unstated``), ``payment_state`` (``due``, ``paid``,
 ``unstated``) and ``decision_outcome`` (``accepted``, ``refused``,
 ``unstated``), but ``corpus correct`` could not set them. The owner decided on
 18 November that they are editable, so that a wrong answer is fixed by hand and
@@ -116,7 +116,7 @@ def rerun(unit_dir: Path) -> None:
     ("assignment", "allowed"),
     [
         ("payment_state=settled", "due, paid, unstated"),
-        ("payment_direction=inbound", "to_sender, from_sender, unstated"),
+        ("payment_direction=inbound", "sender_receives, sender_pays, unstated"),
         ("payment_state=", "due, paid, unstated"),
     ],
 )
@@ -152,7 +152,7 @@ def test_values_are_read_without_case_or_spaces(tmp_path, settings_for, capsys):
     ("events", "assignment", "kind"),
     [
         ([decision("accepted")], "payment_state=paid", "decision"),
-        ([decision("accepted")], "payment_direction=to_sender", "decision"),
+        ([decision("accepted")], "payment_direction=sender_receives", "decision"),
         ([payment()], "decision_outcome=refused", "payment"),
         ([event(EventKind.STATEMENT)], "payment_state=paid", "statement"),
     ],
@@ -210,14 +210,14 @@ def test_changing_the_kind_away_leaves_the_earlier_correction_without_effect(tmp
 
 
 def test_the_replaced_value_is_kept_for_the_was_line(tmp_path, settings_for, capsys):
-    unit_dir = unit(tmp_path, PAYING, [payment(direction="to_sender")])
-    correct(tmp_path, settings_for, capsys, PAYING, "--set", "payment_direction=from_sender")
+    unit_dir = unit(tmp_path, PAYING, [payment(direction="sender_receives")])
+    correct(tmp_path, settings_for, capsys, PAYING, "--set", "payment_direction=sender_pays")
 
     record = reviewed_event(unit_dir)
 
-    assert record.payment_direction == "from_sender"
+    assert record.payment_direction == "sender_pays"
     assert record.review == review.REVIEW_AMENDED
-    assert review.was_values(record) == {"payment_direction": "to_sender"}
+    assert review.was_values(record) == {"payment_direction": "sender_receives"}
 
 
 def test_the_model_already_saying_it_is_refused_as_for_any_field(tmp_path, settings_for, capsys):
@@ -235,10 +235,10 @@ def test_an_added_record_carries_the_fields_of_its_kind(tmp_path):
 
     made = build_correction(
         analysis, record="event", action="add", source_file=BODY, quote=QUOTE, sources=sources,
-        values={"kind": "payment", "description": "Gebuehr", "payment_state": "paid", "payment_direction": "to_sender"},
+        values={"kind": "payment", "description": "Gebuehr", "payment_state": "paid", "payment_direction": "sender_receives"},
     )
     added = review.apply(analysis, [made]).analysis.events[-1]
-    assert (added.kind, added.payment_state, added.payment_direction) == (EventKind.PAYMENT, "paid", "to_sender")
+    assert (added.kind, added.payment_state, added.payment_direction) == (EventKind.PAYMENT, "paid", "sender_receives")
 
     with pytest.raises(CorrectionError, match="is a statement"):
         build_correction(
@@ -253,7 +253,7 @@ def test_the_help_names_the_three_fields_and_their_values(capsys):
     flat = " ".join(capsys.readouterr().out.split())
     for name in ("payment_direction", "payment_state", "decision_outcome"):
         assert name in flat
-    for value in ("to_sender", "from_sender", "due", "paid", "accepted", "refused", "unstated"):
+    for value in ("sender_receives", "sender_pays", "due", "paid", "accepted", "refused", "unstated"):
         assert value in flat
 
 
@@ -362,13 +362,13 @@ def test_the_workshop_sets_the_fields_and_is_refused_for_the_same_reasons(tmp_pa
 # ---------------------------------------------------------------------------
 
 STATED_VOCABULARY = {
-    "payment_direction": ["to_sender", "from_sender", "unstated"],
+    "payment_direction": ["sender_receives", "sender_pays", "unstated"],
     "payment_state": ["due", "paid", "unstated"],
     "decision_outcome": ["accepted", "refused", "unstated"],
 }
 SHOWN_PAYMENT = {
     "ordinal": 0, "kind": "payment", "date": "2024-01-15", "description": "Gebuehr",
-    "payment_direction": "to_sender", "payment_state": "due", "decision_outcome": "unstated",
+    "payment_direction": "sender_receives", "payment_state": "due", "decision_outcome": "unstated",
 }
 
 
@@ -401,7 +401,7 @@ def test_the_form_shows_the_current_answer_says_which_kind_each_belongs_to_and_s
     )
 
     assert '<option value="due" selected>' in out["form"]
-    assert '<option value="to_sender" selected>' in out["form"]
+    assert '<option value="sender_receives" selected>' in out["form"]
     text = " ".join(_parsed(out["form"]).text.split())
     assert "Payment direction and state apply to a payment, decision outcome to a decision" in text
     assert out["same"] == {}

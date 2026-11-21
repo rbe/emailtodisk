@@ -138,7 +138,8 @@ the same way, so it is never read as an input:
 - **What `amend` can set:**
   - on an event: `date`, `precision`, `kind`, `subtype`, `description`, `amount`, `currency`, `actors`;
     since [wave 118](../waves/118-the-leftovers-had-answers.md), also `payment_direction`
-    (`to_sender`, `from_sender`, `unstated`) and `payment_state` (`due`, `paid`, `unstated`) on a
+    (`sender_receives`, `sender_pays`, `unstated`; `to_sender`/`from_sender` until
+    [wave 122](../waves/122-the-model-read-the-direction-backwards.md)) and `payment_state` (`due`, `paid`, `unstated`) on a
     payment, and `decision_outcome` (`accepted`, `refused`, `unstated`) on a decision. Set on an
     event of another kind, it is refused, naming the kind: the kind that counts is the one the same
     correction sets, else the one the reader sees with the unit's corrections applied. A later

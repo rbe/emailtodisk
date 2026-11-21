@@ -36,7 +36,7 @@ passages are the message bodies, so both parts close there except stemming.
 
 #### 119. A payment received is listed as unanswered
 
-**Severity:** Medium · **Status:** Partially fixed — built in [wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md), the model run is pending · **Location:** `src/email_to_disk/index/relations.py` (which kinds are obligations); `src/email_to_disk/index/stated.py`; `src/email_to_disk/analysis/schema.py` (`payment`) — filed from the [28 September review](../AUDIT-2026-09-28.md#rq6) (RQ6)
+**Severity:** Medium · **Status:** Partially fixed — built in [wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md), measured in [wave 122](../waves/122-the-model-read-the-direction-backwards.md): state right, direction reversed on two of four · **Location:** `src/email_to_disk/index/relations.py` (which kinds are obligations); `src/email_to_disk/index/stated.py`; `src/email_to_disk/analysis/schema.py` (`payment`) — filed from the [28 September review](../AUDIT-2026-09-28.md#rq6) (RQ6)
 
 `payment` covers amounts "owed, paid or falling due", and every payment is an obligation, so "fee
 received" appeared under `--unanswered`.
@@ -45,8 +45,8 @@ received" appeared under `--unanswered`.
 direction and state:** a payment records whether the money goes to or from the message's sender,
 and whether it is still due or already paid; either may be unstated.
 
-**Fixed so far (wave 117).** `Event` carries `payment_direction` (`to_sender`, `from_sender`,
-`unstated`) and `payment_state` (`due`, `paid`, `unstated`), asked of the model and held to
+**Fixed so far (wave 117).** `Event` carries `payment_direction` (`sender_receives`,
+`sender_pays`, `unstated`; `to_sender`/`from_sender` until wave 122) and `payment_state` (`due`, `paid`, `unstated`), asked of the model and held to
 payments. The index files both and reads them: a payment that states itself paid is closed by
 itself, outcome `fulfilled`, derivation `reported-paid`, neither tier looks for its answer and it
 is not listed under `--unanswered`; with the owner's addresses, an open payment is shown as "you
@@ -54,12 +54,15 @@ owe" or "owed to you" (`owner_side`). An analysis stored before the fields reads
 so nothing closes until `summarize --redo-changed-prompt` has re-read it. Pinned by
 `tests/test_m9c_index_reads_stated_fields.py`.
 
-**Still open.** Whether a model states the direction and state right is not measured. The four
-payment fixtures `fee_received`, `invoice_due`, `deposit_refund_promised` and `refund_sent` cover
-every pairing of direction and state, and are the check
-(`pytest -m extraction_facts --run-model`, after the owner's run in
-[wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md#the-measurement)).
-Fixed when they pass and an archive re-run no longer lists a received payment as unanswered.
+**Measured once (wave 122).** The four payment fixtures `fee_received`, `invoice_due`,
+`deposit_refund_promised` and `refund_sent` cover every pairing of direction and state. On the
+owner's run, `payment_state` was right on all four. `payment_direction` was reversed on
+`invoice_due` and `refund_sent`. The values were renamed for what the sender does
+(`sender_receives`, `sender_pays`), with the rule restated in those terms; that is not yet measured.
+
+**Still open.** Fixed when the four fixtures pass (`pytest -m extraction_facts --run-model`, the
+re-run in [wave 122](../waves/122-the-model-read-the-direction-backwards.md#the-re-run)) and an
+archive re-run no longer lists a received payment as unanswered.
 
 ---
 

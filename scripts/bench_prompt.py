@@ -367,7 +367,26 @@ def _payload(analysis, group: str, seconds: float, calls: list[dict]) -> dict:
         "participants": [list(p) for p in seen.participants],
         "calls": calls,
         "verdict": verdict_for(group, kinds, amounts, currencies, precisions, observed=seen),
+        "records": _record_lines(analysis),
     }
+
+
+def _record_lines(analysis) -> list[str]:
+    """Each event and action item as one line: kind, stated fields, description, quote."""
+    lines = []
+    for event in analysis.events:
+        stated = [
+            str(getattr(getattr(event, name, ""), "value", getattr(event, name, "")) or "")
+            for name in ("payment_direction", "payment_state", "decision_outcome")
+        ]
+        stated = [value for value in stated if value and value != "unstated"]
+        extra = f" ({', '.join(stated)})" if stated else ""
+        quote = getattr(getattr(event, "source", None), "quote", "") or ""
+        lines.append(f"event {event.kind.value}{extra}: {event.description} | \"{quote[:80]}\"")
+    for item in analysis.action_items:
+        quote = getattr(getattr(item, "source", None), "quote", "") or ""
+        lines.append(f"action item: {item.description} | \"{quote[:80]}\"")
+    return lines
 
 
 def measure(settings: PipelineSettings, label: str) -> dict:
@@ -663,6 +682,10 @@ def summary(record: dict) -> str:
         out.append(f"  {mark} {group:<26} {data['events']} ev  {data['kinds']}")
         if data["verdict"] != ["ok"]:
             out.append(f"{'':<38}{'; '.join(data['verdict'])}")
+            # What the model wrote, so a failure can be read from the record
+            # alone. Fixture text only: no record carries archive content.
+            for line in data.get("records", []):
+                out.append(f"{'':<38}{line}")
     out.append("")
     out.append(f"  distribution   {record['distribution']}")
     out.append(
