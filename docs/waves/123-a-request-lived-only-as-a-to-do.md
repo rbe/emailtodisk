@@ -26,7 +26,9 @@ Part of the development log split described in [`docs/waves/README.md`](README.m
   kinds `appointment`, `other` and `request` on both arms. The reply's "zugesandt" is `other` by
   the vocabulary's own definition, and nothing let an `other` answer a request
   ([bug 143](../bugs/index-and-chat.md) has the detail). `relate` was not at fault: it confirmed
-  this pair in the fixed-pair bench.
+  this pair in the fixed-pair bench. *Corrected in
+  [wave 124](124-the-fixture-answered-its-own-request.md):* the fixture itself also kept the pair
+  from forming, because its two mails share one sender and have no unit date.
 
 ## Decided (21 November, the owner)
 

@@ -185,7 +185,10 @@ haben wir Ihnen heute, am 14.03.2024, zugesandt". The vocabulary files that sent
 commitment or a payment answered a request (an appointment too, along a reply edge), so no reply
 reporting the requested action could close it. At `534f9ed` the index paired the request with
 the reply's other sentence, an earlier kickoff appointment, which `relate` rightly rejected; at
-`d0fa110` the date check refused that one, and no pair formed. `relate` itself confirmed this
+`d0fa110` no pair formed. Wave 123 put that down to the date check; that was wrong. The fixture's
+two mails share one sender, so since wave 114 the speaker check refused every pair, and the
+fixture's units have no date, so the date check never ran
+([wave 124](../waves/124-the-fixture-answered-its-own-request.md)). `relate` itself confirmed this
 exact pair, `de-sent-the-document`, in the fixed-pair bench. Three relation fact tests failed
 for it, one of them on both arms because it expected a commitment, decision or payment.
 

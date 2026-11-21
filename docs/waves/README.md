@@ -846,6 +846,10 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     123, the re-run at `8d6e18a`: every payment fixture passes; a request the model wrote only as
     an action item now gets its `request` event, marked `added_from` (bug 142); and a reply
     reporting the asked-for thing done is put to `relate` as a candidate (bug 143).
+125. [`124-the-fixture-answered-its-own-request.md`](124-the-fixture-answered-its-own-request.md)
+    — Wave 124, the relation fact tests at `a5ce611`: the fixture's two mails shared one sender and
+    had no unit date, so the index rightly paired nothing; a new thread between two people, with
+    export metadata, replaces it in those tests. Tests only.
 
 ## See also
 
