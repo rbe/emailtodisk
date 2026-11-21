@@ -127,6 +127,9 @@ and struck from DECISIONS #35.
     synthetic voice or the small models is not known: the suggested model was not tried, and
     macOS's `say -v Anna`, which the test prefers, is not available there. The assertion is left
     as written.
+  - **With the suggested model it passes.** Later the same day `ggml-large-v3-turbo.bin` was
+    tried on the same machine and the same espeak-ng voice: `make test-asr` passed (1 passed, 60
+    seconds on CPU). So the wrong word was the small models', not the test's or the voice's.
 - Still not checked: the Homebrew build and Metal on the Mac, determinism there, accuracy on real
   voice notes, speed. These are the feature page's *Measuring it*, steps 1 to 3.
 
