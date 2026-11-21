@@ -158,12 +158,11 @@ What is left once the above is done is the feature list.
   matching and the new syntax are module 6. Modules 6 to 8 are next and all their decisions are
   made; module 8 needs its own `INDEX_VERSION` bump (to 17, the index being at 16). Module 5's
   build-time gate trips on its own archive too (1.4 times the earlier build, but 28 to 30 s per
-  10,000 units against a bound of 10, which was already broken before module 5), so module 6
-  waits on the owner's choice, stated on the feature page under *What shipped*: accept the cost,
-  or build the per-unit cache.
+  10,000 units against a bound of 10, which was already broken before module 5).
   [Wave 126](waves/126-a-rebuild-compared-every-obligation-with-every-unit.md) removed the
   largest costs without a cache (tier 2 of `derive_relations` among them): a rebuild is now 1.09
-  times the build before module 5, and 21 s per 10,000 units, where it was 20 s before. Module
+  times the build before module 5, and 21 s per 10,000 units, where it was 20 s before. The owner accepted that
+  build time on 21 November; the per-unit cache is not built. Module
   9 (another engine) only when the owner names one.
 - **Review Phase 4: asking and handing over.** A person timeline and an evidence export.
   Natural-language questions, answered as a visible `QuerySpec`. The missing sources: Signal/SMS,

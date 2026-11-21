@@ -1634,6 +1634,9 @@ the build before module 5 (20.1 s). The doubling bound holds there. The 10-secon
 (21.4 s per 10,000 units) and did not before module 5 (19.6 s). The archive with no chat unit
 analysed was not measured again.
 
+**Decided:** the owner accepts the build time (21 November 2026). The per-unit passage cache is
+not built, and module 6 goes ahead.
+
 **Not verified:** the gate on the owner's own archive; the SQLite-without-FTS5 path is written and not exercised; nothing
 was run on a real export, a real transcript or a large archive.
 
