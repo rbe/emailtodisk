@@ -17,6 +17,7 @@ import {
   correctionFields,
   correctionsList,
   reviewActions,
+  passageBadges,
   reviewBadges,
   reviewClick,
   reviewSubmit,
@@ -390,7 +391,7 @@ export function passageWho(hit) {
   const passage = (hit.passages || [])[0];
   if (!passage || !passage.snippet) return "";
   const file = `<p class="caption path">${escapeHtml(String(passage.file || ""))}</p>`;
-  return file + whoLine(passage);
+  return file + whoLine(passage) + passageBadges(passage);
 }
 
 function viewerFiles(files) {
@@ -421,7 +422,7 @@ function matchedRecords(hit) {
   const items = (hit.records || [])
     .map((record) => {
       const mark = record.verified === false ? "~ " : "";
-      return `<li><span class="kind">${escapeHtml(recordLabel(record))}</span> ${escapeHtml(mark + (record.description || "Record"))}${whoLine(record)}${obligationLines(record)}</li>`;
+      return `<li><span class="kind">${escapeHtml(recordLabel(record))}</span> ${escapeHtml(mark + (record.description || "Record"))}${whoLine(record)}${obligationLines(record)}${reviewBadges(record)}</li>`;
     })
     .join("");
   return items ? `<ul class="records hit-records">${items}</ul>` : "";
@@ -469,6 +470,7 @@ function renderRecordHits(hits, withQuote) {
         ${when ? `<p class="stamp">${escapeHtml(when)}</p>` : ""}
         ${whoLine(record)}
         ${quote}
+        ${reviewBadges(record)}
         ${obligationLines(record)}
         <p class="caption">${escapeHtml(row.subject)}</p>
       </article>`;
@@ -769,6 +771,21 @@ function showFile(row) {
     stage.innerHTML = `<iframe class="preview-frame" title="${escapeHtml(name)}" src="${escapeHtml(href)}"></iframe>`;
     return;
   }
+  if (kind === "audio") {
+    // Ranges are served by /api/file, so the player can seek. Where the browser
+    // cannot decode the codec the error event shows the download link instead.
+    stage.innerHTML = `<audio class="preview-audio" controls preload="metadata" src="${escapeHtml(href)}"></audio>`
+      + `<p class="muted preview-audio-note">${escapeHtml(name)} · <a href="${escapeHtml(href)}" download="${escapeHtml(name)}">download</a></p>`;
+    const player = stage.querySelector("audio");
+    const note = stage.querySelector(".preview-audio-note");
+    player.addEventListener("error", () => {
+      // A player replaced by another file may still report late: not its note to touch.
+      if (!player.isConnected) return;
+      if (note) note.insertAdjacentText("afterbegin", "This browser cannot play this audio. ");
+      player.remove();
+    });
+    return;
+  }
   if (kind === "html") {
     stage.innerHTML = `<iframe class="preview-frame" title="${escapeHtml(name)}" src="${escapeHtml(href)}" sandbox=""></iframe>`;
     return;
@@ -893,11 +910,15 @@ async function openUnit(path, { tab = "", note = "", scrollTop = null } = {}) {
   // marks events; an action item is marked by the same rule, from the files.
   const editedNames = (detail.files || []).filter((row) => row.edited).map((row) => row.filename);
   const editedSet = new Set(editedNames);
+  const heardSet = new Set((detail.files || []).filter((row) => row.transcribed).map((row) => row.filename));
   const actionItems = (detail.action_items || []).map((row) => ({
     ...row,
     from_edited_text: row.from_edited_text != null
       ? Boolean(row.from_edited_text)
       : editedSet.has(((row.source || {}).file) || ""),
+    from_transcript: row.from_transcript != null
+      ? Boolean(row.from_transcript)
+      : heardSet.has(((row.source || {}).file) || ""),
   }));
   const files = viewerFiles(detail.files);
   const bodyText = String(detail.body || "").trim();
@@ -1123,4 +1144,4 @@ export function bindQuery() {
   });
 }
 
-export { hitHeading, openUnit, formatWhen };
+export { hitHeading, openUnit, formatWhen, showFile, renderRecordHits, matchedRecords };

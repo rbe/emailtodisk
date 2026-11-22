@@ -1058,19 +1058,35 @@ def _route(
         return _json_ok(detail)
     if method == "GET" and path == "/api/file":
         token = (parse_qs(parsed.query).get("path") or [""])[0]
-        payload = unit_file(root, token)
+        payload = unit_file(root, token, _header(request, "Range"))
         if payload.get("error"):
             return _json_error(int(payload.get("status") or 404), str(payload["error"]))
+        headers = {
+            "Content-Disposition": str(payload.get("disposition") or "inline"),
+            "Cache-Control": "no-store",
+            # Never fall back to no policy: a result without one is still confined.
+            "Content-Security-Policy": str(payload.get("csp") or FILE_CSP),
+        }
+        if payload.get("accept_ranges"):
+            headers["Accept-Ranges"] = "bytes"
+        if payload.get("unsatisfiable"):
+            headers["Content-Range"] = f"bytes */{payload['size']}"
+            return ServeResponse(
+                416,
+                b"",
+                content_type=str(payload.get("content_type") or "application/octet-stream"),
+                extra_headers=headers,
+            )
+        status = 200
+        if payload.get("range"):
+            start, end, size = payload["range"]
+            headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+            status = 206
         return ServeResponse(
-            200,
+            status,
             payload["body"],
             content_type=str(payload.get("content_type") or "application/octet-stream"),
-            extra_headers={
-                "Content-Disposition": str(payload.get("disposition") or "inline"),
-                "Cache-Control": "no-store",
-                # Never fall back to no policy: a result without one is still confined.
-                "Content-Security-Policy": str(payload.get("csp") or FILE_CSP),
-            },
+            extra_headers=headers,
         )
     if method == "POST" and path in {"/api/query", "/api/query/save"}:
         payload, err = _read_json(request)

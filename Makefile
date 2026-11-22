@@ -6,7 +6,7 @@ help:
 	@echo "  make setup          - Create venv and install all dependencies via uv"
 	@echo "  make config         - Initialize config.json from example if missing"
 	@echo "  make run            - Execute the full email pipeline"
-	@echo "  make check-deps     - Verify system dependencies (ffmpeg, ollama)"
+	@echo "  make check-deps     - Verify system dependencies (ffmpeg, whisper-cli, ollama, tesseract, poppler)"
 	@echo "  make testdata       - Build a synthetic mailbox into .bench/mailbox/ (no network, no real mail)"
 	@echo "  make quote-stall    - One nested-quote unit into .bench/quote-stall/ (not the testdata corpus)"
 	@echo "  make test           - Hermetic suite (pytest -q; no network, no model, no OCR)"

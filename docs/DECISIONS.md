@@ -148,17 +148,19 @@ What is left once the above is done is the feature list.
   5–6. The passages are the message bodies [RQ12](AUDIT-2026-09-28.md#rq12) found missing, so both
   parts of RQ12 close there except stemming. Compounds are module 8, with the trigram table
   decided; whether a German dictionary would help as well is weighed after module 8's measurements.
-  Audio is modules 1–4, with its marks and player in module 7. Modules 1 to 6 are built
+  Audio is modules 1–4, with its marks and player in module 7. Modules 1 to 7 are built
   ([wave 121](waves/121-a-voice-message-is-heard-on-this-machine.md),
   [122](waves/122-a-voice-note-belongs-to-the-line-that-carried-it.md),
   [123](waves/123-a-lone-voice-note-is-found-again-without-its-export.md),
   [124](waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md),
   [125](waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md),
-  [127](waves/127-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)); module 5
+  [127](waves/127-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md),
+  [128](waves/128-a-record-read-from-a-transcript-did-not-say-so.md)); module 5
   put the passages in the index, and module 6 reads `query --text` as ANDed prefixes within one row
-  and, with a person or a said-at bound, row by row (module 6 is not committed as this is written).
-  Modules 7 and 8 are next and all their decisions are
-  made; module 8 needs its own `INDEX_VERSION` bump (to 17, the index being at 16). Module 5's
+  and, with a person or a said-at bound, row by row, and module 7 says where a sentence came from
+  and plays audio in the workshop (modules 6 and 7 are not committed as this is written).
+  Module 8 is next and all its decisions are
+  made; it needs its own `INDEX_VERSION` bump (to 17, the index being at 16). Module 5's
   build-time gate trips on its own archive too (1.4 times the earlier build, but 28 to 30 s per
   10,000 units against a bound of 10, which was already broken before module 5).
   [Wave 126](waves/126-a-rebuild-compared-every-obligation-with-every-unit.md) removed the

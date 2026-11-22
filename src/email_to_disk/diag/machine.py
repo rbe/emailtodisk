@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 from email_to_disk.llm.budget import power_state
 from email_to_disk.settings import PipelineSettings
@@ -95,6 +96,75 @@ def provider_facts(provider: str) -> list[Fact]:
     if answer:
         return [Fact(f"{provider} binary", "present, but not answering a version query")]
     return []
+
+
+def _file_fact(value: str) -> str:
+    """A configured model file as its name and size; never the path it sits at."""
+    if not value.strip():
+        return "not configured"
+    try:
+        path = Path(value).expanduser()
+        return f"{path.name} ({path.stat().st_size} bytes)"
+    except (OSError, RuntimeError):
+        return f"{Path(value).name} (not a readable file)"
+
+
+def speech_facts(settings: PipelineSettings) -> list[Fact]:
+    """The transcription engine, beside the provider's: what produced a transcript.
+
+    Local reads only. Programs are looked up through the speech layer's own
+    seams (``state.which``, ``state.runner``) so tests fake them; the facts
+    carry file names and sizes, never paths, so redaction is unchanged.
+    """
+    from email_to_disk.convert.speech import state
+
+    extraction = settings.extraction
+    facts = [Fact("Transcription engine", extraction.asr_engine)]
+    if extraction.asr_engine == "whisper.cpp":
+        binary = state.which("whisper-cli")
+        facts.append(Fact("whisper-cli", "found" if binary else "not found"))
+        if binary:
+            facts.append(Fact("whisper-cli version", _whisper_version(binary)))
+    facts.append(Fact("ffmpeg", "found" if state.which("ffmpeg") else "not found"))
+    facts.append(Fact("Speech model", _file_fact(extraction.asr_model)))
+    facts.append(Fact("Voice activity detection", _vad_fact(extraction.asr_vad_model)))
+    return facts
+
+
+_WHISPER_VERSION = re.compile(r"(?<![\w.])\d+(?:\.\d+)+(?![\w.])")
+
+
+def _whisper_version(binary: str) -> str:
+    """Only a version number matched from the output, never the line printed.
+
+    The program's own text can carry a build path or a user name; a number
+    cannot. A time-out, a failure or no match is "unknown".
+    """
+    from email_to_disk.convert.speech import state
+
+    try:
+        done = state.runner([binary, "--version"], timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    if done.returncode != 0:
+        return "unknown"
+    text = (done.stdout or b"").decode("utf-8", errors="replace")
+    for line in text.splitlines():
+        if "version" in line.lower():
+            found = _WHISPER_VERSION.search(line)
+            if found:
+                return found.group(0)
+    return "unknown"
+
+
+def _vad_fact(value: str) -> str:
+    """"on" only when the configured model file exists; a name is never shown."""
+    if not value.strip():
+        return "off"
+    try:
+        return "on" if Path(value).expanduser().is_file() else "model not found"
+    except (OSError, RuntimeError):
+        return "model not found"
 
 
 def settings_facts(settings: PipelineSettings) -> list[Fact]:

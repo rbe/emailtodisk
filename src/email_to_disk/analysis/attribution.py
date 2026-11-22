@@ -534,6 +534,21 @@ def source_of(unit_dir: Path, name: str) -> tuple[str, bool]:
         return "", False
 
 
+def heard_inside(unit_dir: Path, name: str) -> bool:
+    """Whether the sidecar ``name`` holds machine-heard speech mixed with written text.
+
+    A ZIP's one sidecar whose manifest row lists ``transcribed_members``
+    (decision 5a): neither "a transcript" (`source_of` says False) nor plainly
+    written, so a record citing it is marked as *possibly* from a transcript.
+    Never raises, like `source_of`.
+    """
+    try:
+        record = written_sidecars(unit_dir).get(name)
+        return bool(record is not None and record.transcribed_members and not record.transcribed)
+    except Exception:
+        return False
+
+
 def _sent_by(sender: Envelope) -> tuple[Party | None, Moment | None]:
     """Who passed on a mail's attachment, and when: the mail's sender, at the mail's time."""
     return (sender.authors[0] if sender.authors else None), sender.said_at

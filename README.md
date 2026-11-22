@@ -383,7 +383,10 @@ make diag ARGS="--log path/to/server.log"
 ```
 
 `diag` writes `.bench/diag/diag-<timestamp>.md`: the machine and its power state,
-the five numbers `budget` checks, how much of the archive is analysed, and — the
+the five numbers `budget` checks, how much of the archive is analysed, the transcription
+engine's facts (whether `whisper-cli` and ffmpeg are found, `whisper-cli`'s version number
+(asked with a 5 s time-out, otherwise "unknown"), the speech model's file name and size, voice
+activity detection as on, off or model not found; no paths) and — the
 part worth having — the local model server's log reduced rather than reproduced.
 
 It finds `~/.omlx/logs/server.log` and `~/.ollama/logs/server.log` on its own;
@@ -1113,7 +1116,8 @@ brew install ollama tesseract tesseract-lang poppler
 ollama pull gemma4:12b
 ```
 
-`make check-deps` verifies these. A preflight check confirms Ollama is reachable and
+`make check-deps` verifies these, and ffmpeg and `whisper-cli` for audio (see *Transcribing
+audio*). A preflight check confirms Ollama is reachable and
 the model is present before a batch starts, so a typo in the model name fails in the
 first second rather than on message 200.
 
@@ -1159,9 +1163,18 @@ transcript.
 
 `query --text` now also finds the text of source files, a transcript's sentences among them
 (rebuild the index first: `corpus index`). Words match as prefixes (see *Searching for words*
-above). The JSON says which passage comes from a transcript (`from_transcript`) and which holds a
-segment flagged as possibly not speech (`suspect`); the text output does not mark them yet. `ß`
-and `ss` are the same. A quoted copy of a mail that is itself in the archive is left out unless you give
+above). A record read from a transcript is marked `from a transcript` in the text output, and a
+passage's line ends `· from a transcript`, plus `· possibly not speech` where it holds a segment
+the manifest flagged; the JSON carries `from_transcript` and `suspect`, and the workshop shows
+the same as badges. `unit_summary.md` and the timeline shards end such a record's `source:` line
+with "machine transcript of" the audio file's name. A ZIP's sidecar that holds machine-heard members
+is marked "may be a machine transcript" there and "may be from a transcript" in `query` and the
+workshop (`may_be_transcript` in the JSON). `report`
+counts records from a transcript on a line of their own, apart from OCR and the text layer (a
+ZIP's sidecar stays text layer: its members are not split out, and a note says how many such
+records the text layer holds, only when there are any). The workshop plays an audio file
+with a player and a download link, where the browser can decode it; whether a given browser plays
+a given codec (Ogg Opus in Safari, for one) was not checked. `ß` and `ss` are the same. A quoted copy of a mail that is itself in the archive is left out unless you give
 `--with-quoted-copies`.
 
 ## Development

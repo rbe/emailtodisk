@@ -50,6 +50,8 @@ class PassageHit:
     voice_link: str = ""
     from_ocr: bool = False
     from_transcript: bool = False
+    #: The file is a ZIP's sidecar that mixes machine-heard members with written text.
+    may_be_transcript: bool = False
     from_edited_text: bool = False
     suspect: bool = False
     #: What `_who_line` reads on a record and a passage does not have.
@@ -80,6 +82,8 @@ def shown_passages(
         f"""
         SELECT * FROM (
             SELECT p.*, cu.path AS copy_path, u.source_kind AS unit_kind,
+                   (SELECT d.transcribed FROM documents d
+                     WHERE d.unit_id = p.unit_id AND d.filename = p.file) AS doc_transcribed,
                    row_number() OVER (PARTITION BY p.unit_id ORDER BY p.file, p.ordinal) AS shown_rank
             FROM passages p
             JOIN units u ON u.id = p.unit_id
@@ -116,6 +120,7 @@ def shown_passages(
             voice_link=row["voice_link"] or "",
             from_ocr=bool(row["from_ocr"]),
             from_transcript=bool(row["from_transcript"]),
+            may_be_transcript=not row["from_transcript"] and row["doc_transcribed"] == 2,
             from_edited_text=bool(row["from_edited_text"]),
             suspect=bool(row["suspect"]),
         )
@@ -234,6 +239,7 @@ def passage_json(hit: PassageHit) -> dict:
         "voice_link": hit.voice_link,
         "from_ocr": hit.from_ocr,
         "from_transcript": hit.from_transcript,
+        "may_be_transcript": hit.may_be_transcript,
         "from_hand_corrected_text": hit.from_edited_text,
         "suspect": hit.suspect,
     }

@@ -99,7 +99,7 @@ from email_to_disk.index.relations import (
     closed_by_relation_sql,
     closes_itself,
 )
-from email_to_disk.index.schema import index_zone, show_hidden
+from email_to_disk.index.schema import TRANSCRIBED_MIXED, index_zone, show_hidden
 from email_to_disk.index.stated import OWNER_SIDE_WORDS
 
 
@@ -353,6 +353,8 @@ class EventHit:
     from_edited_text: bool = False
     #: The file its quote is in is a machine transcript of audio (`documents.transcribed`).
     from_transcript: bool = False
+    #: ... or a ZIP's sidecar that mixes machine-heard members with written text.
+    may_be_transcript: bool = False
     #: `index/dates.py`: the date that files it ('' = undated), the stored
     #: date check, and why a date it has files it as undated.
     date_filed: str = ""
@@ -1874,6 +1876,19 @@ def _transcribed_documents(conn: sqlite3.Connection) -> set[int]:
         return set()
 
 
+def _mixed_documents(conn: sqlite3.Connection) -> set[int]:
+    """Ids of the ZIP sidecars that mix machine-heard members with written text; empty on an older index."""
+    try:
+        return {
+            int(row[0])
+            for row in conn.execute(
+                "SELECT id FROM documents WHERE transcribed = ?", (TRANSCRIBED_MIXED,)
+            )
+        }
+    except sqlite3.OperationalError:
+        return set()
+
+
 def _count_text_passages(
     conn: sqlite3.Connection,
     result: QueryResult,
@@ -1950,6 +1965,7 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     statements = _has_record_roles(conn)
     edited_documents = _edited_documents(conn)
     transcribed_documents = _transcribed_documents(conn)
+    mixed_documents = _mixed_documents(conn)
 
     # Unit-level filters, kept apart from the record-level ones: what they
     # select is the scope every record denominator below is counted in.
@@ -2140,6 +2156,7 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
         for e in events:
             hit = _event_hit(e, spec, edited_documents)
             hit.from_transcript = _column(e, "document_id", None) in transcribed_documents
+            hit.may_be_transcript = _column(e, "document_id", None) in mixed_documents
             hit.uncertain_because = uncertain_by_unit.get(int(row["id"]), "")
             hit.overdue = spec.unanswered and _is_overdue(hit.date_filed, spec.as_of)
             obligation = obligations.get(int(e["id"]))
@@ -2494,7 +2511,7 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
             if marks:
                 lines.append(f"             {marks[:width - 13]}")
         for passage in unit.passages:
-            lines.append(f"  » {passage.file} · {_who_line(passage)}")
+            lines.append(f"  » {passage.file} · {_who_line(passage)}{_passage_marks(passage)}")
             lines.append(f"    \"{marked(passage.snippet, passage.highlights)}\"")
         lines.append("")
 
@@ -2617,7 +2634,25 @@ def _review_marks(hit: EventHit) -> str:
         marks.append(f"amended by review (was: {was})" if was else "amended by review")
     if hit.from_edited_text:
         marks.append("from hand-corrected text")
+    if hit.from_transcript:
+        marks.append("from a transcript")
+    elif hit.may_be_transcript:
+        marks.append("may be from a transcript")
     return " · ".join(marks)
+
+
+def _passage_marks(passage: PassageHit) -> str:
+    """`` · from a transcript`` (and `` · possibly not speech``) after a passage's who-line."""
+    marks = []
+    if passage.from_edited_text:
+        marks.append("from hand-corrected text")
+    if passage.from_transcript:
+        marks.append("from a transcript")
+        if passage.suspect:
+            marks.append("possibly not speech")
+    elif passage.may_be_transcript:
+        marks.append("may be from a transcript")
+    return "".join(f" · {mark}" for mark in marks)
 
 
 def _roles_json(hit: EventHit) -> dict[str, list[dict]]:
@@ -2709,6 +2744,7 @@ def _record_json(hit: EventHit, spec: QuerySpec) -> dict:
         "review_was": dict(hit.review_was),
         "from_hand_corrected_text": hit.from_edited_text,
         "from_transcript": hit.from_transcript,
+        "may_be_transcript": hit.may_be_transcript,
     }
     if spec.unanswered:
         # Only on an absence answer: elsewhere an empty list would read as

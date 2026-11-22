@@ -879,6 +879,19 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     change (`INDEX_VERSION` 16). A saved `text` is read by the new rules and can find more units or
     fewer. Stemming, the marks and the player (module 7) and compounds (module 8) are not built;
     not committed when written.
+129. [`128-a-record-read-from-a-transcript-did-not-say-so.md`](128-a-record-read-from-a-transcript-did-not-say-so.md) — Wave 128,
+    feature 42's module 7: where a sentence came from is now said. `report` counts records from a
+    transcript apart from the text layer (a ZIP sidecar holding machine-heard members stays text
+    layer, and the report says so only when there is one); `unit_summary.md` and the timeline shards,
+    `summarize`'s included, end such a record's `source:` line with "machine transcript of" the audio
+    file, or "may be a machine transcript" for a ZIP; `query` and the workshop mark a record or
+    passage "from a transcript" (or "may be from a transcript"), and "possibly not speech" where the
+    manifest flagged it. The workshop plays audio from `/api/file`, which now answers one byte range
+    with 206 (or 416), and `diag` has a Transcription block (version number only, time-out, VAD).
+    A review found seven defects and spec gaps and six nits; all are fixed but two nits. The model is not
+    told a source is a transcript (that would change the prompt); no schema change
+    (`INDEX_VERSION` 16; `documents.transcribed` gains the value 2). Headless Chromium was used by a
+    reviewer only; whether Safari plays Ogg Opus was not checked; not committed when written.
 
 ## See also
 

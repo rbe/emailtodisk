@@ -34,6 +34,7 @@ from email_to_disk.analysis.attribution import (
     SpanIndex,
     attribute,
     conversation_members,
+    heard_inside,
     source_of,
     source_spans,
 )
@@ -60,6 +61,7 @@ from email_to_disk.index.relations import RelationStats, derive_relations
 from email_to_disk.index.stated import stated_columns
 from email_to_disk.index.schema import (
     INDEX_VERSION,
+    TRANSCRIBED_MIXED,
     create_schema,
     index_path,
 )
@@ -434,11 +436,14 @@ def _transcribed_column(unit_dir: Path, name: str, role: str) -> int | None:
     """``documents.transcribed``: by feature 42 §3 step 1's rule, so a kept transcript stays marked.
 
     NULL for anything that is not a sidecar, and for a sidecar whose source
-    file is not known.
+    file is not known. 2 (`TRANSCRIBED_MIXED`) for a ZIP's sidecar whose row
+    lists transcribed members.
     """
     if role != ROLE_SIDECAR:
         return None
     source, transcribed = source_of(unit_dir, name)
+    if source and not transcribed and heard_inside(unit_dir, name):
+        return TRANSCRIBED_MIXED
     return int(transcribed) if source else None
 
 

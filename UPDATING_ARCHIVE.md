@@ -471,6 +471,35 @@ settings of one run and are never saved.
 To compare, run an old question before and after, and read the notes `query` prints. A question
 that must stay an exact phrase needs its words in quotes: `"Kosten der Schule"`.
 
+## After wave 128: say which records came from a transcript
+
+`report`, `unit_summary.md`, the timeline, `query` and the workshop now say where a sentence came
+from ([wave 128](docs/waves/128-a-record-read-from-a-transcript-did-not-say-so.md)). The index is
+unchanged (still version 16), nothing is re-analysed and nothing calls a model, so **no `convert`
+or `summarize` is needed**, and a rebuilt `index` only for the ZIP mark below. Two things need one
+command:
+
+```bash
+uv run corpus render
+```
+
+- `render` rewrites every `unit_summary.md` and timeline shard from the stored analyses, so a record
+  citing a transcript ends its `source:` line "machine transcript of" the audio file. An existing
+  summary does not gain the mark until `render` has run (a new `summarize` writes it for the units
+  it analyses, and its end-of-run timeline carries it too; only the `said:` lines wait for
+  `render`). A ZIP sidecar with machine-heard members reads "may be a machine transcript" there.
+- `query` and the workshop mark such a ZIP's records and passages "may be from a transcript" only
+  from an index that holds `documents.transcribed = 2`; an index built before this change does not,
+  so run `uv run corpus index` (the version stays 16, so it does not force one) if you want that
+  mark in `query` now. The unit view reads the folder and needs nothing.
+- `query` and the workshop read the marks from the index and the files you already have; `report`
+  counts from the stored analyses. Run `report` again to see the new line. Its percentages now
+  have a denominator of OCR, transcript and text-layer records: records citing a transcript no
+  longer count as text layer, so in an archive with transcripts the text-layer count falls by
+  that number and the transcript line shows it; the three shares add up as before.
+
+The workshop's player needs nothing: it plays an audio file from the folder.
+
 ## After module 9: optional
 
 `relate` re-asks nothing on its own. Module 9's measurement (the bench's `--relate fixtures` and

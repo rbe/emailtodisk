@@ -40,6 +40,8 @@ from email_to_disk.analysis.attribution import (
     _quiet_metadata,
     attribute,
     conversation_members,
+    heard_inside,
+    source_of,
     unit_spans,
 )
 from email_to_disk.analysis.knowledge import is_knowledge_unit, knowledge_analysis
@@ -50,7 +52,13 @@ from email_to_disk.analysis.quoted_readings import (
     marker_free_readings,
 )
 from email_to_disk.analysis.prompts import prompt_id
-from email_to_disk.analysis.render import WhoSaid, render_email_summary
+from email_to_disk.analysis.render import (
+    DERIVED_CONTAINS_TRANSCRIPT,
+    DERIVED_TRANSCRIPT,
+    DerivedFiles,
+    WhoSaid,
+    render_email_summary,
+)
 from email_to_disk.analysis.shards import write_timeline
 from email_to_disk.analysis.schema import (
     MAX_ACTION_ITEMS,
@@ -101,6 +109,7 @@ def _write_rendered(
     near_miss_threshold: float,
     zone: tzinfo | str,
     said: Mapping[SourceRef, Attribution] | None = None,
+    derived: Mapping[str, str] | None = None,
     archive_root: str | Path | None = None,
 ) -> None:
     """Write one ``unit_summary.md`` at the cut the settings ask for.
@@ -115,6 +124,7 @@ def _write_rendered(
 
     ``said`` is who said each record (`_said_in`); None writes the summary
     without the ``said:`` lines, as for a unit whose files cannot be read.
+    ``derived`` is `_derived_in`: which cited files are a machine transcript.
     ``archive_root`` is what a warning about an unreadable annotations file is
     relative to.
     """
@@ -127,8 +137,34 @@ def _write_rendered(
             annotations=load_annotations(unit_dir, archive_root=archive_root),
             zone=zone,
             said=said,
+            derived=derived,
         ),
     )
+
+
+def _derived_in(unit_dir: Path, analysis: EmailAnalysis) -> dict[str, str]:
+    """Which files the unit's records cite are a machine transcript of audio.
+
+    A ZIP's sidecar that mixes machine-heard members with written text is the
+    second value, ``contains_transcript`` (`attribution.heard_inside`).
+
+    The rule is attribution's (`source_of`), read from the folder here so that
+    ``render`` stays pure. Never raises: a unit that cannot be read is rendered
+    unmarked.
+    """
+    found: dict[str, str] = {}
+    for record in (*analysis.events, *analysis.action_items):
+        name = record.source.file
+        if name in found:
+            continue
+        try:
+            if source_of(unit_dir, name)[1]:
+                found[name] = DERIVED_TRANSCRIPT
+            elif heard_inside(unit_dir, name):
+                found[name] = DERIVED_CONTAINS_TRANSCRIPT
+        except Exception:
+            continue
+    return found
 
 
 def _said_in(
@@ -468,6 +504,12 @@ def process_mailbox_timeline(
     # model is told not to extract from (bug 106): read once, like `members`.
     originals: QuotedOriginals | None = None
     analyses: list[EmailAnalysis] = []
+    derived_by = DerivedFiles()
+
+    def keep(unit_dir: Path, analysis: EmailAnalysis) -> None:
+        analyses.append(analysis)
+        derived_by.add(analysis, _derived_in(unit_dir, analysis))
+
     # Which units this run has already spoken for. Everything else is topped up
     # from disk after the loop - see the comment on that loop for why.
     included: set[Path] = set()
@@ -509,7 +551,7 @@ def process_mailbox_timeline(
         # instead of reused, the timeline would be rewritten missing them.
         if only_kinds and not _holds_kind(existing, only_kinds):
             if existing is not None:
-                analyses.append(review.reviewed(unit_dir, existing, archive_root=root))
+                keep(unit_dir, review.reviewed(unit_dir, existing, archive_root=root))
                 included.add(unit_dir)
                 reused += 1
             restricted += 1
@@ -517,7 +559,7 @@ def process_mailbox_timeline(
 
         if only_repair and not _is_repair_target(existing):
             if existing is not None:
-                analyses.append(review.reviewed(unit_dir, existing, archive_root=root))
+                keep(unit_dir, review.reviewed(unit_dir, existing, archive_root=root))
                 included.add(unit_dir)
                 reused += 1
             restricted += 1
@@ -552,7 +594,7 @@ def process_mailbox_timeline(
         if existing is not None and not settings.force:
             if only_repair:
                 repair_waiting += 1
-            analyses.append(review.reviewed(unit_dir, existing, archive_root=root))
+            keep(unit_dir, review.reviewed(unit_dir, existing, archive_root=root))
             included.add(unit_dir)
             reused += 1
             continue
@@ -600,7 +642,7 @@ def process_mailbox_timeline(
         detail = f" · verification: {summary_line(report)}" if report.total else ""
         print(f"{marker}{elapsed:.1f}s{detail}")
 
-        analyses.append(analysis)
+        keep(unit_dir, analysis)
         included.add(unit_dir)
         analyzed += 1
 
@@ -625,7 +667,7 @@ def process_mailbox_timeline(
             continue
         leftover = store.load_quietly(unit_dir, archive_root=root)
         if leftover is not None:
-            analyses.append(review.reviewed(unit_dir, leftover, archive_root=root))
+            keep(unit_dir, review.reviewed(unit_dir, leftover, archive_root=root))
 
     # Written even when stopped early, so the artifact matches what is on disk
     # rather than describing a run that was interrupted before it could say so.
@@ -634,6 +676,9 @@ def process_mailbox_timeline(
         analyses,
         include_unverified=_include_unverified(settings),
         near_miss_threshold=settings.analysis.near_miss_threshold,
+        # The cheap half of what render hands the shards (manifest only); `said`
+        # stays out of summarize (wave 95), so a render still adds who said it.
+        derived=derived_by,
     )
     skipped_note = f", {skipped} skipped (unreadable analysis.json)" if skipped else ""
     restriction = (
@@ -750,6 +795,7 @@ def _analyze_one(
         near_miss_threshold=settings.analysis.near_miss_threshold,
         zone=settings.time_zone,
         said=_said_in(ctx, shown, members=members, zone=settings.time_zone),
+        derived=_derived_in(ctx.unit_dir, shown),
         archive_root=settings.output_dir,
     )
     return shown
@@ -862,6 +908,7 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
 
     analyses: list[EmailAnalysis] = []
     said_by = WhoSaid()
+    derived_by = DerivedFiles()
     unattributed = 0
     for unit_dir in unit_dirs:
         stored = store.load_quietly(unit_dir, archive_root=storage.archive_root)
@@ -886,6 +933,8 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
                 unattributed += 1
             else:
                 said_by.add(analysis, said)
+        derived = _derived_in(unit_dir, analysis)
+        derived_by.add(analysis, derived)
         _write_rendered(
             unit_dir,
             analysis,
@@ -893,6 +942,7 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
             near_miss_threshold=near_miss_threshold,
             zone=storage.zone,
             said=said,
+            derived=derived,
             archive_root=storage.archive_root,
         )
 
@@ -911,6 +961,7 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
         include_unverified=include_unverified,
         near_miss_threshold=near_miss_threshold,
         said=said_by,
+        derived=derived_by,
     )
     removed = f", removed {len(written.removed)} empty" if written.removed else ""
     unread = (

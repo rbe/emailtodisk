@@ -49,6 +49,12 @@ from email_to_disk.archive.time_frame import DEFAULT_TIME_ZONE
 #: to preserve something that costs seconds to recreate.
 INDEX_VERSION = 16
 
+#: ``documents.transcribed`` for a ZIP's sidecar that mixes machine-heard
+#: members with written text (1 = a transcript, 0 = not, NULL = no source). A
+#: `= 1` test reads it as "not a transcript"; the marks read it as "possibly
+#: one". A value in an existing column, so no schema change.
+TRANSCRIBED_MIXED = 2
+
 #: A dotfile, for the same reason `.sidecars.json` is one: `is_pipeline_output`
 #: excludes every name starting with a dot, so the index cannot be mistaken for
 #: an attachment by the stage that would otherwise try to convert it.

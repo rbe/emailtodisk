@@ -232,7 +232,9 @@ def _marks(conn: sqlite3.Connection, unit_id: int, unit_dir: Path) -> dict[str, 
         except Exception:  # no manifest to read: nothing flagged, the words are still marked
             suspects = {}
     return {
-        name: _Marks(bool(ocr), bool(edited), bool(transcribed), suspects.get(name, ()))
+        # 2 is a ZIP's mixed sidecar (`build.TRANSCRIBED_MIXED`): possibly a
+        # transcript, read at query time, and not one here.
+        name: _Marks(bool(ocr), bool(edited), transcribed == 1, suspects.get(name, ()))
         for name, ocr, edited, transcribed in rows
     }
 

@@ -38,6 +38,7 @@ from email_to_disk.analysis.render import (
     DEFAULT_NEAR_MISS_THRESHOLD,
     DEFAULT_ZONE,
     TimelineEntry,
+    DerivedFiles,
     WhoSaid,
     collect_timeline_entries,
     render_timeline_document,
@@ -186,6 +187,7 @@ def render_shard(
     near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
     zone: tzinfo | str = DEFAULT_ZONE,
     said: WhoSaid | None = None,
+    derived: DerivedFiles | None = None,
 ) -> str:
     """One shard as Markdown, at the same cut its entries were selected at.
 
@@ -194,7 +196,8 @@ def render_shard(
     captioned a near-miss "unverified" on the one path the pipeline writes
     (audit A1/A2). ``zone`` is the same kind of parameter: it chose the shard a
     message went to, and it has to be the clock its heading is shown in.
-    ``said`` gives each event of a unit it holds its ``said:`` line.
+    ``said`` gives each event of a unit it holds its ``said:`` line; ``derived``
+    marks the ``source:`` line of a transcript.
     """
     return render_timeline_document(
         shard.messages,
@@ -207,6 +210,7 @@ def render_shard(
         links=links,
         zone=zone,
         said=said,
+        derived=derived,
     )
 
 
@@ -274,6 +278,7 @@ def write_timeline(
     include_unverified: bool = False,
     near_miss_threshold: float | None = None,
     said: WhoSaid | None = None,
+    derived: DerivedFiles | None = None,
 ) -> TimelineWrite:
     """Write the index and every shard, and remove the shards that emptied.
 
@@ -289,7 +294,8 @@ def write_timeline(
 
     ``said`` is who said each record, computed by the caller for the units it
     could attribute (feature 40); every event of those units gets its
-    ``said:`` line in its shard.
+    ``said:`` line in its shard. ``derived`` is the same for which cited files
+    are a machine transcript.
     """
     cut = DEFAULT_NEAR_MISS_THRESHOLD if near_miss_threshold is None else near_miss_threshold
     built = build_shards(
@@ -308,7 +314,13 @@ def write_timeline(
             storage.write_timeline_shard(
                 shard.filename,
                 render_shard(
-                    shard, kinds, links, near_miss_threshold=cut, zone=storage.zone, said=said
+                    shard,
+                    kinds,
+                    links,
+                    near_miss_threshold=cut,
+                    zone=storage.zone,
+                    said=said,
+                    derived=derived,
                 ),
             )
         )

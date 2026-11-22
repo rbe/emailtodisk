@@ -191,7 +191,21 @@ no query surface.
 the timeline shards, worked out from the unit's own files by the same
 `unit_spans` and `attribute` (no index, no person model: names are as stated).
 `summarize` writes it into each summary, but its end-of-run timeline lacks it;
-`render` adds it. The workshop shows the same from the index: Query takes Said
+`render` adds it. The same goes for `derived`
+([wave 128](../../../docs/waves/128-a-record-read-from-a-transcript-did-not-say-so.md)): `render` stays
+pure and is handed a mapping of cited file to `transcript` (`DERIVED_TRANSCRIPT`; the folder is read
+by `pipeline._derived_in` with `attribution.source_of`, never by `render`), and a `DerivedFiles`,
+keyed by analysis object as `WhoSaid` is, for the timeline; a record citing one ends its `source:`
+line "machine transcript of" the audio. `summarize`'s end-of-run timeline passes `derived` too (a
+`DerivedFiles`, filled by the local `keep(unit_dir, analysis)`), not `said`. A ZIP sidecar whose row
+lists `transcribed_members` is a third state: `attribution.heard_inside` (`source_of` is
+unchanged), `DERIVED_CONTAINS_TRANSCRIPT`, `may_be_transcript` in the unit view, timeline and query
+JSON, and `documents.transcribed = 2` (`TRANSCRIBED_MIXED`): test `== 1` for "is a transcript".
+`report` counts the same rule as `records_from_transcript`, and the ZIP case as
+`records_from_zip_with_audio` (the note prints only above 0). `/api/file` answers a single
+`Range: bytes=` with 206 or 416 (`unit_file(..., range_header)`, `parse_byte_range`: ASCII digits,
+at most 18, else no range; the 416 carries the file's content type), and `_file_kind` knows `audio` (`AUDIO_TYPES`). The workshop shows the same
+from the index: Query takes Said
 by / Said to / About (names separated by `;`), Said since / until and "show
 quoted copies"; timeline cards and a unit's events carry the line; `who.js`
 escapes every value, since every name in it came from a stranger's file. The

@@ -14,8 +14,9 @@ passages in the index, in
 [wave 125](../waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md); module 6,
 asking for text, in
 [wave 127](../waves/127-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)
-(built, not yet committed). See
-[What shipped](#what-shipped). Modules 7 to 9 are not built: the marks and the player (7), words
+(built, not yet committed); module 7, the marks and the player, in
+[wave 128](../waves/128-a-record-read-from-a-transcript-did-not-say-so.md) (built, not yet
+committed). See [What shipped](#what-shipped). Modules 8 and 9 are not built: words
 inside compounds (8), and other engines (9, only when the owner names one). Three choices were the owner's and are recorded under [Decided](#decided); all seven
 numbered decisions are settled under [Decisions for the owner](#decisions-for-the-owner).
 
@@ -1698,5 +1699,65 @@ Where the build differs from this page:
 `people.json` merges across conversations; the workshop script in a browser (a node harness ran it);
 anything on a real archive.
 
-**Not built:** modules 7 to 9, and stemming (RQ12 stays partly open as
-[bug 122](../bugs/index-and-chat.md)).
+**Not built after module 6:** modules 7 to 9, and stemming (RQ12 stays partly open as
+[bug 122](../bugs/index-and-chat.md)). Module 7 followed (below).
+
+**Module 7**, in [wave 128](../waves/128-a-record-read-from-a-transcript-did-not-say-so.md): where a
+sentence came from is said, and the workshop plays audio. No `INDEX_VERSION` change (16) and no
+change to the extraction prompt.
+
+- `report` counts `records_from_transcript` apart from the text layer; the percentages share one
+  denominator of OCR, transcript and text layer, and a note says the text layer includes N records
+  from ZIP sidecars with audio inside, printed only when N is above 0. The JSON has
+  `verification.records_from_transcript` and `verification.records_from_zip_with_audio`.
+- `unit_summary.md` and the timeline shards end a transcript record's `source:` line with "machine
+  transcript of" the audio file. `render` stays pure: `pipeline._derived_in` reads the folder by
+  attribution's `source_of` and passes a `derived` mapping (cited file to `transcript`) to
+  `render_email_summary`, and a `DerivedFiles` to `render_timeline_document` and `render_shard`.
+- `query` and the workshop mark a record "from a transcript" and a passage with `· from a
+  transcript`, and `· possibly not speech` where a transcript passage is `suspect`;
+  `from_transcript` is set in `unit_detail` (read from the folder) and the timeline (from
+  `documents.transcribed`).
+- `_file_kind` returns `audio`; `unit_file` maps the ten audio suffixes; `/api/file` answers a single
+  byte range with 206, or 416 past the end (in the file's own content type, an empty body; a header
+  longer than 18 digits, non-ASCII or otherwise malformed is no range); `showFile` renders `<audio controls>` with a download
+  link and a message where the browser cannot play it.
+- `diag` has a "Transcription" block (engine, binaries found, `whisper-cli` version as a number
+  only, asked with a 5 s time-out and "unknown" on any failure, model file name and size, VAD "on"
+  only if its file exists, else "off" or "model not found") and no paths.
+- A review of the module found seven defects and spec gaps and six nits, fixed but two (M7-5, the
+  query hit list badges only the first passage; M7-HTTP-4, a range without an end still reads its
+  window into memory); see the wave. `check-deps` already listed `whisper-cli`.
+
+Where the build differs from §6:
+- the mark names the audio file in a code span, ``— machine transcript of `audio_1.ogg` ``, not bare,
+  because a file name is sender-controlled and the `source:` line already sets such names as code;
+- the name is the cited sidecar's name without `.md`; it is not read from the manifest's
+  `source_file`;
+- the timeline takes a `DerivedFiles` keyed by analysis object, as `WhoSaid` is, not a plain mapping,
+  since two units can share a folder and file name; `format_event` and `format_action_item` take the
+  audio name as `transcript_of`;
+- `summarize`'s end-of-run timeline carries the mark (the review's M7-2: `derived` is cheap, the
+  manifest only) but no `said:` line; `render` gives the shards theirs;
+- a ZIP sidecar whose row lists `transcribed_members` has a third state, "may be a machine
+  transcript (audio inside `voices.zip`)" in summaries and the timeline and "may be from a
+  transcript" in the unit view, query and workshop (`may_be_transcript`, from `heard_inside`;
+  `documents.transcribed = 2`, `TRANSCRIBED_MIXED`; a passage keeps its label `attachment`). An
+  index built earlier shows it only after `index` is rerun;
+- the report's text line is padded like the OCR line, not at the page's spacing;
+- `unit_file` takes the raw `range_header` and parses it itself (`parse_byte_range`); a malformed or
+  multi-range header is no range, and `bytes=-0` is unsatisfiable;
+- `Accept-Ranges: bytes` is sent on every file but HTML, not only on audio; HTML is left out because
+  its bytes are rewritten before they are sent;
+- the diag facts are a separate "Transcription" block, not merged into the Machine block, and
+  `whisper-cli` and its version are asked for only for the `whisper.cpp` engine;
+- the query hit list in the workshop badges only the first passage, the one it shows; the record
+  lists badge every record (M7-1).
+
+**Not verified:** nothing by the builders in a browser; a reviewer's headless Chromium played a WAV,
+seeked and fell back on a broken mp3, and only Chromium (not Safari or Firefox, not a codec that
+fails after its metadata has loaded, not the CSS); whether Safari plays Ogg Opus; a real `whisper-cli --version`; `make check-deps`;
+`unit_detail`'s speed on a unit with very many files; anything on a real archive.
+
+**Not built:** module 8 (the trigram table; `INDEX_VERSION` 17) and module 9, which waits for the
+owner to name an engine; and stemming.
