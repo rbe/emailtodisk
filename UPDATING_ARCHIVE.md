@@ -598,7 +598,9 @@ What changes:
   both are measured on a generated archive, so if either is much larger on yours, say so.
 - A saved question's `text` is unchanged in format and can now find **more** units: each result a
   word inside a compound adds is marked "inside a longer word". It never finds fewer than before.
-  Common short words are noisy there (`der` finds "fordert"); see the wave for the measurements.
+  Common function words (`der`, `und`) were noisy there ("fordert"); the stop list of
+  [wave 130](docs/waves/130-a-common-word-no-longer-searches-inside-other-words.md) now skips them,
+  at query time, so it needs no step from you: no rebuild beyond the one above.
   A word counts for this only if it has three characters or more after folding (accents and case
   removed); a shorter one is matched whole and never widens the search. `--passages N` is the total
   shown under a unit, the "inside a longer word" ones last, while the counts stay complete.

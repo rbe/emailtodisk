@@ -384,7 +384,7 @@ make diag ARGS="--log path/to/server.log"
 
 `diag` writes `.bench/diag/diag-<timestamp>.md`: the machine and its power state,
 the five numbers `budget` checks, how much of the archive is analysed, the transcription
-engine's facts (whether `whisper-cli` and ffmpeg are found, `whisper-cli`'s version number
+engine's facts (the engine names its own; for whisper.cpp whether `whisper-cli` and ffmpeg are found, `whisper-cli`'s version number
 (asked with a 5 s time-out, otherwise "unknown"), the speech model's file name and size, voice
 activity detection as on, off or model not found; no paths) and — the
 part worth having — the local model server's log reduced rather than reproduced.
@@ -735,8 +735,15 @@ uv run corpus query --text Kündigung --passages 5 --by-relevance
   word"), and marked `inside_a_longer_word` in `--json`, with the count
   `matched_passages_inside_a_longer_word`. A unit found only this way is a match. The same
   `--said-by`, `--said-to`, `--said-since` and `--said-until` rules apply to them. Expect noise
-  from short common words: `der` also finds "fordert" and `und` finds "Kündigungsfrist" (accents
-  are ignored here as everywhere, so `ü` is `u`); a longer word is the remedy. Only passages are
+  from other short words, which the second pass finds inside accent-folded words (`ü` is `u`);
+  a longer word is the remedy. Common function words, German and English (`der`, `und`, `ich`,
+  `the`, `and`; the list is `src/email_to_disk/index/stop_words.py`), get **no** second pass:
+  `der` finds "der", never "fordert". Such a word still has to hold as a word, in the same
+  passage, and `query` says which words it did not search inside longer words ("Not searched
+  inside longer words, as common function words: der, und (each still has to hold as a word)").
+  The note names each such word once and is not said when only records are searched. The list
+  (408 forms) is not configurable, and it is not complete: `laut` is left out, as is `fuer` for
+  `für`. Only passages are
   searched this way, not a record's description or quote, nor a subject or gist; a short word or a
   phrase in the same query must still hold as a whole word in the same passage, and only the words
   that were searched inside words are highlighted inside words (the short word or phrase is

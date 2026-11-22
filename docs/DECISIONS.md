@@ -160,17 +160,20 @@ What is left once the above is done is the feature list.
   and, with a person or a said-at bound, row by row, module 7 says where a sentence came from
   and plays audio in the workshop (committed as `f052b2b` and `eabdb1e`), and module 8 (built, not
   committed as this is written) also looks for a word inside longer words, at `INDEX_VERSION` 17.
-  Its measurements are the owner's to weigh: the second list is noisy for common words, and whether
-  a German dictionary, a stop list or a longer minimum for the second pass is worth building is
-  open (see wave 129). Module 5's
+  The second list was noisy for common words; the owner decided on 22 November 2026 on a stop list,
+  built in [wave 130](waves/130-a-common-word-no-longer-searches-inside-other-words.md). A German
+  dictionary for the noise left among content words (`ende`, `tag`) is not built and not queued.
+  Module 5's
   build-time gate trips on its own archive too (1.4 times the earlier build, but 28 to 30 s per
   10,000 units against a bound of 10, which was already broken before module 5).
   [Wave 126](waves/126-a-rebuild-compared-every-obligation-with-every-unit.md) removed the
   largest costs without a cache (tier 2 of `derive_relations` among them): a rebuild is now 1.09
   times the build before module 5, and 21 s per 10,000 units, where it was 20 s before. The owner accepted that
   build time on 21 November; the per-unit cache is not built. Module 8 measured 22.4 s per 10,000
-  units against 21.8 s on the same machine at the previous commit. Module
-  9 (another engine) only when the owner names one.
+  units against 21.8 s on the same machine at the previous commit. Module 9 (another engine) is
+  closed by the owner's decision of 22 November 2026: whisper.cpp only, further engines as
+  extensibility (the check, with its obstacles, is on the feature page). Feature 42 no longer
+  waits on a decision; stemming is its one open part.
 - **Review Phase 4: asking and handing over.** A person timeline and an evidence export.
   Natural-language questions, answered as a visible `QuerySpec`. The missing sources: Signal/SMS,
   `.msg`, mbox. `convert` already counts the attachments of these kinds it cannot read

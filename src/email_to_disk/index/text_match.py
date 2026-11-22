@@ -66,7 +66,7 @@ class TextMatch:
     @property
     def wants_trigram(self) -> bool:
         """Whether the text holds a word the second pass could have searched."""
-        return self.fts and bool(trigram.words(self.query))
+        return self.fts and trigram.asks(self.query)
 
     def inside_passages(self) -> tuple[str, list] | None:
         """A clause over ``passages p``: every long bare word lies inside the passage's text,
@@ -74,7 +74,7 @@ class TextMatch:
 
         None when there is no second pass: no trigram table, or no word of three characters.
         """
-        if not self.wants_trigram or self.trigram is None:
+        if not self.wants_trigram or self.trigram is None or not trigram.words(self.query):
             return None
         sql = (
             f"p.id IN (SELECT rowid FROM {trigram.TABLE} WHERE {trigram.TABLE} MATCH ?)"

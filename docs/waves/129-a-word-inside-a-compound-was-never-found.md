@@ -145,6 +145,12 @@ it is not flattering:
   measurements say either would remove most of the noise above without a dictionary; neither would
   split "Schulkosten" for `Schule`, where the joining form drops the "e" (that needs the dictionary).
   Folding diacritics only at the start of a word is a third option for the `und` case.
+- **Decided 2026-11-22 (owner): a stop list for the second pass.** Frequent function words get no
+  second pass; they must still hold as words, and the first pass is unchanged. The list is
+  `index/stop_words.py` (German and English, function words only, compared on the folded form), acts
+  at query time only (no `INDEX_VERSION` change), and `query` says which words it skipped in a note.
+  Module 9 is regarded as implemented with whisper.cpp only; further engines only as extensibility.
+  The two options above (a minimum length, a dictionary) stay unbuilt.
 - **Quoted phrases and words under three characters** get no second pass. A phrase or a short word
   in a query must still hold by the word table in the same passage, so `Zahlung ab` can match
   "Mietzahlung ab". A query with no bare word of three characters gets no second pass at all.

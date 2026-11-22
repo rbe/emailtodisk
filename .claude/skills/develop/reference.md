@@ -44,7 +44,12 @@ commands without `--process`.
 a pasted log ([feature 36](../../../docs/features/36-a-diagnostic-bundle-instead-of-a-paste.md)).
 `scripts/probe FILE` runs a throwaway script from the repo root whatever your
 current directory is, which is the only reason a scratch probe fails to import
-`email_to_disk` or `tests`.
+`email_to_disk` or `tests`. An engine of `convert/speech/` shows its own facts in the bundle through
+the optional `Transcriber.facts(settings, which, run)` (label and value pairs, none by default; a
+value never holds a path or the program's own text, and `diag` sets the 5 s time-out by wrapping
+`state.runner`); `diag/machine.py` names no engine. whisper.cpp keeps the version pattern
+(`VERSION_NUMBER`, `version_number()`) in `whisper_cpp.py`, and the same number is what
+`engine_version` stores in a transcript's `.sidecars.json` row.
 
 ## Operating a long run
 
@@ -126,9 +131,20 @@ Every sentence of every source file is a *passage* ([feature 42](../../../docs/f
 (`index/trigram.py`, `INDEX_VERSION` 17) is the second: a bare word lying inside a longer one, for
 passages the first pass did not find, with every other term still holding by `passages_fts`
 (`TextMatch.inside_passages`). A word is eligible by `trigram.eligible` on its *folded* length
-(`folded_length`, the shorter of the two foldings, at least 3): a trigram MATCH of fewer than three
-characters matches every row, so `words()` and `match_expression` never emit one, and `others()`
-keeps such a word as a whole-word term in the word table. Highlights follow the same split:
+(`folded_length`, the shorter of the two foldings, at least 3) and not a stop word: a trigram MATCH
+of fewer than three characters matches every row, so `words()` and `match_expression` never emit
+one, and `others()` keeps such a word as a whole-word term in the word table. A function word
+(`index/stop_words.py`, `is_stop_word`, German and English, stored folded with `match_fold`, so
+`für` also stops `fur`) is treated the same way, so it still has to hold as a word. A word is in
+the list only if it is a function word *and* a reader would not type it to find a compound that
+holds it (`waren`, `wohl`, `soll`, `laut` stay out: "when in doubt, leave a word out"; its test has
+a deny-list). `trigram.stopped(query)` names the ones skipped, each folded word once as first typed,
+and `query._text_rows` turns them into one note, not said on the records-only path or without the
+trigram table. `trigram.asks(query)` says whether the query holds a bare word of three folded
+characters at all, stop word or not: `TextMatch.wants_trigram` uses it (so the "No trigram
+tokenizer" note still says so for a text of only stop words), while `inside_passages()` also needs a
+word that is not a stop word. The list acts at query time, so changing it needs no `INDEX_VERSION`
+bump or rebuild. Highlights follow the same split:
 `shown_passages(inside=True)` passes `inside_terms=trigram.words(query)` to `snippet`, so only those
 terms are marked inside words. `--passages N` is the total under a unit (first-pass rows, then
 inside rows while room remains); the counts are complete. `text_query._cleaned` drops category Cs

@@ -116,6 +116,17 @@ class Transcriber(ABC):
     def provenance(self, settings: "PipelineSettings", run: Runner) -> TranscriptRecord:
         """The engine's own half of a transcript's record: what ran, with which model."""
 
+    def facts(
+        self, settings: "PipelineSettings", which: Which, run: Runner
+    ) -> list[tuple[str, str]]:
+        """What ``diag`` shows about this engine, as (label, value) pairs; none by default.
+
+        Local reads only: ``which`` finds a program, ``run`` runs one short
+        command (the caller sets its time-out). A value never holds a path or
+        a program's own text, only what cannot identify the machine.
+        """
+        return []
+
 
 def model_path(value: str) -> Path | None:
     """The configured path, or None when nothing is configured.

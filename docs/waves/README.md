@@ -907,9 +907,31 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     and `plan` found what the feature is for. A review found a word that folds under three
     characters widening the search, the `--passages` contract and highlights, and a crash on a lone
     surrogate (pre-existing); all four were fixed. The German dictionary question, a stop list, a
-    longer minimum and the folding of diacritics inside words are left to the owner. Stemming,
+    longer minimum and the folding of diacritics inside words were left to the owner when this
+    wave was written; the owner chose the stop list the next day, built in
+    [wave 130](130-a-common-word-no-longer-searches-inside-other-words.md), and a dictionary, a
+    longer minimum and the folding of diacritics are not built. Stemming,
     records and subjects inside words, and module 9 are left alone; an old SQLite and a browser were
     not tried; not committed when written.
+131. [`130-a-common-word-no-longer-searches-inside-other-words.md`](130-a-common-word-no-longer-searches-inside-other-words.md) — Wave 130,
+    a follow-up to feature 42's module 8, by the owner's decision of 22 November 2026: a stop list.
+    `index/stop_words.py` holds 408 hand-written German and English function words (278 and 138
+    forms, folded); a bare `--text` word in it is no longer searched inside longer words, still has
+    to hold as a word, and `query` says once which words it skipped (each once, not on the
+    records-only path). On the gate archive (the verify agent's runs, on the first list of 381) the
+    inside lists of the 15 stop words that had any hit went from 15,363 passages to 0, with no first
+    list, no content word and no unit count of a content word changed, and the queries on a stop
+    word are faster. Three checks (a noise measurement, an engine extensibility check, an adversarial
+    review) found 14 findings, recorded one by one on the page: the no-trigram note lost for a text
+    of only stop words, the note repeating a word and showing on the records-only path, content
+    words in the list (`waren`, `wohl`, `soll` removed), missing function words (`das`, `dass`,
+    `mal`, `eben`, `halt`, `pro`, `statt` and others added), `diag` hard-coded for whisper.cpp
+    (now `Transcriber.facts()`), `engine_version` storing the whole `--version` line (now the
+    number), and the README and log saying the stop list was open. Left alone: `laut`, `fuer` and
+    `ueber`, content-word noise for a dictionary (`ende` 2,556 passages, `tag` 2,224), and the
+    no-VAD notice and phantom list that assume Whisper. Nothing was re-measured after the list grew.
+    No configuration key, no `INDEX_VERSION` change, no step for an existing archive. Module 9 is
+    closed by the owner with whisper.cpp only; not committed when written.
 
 ## See also
 

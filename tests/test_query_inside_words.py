@@ -17,7 +17,7 @@ import pytest
 
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index import trigram
-from email_to_disk.index.query import open_index
+from email_to_disk.index.query import QuerySpec, open_index, render_json
 from tests.fixtures.chat import WHATSAPP_VOICE_FILE, whatsapp_voice_note
 from tests.test_passages import (
     ANNA,
@@ -370,3 +370,130 @@ def test_a_dropped_byte_in_the_text_is_said(tmp_path):
 
     assert any("not text" in note for note in said["notes"])
     assert not any("not text" in note for note in plain["notes"])
+
+
+# --- Stop words: no second pass for a function word (owner decision of 2026-11-22) ---
+
+STOP_NOTE = "inside longer words"
+
+
+def _stop_notes(result) -> list[str]:
+    return [n for n in result.notes if STOP_NOTE in n]
+
+
+def test_der_finds_the_word_but_not_the_inside_of_other_words(tmp_path):
+    mail(tmp_path, "2018-06-08_0900_a_0001", body="Er fordert die Zahlung.\n")
+    mail(tmp_path, "2018-06-09_0900_b_0002", body="Die geänderten Bedingungen gelten.\n")
+    word = mail(tmp_path, "2018-06-10_0900_c_0003", body="Der Mieter zahlt.\n")
+    fts(tmp_path)
+
+    assert paths(tmp_path, text="der") == [word.name]
+    result = ask(tmp_path, text="der")
+    assert result.matched_passages == 1 and result.matched_passages_inside == 0
+
+
+def test_und_does_not_find_kuendigungsfrist(tmp_path):
+    mail(tmp_path, "2018-06-08_0900_a_0001", body="Die Kündigungsfrist läuft.\n")
+    fts(tmp_path)
+
+    assert paths(tmp_path, text="und") == []
+    assert paths(tmp_path, text="frist") != []
+
+
+def test_content_words_keep_their_second_pass(tmp_path):
+    mail(tmp_path, "2018-06-08_0900_a_0001", body="Die Mietzahlung ist da.\n")
+    mail(tmp_path, "2018-06-09_0900_b_0002", body="Die Kündigungsfrist läuft.\n")
+    fts(tmp_path)
+
+    assert len(paths(tmp_path, text="Zahlung")) == 1
+    assert list(inside(tmp_path, text="frist").values()) == [True]
+
+
+def test_a_stop_word_beside_a_content_word_still_has_to_hold_as_a_word(tmp_path):
+    holds = mail(tmp_path, "2018-06-08_0900_a_0001", body="Der Mietvertrag endet.\n")
+    lacks = mail(tmp_path, "2018-06-09_0900_b_0002", body="Dieser Mietvertrag endet.\n")
+    fts(tmp_path)
+
+    assert inside(tmp_path, text="der Vertrag") == {"Der Mietvertrag endet.": True}
+    assert paths(tmp_path, text="der Vertrag") == [holds.name]
+    assert lacks.name not in paths(tmp_path, text="der Vertrag")
+
+
+@pytest.mark.parametrize("text", ["DER", "Der", "für", "FÜR", "über", "ÜBER"])
+def test_case_and_diacritics_of_a_stop_word_are_caught(tmp_path, text):
+    mail(tmp_path, "2018-06-08_0900_a_0001", body="Die Hoffürsorge und die Mietübernahme.\n")
+    mail(tmp_path, "2018-06-09_0900_b_0002", body="Er fordert die Zahlung der Miete.\n")
+    fts(tmp_path)
+
+    # "fordert" holds "der" inside: at HEAD DER/Der find it as an inside hit.
+    assert not [v for v in inside(tmp_path, text=text).values() if v]
+    assert _stop_notes(ask(tmp_path, text=text))
+    if text.lower() in {"für", "über"}:
+        assert paths(tmp_path, text=text) == []
+
+
+def test_the_note_names_the_stop_words_once(tmp_path):
+    mail(tmp_path, "2018-06-08_0900_a_0001", body="Der Mietvertrag und die Zahlung.\n")
+    fts(tmp_path)
+
+    result = ask(tmp_path, text="der und Zahlung")
+    [note] = _stop_notes(result)
+    assert "der" in note and "und" in note and "Zahlung" not in note
+    assert note in render_json(result, QuerySpec(text="der und Zahlung"))["notes"]
+    assert not _stop_notes(ask(tmp_path, text="Zahlung"))
+    assert not _stop_notes(ask(tmp_path, text="ie"))
+
+
+def test_the_note_names_each_stop_word_once_in_first_typed_spelling_and_query_order(tmp_path):
+    mail(tmp_path, "2018-06-08_0900_a_0001", body="Der Mietvertrag und die Zahlung.\n")
+    fts(tmp_path)
+
+    [note] = _stop_notes(ask(tmp_path, text="Der DER der und Und"))
+    listed = note.split(": ", 1)[1].split(" (")[0]
+    assert listed == "Der, und"
+
+
+def test_no_stop_note_when_only_records_are_searched(tmp_path):
+    mail(tmp_path, "2018-06-08_0900_a_0001", body="Der Mietvertrag und die Zahlung.\n")
+    fts(tmp_path)
+
+    result = ask(tmp_path, text="der", kinds=("request",), said_by=("Anna",))
+    assert not _stop_notes(result)
+
+
+def test_without_the_trigram_table_a_text_of_only_stop_words_still_says_nothing_was_searched_inside_words(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(trigram, "has_trigram", lambda conn: False)
+    mail(tmp_path, "2018-06-08_0900_a_0001", body="Er fordert die Zahlung.\n")
+    fts(tmp_path)
+
+    for text in ("der", "der und", "Der der"):
+        result = ask(tmp_path, text=text)
+        assert len([n for n in result.notes if "No trigram tokenizer" in n]) == 1, text
+        assert not [n for n in result.notes if "common function words" in n], text
+
+
+def test_no_stop_word_ever_reaches_the_trigram_match_expression():
+    from email_to_disk.index.stop_words import STOP_WORDS
+    from email_to_disk.index.text_query import parse
+
+    for word in sorted(STOP_WORDS):
+        for how in (trigram.TOKENIZER, trigram.PYTHON):
+            assert trigram.match_expression(parse(word), how) == "", word
+            assert trigram.match_expression(parse(f"{word.upper()} Zahlung"), how).lower() == '"zahlung"', word
+
+
+def test_the_stop_word_list_is_hand_written_function_words_only():
+    from email_to_disk.index.search_fold import match_fold
+    from email_to_disk.index.stop_words import STOP_WORDS
+
+    assert 250 <= len(STOP_WORDS) <= 450
+    for word in STOP_WORDS:
+        assert len(word) >= 2 and word == word.lower() and match_fold(word) == word
+    content = {
+        "zahlung", "frist", "plan", "tag", "amt", "zeit", "ende", "haus", "miete", "vertrag",
+        "waren", "wohl", "soll", "laut",
+    }
+    assert not content & STOP_WORDS
+    assert {"der", "und", "fur", "uber", "auch", "noch", "nicht", "sehr", "the", "and", "das", "dass"} <= STOP_WORDS

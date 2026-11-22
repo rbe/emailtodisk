@@ -21,6 +21,7 @@ import unicodedata
 from dataclasses import replace
 
 from email_to_disk.index.search_fold import match_fold, search_fold
+from email_to_disk.index.stop_words import is_stop_word
 from email_to_disk.index.text_query import Term, TextQuery
 
 TABLE = "passages_trigram"
@@ -89,13 +90,33 @@ def folded_length(word: str) -> int:
     return min(len(match_fold(word)), len(stripped))
 
 
+def _long_bare_word(term: Term) -> bool:
+    return term.prefix and folded_length(term.text) >= MINIMUM
+
+
 def eligible(term: Term) -> bool:
-    """Whether ``term`` goes to the table: a bare word with three characters or more *after folding*.
+    """Whether ``term`` goes to the table: a bare word with three characters or more *after folding*, not a stop word.
 
     FTS5's trigram tokenizer matches every row for a string under three
-    characters, so such a word must never reach MATCH.
+    characters, so such a word must never reach MATCH. A function word
+    (`stop_words`) is noise inside longer words and is treated as a short word
+    is: it still has to hold as a word, by the word table.
     """
-    return term.prefix and folded_length(term.text) >= MINIMUM
+    return _long_bare_word(term) and not is_stop_word(term.text)
+
+
+def stopped(query: TextQuery) -> list[str]:
+    """The function words of ``query`` that got no second pass: each once (folded), as first typed, in query order."""
+    seen: dict[str, str] = {}
+    for term in query.terms:
+        if _long_bare_word(term) and is_stop_word(term.text):
+            seen.setdefault(match_fold(term.text), term.text)
+    return list(seen.values())
+
+
+def asks(query: TextQuery) -> bool:
+    """Whether ``query`` holds a bare word long enough for a second pass, a function word or not."""
+    return any(_long_bare_word(term) for term in query.terms)
 
 
 def words(query: TextQuery) -> list[str]:

@@ -82,6 +82,7 @@ from email_to_disk.index.passage_hits import (
     shown_passages,
 )
 from email_to_disk.index.people import normalise
+from email_to_disk.index import trigram
 from email_to_disk.index.text_match import TextMatch, ranked, text_match
 from email_to_disk.index.text_query import marked, parse
 from email_to_disk.index.relations import (
@@ -1021,6 +1022,12 @@ def _text_rows(
         notes.append(
             "No trigram tokenizer in this SQLite: words inside longer words (Zahlung in "
             "Mietzahlung) were not searched."
+        )
+    skipped = trigram.stopped(match.query)
+    if skipped and not records_alone and match.fts and match.trigram is not None:
+        notes.append(
+            f"Not searched inside longer words, as common function words: {', '.join(skipped)} "
+            "(each still has to hold as a word)."
         )
     inside = None
     if second is not None:

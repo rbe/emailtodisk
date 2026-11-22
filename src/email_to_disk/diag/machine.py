@@ -116,45 +116,25 @@ def speech_facts(settings: PipelineSettings) -> list[Fact]:
     seams (``state.which``, ``state.runner``) so tests fake them; the facts
     carry file names and sizes, never paths, so redaction is unchanged.
     """
+    from email_to_disk.convert import speech
     from email_to_disk.convert.speech import state
 
     extraction = settings.extraction
     facts = [Fact("Transcription engine", extraction.asr_engine)]
-    if extraction.asr_engine == "whisper.cpp":
-        binary = state.which("whisper-cli")
-        facts.append(Fact("whisper-cli", "found" if binary else "not found"))
-        if binary:
-            facts.append(Fact("whisper-cli version", _whisper_version(binary)))
+    try:
+        engine = speech.engine_for(settings)
+    except speech.UnknownEngine:
+        engine = None
+    if engine is not None:
+        # The engine names its own facts; the time-out on a probe is diag's.
+        pairs = engine.facts(
+            settings, state.which, lambda argv: state.runner(argv, timeout=5)
+        )
+        facts.extend(Fact(label, value) for label, value in pairs)
     facts.append(Fact("ffmpeg", "found" if state.which("ffmpeg") else "not found"))
     facts.append(Fact("Speech model", _file_fact(extraction.asr_model)))
     facts.append(Fact("Voice activity detection", _vad_fact(extraction.asr_vad_model)))
     return facts
-
-
-_WHISPER_VERSION = re.compile(r"(?<![\w.])\d+(?:\.\d+)+(?![\w.])")
-
-
-def _whisper_version(binary: str) -> str:
-    """Only a version number matched from the output, never the line printed.
-
-    The program's own text can carry a build path or a user name; a number
-    cannot. A time-out, a failure or no match is "unknown".
-    """
-    from email_to_disk.convert.speech import state
-
-    try:
-        done = state.runner([binary, "--version"], timeout=5)
-    except (OSError, subprocess.SubprocessError):
-        return "unknown"
-    if done.returncode != 0:
-        return "unknown"
-    text = (done.stdout or b"").decode("utf-8", errors="replace")
-    for line in text.splitlines():
-        if "version" in line.lower():
-            found = _WHISPER_VERSION.search(line)
-            if found:
-                return found.group(0)
-    return "unknown"
 
 
 def _vad_fact(value: str) -> str:

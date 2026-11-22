@@ -4,7 +4,10 @@ One design idea proposed by the project owner, part of the set indexed in
 [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each
 other.
 
-**Status: PARTLY BUILT.** Modules 1 and 2, the audio converter, shipped in
+**Status: BUILT, with module 9 closed by decision.** On 22 November 2026 the owner decided that the
+feature is complete with whisper.cpp as its one engine; further engines are a matter of
+extensibility only (see [Decided](#decisions-for-the-owner) under *Engines on demand* and
+*What shipped*). Stemming is not built. Modules 1 and 2, the audio converter, shipped in
 [wave 121](../waves/121-a-voice-message-is-heard-on-this-machine.md) (21 November 2026); module 3,
 the file-to-line map, in [wave 122](../waves/122-a-voice-note-belongs-to-the-line-that-carried-it.md)
 and, with the Telegram reconstruction, in
@@ -17,9 +20,11 @@ asking for text, in
 (committed as `f052b2b`); module 7, the marks and the player, in
 [wave 128](../waves/128-a-record-read-from-a-transcript-did-not-say-so.md) (committed as
 `eabdb1e`); module 8, words inside compounds, in
-[wave 129](../waves/129-a-word-inside-a-compound-was-never-found.md) (built, not yet committed).
-See [What shipped](#what-shipped). Module 9 is not built: other engines, only when the owner
-names one. Stemming is not built either. Three choices were the owner's and are recorded under [Decided](#decided); all seven
+[wave 129](../waves/129-a-word-inside-a-compound-was-never-found.md) (built, not yet committed),
+with the stop list for its second pass, decided on 22 November, in
+[wave 130](../waves/130-a-common-word-no-longer-searches-inside-other-words.md) (built, not yet
+committed). See [What shipped](#what-shipped). Module 9, other engines, is not built and is closed
+by the owner's decision: whisper.cpp only, with the engine boundary checked for extensibility. Three choices were the owner's and are recorded under [Decided](#decided); all seven
 numbered decisions are settled under [Decisions for the owner](#decisions-for-the-owner).
 
 Code references are `path:line` at commit `0dbf826` (wave 97), relative to
@@ -286,7 +291,7 @@ unchanged.
 |---|---|---|
 | `transcribed` | `bool = False` | true for a transcript; the twin of `used_ocr` |
 | `engine` | `str = ""` | `whisper.cpp`, … |
-| `engine_version` | `str = ""` | `whisper-cli --version`'s output, e.g. `whisper.cpp version: 1.9.5` |
+| `engine_version` | `str = ""` | the version number `whisper-cli --version` prints, e.g. `1.9.5` (never the line, which can carry a build path); `unknown` when it does not say; compared by nothing (since [wave 130](../waves/130-a-common-word-no-longer-searches-inside-other-words.md); a row written earlier keeps the whole line) |
 | `engine_sha256` | `str = ""` | digest of the binary. The binary alone does not identify the code that ran: Homebrew links libwhisper and the separate `ggml` formula as shared libraries, so the version is recorded beside it |
 | `model` | `str = ""` | the model's file name, not its path |
 | `model_sha256` | `str = ""` | computed once per run and cached by path, size and mtime |
@@ -552,6 +557,63 @@ Engines after whisper.cpp, each its own small module when the owner asks for it 
 The Python engines would be the project's first optional runtime dependencies. They would be
 extras such as `asr-mlx`, imported lazily, and a missing package is a failure with the install
 command. Adding them is the owner's call at module 9.
+
+**Decided:** module 9 is closed (22 November 2026), in the owner's words (translated): "OK to regard
+module 9 as implemented with whisper.cpp only; further engines should be considered only in the
+sense of extensibility." The feature is complete with whisper.cpp as its one engine, and the table
+above is a record of options, not a queue. What a verify agent's extensibility check found, on a
+synthetic archive with a fake ffmpeg and no whisper-cli or model:
+
+- **The registry takes a second engine without touching convert, index or query.** A 10-line
+  `Transcriber` registered with one `register()` call, set as `extraction.asr_engine`, went through
+  `run_extraction`, the `.sidecars.json` row (`"engine": "probe.asr"`, `"local": true`), `index` and
+  `query --text` (found, "from a transcript"), and `report`. `register()` still refuses an engine
+  whose `local` is not true. The ffmpeg protocol and format whitelists run before any engine.
+- **Adding one is two lines in `convert/speech/__init__.py`** (an import and a `register(X)`): there
+  is no plugin or entry-point discovery. A new engine needs its own fake program in the tests
+  (`tests/fixtures/speech.py` is whisper-cli shaped).
+- **No test registers a second local engine and runs it.** The four registry tests prove the refusal
+  of a non-local engine, the default name, an unknown engine stopping the run, and that no binary
+  path or environment variable is a setting. Extensibility was claimed in this page before; it is now
+  measured once, by a probe that is not in the repository.
+- **Obstacle, closed in the wave 130 follow-up: `diag` was hard-coded for whisper.cpp.**
+  `diag/machine.py` probed `whisper-cli` and its version in an
+  `if extraction.asr_engine == "whisper.cpp"` branch, and the `Transcriber` contract had no hook
+  for such facts, so a second engine showed only `Transcription engine=<name>`, ffmpeg and the
+  model. It now has one: an optional `Transcriber.facts(settings, which, run)` that defaults to
+  nothing, implemented by whisper.cpp in `whisper_cpp.py`; `diag` asks `engine_for(settings)` and
+  names no engine. A test registers a second fake engine and shows `diag` printing its facts. The
+  seam is checked with fakes only, not with a real second engine.
+- **Shared post-processing assumes Whisper's shape.** `convert/audio.py` line 110 prints the no-VAD
+  notice, which names `extraction.asr_vad_model`, whenever the record says no VAD, even for an
+  engine without that setting (the probe's run printed it). The Whisper phantom-phrase list is
+  applied to every engine, and its fixed reason `ONLY_PHANTOMS` says "phrases Whisper produces";
+  that text is stored in rows, so rewording it changes stored text. Neither stopped the probe
+  engine: its row and text came out correct. The shared `asr_model`, `asr_vad_model` and
+  `asr_threads` settings assume one model file and degrade to empty fields for an engine without one.
+- **Whisper wording remains outside `whisper_cpp.py`:** the `--asr-engine` help names only the default,
+  the settings error says "e.g. whisper.cpp", `make check-deps` checks only `whisper-cli`, and the
+  README says "the only engine so far". Wording only.
+- **Side finding, not about extensibility: `whisper_cpp._version` stores the whole `--version` line**
+  as `engine_version` in every transcript's `.sidecars.json` row, where `diag` deliberately keeps
+  only the number because the line can carry a build path or a user name. The check fed it
+  `whisper.cpp version: 1.7.5 (built from /opt/builds/alice-private/whisper.cpp)` and the full line,
+  path included, came back. What a real `whisper-cli --version` prints was not checked.
+  **Fixed in the wave 130 follow-up:** nothing compares `engine_version` (`_made_otherwise` reads
+  `engine`, `model` and `model_sha256`; the field is only written and read back), so the row now
+  stores the version number only (the pattern `diag` uses, defined once in `whisper_cpp.py`),
+  `unknown` when the output does not say or the command fails, and `""` with no binary. A row
+  written earlier keeps its whole line.
+- **Diag hook (wave 130 follow-up):** `Transcriber.facts(settings, which, run)` returns
+  (label, value) pairs, none by default; the 5 s time-out on a probe stays `diag`'s, set by
+  wrapping `state.runner`. What remains of the extensibility findings: the `audio.py` ones (the
+  no-VAD notice naming `extraction.asr_vad_model` for every engine, the Whisper phantom list applied
+  to every engine with its reason stored in rows; ENGINE-F2 of the wave), not fixed, with the
+  wording-only items above, and no entry-point discovery (an engine is an import and a `register()`
+  line).
+
+Not checked: any real second engine; the workshop and `serve` paths (read to catch `UnknownEngine`
+only); a ZIP holding audio under a second engine; the full suite on the probe's tree.
 
 ### 3. A voice note belongs to the line that carried it
 
@@ -1129,7 +1191,8 @@ The wave and README say both, and nothing is migrated.
     Ogg Opus was not checked.
 - **`diag`** adds the engine's facts next to the provider's (`diag/machine.py:74-114`):
   - the engine, and whether its binary and ffmpeg are found;
-  - `whisper-cli --version`;
+  - `whisper-cli --version` (as built; since wave 130 these two facts come from the engine's own
+    `facts()` hook, so any registered engine names its own);
   - the model's file name and size;
   - VAD on or off.
 
@@ -1186,11 +1249,19 @@ trigram tokenizer exists with `has_fts5`'s method, and degrades to (b) where it 
 **Decided:** a (21 November 2026). Words inside compounds are found with a trigram table, after
 measuring its size and build time, as module 8 does.
 
-**Open note, not a decision:** the owner also asked whether a German dictionary (c) would help in
-any case. It is not built. Module 8's measurements are in
-[wave 129](../waves/129-a-word-inside-a-compound-was-never-found.md): the second list is noisy for
-common words, which only a dictionary, a stop list or a longer minimum would cut. Whether any of
-the three is worth building is still the owner's to weigh.
+The owner had also asked whether a German dictionary (c) would help in any case. Module 8's
+measurements are in [wave 129](../waves/129-a-word-inside-a-compound-was-never-found.md): the
+second list was noisy for common words.
+
+**Decided:** a stop list (22 November 2026), in the owner's words (translated): "Of course Zahlung
+must also find Mietzahlung. Frequent German words such as articles (der) should not be searched, by
+a list of stop words, as indexing systems like Elasticsearch use." So 2a stands as built in wave
+129 and its second pass skips function words, built in
+[wave 130](../waves/130-a-common-word-no-longer-searches-inside-other-words.md): a word in
+`index/stop_words.py` still has to hold as a word and is named in a note. Option c, the
+dictionary, is **not built**, and no minimum length was added. What it would address is measured in
+wave 130: among content words `ende` (2,556 unrelated inside passages) and `tag` (2,224) stay
+noisy. Whether that is worth a dictionary is not queued.
 
 ### 3. `--said-by` with `--text` (module 6)
 
@@ -1810,13 +1881,68 @@ Where the build differs from §2 and §5:
 commit; the reviewer's own copy: 47.1 MB to 53.3 MB (+13.1%), build no different above the noise.
 The second list is noisy: all 12 function words that got any hit got only unrelated ones.
 
-**Review:** two reviews and four fixes are in the wave's "What the review found". Left to the owner:
-diacritics folded inside words (`und` finds "Kündigungsfrist") and the lack of a stop list or a
-longer minimum (MEASURE-F1, MEASURE-F2).
+**Review:** two reviews and four fixes are in the wave's "What the review found". Left to the owner
+then: diacritics folded inside words (`und` finds "Kündigungsfrist") and the lack of a stop list or a
+longer minimum (MEASURE-F1, MEASURE-F2). The stop list followed (below); the fold of diacritics
+inside words is unchanged.
 
 **Not verified:** an SQLite older than 3.45, or one without the tokenizer, except by patching the
 probe; the workshop in a browser beyond the caption (a reviewer rendered `passageWho` in
 Chromium); timing through the command line; anything on a real or large archive.
 
-**Not built:** module 9, which waits for the owner to name an engine; stemming; and a decompounding
-dictionary, a stop list or a longer minimum for the second pass, left to the owner.
+**Not built at module 8:** module 9; stemming; and a decompounding dictionary, a stop list or a
+longer minimum for the second pass. The owner then decided on 22 November: the stop list below, and
+module 9 closed.
+
+**The stop list**, in [wave 130](../waves/130-a-common-word-no-longer-searches-inside-other-words.md):
+decision 2's remedy for the noise, by the owner's decision of 22 November 2026. No `INDEX_VERSION`
+change (it acts at query time), no configuration key, no step for an existing archive, nothing under
+`prompts/`.
+
+- `index/stop_words.py` (new): `STOP_WORDS` and `is_stop_word()`. Hand-written function words, 278
+  German and 138 English forms, 408 after folding with `match_fold` (so `für` is stored as `fur`);
+  a word is in only if it is a function word and a reader would not type it to find a compound
+  that holds it (`waren`, `wohl`, `soll`, `laut` are out; `das`, `dass`, `mal`, `eben`, `halt`,
+  `pro` and `statt` are in). Counts as of the review follow-up in
+  [wave 130](../waves/130-a-common-word-no-longer-searches-inside-other-words.md), which lists the
+  entries kept on purpose and what the three checks found.
+- `trigram.eligible()` is false for a stop word, so it is not sent to the trigram `MATCH`; like a
+  short word it must still hold as a word by the word table in the same passage, and the first
+  pass is unchanged. `trigram.stopped(query)` names the words skipped, each folded word once as
+  first typed; `trigram.asks(query)` says whether the query holds a bare word long enough for a
+  second pass, which is what `wants_trigram` means (so the no-trigram note is still said for a text
+  of only stop words).
+- `query` adds one note when a word was skipped, the trigram table exists and the query is not
+  records-only: "Not searched inside longer words, as common function words: der, und (each still
+  has to hold as a word)." The `--text` help says so.
+
+Where the build leaves something open:
+- the list is not complete: it was measured only on the gate archive, `laut` is left out on
+  purpose, and a missing function word costs a few unrelated hits. Entries a reader might want to
+  see inside compounds (`haben`, `over`, `down`, `würde`) are kept; the wave names them;
+- `fuer` and `ueber` are not caught, because the index fold does not map `ue` to `u`;
+- the owner's example, `Zahlung` finding "Mietzahlung", is covered by a test, and not shown on the
+  gate archive, which holds no such compound.
+
+**Measured** (the verify agent's runs on the gate archive; the table is in the wave): the inside lists
+of the 15 stop words that had any hit went from 15,363 passages to 0; first lists, content words and
+the units of `der Vertrag` are identical before and after; queries on a stop word are up to about 8
+times faster and the standard 20 are unchanged. Left among content words, for a dictionary to judge:
+`ende` 2,556 unrelated inside passages, `tag` 2,224, `amt` 1, `laut` 2,457.
+
+The figures above are of the first list (381 forms); nothing was re-measured after the review
+follow-up grew it to 408.
+
+**Not verified:** a real or large archive, `ruff` on `trigram.py` and `query.py`, the list entry by
+entry beyond the 98 words measured, a re-measurement after the follow-up, and a real
+`whisper-cli --version` output.
+
+**Module 9** is closed by the owner's decision of 22 November 2026 (see *Engines on demand*): the
+feature is complete with whisper.cpp as its one engine. The extensibility check found a second local
+engine goes through convert, the sidecar row, `index` and `query` with one registry entry, and found
+obstacles that a later engine would meet. Closed in the wave 130 follow-up: `diag` was hard-coded for
+whisper.cpp (now `Transcriber.facts()`), and `whisper_cpp._version` stored the whole `--version`
+line in each transcript's row (now the number only; rows written earlier keep the line). **What
+remains** (ENGINE-F2): the no-VAD notice and the Whisper phantom list in `convert/audio.py` apply to
+every engine, and the phantom reason stored in rows says "Whisper"; a new engine is an import and a
+`register()` line, with no discovery. **Not built:** stemming and a decompounding dictionary.

@@ -391,3 +391,46 @@ def test_vad_is_on_only_when_its_model_file_exists(tmp_path, monkeypatch, settin
     missing.write_bytes(b"v")
     shown = {f.label: f.value for f in machine.speech_facts(_asr_settings(settings_for, tmp_path, vad=missing))}
     assert shown["Voice activity detection"] == "on"
+
+
+def test_diag_prints_the_facts_of_any_registered_engine_without_naming_it(tmp_path, monkeypatch, settings_for):
+    """The engine owns its facts (`Transcriber.facts`): a second one shows up in diag with no edit to diag."""
+    from dataclasses import replace
+
+    from email_to_disk.convert import speech
+    from email_to_disk.convert.speech import state
+    from email_to_disk.convert.speech.base import Transcriber
+    from email_to_disk.diag import machine
+
+    asked = {}
+
+    class FakeEngine(Transcriber):
+        name = "fake.asr"
+
+        def check(self, settings, which):
+            return []
+
+        def transcribe(self, wav, *, language, settings, run):
+            raise NotImplementedError
+
+        def provenance(self, settings, run):
+            raise NotImplementedError
+
+        def facts(self, settings, which, run):
+            asked["which"] = which("fake-asr")
+            return [("fake-asr", "found" if asked["which"] else "not found"), ("fake-asr version", "9.9")]
+
+    speech.register(FakeEngine)
+    try:
+        monkeypatch.setattr(state, "which", lambda name: "/opt/x/fake-asr" if name == "fake-asr" else None)
+        base = settings_for(tmp_path / "archive")
+        settings = replace(base, extraction=replace(base.extraction, asr_engine="fake.asr"))
+        facts = machine.speech_facts(settings)
+    finally:
+        speech._ENGINES.pop("fake.asr", None)
+
+    labels = [f.label for f in facts]
+    assert labels[:4] == ["Transcription engine", "fake-asr", "fake-asr version", "ffmpeg"]
+    assert {f.label: f.value for f in facts}["fake-asr version"] == "9.9"
+    assert "whisper-cli" not in labels
+    assert "fake.asr" not in speech.engine_names()
