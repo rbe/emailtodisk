@@ -21,6 +21,7 @@ import re
 import sqlite3
 from dataclasses import dataclass
 
+from email_to_disk.index import trigram
 from email_to_disk.index.passages import indexed_text
 from email_to_disk.index.search_fold import match_fold
 from email_to_disk.index.text_query import TextQuery
@@ -59,6 +60,32 @@ class TextMatch:
 
     query: TextQuery
     fts: bool
+    #: How the trigram table folds (`trigram.mode`); None where the index has none.
+    trigram: str | None = None
+
+    @property
+    def wants_trigram(self) -> bool:
+        """Whether the text holds a word the second pass could have searched."""
+        return self.fts and bool(trigram.words(self.query))
+
+    def inside_passages(self) -> tuple[str, list] | None:
+        """A clause over ``passages p``: every long bare word lies inside the passage's text,
+        and the rest of the terms hold as in the first pass, which the row did not satisfy.
+
+        None when there is no second pass: no trigram table, or no word of three characters.
+        """
+        if not self.wants_trigram or self.trigram is None:
+            return None
+        sql = (
+            f"p.id IN (SELECT rowid FROM {trigram.TABLE} WHERE {trigram.TABLE} MATCH ?)"
+            " AND p.id NOT IN (SELECT rowid FROM passages_fts WHERE passages_fts MATCH ?)"
+        )
+        params: list = [trigram.match_expression(self.query, self.trigram), self.query.fts()]
+        rest = trigram.others(self.query)
+        if not rest.empty:
+            sql += " AND p.id IN (SELECT rowid FROM passages_fts WHERE passages_fts MATCH ?)"
+            params.append(rest.fts())
+        return sql, params
 
     def records(self) -> tuple[str, list]:
         """A clause over ``events``: the description or the quote holds every term."""
@@ -129,4 +156,4 @@ def text_match(conn: sqlite3.Connection, query: TextQuery) -> TextMatch:
     if not fts:
         conn.create_function("match_tokens", 1, match_tokens, deterministic=True)
         conn.create_function("passage_tokens", 2, passage_tokens, deterministic=True)
-    return TextMatch(query=query, fts=fts)
+    return TextMatch(query=query, fts=fts, trigram=trigram.mode(conn) if fts else None)

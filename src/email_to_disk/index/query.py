@@ -514,6 +514,8 @@ class QueryResult:
     #: copies among them left out, those naming no speaker, and those from a
     #: transcript holding a segment flagged as possibly not speech.
     matched_passages: int = 0
+    #: Further passages the trigram pass found ("inside a longer word"): not in `matched_passages`.
+    matched_passages_inside: int = 0
     passage_copies_hidden: int = 0
     passages_speaker_unknown: int = 0
     passages_suspect: int = 0
@@ -915,6 +917,10 @@ class _TextRows:
     #: filter but ``--said-since``/``--said-until`` keeps, and that have no
     #: `said_at` to compare; None when no said-at filter applies to passages.
     said_at_unknown: tuple[str, list] | None = None
+    #: Over ``passages p``: the visible passages the trigram pass finds that the
+    #: word pass did not ("inside a longer word"), under the same filters;
+    #: None where there is no second pass.
+    inside: tuple[str, list] | None = None
 
 
 def _passage_filters(
@@ -1004,25 +1010,42 @@ def _text_rows(
     if asks_rows and not statements:
         filters, filter_params = ["0"], []
     passages = (" AND ".join([passage_sql, *visible, *filters]), [*passage_params, *filter_params])
-    if not records_alone:
-        units.update(
-            int(row[0])
-            for row in conn.execute(
-                f"SELECT DISTINCT p.unit_id FROM passages p WHERE {passages[0]}", passages[1]
-            )
+    # The second pass (module 8): weaker matches, kept apart from the first pass's rows.
+    second = None if records_alone else match.inside_passages()
+    if second is None and not records_alone and match.fts and match.trigram is None and match.wants_trigram:
+        notes.append(
+            "No trigram tokenizer in this SQLite: words inside longer words (Zahlung in "
+            "Mietzahlung) were not searched."
         )
+    inside = None
+    if second is not None:
+        inside = (" AND ".join([second[0], *visible, *filters]), [*second[1], *filter_params])
+    if not records_alone:
+        for clause in (passages, inside):
+            if clause is not None:
+                units.update(
+                    int(row[0])
+                    for row in conn.execute(
+                        f"SELECT DISTINCT p.unit_id FROM passages p WHERE {clause[0]}", clause[1]
+                    )
+                )
+    # Either pass's hit: what a hidden copy or a missing said_at is counted over.
+    either_sql, either_params = passage_sql, list(passage_params)
+    if second is not None:
+        either_sql = f"(({passage_sql}) OR ({second[0]}))"
+        either_params = [*passage_params, *second[1]]
     copies = None
     if not spec.with_quoted_copies and not records_alone:
         copies = (
-            " AND ".join([passage_sql, "p.copy_of_unit IS NOT NULL", *filters]),
-            [*passage_params, *filter_params],
+            " AND ".join([either_sql, "p.copy_of_unit IS NOT NULL", *filters]),
+            [*either_params, *filter_params],
         )
     unplaced = None
     if spec.uses_said_at and statements and not records_alone:
         others, other_params = _passage_filters(conn, spec, roles, said_at=False)
         unplaced = (
-            " AND ".join([passage_sql, *visible, *others, "p.said_at IS NULL"]),
-            [*passage_params, *other_params],
+            " AND ".join([either_sql, *visible, *others, "p.said_at IS NULL"]),
+            [*either_params, *other_params],
         )
 
     if spec.about:
@@ -1052,6 +1075,7 @@ def _text_rows(
         copies=copies,
         holds_text=(text_sql, list(text_params)),
         said_at_unknown=unplaced,
+        inside=inside,
     )
 
 
@@ -1905,6 +1929,11 @@ def _count_text_passages(
     result.matched_passages = counts.matched
     result.passages_speaker_unknown = counts.speaker_unknown
     result.passages_suspect = counts.suspect
+    if text_rows.inside is not None:
+        weaker = count_passages(conn, sorted(matched), *text_rows.inside)
+        result.matched_passages_inside = weaker.matched
+        result.passages_speaker_unknown += weaker.speaker_unknown
+        result.passages_suspect += weaker.suspect
     if text_rows.copies is not None:
         result.passage_copies_hidden = count_in(
             conn, None if unit_scope is None else sorted(unit_scope), *text_rows.copies
@@ -2210,8 +2239,23 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
             zone=zone,
             inside_words=not text_rows.match.fts,
         )
+        weaker: dict[int, list[PassageHit]] = {}
+        if text_rows.inside is not None:
+            weaker = shown_passages(
+                conn,
+                shown_ids,
+                *text_rows.inside,
+                most=max(0, spec.passages),
+                query=text_rows.match.query,
+                zone=zone,
+                inside=True,
+            )
         for unit_id, unit in zip(shown_ids, result.units):
-            unit.passages = found.get(unit_id, [])
+            # --passages N is the total under a unit: the first pass's rows, then
+            # the weaker ones while room remains.
+            first = found.get(unit_id, [])
+            room = max(0, spec.passages) - len(first)
+            unit.passages = first + weaker.get(unit_id, [])[:room]
     if result.matched_by_send_date:
         result.notes.append(
             f"{result.matched_by_send_date} unit(s) hold no dated record and were matched "
@@ -2510,7 +2554,11 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
             marks = _review_marks(hit)
             if marks:
                 lines.append(f"             {marks[:width - 13]}")
+        weaker_heading = False
         for passage in unit.passages:
+            if passage.inside_word and not weaker_heading:
+                lines.append("  inside a longer word:")
+                weaker_heading = True
             lines.append(f"  » {passage.file} · {_who_line(passage)}{_passage_marks(passage)}")
             lines.append(f"    \"{marked(passage.snippet, passage.highlights)}\"")
         lines.append("")
@@ -2527,6 +2575,8 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
     summary += f" · {result.matched_events} record(s)"
     if spec.text:
         summary += f" · {result.matched_passages} passage(s)"
+        if result.matched_passages_inside:
+            summary += f" + {result.matched_passages_inside} inside a longer word"
         honesty = [
             f"{count} {words}"
             for count, words in (
@@ -2809,6 +2859,7 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
         "with_quoted_copies": spec.with_quoted_copies,
         "quoted_copies_hidden": result.quoted_copies_hidden,
         "matched_passages": result.matched_passages,
+        "matched_passages_inside_a_longer_word": result.matched_passages_inside,
         "passage_copies_hidden": result.passage_copies_hidden,
         "passages_speaker_unknown": result.passages_speaker_unknown,
         "passages_suspect": result.passages_suspect,

@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from email_to_disk.archive.envelope import Evidence
+from email_to_disk.index import trigram
 from email_to_disk.index.conversation_members import LINE_KINDS, members_of
 from email_to_disk.index.text_query import TextQuery, snippet
 
@@ -57,6 +58,8 @@ class PassageHit:
     #: What `_who_line` reads on a record and a passage does not have.
     location: str = ""
     quoted_from: str = ""
+    #: Found only by the trigram pass: the word lies inside a longer one (a weaker match).
+    inside_word: bool = False
 
     def party(self, role: str) -> list[PartyHit]:
         return self.roles.get(role, [])
@@ -72,12 +75,19 @@ def shown_passages(
     query: TextQuery,
     zone: str,
     inside_words: bool = False,
+    inside: bool = False,
 ) -> dict[int, list[PassageHit]]:
-    """Up to ``most`` passages ``where`` keeps in each unit, in file order."""
+    """Up to ``most`` passages ``where`` keeps in each unit, in file order.
+
+    ``inside``: they are the trigram pass's (words inside longer words): marked
+    so, and only the words the second pass searched are shown where they lie
+    inside words (the others as in the first pass).
+    """
     from email_to_disk.index.query import said_at_shown
 
     if not unit_ids or most <= 0:
         return {}
+    inside_terms = frozenset(trigram.words(query)) if inside else frozenset()
     rows = conn.execute(
         f"""
         SELECT * FROM (
@@ -97,7 +107,9 @@ def shown_passages(
     by_unit: dict[int, list[PassageHit]] = {}
     chat_lines: list[tuple[int, int]] = []
     for row in rows:
-        shown, marks = snippet(row["text"], query, inside_words=inside_words)
+        shown, marks = snippet(
+            row["text"], query, inside_words=inside_words, inside_terms=inside_terms
+        )
         said_at = row["said_at"] or ""
         original = row["said_at_original"] or ""
         precision = row["said_at_precision"] or ""
@@ -123,6 +135,7 @@ def shown_passages(
             may_be_transcript=not row["from_transcript"] and row["doc_transcribed"] == 2,
             from_edited_text=bool(row["from_edited_text"]),
             suspect=bool(row["suspect"]),
+            inside_word=inside,
         )
         hits[int(row["id"])] = hit
         by_unit.setdefault(int(row["unit_id"]), []).append(hit)
@@ -242,6 +255,7 @@ def passage_json(hit: PassageHit) -> dict:
         "may_be_transcript": hit.may_be_transcript,
         "from_hand_corrected_text": hit.from_edited_text,
         "suspect": hit.suspect,
+        "inside_a_longer_word": hit.inside_word,
     }
 
 

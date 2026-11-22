@@ -1340,7 +1340,9 @@ def build_parser() -> argparse.ArgumentParser:
             "(body, attachment, transcript, imported file, page), a record's "
             "description or quote, or the unit's subject or gist. Bare words are "
             "ANDed, each as a prefix (Zahlung finds Zahlungen; a word under three "
-            "letters is matched whole); \"quoted words\" are an exact phrase; a "
+            "letters is matched whole); a passage holding a word of three or more "
+            "characters only inside a longer one (Zahlung in Mietzahlung) is found "
+            "by a second pass and listed as \"inside a longer word\"; \"quoted words\" are an exact phrase; a "
             "token with digits or punctuation (1.840,00) is a phrase of its parts. "
             "AND, OR, NOT and NEAR are words. With --said-by, --said-to, "
             "--said-since or --said-until the row itself must satisfy them: that "
@@ -1353,8 +1355,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="N",
         help=(
-            "With --text, show up to N matching passages under each unit, in file "
-            "order (default 3; 0 shows none). Not saved with --save"
+            "With --text, show up to N matching passages in total under each unit, in "
+            "file order, those inside a longer word after the others while room "
+            "remains (default 3; 0 shows none). Not saved with --save"
         ),
     )
     sub["query"].add_argument(
@@ -1364,8 +1367,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help=(
             "With --text, order units by their best-matching passage (bm25) instead "
-            "of newest first; units matched only through a record follow, newest "
-            "first. Not saved with --save"
+            "of newest first; units found only through a record or only inside a "
+            "longer word follow, newest first. Not saved with --save"
         ),
     )
     sub["query"].add_argument(

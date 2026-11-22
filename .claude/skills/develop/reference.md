@@ -94,7 +94,7 @@ Config and env cannot open the gate. Not a fallback.
 documents, events, actors, participants, reply edges, human off-channel notes,
 who said each record, FTS5. It reads and never
 writes the mailbox (asserted). Disposable: delete it and rebuild. `INDEX_VERSION`
-is 16, and `query` refuses an index of another version. **Rebuild it with
+is 17, and `query` refuses an index of another version. **Rebuild it with
 `index.build.build_index_for(settings, storage=None, *, destination=None)`, never a bare
 `build_index`:** it is what `index`, `nest`, `reorganize`, `refile` and the workshop run,
 and it passes the zone, translation languages, `owner_addresses` and the current
@@ -118,6 +118,26 @@ party: speaker, addressee, passed_on_by, signer, about). `PersonResolver`
 (`index/people.py`) resolves them by the rule mentions use, without making them
 mentions. `index` prints a coverage block, the owner's first measurement. A
 quote from someone else's text is attributed to its own author or to nobody.
+
+Every sentence of every source file is a *passage* ([feature 42](../../../docs/features/42-voice-messages-and-every-sentence-findable.md)):
+`passages` and `passage_roles`, cut at `index` time and never stored in `analysis.json`, found by
+`query --text` through two contentless FTS5 tables keyed by `passages.id`. `passages_fts`
+(unicode61, `ß` folded to `ss`) is the first pass: ANDed prefixes within one row. `passages_trigram`
+(`index/trigram.py`, `INDEX_VERSION` 17) is the second: a bare word lying inside a longer one, for
+passages the first pass did not find, with every other term still holding by `passages_fts`
+(`TextMatch.inside_passages`). A word is eligible by `trigram.eligible` on its *folded* length
+(`folded_length`, the shorter of the two foldings, at least 3): a trigram MATCH of fewer than three
+characters matches every row, so `words()` and `match_expression` never emit one, and `others()`
+keeps such a word as a whole-word term in the word table. Highlights follow the same split:
+`shown_passages(inside=True)` passes `inside_terms=trigram.words(query)` to `snippet`, so only those
+terms are marked inside words. `--passages N` is the total under a unit (first-pass rows, then
+inside rows while room remains); the counts are complete. `text_query._cleaned` drops category Cs
+(lone surrogates) with Cc and Cf. It is made only where SQLite has the
+`trigram` tokenizer (probed, like `has_fts5`), with `remove_diacritics 1` where accepted and Python's
+`match_fold` where not; `trigram.mode` reads which from the table's own definition. Only `MATCH` is
+used on it. In the output a second-pass passage is `PassageHit.inside_word`: JSON
+`inside_a_longer_word` per passage and `matched_passages_inside_a_longer_word` for the count, which
+`matched_passages` does not include. The shapes are pinned in `tests/test_query_inside_words.py`.
 
 `annotations.json` is human-authored per unit. `annotate` writes it (no model
 calls); `index` reads it. A note closes the obligation with its

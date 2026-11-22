@@ -71,15 +71,21 @@ class TextQuery:
         """
         return tuple(" ".join(term.parts()) for term in self.terms)
 
-    def pattern(self, *, inside_words: bool = False) -> re.Pattern | None:
-        """Where the terms lie in `match_fold` text: a prefix at a word's start, a whole word, a phrase."""
+    def pattern(
+        self, *, inside_words: bool = False, inside_terms: frozenset[str] = frozenset()
+    ) -> re.Pattern | None:
+        """Where the terms lie in `match_fold` text: a prefix at a word's start, a whole word, a phrase.
+
+        ``inside_words`` lets every term lie anywhere; ``inside_terms`` only the
+        terms with that text (the words the second pass searched).
+        """
         alternatives: list[str] = []
         for term in self.terms:
             parts = term.parts()
             if not parts:
                 continue
             body = r"[\W_]+".join(re.escape(part) for part in parts)
-            if inside_words:
+            if inside_words or term.text in inside_terms:
                 alternatives.append(body)
                 continue
             tail = "" if term.prefix else r"(?![^\W_])"
@@ -107,7 +113,11 @@ def _bare(token: str) -> Term | None:
 
 
 def _cleaned(text: str) -> str:
-    """``text`` in NFC, with every control or format character that is not whitespace dropped.
+    """``text`` in NFC, with every control, format or surrogate character that is not whitespace dropped.
+
+    A lone surrogate (an invalid byte read with surrogateescape) cannot be
+    bound to SQLite.
+
 
     Format characters (soft hyphen, zero-width space and joiner, BOM) are no
     part of a word a reader typed; a pasted "Mi­ete" is the word Miete.
@@ -118,7 +128,7 @@ def _cleaned(text: str) -> str:
     """
     composed = unicodedata.normalize("NFC", text or "")
     return "".join(
-        c for c in composed if c.isspace() or unicodedata.category(c) not in ("Cc", "Cf")
+        c for c in composed if c.isspace() or unicodedata.category(c) not in ("Cc", "Cf", "Cs")
     )
 
 
@@ -151,7 +161,12 @@ def parse(text: str) -> TextQuery:
 
 
 def snippet(
-    text: str, query: TextQuery, width: int = SNIPPET_WIDTH, *, inside_words: bool = False
+    text: str,
+    query: TextQuery,
+    width: int = SNIPPET_WIDTH,
+    *,
+    inside_words: bool = False,
+    inside_terms: frozenset[str] = frozenset(),
 ) -> tuple[str, list[tuple[int, int]]]:
     """About ``width`` characters of ``text`` around its first hit, and where each hit lies in them.
 
@@ -159,7 +174,7 @@ def snippet(
     hit found (a LIKE match the token rule does not see), the start is shown,
     unmarked.
     """
-    pattern = query.pattern(inside_words=inside_words)
+    pattern = query.pattern(inside_words=inside_words, inside_terms=inside_terms)
     folded, origin = search_fold_display(text)
     hits: list[tuple[int, int]] = []
     if pattern is not None:

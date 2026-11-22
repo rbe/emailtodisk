@@ -28,6 +28,7 @@ from email_to_disk.archive.provenance import written_sidecars
 from email_to_disk.archive.units import BODY_FILENAME, UnitKind
 from email_to_disk.index import passages as cutting
 from email_to_disk.index.record_roles import envelope_roles, moment_columns, strongest_evidence
+from email_to_disk.index import trigram
 from email_to_disk.index.search_fold import search_fold
 
 SOURCE_BODY = "body"
@@ -116,6 +117,7 @@ def write_unit(
     zone: tzinfo | str,
     fts: bool,
     stats: PassageStats,
+    trigram_mode: str | None = None,
 ) -> list[CopyCandidate]:
     """Every passage of one unit, written; returns the quoted ones the copy test reads later."""
     stats.not_cut += len(failed)
@@ -141,6 +143,8 @@ def write_unit(
                     "INSERT INTO passages_fts (rowid, text) VALUES (?, ?)",
                     (passage_id, search_fold(passage.indexed)),
                 )
+                if trigram_mode:
+                    trigram.insert(conn, passage_id, passage.indexed, trigram_mode)
             roles = [
                 (passage_id, unit_id, role, party.value, party.name, party.address, evidence, disputed, cue)
                 for role, party, evidence, disputed, cue in envelope_roles(span.envelope)

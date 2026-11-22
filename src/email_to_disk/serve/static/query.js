@@ -391,7 +391,9 @@ export function passageWho(hit) {
   const passage = (hit.passages || [])[0];
   if (!passage || !passage.snippet) return "";
   const file = `<p class="caption path">${escapeHtml(String(passage.file || ""))}</p>`;
-  return file + whoLine(passage) + passageBadges(passage);
+  // A hit found only inside a longer word is the weaker match: say so (feature 42, decision 2a).
+  const weaker = passage.inside_a_longer_word ? `<p class="caption">inside a longer word</p>` : "";
+  return file + weaker + whoLine(passage) + passageBadges(passage);
 }
 
 function viewerFiles(files) {

@@ -46,6 +46,7 @@ from email_to_disk.index import passage_rows, record_roles
 from email_to_disk.index.passage_copies import mark_copies
 from email_to_disk.index.passages import PASSAGE_RULES
 from email_to_disk.index.raw_inputs import raw_inputs
+from email_to_disk.index import trigram
 from email_to_disk.index.search_fold import SEARCH_FOLD, search_fold
 from email_to_disk.index.dates import CONTRADICTED, UNREADABLE, date_problem, filed_date
 from email_to_disk.index.attachment_claim import attachment_claim
@@ -980,6 +981,7 @@ def build_index(
     conn = sqlite3.connect(building)
     try:
         stats.fts_available = create_schema(conn)
+        trigram_mode = trigram.mode(conn)
         unit_ids: dict[str, int] = {}
         # Everyone in each chat conversation, from every burst: one pass over
         # the metadata before the walk, because a burst does not hold them all.
@@ -1054,6 +1056,7 @@ def build_index(
                     zone=storage.zone,
                     fts=stats.fts_available,
                     stats=stats.passages,
+                    trigram_mode=trigram_mode,
                 )
             record_ids: dict[tuple[str, int], int] = {}
             if analysis is not None:

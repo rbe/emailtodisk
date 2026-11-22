@@ -267,8 +267,9 @@ uv run corpus index
 - a `said:` line under each record of every `unit_summary.md` and timeline shard;
 - an event whose quote contradicts its date moves to `timeline/undated.md`.
 
-**What `index` changes.** The index rebuilds at version 16; `query` refuses an older one. Version 16
-adds the passages ([wave 125](docs/waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md),
+**What `index` changes.** The index rebuilds at version 17; `query` refuses an older one. Version 17
+adds the trigram table ([wave 129](docs/waves/129-a-word-inside-a-compound-was-never-found.md),
+*After wave 129* below). Version 16 adds the passages ([wave 125](docs/waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md),
 *After wave 125* below). Version 15
 ([wave 117](docs/waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md))
 reads what a payment or a decision states about itself. Run it after step 7: before that, every
@@ -572,3 +573,34 @@ a Mac.
   full re-run re-analyses it.
 - **Parts with no name that an earlier export dropped.** They come back only with a re-export
   (`import-imap --full`). That is your call, not a step here.
+
+## After wave 129: rebuild the index for words inside longer words
+
+`query --text` now also looks for a bare word of three letters or more inside longer words, so
+`Zahlung` finds "Mietzahlung", listed apart as "inside a longer word"
+([wave 129](docs/waves/129-a-word-inside-a-compound-was-never-found.md)). The index is at version
+17, so `query` and the workshop refuse the index you have (version 16) until it is rebuilt; the
+workshop says "The index is out of date … Rebuild it". The bump is what forces the rebuild: the new
+table is filled at `index` time, from the files, and nothing is re-analysed, so **no `convert`,
+`summarize` or `render` is needed**, and no model is called:
+
+```bash
+uv run corpus index
+```
+
+The workshop's Rebuild button does the same. A rebuild also gives you the ZIP mark of
+[wave 128](docs/waves/128-a-record-read-from-a-transcript-did-not-say-so.md) (`documents.transcribed
+= 2`), so the `index` step in that section is covered by this one.
+
+What changes:
+
+- `.index.sqlite3` grows by about 13% (6.1 MB on a 49 MB gate index) and `index` takes about 3% longer;
+  both are measured on a generated archive, so if either is much larger on yours, say so.
+- A saved question's `text` is unchanged in format and can now find **more** units: each result a
+  word inside a compound adds is marked "inside a longer word". It never finds fewer than before.
+  Common short words are noisy there (`der` finds "fordert"); see the wave for the measurements.
+  A word counts for this only if it has three characters or more after folding (accents and case
+  removed); a shorter one is matched whole and never widens the search. `--passages N` is the total
+  shown under a unit, the "inside a longer word" ones last, while the counts stay complete.
+- An SQLite without the trigram tokenizer builds the index without the table and says once that
+  words inside longer words were not searched; `query` still works as it did.

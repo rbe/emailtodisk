@@ -892,6 +892,24 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     told a source is a transcript (that would change the prompt); no schema change
     (`INDEX_VERSION` 16; `documents.transcribed` gains the value 2). Headless Chromium was used by a
     reviewer only; whether Safari plays Ogg Opus was not checked; not committed when written.
+130. [`129-a-word-inside-a-compound-was-never-found.md`](129-a-word-inside-a-compound-was-never-found.md) — Wave 129,
+    feature 42's module 8: `query --text` has a second pass. `index` builds `passages_trigram`, a
+    contentless trigram FTS5 table (`remove_diacritics 1` where SQLite accepts it, Python folding
+    where not), and a bare word that is three characters or more once folded is also looked for
+    inside longer words: `Zahlung` finds "Mietzahlung", listed apart under "inside a longer word"
+    (JSON `inside_a_longer_word`, `matched_passages_inside_a_longer_word`; the workshop captions it),
+    under the same said-by, said-to and said-at rules; `--passages N` caps the two lists together,
+    and only the words searched inside words are highlighted inside words. `INDEX_VERSION` 17, so
+    every index is rebuilt once. On the gate archive the table is 6.1 MB (+12.7%, the verify agent;
+    +13.1%, the reviewer) and the build 22.4 s per 10,000 units against 21.8 s (verify agent); but
+    the second list is noisy for common words: all 12 function words that got any inside hit got only
+    unrelated ones (`der` in "fordert", `und` in "Kündigungsfrist" once `ü` is folded), while `frist`
+    and `plan` found what the feature is for. A review found a word that folds under three
+    characters widening the search, the `--passages` contract and highlights, and a crash on a lone
+    surrogate (pre-existing); all four were fixed. The German dictionary question, a stop list, a
+    longer minimum and the folding of diacritics inside words are left to the owner. Stemming,
+    records and subjects inside words, and module 9 are left alone; an old SQLite and a browser were
+    not tried; not committed when written.
 
 ## See also
 

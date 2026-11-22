@@ -726,6 +726,23 @@ uv run corpus query --text Kündigung --passages 5 --by-relevance
 - Bare words are ANDed, and each is a **prefix**, inside one row: one passage, or one record's
   description or quote, never half in one place and half in another. A word under three letters is
   matched whole, so `zu` is not every word starting with "zu". `ß` and `ss` are the same.
+- A bare word that is three characters or more **once folded** (case, accents and `ß` removed; a
+  letter with a combining mark that has no single-character form counts as one) is also looked for
+  **inside longer words**, in passages: `Zahlung` finds "Mietzahlung". A bare word that folds to
+  fewer than three characters is matched as a whole word, as a short word is, and never widens the
+  search. Those passages are listed apart under each unit, after the others,
+  headed "inside a longer word:", counted separately in the summary line ("+ N inside a longer
+  word"), and marked `inside_a_longer_word` in `--json`, with the count
+  `matched_passages_inside_a_longer_word`. A unit found only this way is a match. The same
+  `--said-by`, `--said-to`, `--said-since` and `--said-until` rules apply to them. Expect noise
+  from short common words: `der` also finds "fordert" and `und` finds "Kündigungsfrist" (accents
+  are ignored here as everywhere, so `ü` is `u`); a longer word is the remedy. Only passages are
+  searched this way, not a record's description or quote, nor a subject or gist; a short word or a
+  phrase in the same query must still hold as a whole word in the same passage, and only the words
+  that were searched inside words are highlighted inside words (the short word or phrase is
+  highlighted as in the first pass). "Schule" is not found in "Schulkosten" (the
+  joining form drops the "e"). `index` builds the table for this (about 13% more disk); an SQLite
+  without the trigram tokenizer says so once and searches without it.
 - `"Quoted words"` are an exact phrase, with no prefix. A token with a digit or punctuation
   (`1.840,00`, `4711/23`) is a phrase of its parts. `AND`, `OR`, `NOT` and `NEAR` are ordinary words
   here, not operators. Stemming is not done: "Haus" does not find "Häuser".
@@ -743,13 +760,16 @@ uv run corpus query --text Kündigung --passages 5 --by-relevance
   A passage holding the text with no known said time cannot match those two; it is counted in a
   note, not dropped silently.
 - The words are read in NFC, and control and invisible format characters (a soft hyphen, a
-  zero-width space) in them are dropped. A term of any length is accepted.
+  zero-width space) and lone surrogates (what an invalid byte in the argument becomes) in them are
+  dropped. A term of any length is accepted.
 - Without FTS5 the words are matched inside words too, so that run may find more than one with
   FTS5, never less.
-- Under each unit, up to `--passages N` matching passages are shown (default 3, `0` none), in file
-  order, each with who said it and a snippet around the hit. `--by-relevance` lists units by
-  their best passage instead of newest first; a unit matched only through a record follows,
-  newest first. Both are settings of this run and are not saved by `--save`. Without `--text`,
+- Under each unit, up to `--passages N` matching passages are shown **in total** (default 3, `0`
+  none), in file order, each with who said it and a snippet around the hit; those inside a longer
+  word come after the others while room remains, so a unit with N first-pass passages shows none
+  of them (the counts in the summary line and in `--json` stay complete). `--by-relevance` lists
+  units by their best passage instead of newest first; a unit matched only through a record, or
+  only inside a longer word, follows, newest first. Both are settings of this run and are not saved by `--save`. Without `--text`,
   `--by-relevance` is ignored and says so.
 - A quoted copy of a message that is itself in the archive is left out, and counted, for records
   and passages alike; `--with-quoted-copies` lists it.

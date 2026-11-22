@@ -14,10 +14,12 @@ passages in the index, in
 [wave 125](../waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md); module 6,
 asking for text, in
 [wave 127](../waves/127-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)
-(built, not yet committed); module 7, the marks and the player, in
-[wave 128](../waves/128-a-record-read-from-a-transcript-did-not-say-so.md) (built, not yet
-committed). See [What shipped](#what-shipped). Modules 8 and 9 are not built: words
-inside compounds (8), and other engines (9, only when the owner names one). Three choices were the owner's and are recorded under [Decided](#decided); all seven
+(committed as `f052b2b`); module 7, the marks and the player, in
+[wave 128](../waves/128-a-record-read-from-a-transcript-did-not-say-so.md) (committed as
+`eabdb1e`); module 8, words inside compounds, in
+[wave 129](../waves/129-a-word-inside-a-compound-was-never-found.md) (built, not yet committed).
+See [What shipped](#what-shipped). Module 9 is not built: other engines, only when the owner
+names one. Stemming is not built either. Three choices were the owner's and are recorded under [Decided](#decided); all seven
 numbered decisions are settled under [Decisions for the owner](#decisions-for-the-owner).
 
 Code references are `path:line` at commit `0dbf826` (wave 97), relative to
@@ -1185,8 +1187,10 @@ trigram tokenizer exists with `has_fts5`'s method, and degrades to (b) where it 
 measuring its size and build time, as module 8 does.
 
 **Open note, not a decision:** the owner also asked whether a German dictionary (c) would help in
-any case. It is not built. Whether it is worth its dependency and data file is weighed after
-module 8's measurements.
+any case. It is not built. Module 8's measurements are in
+[wave 129](../waves/129-a-word-inside-a-compound-was-never-found.md): the second list is noisy for
+common words, which only a dictionary, a stop list or a longer minimum would cut. Whether any of
+the three is worth building is still the owner's to weigh.
 
 ### 3. `--said-by` with `--text` (module 6)
 
@@ -1504,7 +1508,8 @@ builds on their recommendations unless the owner has decided otherwise.
 8. **Inside compounds** (decision 2). The trigram table and its second pass, if (a). Its size and
    build time go in the wave. It was to be `INDEX_VERSION` 14, unless decided before module 5, in
    which case it joined 13. Module 5 shipped at 16 without it ([wave 125](../waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md)),
-   so this module bumps to 17.
+   so this module bumps to 17. **Built** in
+   [wave 129](../waves/129-a-word-inside-a-compound-was-never-found.md); see *What shipped*.
    - **Docs:** `.claude/skills/develop/reference.md` and `artifacts.md` (the index version).
 9. **Other engines, on demand.** One module per engine the owner asks for, from §2's table. Each
    needs:
@@ -1614,7 +1619,8 @@ not cut or cut short.
 
 Where the build differs from this page:
 - the version is 16, not 13: the page was written at 12, and later waves took the index to 15;
-- no trigram table, so module 8 needs its own bump to 17 (the seam is commented in `FTS_SCHEMA`);
+- no trigram table, so module 8 needed its own bump to 17 (the seam is commented in `FTS_SCHEMA`);
+  it shipped in [wave 129](../waves/129-a-word-inside-a-compound-was-never-found.md);
 - a transcript is labelled `transcript` wherever it lies, an imported audio file's included;
 - raw inputs are chosen by the index's input role, as the retired knowledge path did;
 - `## ` headings start a new part and stay in it, and a forwarded block loses its header lines
@@ -1759,5 +1765,58 @@ seeked and fell back on a broken mp3, and only Chromium (not Safari or Firefox, 
 fails after its metadata has loaded, not the CSS); whether Safari plays Ogg Opus; a real `whisper-cli --version`; `make check-deps`;
 `unit_detail`'s speed on a unit with very many files; anything on a real archive.
 
-**Not built:** module 8 (the trigram table; `INDEX_VERSION` 17) and module 9, which waits for the
-owner to name an engine; and stemming.
+**Module 8**, in [wave 129](../waves/129-a-word-inside-a-compound-was-never-found.md): decision 2a,
+the trigram table and a second pass. `INDEX_VERSION` 17 and no change to the extraction prompt.
+
+- `index/trigram.py` (new): `passages_trigram`, a contentless FTS5 table keyed by `passages.id`,
+  `tokenize='trigram remove_diacritics 1'` where the probe accepts it (SQLite 3.45.0 and later),
+  plain `trigram` with Python's `match_fold` on the text and the query where not. The mode is read
+  back from the table's own definition, so there is no meta row. Only `MATCH` is used. Where SQLite
+  has no trigram tokenizer the table is not made and the search degrades to option b, with one note.
+- `TextMatch.inside_passages()` is the second pass, over passages only: every bare word of three
+  characters or more must be in the trigram table, every other term must hold by the word table in
+  the same passage, and a row the first pass finds is excluded. The said-by, said-to, said-since
+  and said-until filters apply to it as to the first pass. A unit found only by it is matched. A
+  hidden quoted copy and the no-`said_at` count cover either pass.
+- Output: a heading "inside a longer word:" in the text, a summary suffix, the JSON key
+  `matched_passages_inside_a_longer_word` and `inside_a_longer_word` on each passage, and a caption
+  in the workshop.
+
+Where the build differs from §2 and §5:
+- the second pass is passages only: a record's description or quote and a unit's subject or gist
+  are not searched inside words;
+- a term with no second pass (a short word, a phrase, a digit token) must still hold by the word
+  table in the same passage, so `Zahlung ab` can match "Mietzahlung ab"; a query with no bare word
+  of three characters has no second pass;
+- `--passages N` is the total under a unit (changed in the review, REVIEW-F2: it first applied to
+  each list): first-pass passages come first in one flat list, inside ones after them while room
+  remains; `matched_passages` stays first-pass only and the inside count is separate, both
+  complete, while the speaker-unknown and suspect counts include both;
+- a bare word is eligible for the second pass on its *folded* length (three or more; the shorter of
+  the tokenizer's and Python's fold, so "qb" with a combining mark is two): FTS5's trigram
+  tokenizer matches every row for a string under three characters, which had let such a word
+  widen the search (REVIEW-F1). A word that folds shorter holds as a whole word by the word table;
+- on an inside-word hit only the words the second pass searched are highlighted inside words; a
+  short word or phrase is highlighted as in the first pass (REVIEW-F3);
+- `--text` drops lone surrogates, so an invalid byte in the argument is no crash (REVIEW-F5);
+- `--by-relevance` ranks the first-pass units, and units found only by the second pass follow,
+  newest first;
+- the tokenizer removes diacritics inside a word as well, so `und` finds "Kündigungsfrist": the
+  page's "letter for letter" holds for the letters, not for their accents;
+- the workshop shows the first passage per hit as its blurb and renders no separate inside list.
+
+**Measured** (the verify agent's runs on the gate archive; the table is in the wave): the table is
+6.1 MB, 12.7% of the index, and the build 22.4 s per 10,000 units against 21.8 s at the previous
+commit; the reviewer's own copy: 47.1 MB to 53.3 MB (+13.1%), build no different above the noise.
+The second list is noisy: all 12 function words that got any hit got only unrelated ones.
+
+**Review:** two reviews and four fixes are in the wave's "What the review found". Left to the owner:
+diacritics folded inside words (`und` finds "Kündigungsfrist") and the lack of a stop list or a
+longer minimum (MEASURE-F1, MEASURE-F2).
+
+**Not verified:** an SQLite older than 3.45, or one without the tokenizer, except by patching the
+probe; the workshop in a browser beyond the caption (a reviewer rendered `passageWho` in
+Chromium); timing through the command line; anything on a real or large archive.
+
+**Not built:** module 9, which waits for the owner to name an engine; stemming; and a decompounding
+dictionary, a stop list or a longer minimum for the second pass, left to the owner.

@@ -43,11 +43,12 @@ import sqlite3
 from pathlib import Path
 
 from email_to_disk.archive.time_frame import DEFAULT_TIME_ZONE
+from email_to_disk.index import trigram
 
 #: Bumped when the DDL below changes. A database built under an older version is
 #: rebuilt rather than migrated: it is derived, so migration would be work done
 #: to preserve something that costs seconds to recreate.
-INDEX_VERSION = 16
+INDEX_VERSION = 17
 
 #: ``documents.transcribed`` for a ZIP's sidecar that mixes machine-heard
 #: members with written text (1 = a transcript, 0 = not, NULL = no source). A
@@ -515,8 +516,9 @@ CREATE VIRTUAL TABLE fts USING fts5(
 );
 
 -- rowid = passages.id; the text is folded (`search_fold`). Contentless: the
--- shown text is `passages.text`, so it is not stored twice. Module 8's
--- trigram table, for words inside compounds, goes here too.
+-- shown text is `passages.text`, so it is not stored twice. The trigram table
+-- for words inside compounds (`trigram.create_table`) is made beside it where
+-- this SQLite has that tokenizer.
 CREATE VIRTUAL TABLE passages_fts USING fts5(text, content='');
 """
 
@@ -567,5 +569,6 @@ def create_schema(conn: sqlite3.Connection) -> bool:
     fts = has_fts5(conn)
     if fts:
         conn.executescript(FTS_SCHEMA)
+        trigram.create_table(conn)
     conn.execute(f"PRAGMA user_version = {INDEX_VERSION}")
     return fts
