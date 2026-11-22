@@ -23,7 +23,14 @@ asking for text, in
 [wave 129](../waves/129-a-word-inside-a-compound-was-never-found.md) (committed as `433d93e`),
 with the stop list for its second pass, decided on 22 November, in
 [wave 130](../waves/130-a-common-word-no-longer-searches-inside-other-words.md) (committed as
-`111b940`). See [What shipped](#what-shipped). Module 9, other engines, is not built and is closed
+`111b940`). The filename-stamp check left open in module 3 was built afterwards, after the
+owner's answer of 22 November, in
+[wave 131](../waves/131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md). With
+it the feature has no part left waiting on the owner. Its known limits, none of them undecided: an
+export made on another zone's clock than the archive's gets no reconstructed Telegram link, and a
+reply in the same minute as a voice note costs that note's link ([wave 131](../waves/131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md),
+"What it still does not solve"); stemming is not built; module 9 is closed by decision; no real
+transcription or export was run where it was built ([What shipped](#what-shipped)). Module 9, other engines, is not built and is closed
 by the owner's decision: whisper.cpp only, with the engine boundary checked for extensibility. Three choices were the owner's and are recorded under [Decided](#decided); all seven
 numbered decisions are settled under [Decisions for the owner](#decisions-for-the-owner).
 
@@ -719,6 +726,23 @@ listed twice (`importer.py:704-708`). A file map makes that a correctness bug. T
      stamp in is unverified, so an early check could refuse every correct link. Once the owner
      confirms it on one real export and records it here, a stamp that disagrees with the line's
      minute refuses the link.
+
+     **Decided:** on 22 November 2026 the owner, asked which clock the stamp is on, answered "Es
+     ist die Ortszeit des Sendens", the local time of sending. This was not confirmed on a real
+     export, and the answer does not say whose local time. The stamp is read as wall clock on the
+     declared zone, the clock of the line's minute. It must have the line's own minute and date,
+     with no tolerance (the line is the send time floored to the minute, so an honest stamp has
+     exactly that minute), and no other speaker may have an own line in that minute (a captioned
+     voice note reads as a text line, and a minute-only line cannot tell the two apart), or the
+     link is refused and the file counted as awaiting the export. A `--refresh` drops a stored
+     reconstructed link that now fails either test; a link the export stated is never dropped by
+     them ([wave 131](../waves/131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md)).
+     The first build allowed a minute of tolerance and checked only the stamp; an adversarial review
+     showed that still linked the wrong speaker within about two minutes, and the second rule and
+     the removal of the tolerance answer it. Costs, not solved: an export made on another zone's
+     clock than the declared one has every reconstructed link refused (whose clock a real export
+     writes is unverified), and a reply by another speaker in the same minute costs that note's
+     link.
 
    Anything else stays unlinked and counted. These links have `how: reconstructed`.
 
@@ -1499,7 +1523,7 @@ builds on their recommendations unless the owner has decided otherwise.
    - The collision walk, and the refresh comparison.
    - `_write_metadata` keeping a stored map.
    - `--backfill-media-lines`: WhatsApp from all three marker forms; Telegram per decision 4,
-     without the stamp until the owner confirms its clock.
+     without the stamp (built afterwards, [wave 131](../waves/131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md)).
    - **Fixtures:**
      - a WhatsApp voice note. None exists: `tests/fixtures/chat.py` writes only
        `<angehängt: NAME>` lines for pictures and PDFs;
@@ -1599,8 +1623,12 @@ builds on their recommendations unless the owner has decided otherwise.
   5. Run `summarize --redo-changed-sources`, so the units that gained a transcript are
      re-analysed (`analysis/pipeline.py:235-247`).
 - **After module 3:** `import-chat --backfill-media-lines`, or `--refresh` where the export still
-  exists. Then confirm the Telegram stamp's clock on one real export, if Telegram chats are in
-  the archive.
+  exists. The Telegram stamp's clock was given by the owner on 22 November 2026 (see the
+  decision under module 3); no real export has checked it, and one that did, for a Telegram chat in
+  the archive, would settle whose clock it is. A reconstructed link made before
+  [wave 131](../waves/131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md) is not
+  re-derived by `--backfill-media-lines`; `import-chat --refresh --from EXPORT`, which the owner
+  runs, restates it, and a refresh drops one that fails the stamp or second-speaker test.
 - **After module 5:** `index`, then read the coverage block.
 
 ## What shipped
@@ -1641,7 +1669,7 @@ from all three marker forms. The logic is in `acquire/chat/media_lines.py`.
 and 4b share was built: a Telegram unit's map was written by `--refresh` with the export present,
 and path 3 was a seam returning `[]`. The owner chose 4a on 21 November 2026 and
 [wave 123](../waves/123-a-lone-voice-note-is-found-again-without-its-export.md) filled it (below).
-The filename-stamp check is still not built.
+The filename-stamp check was built later (below, wave 131).
 
 Where the build differs from §3: the page's `_unique_capped_path` is `attachments._destination`
 (its order is now `collision_candidates`); `_write_metadata`'s argument is `media_map`; each
@@ -1659,10 +1687,18 @@ keeps such a link when the export no longer names the file (`carried_forward`), 
 from the links the export made; after a rewritten body only when no own line was added, removed
 or moved, else the link is dropped. Where the build differs from §3: a listed audio file the folder
 lost, and an audio file the folder holds that `documents` does not list, each refuse the link.
-**Not built:** the filename-stamp check, `stamp_contradicts`, an unread seam until the owner
-confirms on one real export which clock Telegram writes the stamp in. Until then a captioned
-Telegram voice note beside another speaker's `<voice message>` line whose file the unit lacks can
-be linked to the wrong speaker (the wave states it).
+**The filename-stamp check, built after module 3** ([wave 131](../waves/131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md)):
+`stamp_contradicts` is read by the reconstruction. The owner confirmed on 22 November 2026 that the
+stamp is the local time of sending; it is compared with the line's minute as wall clock in the
+declared zone, and must have exactly the line's minute and date (no tolerance). A link is also
+refused where another speaker has any own line in that minute, so a captioned voice note beside
+another speaker's `<voice message>` line is not linked to that speaker at any gap the review
+tried. `carried_forward` drops a stored reconstructed link that fails either test; a stated link is
+kept. The first build, with a minute of slack and no second-speaker rule, still made the wrong link
+within about two minutes; the page records that review. **Costs, not solved:** a reply by another
+speaker in the same minute (a `(system)` note too) costs the note's link. **Not verified:** against
+a real export, the zone the stamp is on when the export was made elsewhere (it would refuse every
+correct link, as would a stamp one hour off), and whether a stamp can lag the message.
 
 **Module 4**, in [wave 124](../waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md):
 `index` reads `media_lines`. In a chat unit a transcript is one `voice` span with the envelope of

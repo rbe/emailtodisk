@@ -538,7 +538,14 @@ longer holds the file keeps a reconstructed link and prints `Kept N reconstructe
 the refresh added, removed or moved a line of that burst: then the link is dropped. A recording
 sent as a file (Telegram's `<audio file>`, or anything that is not a voice note by name) is passed
 on by the line's speaker, not said by them. The
-stamp in the file name is not yet checked against the line's time. A file two lines could have
+stamp in the file name (the local time of sending, read on the declared zone's clock) must have
+the line's own minute, with no tolerance, and no other speaker may have a line in that minute, or
+the file stays unlinked and is counted as awaiting the export
+([wave 131](docs/waves/131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md)).
+A `--refresh` drops a stored reconstructed link that now fails either test. Two costs: a reply by
+another speaker in the same minute as a voice note costs that note's link, and an export made on
+another zone's clock than `time_zone` has every reconstructed link refused; the file is found
+again with `import-chat --refresh --from EXPORT`. Whose clock a real export writes is unverified. A file two lines could have
 carried stays unlinked.
 The flag is refused with `--refresh`, `--reparse`, `--process`, `--from` and
 `--backfill-fingerprints`.

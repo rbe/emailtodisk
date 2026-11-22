@@ -402,9 +402,17 @@ Run it per chat:
    contradicts it ([wave 123](docs/waves/123-a-lone-voice-note-is-found-again-without-its-export.md)):
    the burst's one `<voice message>` line and its one listed audio file. It prints how many it
    reconstructed; every other Telegram file is counted as awaiting the export. Keep the export if
-   you want those attributed. The stamp in the file name is not checked yet, so a captioned
-   voice note beside another speaker's `<voice message>` line whose file the unit lacks can be
-   linked to the wrong speaker.
+   you want those attributed. The stamp in the file name must have the line's own minute, read on
+   the declared zone's clock, with no tolerance, and no other speaker may have a line in that
+   minute ([wave 131](docs/waves/131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md)).
+   Otherwise the file stays unlinked and is counted as awaiting the export. Two costs: a reply by
+   another speaker in the same minute as a voice note costs that note's link, and an export made on
+   another zone's clock than the archive's `time_zone` gets no reconstructed link (whose clock a
+   real export uses is unverified). A unit that already holds a map is left alone by this command,
+   so a wrong link made earlier stays; `import-chat --refresh --from EXPORT` restates it from the
+   export, and a refresh whose export lost the file drops a stored reconstructed link that fails
+   these tests. That command is on the do-not-run list for agents: you run it yourself, per chat,
+   and only if you still have the export.
 
 Then rebuild the index, so it reads the map
 ([wave 124](docs/waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md)):

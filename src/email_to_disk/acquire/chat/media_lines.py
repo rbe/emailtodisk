@@ -17,9 +17,10 @@ prefix (``CHAT_LINE``'s group 1 and ``who``; for a forward, the forwarder), the
 cross-check a reader makes before it believes the link. ``how`` says where the
 link came from: ``export`` (an import or ``--refresh``), ``body``
 (``--backfill-media-lines`` on WhatsApp) or ``reconstructed`` (Telegram without
-the export, decision 4a: only where nothing contradicts it, see
+the export, decision 4a: only where nothing contradicts it, the file name's
+stamp and another speaker's line in the same minute included, see
 ``reconstructed_telegram_lines``; a refresh keeps it until the export restates
-it, see ``carried_forward``).
+it or the stamp or such a line refuses it, see ``carried_forward``).
 
 **A file two lines could have carried is linked to neither.** Unknown beats a
 guess: one ``file`` appears in a map at most once.
@@ -38,6 +39,7 @@ import shutil
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from email_to_disk.acquire.attachments import collision_candidates
@@ -311,6 +313,13 @@ TELEGRAM_AUDIO_FILE_LINE = "<audio file>"
 TELEGRAM_VOICE_FILE = re.compile(r"audio_\d+@\d{2}-\d{2}-\d{4}_\d{2}-\d{2}-\d{2}\.ogg")
 
 
+#: The stamp's parts, seconds left out: the line has no seconds to compare them with.
+#: Matched against the whole name, so only Telegram's voice form is read.
+_STAMP = re.compile(
+    r"audio_\d+@(?P<d>\d{2})-(?P<mo>\d{2})-(?P<y>\d{4})_(?P<h>\d{2})-(?P<mi>\d{2})-\d{2}\.ogg"
+)
+
+
 def _line_text(span: Span) -> str | None:
     """The text of a one-line span after its prefix, or None for any other span."""
     match = CHAT_LINE.match(span.text.rstrip("\n"))
@@ -338,16 +347,72 @@ def _lone_audio_file(unit_dir: Path, metadata: dict) -> str | None:
 
 
 def stamp_contradicts(file: str, minute: str) -> bool:
-    """Whether the stamp in a voice file's name refuses the line's minute. **Not read yet.**
+    """Whether the stamp in a voice file's name refuses the line's minute.
 
-    Seam for feature 42 §3, path 3. The body's minute is on the declared
-    zone's clock; which clock Telegram writes the name's stamp in is
-    unverified, and reading it early could refuse every correct link. Once the
-    owner confirms that clock on one real export (and the spec records it),
-    this compares the two and a disagreement refuses the link. Until then it
-    contradicts nothing.
+    Feature 42 §3, path 3. The owner confirmed on 22 November 2026 that the
+    stamp is the local time of sending. The body's minute is the declared
+    ``time_zone``'s wall clock (``importer._line`` writes ``_wall(sent_at,
+    zone)`` with ``%H:%M``), so both are wall-clock readings of one zone and
+    are compared as such: as naive values, never through the machine's zone and
+    never through an offset, so a DST change does not enter.
+
+    The line's minute is the send time floored to the minute
+    (``importer._line``) and the stamp is that same time to the second, so an
+    honest stamp has exactly the line's date and minute: there is no rounding
+    to absorb. **No tolerance**: a stamp whose date and minute differ from the
+    line's, by one minute or by a day, contradicts.
+
+    A name that is not wholly in Telegram's voice form (a path, junk around it,
+    another form), one whose date or time does not exist, or a line minute that
+    is no date, contradicts nothing: the link is then decided as it was before
+    this check.
     """
+    match = _STAMP.fullmatch(file)
+    if match is None:
+        return False
+    try:
+        stamped = datetime(
+            int(match["y"]), int(match["mo"]), int(match["d"]),
+            int(match["h"]), int(match["mi"]),
+        )
+        line = datetime.strptime(minute, "%Y-%m-%d %H:%M")
+    except ValueError:
+        return False
+    return stamped != line
+
+
+def _another_speaker_in_the_minute(body: str, minute: str, speaker: str) -> bool:
+    """Whether another speaker has an own line of any kind at ``minute``.
+
+    A captioned voice note reads as an ordinary text line, so such a line could
+    be the one that carried the file. A line by the same speaker is no
+    candidate: the speaker would be the same either way.
+    """
+    for _, span in own_lines(body).values():
+        prefix = _prefix(span)
+        if prefix is not None and prefix[0] == minute and prefix[1] != speaker:
+            return True
     return False
+
+
+def reconstruction_refused(file: str, minute: str, speaker: str, body: str) -> bool:
+    """Whether the stamp, or a second candidate in the line's minute, refuses the link.
+
+    The stamp contradicting the line refuses it. So does another speaker's line
+    in the minute when the stamp does name that minute: a minute-only line
+    cannot tell the two apart. A name whose stamp is unreadable is decided as
+    before the stamp was read.
+    """
+    if stamp_contradicts(file, minute):
+        return True
+    match = _STAMP.fullmatch(file)
+    if match is None:
+        return False
+    try:
+        datetime(int(match["y"]), int(match["mo"]), int(match["d"]), int(match["h"]), int(match["mi"]))
+    except ValueError:
+        return False
+    return _another_speaker_in_the_minute(body, minute, speaker)
 
 
 def reconstructed_telegram_lines(unit_dir: Path, body: str, metadata: dict) -> list[dict]:
@@ -364,7 +429,11 @@ def reconstructed_telegram_lines(unit_dir: Path, body: str, metadata: dict) -> l
 
     A line whose file the export left out (``<voice message, not included in
     the export>``) carried no file, so it contradicts nothing. The stamp in
-    the file name is not read (``stamp_contradicts``). The one link has
+    the file name must not contradict the line's minute either
+    (``stamp_contradicts``), and no other speaker may have an own line of any
+    kind in that minute (``reconstruction_refused``): a captioned voice note
+    beside another speaker's ``<voice message>`` line is refused one way or the
+    other. The one link has
     ``how: reconstructed``, ``source: ""`` and ``message_id: ""``: the export
     path and the message id are what the export alone states.
     """
@@ -382,7 +451,7 @@ def reconstructed_telegram_lines(unit_dir: Path, body: str, metadata: dict) -> l
         return []
     [(ordinal, span)] = voice_lines
     entry = _entry(file, "", "", ordinal, span, HOW_RECONSTRUCTED)
-    if entry is None or stamp_contradicts(file, entry["minute"]):
+    if entry is None or reconstruction_refused(file, entry["minute"], entry["speaker"], body):
         return []
     return [entry]
 
@@ -411,6 +480,10 @@ def carried_forward(
     line, the unit still holds the file, and the line at its ordinal in
     ``body`` still states its minute and speaker and reads as a voice note.
     The export's own link always wins: it names the file or claims the line.
+    A stored reconstructed link (never one the export stated) is dropped when
+    its stamp now contradicts the line or another speaker's line in its minute
+    refuses it (``reconstruction_refused``), so a refresh keeps no known wrong
+    link; it is then neither in the written map nor counted as carried.
 
     ``before`` is the body a refresh has just replaced with ``body``; None
     says the body was not rewritten. A stored ordinal counts lines of the old
@@ -441,6 +514,10 @@ def carried_forward(
         if span is None or _line_text(span) not in _VOICE_NOTE_TEXTS:
             continue
         if _prefix(span) != (entry.get("minute"), entry.get("speaker")):
+            continue
+        # A link made before the stamp was read, or under a body that has since
+        # gained another speaker's line in that minute, is a known wrong guess.
+        if reconstruction_refused(file, entry["minute"], entry["speaker"], body):
             continue
         kept.append(_entry(file, "", "", ordinal, span, HOW_RECONSTRUCTED))
         files.add(file)
@@ -521,9 +598,10 @@ def run_media_lines_backfill(settings, *, dry_run: bool = False) -> MediaLinesBa
         )
     if report.awaiting_export:
         print(
-            f"  {report.awaiting_export} file(s) of Telegram units stay unlinked: their lines "
-            f"read only '<voice message>' and the like, and the body alone does not tie each "
-            f"to one line, so the line is found again from the export - "
+            f"  {report.awaiting_export} file(s) of Telegram units stay unlinked: the body alone "
+            f"does not settle which line carried each (its lines read only '<voice message>' and "
+            f"the like, or the file name's time or another speaker's line in the same minute "
+            f"argues against the one line), so the line is found again from the export - "
             f"'import-chat --refresh --from EXPORT'."
         )
     if report.already_had:

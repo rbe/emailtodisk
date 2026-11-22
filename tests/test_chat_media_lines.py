@@ -16,6 +16,7 @@ other Telegram file is counted unlinked.
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -29,7 +30,11 @@ from email_to_disk.acquire.chat.importer import (
     run_chat_import,
     run_media_lines_backfill,
 )
-from email_to_disk.acquire.chat.media_lines import carried_forward, reconstructed_telegram_lines
+from email_to_disk.acquire.chat.media_lines import (
+    carried_forward,
+    reconstructed_telegram_lines,
+    stamp_contradicts,
+)
 from email_to_disk.acquire.chat.messages import ChatMessage
 from email_to_disk.acquire.chat.segmentation import Segment
 from email_to_disk.archive.chat_spans import CHAT_LINE, chat_spans
@@ -638,16 +643,314 @@ def test_a_lone_voice_note_is_linked_whatever_else_the_burst_holds(tmp_path, lin
     assert (entry["source"], entry["message_id"], entry["how"]) == ("", "", "reconstructed")
 
 
-def test_the_stamp_in_the_file_name_is_not_read_yet(tmp_path):
-    """Which clock Telegram writes the stamp in is unconfirmed (feature 42 §3), so
-    a stamp that disagrees with the line's minute does not refuse the link yet."""
+def _stamped(day: str, clock: str) -> str:
+    return f"audio_1@{day}_{clock}.ogg"
+
+
+@pytest.mark.parametrize(
+    "file, minute, contradicts",
+    [
+        pytest.param(_stamped("12-03-2024", "14-41-00"), "2024-03-12 14:41", False, id="same-minute"),
+        pytest.param(_stamped("12-03-2024", "14-41-59"), "2024-03-12 14:41", False, id="last-second"),
+        pytest.param(_stamped("12-03-2024", "14-42-00"), "2024-03-12 14:41", True, id="one-minute-after"),
+        pytest.param(_stamped("12-03-2024", "14-40-59"), "2024-03-12 14:41", True, id="one-minute-before"),
+        pytest.param(_stamped("12-03-2024", "14-43-00"), "2024-03-12 14:41", True, id="two-minutes-after"),
+        pytest.param(_stamped("12-03-2024", "14-39-59"), "2024-03-12 14:41", True, id="two-minutes-before"),
+        pytest.param(_stamped("12-03-2024", "09-41-00"), "2024-03-12 14:41", True, id="hours-off"),
+        pytest.param(_stamped("13-03-2024", "14-41-00"), "2024-03-12 14:41", True, id="date-differs"),
+        pytest.param(_stamped("12-03-2023", "14-41-00"), "2024-03-12 14:41", True, id="year-differs"),
+        pytest.param(_stamped("12-03-2024", "23-59-30"), "2024-03-13 00:00", True, id="across-midnight-minute-off"),
+        pytest.param(_stamped("13-03-2024", "00-00-10"), "2024-03-12 23:59", True, id="across-midnight-minute-off-back"),
+        pytest.param(_stamped("12-03-2024", "23-58-00"), "2024-03-13 00:00", True, id="across-midnight-two"),
+        pytest.param(_stamped("13-03-2024", "00-00-10"), "2024-03-13 00:00", False, id="across-midnight-same"),
+        pytest.param("fooaudio_1@12-03-2024_09-41-00.ogg", "2024-03-12 14:41", False, id="junk-before"),
+        pytest.param("voice_messages/" + _stamped("12-03-2024", "09-41-00"), "2024-03-12 14:41", False, id="path-prefix"),
+        pytest.param("../" + _stamped("12-03-2024", "09-41-00"), "2024-03-12 14:41", False, id="dotdot-prefix"),
+        pytest.param(_stamped("12-03-2024", "09-41-00") + "\n", "2024-03-12 14:41", False, id="trailing-newline"),
+        pytest.param("audio_1.ogg", "2024-03-12 14:41", False, id="no-stamp"),
+        pytest.param("aufnahme.ogg", "2024-03-12 14:41", False, id="other-name"),
+        pytest.param("audio_1@31-02-2024_14-41-00.ogg", "2024-03-12 14:41", False, id="no-such-date"),
+        pytest.param("audio_1@12-03-2024_25-41-00.ogg", "2024-03-12 14:41", False, id="no-such-time"),
+        pytest.param("audio_1@12-03-2024_14-41.ogg", "2024-03-12 14:41", False, id="malformed-stamp"),
+        pytest.param(_stamped("12-03-2024", "14-41-00"), "not a minute", False, id="line-minute-unreadable"),
+    ],
+)
+def test_the_stamp_in_the_file_name_contradicts_a_line_it_cannot_be_the_time_of(file, minute, contradicts):
+    """The owner confirmed on 22 November 2026: the stamp is the local time of
+    sending, so the line's minute (the declared zone's wall clock) and the stamp's
+    minute are compared as wall-clock text, with no slack. A name that is not in
+    Telegram's voice form, or has no readable stamp, or a line with no readable
+    minute, contradicts nothing."""
+    assert stamp_contradicts(file, minute) is contradicts
+
+
+@pytest.fixture
+def machine_zone(monkeypatch):
+    """Pin the machine's zone, and put it back; the result must not depend on it."""
+    def pin(name: str) -> None:
+        monkeypatch.setenv("TZ", name)
+        time.tzset()
+
+    yield pin
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.mark.parametrize("zone", ["UTC", "Pacific/Auckland", "America/Los_Angeles"])
+def test_the_stamp_check_does_not_depend_on_the_machine_zone(machine_zone, zone):
+    """Both sides are wall clock on the declared zone: no machine zone, no DST, enters.
+    2024-03-31 02:30 does not exist in Europe/Berlin and is read the same everywhere."""
+    machine_zone(zone)
+
+    assert stamp_contradicts(_stamped("12-03-2024", "14-41-30"), "2024-03-12 14:41") is False
+    assert stamp_contradicts(_stamped("12-03-2024", "14-43-00"), "2024-03-12 14:41") is True
+    assert stamp_contradicts(_stamped("31-03-2024", "03-00-10"), "2024-03-31 02:59") is True
+    assert stamp_contradicts(_stamped("31-03-2024", "03-00-10"), "2024-03-31 03:00") is False
+    assert stamp_contradicts(_stamped("31-03-2024", "03-00-10"), "2024-03-31 02:30") is True
+    assert stamp_contradicts(_stamped("12-03-2024", "09-41-00"), "2024-03-12 14:41") is True
+
+
+@pytest.mark.parametrize("zone", ["UTC", "Pacific/Auckland"])
+def test_reconstruction_gives_the_same_answer_on_any_machine_zone(tmp_path, machine_zone, zone):
+    machine_zone(zone)
+    unit_dir, body, metadata = _telegram_unit(tmp_path, [HELLO, VOICE], [LONE_VOICE])
+    [entry] = reconstructed_telegram_lines(unit_dir, body, metadata)
+    assert entry["file"] == LONE_VOICE
+
+    (tmp_path / "other").mkdir()
+    other, other_body, other_meta = _telegram_unit(
+        tmp_path / "other", [HELLO, VOICE], [_stamped("12-03-2024", "09-41-00")]
+    )
+    assert reconstructed_telegram_lines(other, other_body, other_meta) == []
+
+
+def test_a_stamp_that_contradicts_the_only_voice_line_refuses_the_link(tmp_path):
+    """The stamp says 09:41 and the line says 14:41: not the same moment on any
+    reading of the clock, so the file is left to the export."""
     unit_dir, body, metadata = _telegram_unit(
-        tmp_path, [HELLO, VOICE], ["audio_1@12-03-2024_09-41-00.ogg"]
+        tmp_path, [HELLO, VOICE], [_stamped("12-03-2024", "09-41-00")]
+    )
+
+    assert reconstructed_telegram_lines(unit_dir, body, metadata) == []
+
+
+@pytest.mark.parametrize(
+    "stamp, linked",
+    [("14-41-00", True), ("14-41-59", True), ("14-42-00", False), ("14-40-59", False)],
+)
+def test_the_tolerance_is_zero_the_stamp_has_exactly_the_lines_minute(tmp_path, stamp, linked):
+    """The line's minute is the send time floored to the minute and the stamp is that
+    time to the second, so an honest stamp has exactly the line's minute."""
+    unit_dir, body, metadata = _telegram_unit(
+        tmp_path, [HELLO, VOICE], [_stamped("12-03-2024", stamp)]
+    )
+
+    assert bool(reconstructed_telegram_lines(unit_dir, body, metadata)) is linked
+
+
+def test_a_name_with_no_stamp_or_a_malformed_one_is_decided_as_before(tmp_path):
+    """A name outside Telegram's voice form is refused by the form check, as before,
+    whatever the stamp would say. A name in the form whose stamp is no date
+    (31 February) is linked as before: an unreadable stamp contradicts nothing."""
+    for name in ("audio_1.ogg", "audio_1@12-03-2024_14-41.ogg"):
+        (tmp_path / name).mkdir()
+        unit_dir, body, metadata = _telegram_unit(tmp_path / name, [HELLO, VOICE], [name])
+        assert reconstructed_telegram_lines(unit_dir, body, metadata) == []
+
+    impossible = "audio_1@31-02-2024_14-41-00.ogg"
+    (tmp_path / "impossible").mkdir()
+    unit_dir, body, metadata = _telegram_unit(tmp_path / "impossible", [HELLO, VOICE], [impossible])
+    [entry] = reconstructed_telegram_lines(unit_dir, body, metadata)
+    assert entry["file"] == impossible
+
+
+def test_a_captioned_voice_note_beside_another_speakers_voice_line_is_not_linked_to_it(tmp_path):
+    """Wave 123's known wrong link. Anna's voice note carries a caption, so her line
+    reads as text and the unit holds her file; Bob's ``<voice message>`` line
+    is the only one that reads so, and its file is not in the unit. Anna's file
+    stamp is 14:41 and Bob's line is 14:43: it was not his."""
+    lines = [HELLO, "[2024-03-12 14:41] Anna: Hier die Aufnahme", "[2024-03-12 14:43] Bob: <voice message>"]
+    unit_dir, body, metadata = _telegram_unit(tmp_path, lines, [LONE_VOICE])
+
+    assert reconstructed_telegram_lines(unit_dir, body, metadata) == []
+
+
+@pytest.mark.parametrize("gap", [0, 1, 2, 5])
+def test_a_captioned_voice_note_beside_another_speakers_voice_line_is_never_linked_to_it(tmp_path, gap):
+    """Wave 123's wrong link, at every gap. Anna's captioned voice note reads as text
+    and her file is stamped at her time; Bob's ``<voice message>`` line, ``gap``
+    minutes later, lost its file. At gap 0 the stamp cannot tell the two lines
+    apart and another speaker's line in the minute refuses the link; at the others
+    the stamp's minute is not Bob's."""
+    bob = f"[2024-03-12 14:{41 + gap}] Bob: <voice message>"
+    lines = [HELLO, "[2024-03-12 14:41] Anna: Hier die Aufnahme", bob]
+    unit_dir, body, metadata = _telegram_unit(tmp_path, lines, [_stamped("12-03-2024", "14-41-20")])
+
+    assert reconstructed_telegram_lines(unit_dir, body, metadata) == []
+
+
+@pytest.mark.parametrize(
+    "others",
+    [
+        pytest.param([], id="alone-in-the-minute"),
+        pytest.param(["[2024-03-12 14:43] Bob: Moment noch"], id="own-text-line-in-the-minute"),
+        pytest.param(["[2024-03-12 14:43] Bob: <voice message, not included in the export>"], id="own-lost-voice-line"),
+        pytest.param(["[2024-03-12 14:42] Anna: davor", "[2024-03-12 14:44] Anna: danach"], id="other-speaker-a-minute-either-side"),
+    ],
+)
+def test_a_voice_line_with_no_other_speaker_in_its_minute_is_linked(tmp_path, others):
+    lines = [HELLO, *others[:1], "[2024-03-12 14:43] Bob: <voice message>", *others[1:]]
+    unit_dir, body, metadata = _telegram_unit(tmp_path, lines, [_stamped("12-03-2024", "14-43-20")])
+
+    [entry] = reconstructed_telegram_lines(unit_dir, body, metadata)
+
+    assert (entry["speaker"], entry["minute"]) == ("Bob", "2024-03-12 14:43")
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        "[2024-03-12 14:43] Anna: Hier die Aufnahme",
+        "[2024-03-12 14:43] Anna: <audio file>",
+        "[2024-03-12 14:43] (system): Anna joined the group",
+    ],
+)
+def test_any_line_of_another_speaker_in_the_minute_refuses_the_link(tmp_path, other):
+    """A captioned voice note reads as an ordinary text line, so any line of another
+    speaker in the same minute could be the one that carried the file."""
+    lines = [HELLO, other, "[2024-03-12 14:43] Bob: <voice message>"]
+    unit_dir, body, metadata = _telegram_unit(tmp_path, lines, [_stamped("12-03-2024", "14-43-20")])
+
+    assert reconstructed_telegram_lines(unit_dir, body, metadata) == []
+
+
+def test_a_stamp_exactly_one_hour_off_is_refused_and_counted(tmp_path, settings, capsys):
+    """KNOWN COST, recorded in wave 131, not an oversight. An export made with its
+    clock in another zone than the archive's declared ``time_zone`` has file stamps
+    whole hours off the lines' wall clock; the unit does not store the export's
+    offset, so every reconstructed link of such an export is refused. They stay
+    unlinked, are counted, and are found again from the export."""
+    spec = telegram_forward_voice_and_line_break()
+    run_chat_import(settings, write_chat_export(tmp_path / "export" / spec.name, spec))
+    unit_dir = the_unit(settings)
+    metadata = as_older_unit(unit_dir)
+    hour_off = _stamped("12-03-2024", "15-41-00")
+    (unit_dir / LONE_VOICE).rename(unit_dir / hour_off)
+    metadata["documents"] = [hour_off if d == LONE_VOICE else d for d in metadata["documents"]]
+    write_metadata(unit_dir, metadata)
+    capsys.readouterr()
+
+    report = run_media_lines_backfill(settings)
+
+    assert (report.reconstructed, report.awaiting_export) == (0, 1)
+    assert "media_lines" not in metadata_of(unit_dir)
+
+
+def test_a_stamp_that_matches_the_only_voice_line_links_it_as_before(tmp_path):
+    lines = [HELLO, "[2024-03-12 14:41] Anna: Hier die Aufnahme", "[2024-03-12 14:43] Bob: <voice message>"]
+    unit_dir, body, metadata = _telegram_unit(
+        tmp_path, lines, [_stamped("12-03-2024", "14-43-20")]
     )
 
     [entry] = reconstructed_telegram_lines(unit_dir, body, metadata)
 
-    assert (entry["file"], entry["minute"]) == ("audio_1@12-03-2024_09-41-00.ogg", "2024-03-12 14:41")
+    assert (entry["speaker"], entry["minute"], entry["how"]) == ("Bob", "2024-03-12 14:43", "reconstructed")
+
+
+def test_the_backfill_counts_a_stamp_refusal_as_awaiting_the_export(tmp_path, settings, capsys):
+    """A refused file is counted where every other refusal is: a Telegram file still
+    unlinked, found again from the export. Nothing is written."""
+    spec = telegram_forward_voice_and_line_break()
+    run_chat_import(settings, write_chat_export(tmp_path / "export" / spec.name, spec))
+    unit_dir = the_unit(settings)
+    metadata = as_older_unit(unit_dir)
+    wrong = _stamped("12-03-2024", "09-41-00")
+    (unit_dir / LONE_VOICE).rename(unit_dir / wrong)
+    metadata["documents"] = [wrong if d == LONE_VOICE else d for d in metadata["documents"]]
+    write_metadata(unit_dir, metadata)
+    before = (unit_dir / UNIT_METADATA_FILENAME).read_bytes()
+    capsys.readouterr()
+
+    report = run_media_lines_backfill(settings)
+
+    assert (report.reconstructed, report.awaiting_export, report.units) == (0, 1, 0)
+    assert (unit_dir / UNIT_METADATA_FILENAME).read_bytes() == before
+    out = capsys.readouterr().out
+    assert "import-chat --refresh" in out
+    # The one line says why for every refusal it counts, a stamp's among them.
+    assert "does not settle which line carried" in out
+    assert "does not tie each to one line" not in out
+
+
+def _stored_link(file: str, ordinal: int, minute: str, speaker: str, how: str = "reconstructed") -> dict:
+    return {"media_lines": [{
+        "file": file, "source": "", "message_id": "", "ordinal": ordinal,
+        "minute": minute, "speaker": speaker, "how": how,
+    }]}
+
+
+def test_a_stored_reconstructed_link_the_stamp_now_contradicts_is_dropped(tmp_path):
+    """A link an earlier import made while the stamp was not read is a known wrong
+    link now: a refresh drops it instead of keeping it."""
+    name = _stamped("12-03-2024", "09-41-00")
+    unit_dir, body, _ = _telegram_unit(tmp_path, [HELLO, VOICE], [name])
+    stored = _stored_link(name, 2, "2024-03-12 14:41", "Anna")
+
+    assert carried_forward([], stored, body, unit_dir) == []
+
+
+def test_a_stored_reconstructed_link_a_second_speaker_in_its_minute_refuses_is_dropped(tmp_path):
+    lines = [HELLO, "[2024-03-12 14:41] Anna: Hier die Aufnahme", "[2024-03-12 14:41] Bob: <voice message>"]
+    unit_dir, body, _ = _telegram_unit(tmp_path, lines, [LONE_VOICE])
+    stored = _stored_link(LONE_VOICE, 3, "2024-03-12 14:41", "Bob")
+
+    assert carried_forward([], stored, body, unit_dir) == []
+
+
+def test_a_stored_reconstructed_link_nothing_contradicts_is_still_carried(tmp_path):
+    unit_dir, body, _ = _telegram_unit(tmp_path, [HELLO, VOICE], [LONE_VOICE])
+    stored = _stored_link(LONE_VOICE, 2, "2024-03-12 14:41", "Anna")
+
+    [kept] = carried_forward([], stored, body, unit_dir)
+
+    assert (kept["file"], kept["how"]) == (LONE_VOICE, "reconstructed")
+
+
+def test_a_link_the_export_stated_is_never_dropped_by_the_stamp(tmp_path):
+    """Only ``how: reconstructed`` is checked: an export-stated link is kept in
+    the computed map whatever the file name's stamp says."""
+    name = _stamped("12-03-2024", "09-41-00")
+    unit_dir, body, _ = _telegram_unit(tmp_path, [HELLO, VOICE], [name])
+    stated = {"file": name, "source": "voice_messages/" + name, "message_id": "message2",
+              "ordinal": 2, "minute": "2024-03-12 14:41", "speaker": "Anna", "how": "export"}
+    stored = {"media_lines": [stated]}
+
+    assert carried_forward([stated], stored, body, unit_dir) == [stated]
+    assert carried_forward([], stored, body, unit_dir) == []  # not carried, never reconstructed
+
+
+def test_a_refresh_drops_a_wrong_stored_reconstructed_link_and_counts_nothing_carried(tmp_path, settings):
+    """Through the importer: the stored map loses the link, and ``media_carried``
+    does not count it."""
+    export, unit_dir, _, _ = _reconstructed_unit(tmp_path, settings)
+    wrong = _stamped("12-03-2024", "09-41-00")
+    (unit_dir / LONE_VOICE).rename(unit_dir / wrong)
+    metadata = metadata_of(unit_dir)
+    metadata["documents"] = [wrong if d == LONE_VOICE else d for d in metadata["documents"]]
+    metadata["media_lines"][0]["file"] = wrong
+    write_metadata(unit_dir, metadata)
+    spec = _opened_telegram()
+    without_media = tuple(
+        replace(line, attachments=(), missing_media="voice_message") if line.attachments else line
+        for line in spec.lines
+    )
+    write_chat_export(export, replace(spec, lines=without_media))
+    (export / TELEGRAM_VOICE).unlink()
+
+    report = run_chat_import(settings, export, refresh=True)
+
+    assert metadata_of(unit_dir)["media_lines"] == []
+    assert report.media_carried == 0
 
 
 def _opened_telegram():

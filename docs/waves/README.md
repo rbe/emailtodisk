@@ -932,6 +932,17 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     no-VAD notice and phantom list that assume Whisper. Nothing was re-measured after the list grew.
     No configuration key, no `INDEX_VERSION` change, no step for an existing archive. Module 9 is
     closed by the owner with whisper.cpp only; not committed when written.
+131. [`131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md`](131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md) — Wave 131,
+    wave 123's seam `stamp_contradicts` is read, after the owner confirmed on 22 November 2026 that
+    the stamp is the local time of sending: a lone voice file is not linked to a line unless the
+    stamp has the line's minute (no tolerance: the line is the send time floored to the minute), nor
+    where another speaker has a line in that minute, and a refresh drops a stored reconstructed
+    link that now contradicts. This closes wave 123's wrong link (a captioned voice note beside
+    another speaker's `<voice message>` line) at every gap the review tried, at the cost of a
+    refused correct link where someone replies in the same minute. Not solved: an export made on
+    another zone's clock loses its reconstructed links (whose clock a real export uses is
+    unverified), and no real export was read. An adversarial review (F1 to F5) is recorded on the
+    page; no `INDEX_VERSION` change; not committed when written.
 
 ## See also
 
