@@ -547,6 +547,15 @@ another speaker in the same minute as a voice note costs that note's link, and a
 another zone's clock than `time_zone` has every reconstructed link refused; the file is found
 again with `import-chat --refresh --from EXPORT`. Whose clock a real export writes is unverified. A file two lines could have
 carried stays unlinked.
+Where the export gives the second (Telegram always, WhatsApp's iOS form), an import stores each
+line's second as `line_seconds` in `unit_metadata.json`, and the reconstruction then decides by the
+second ([wave 132](docs/waves/132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)):
+the file name's stamp must equal the line's second, and another line refuses only if its own stored
+second is that very second, so a reply in the same minute no longer costs the link (a line that is
+only a photo, video, animation or sticker placeholder never refuses; a `(system)` line always can). A
+line with no stored second, or a unit with none, is judged by the minute rule above, unchanged;
+`--backfill-media-lines` cannot add one, `import-chat --refresh --from EXPORT` does. A stamp one
+second off the line's refuses the link. The body still shows the minute only.
 The flag is refused with `--refresh`, `--reparse`, `--process`, `--from` and
 `--backfill-fingerprints`.
 

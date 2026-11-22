@@ -932,7 +932,7 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     no-VAD notice and phantom list that assume Whisper. Nothing was re-measured after the list grew.
     No configuration key, no `INDEX_VERSION` change, no step for an existing archive. Module 9 is
     closed by the owner with whisper.cpp only; not committed when written.
-131. [`131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md`](131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md) — Wave 131,
+132. [`131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md`](131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md) — Wave 131,
     wave 123's seam `stamp_contradicts` is read, after the owner confirmed on 22 November 2026 that
     the stamp is the local time of sending: a lone voice file is not linked to a line unless the
     stamp has the line's minute (no tolerance: the line is the send time floored to the minute), nor
@@ -943,6 +943,28 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     another zone's clock loses its reconstructed links (whose clock a real export uses is
     unverified), and no real export was read. An adversarial review (F1 to F5) is recorded on the
     page; no `INDEX_VERSION` change; not committed when written.
+133. [`132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md`](132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md) — Wave 132,
+    the owner's decision of 22 November 2026 ("where possible, of course attribute to the second"):
+    wave 131's minute rule becomes a second rule where the export gave a second. The parser says so
+    (`ChatMessage.second_stated`: Telegram always, WhatsApp iOS yes, Android and the twelve-hour forms
+    no), and `unit_metadata.json` stores `line_seconds` (`ordinal` and the declared zone's time to the
+    second), read back only if it still matches the body (`carrying_line.line_seconds`) and carried
+    across a refresh like `media_lines`. A lone voice file is linked only if the stamp equals the
+    line's second, and another line refuses only if its own stored second is that very second; a
+    captioned carrier and the same speaker's lost `<voice message>` line are told apart; bare photo,
+    video, animation, sticker and video-message lines are no longer candidates, but only where both
+    lines have a stored second, and a `(system)` line always stays one. The body, the fingerprint and
+    the identity stay minute-precise and byte-identical (checked on nine coverage chats and four with
+    seconds). The verify agent's runs over 3,000 generated exports, before the review's fixes: with
+    seconds stored 0 links to a wrong line of the same speaker (48 before) and 13 of 827 correct links
+    refused (318 before). An independent review then found two important faults, both fixed: a
+    captioned voice note opening a Telegram page reads `(system): <caption>`, and narrowing `(system)`
+    lines away could link its file to another speaker's line (F1); and without stored seconds, every
+    unit imported before this wave, the narrowing raised wrong-line links from 48 to 61 (F2), so it
+    now applies only where both seconds are stored and such a unit refuses as wave 131 did (argued,
+    not yet re-measured). A stamp one second off the title is refused, a recorded cost (F3). Not
+    built: the second in the index and `--said-since` (`INDEX_VERSION` 17 to 18); no real export
+    read; no `INDEX_VERSION` change; not committed when written.
 
 ## See also
 

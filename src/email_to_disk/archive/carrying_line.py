@@ -10,20 +10,32 @@ verbatim) and the same speaker (its group ``who``: for a forward, the
 forwarder). A link the line disagrees with is refused, and the file is then
 carried by no line: unknown beats a guess.
 
-Nothing here raises. A map that is no list, an entry that is no mapping, a
+``line_seconds`` reads the second each line was sent at, stored beside the map
+under the same rule (``LINE_SECONDS``). Nothing here raises. A map that is no list, an entry that is no mapping, a
 field of the wrong type, a ``how`` no writer writes: each is no link.
 """
 
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 
 from email_to_disk.archive.chat_spans import CHAT_LINE
 from email_to_disk.archive.envelope import Envelope, Moment, Party, Span, SpanKind
 
 #: The key ``acquire/chat/media_lines.py`` writes the map under.
 MEDIA_LINES = "media_lines"
+
+#: The key ``acquire/chat/media_lines.py`` writes each line's second under:
+#: ``[{"ordinal": 2, "time": "2024-03-12 14:41:20"}, ...]``, the declared zone's
+#: wall clock, for the lines whose export gave a second. The body is
+#: minute-precise by design (the conversation fingerprint is), so the second
+#: lives here.
+LINE_SECONDS = "line_seconds"
+
+_SECOND_TIME = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}")
 
 #: Every ``how`` a writer writes: an import or ``--refresh``, the WhatsApp
 #: backfill, and the Telegram reconstruction (decision 4a).
@@ -65,6 +77,52 @@ def _carrying_line(metadata: Mapping | None, file: str, spans: Sequence[Span]) -
     if prefix is None or prefix.group(1) != minute or prefix.group("who") != speaker:
         return None
     return span, how
+
+
+def line_seconds(metadata: Mapping | None, spans: Sequence[Span]) -> dict[int, datetime]:
+    """``ordinal -> the line's send time to the second`` for each stored entry the body supports.
+
+    ``spans`` is the chat body cut by `chat_spans`. An entry is believed only
+    when its ordinal is a real integer naming an own span, its time is exactly
+    ``YYYY-MM-DD HH:MM:SS`` and a real moment, and its date and minute are the
+    ones the span's prefix states: a body rewritten since the entry was stored
+    then contradicts it. An ordinal two entries name is believed for neither.
+    The result is naive wall-clock on the declared zone, as the body is. Nothing
+    here raises: a list that is no list, an entry that is no mapping, a field of
+    the wrong type, each is no second.
+    """
+    try:
+        return _line_seconds(metadata, spans)
+    except Exception:  # an odd list is no seconds; it must never cost the unit its records
+        return {}
+
+
+def _line_seconds(metadata: Mapping | None, spans: Sequence[Span]) -> dict[int, datetime]:
+    entries = (metadata or {}).get(LINE_SECONDS)
+    if not isinstance(entries, list):
+        return {}
+    own = [span for span in spans if span.kind == SpanKind.CHAT.value and not span.reference_only]
+    counts = Counter(
+        entry.get("ordinal") for entry in entries if isinstance(entry, Mapping)
+    )
+    believed: dict[int, datetime] = {}
+    for entry in entries:
+        if not isinstance(entry, Mapping):
+            continue
+        ordinal, text = entry.get("ordinal"), entry.get("time")
+        if type(ordinal) is not int or not 1 <= ordinal <= len(own) or counts[ordinal] != 1:
+            continue
+        if not isinstance(text, str) or _SECOND_TIME.fullmatch(text) is None:
+            continue
+        try:
+            moment = datetime.strptime(text, "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            continue
+        prefix = CHAT_LINE.match(own[ordinal - 1].text.split("\n", 1)[0].rstrip())
+        if prefix is None or prefix.group(1) != text[:16]:
+            continue
+        believed[ordinal] = moment
+    return believed
 
 
 #: A voice note's file as Telegram names it, with the suffix the collision walk may add.

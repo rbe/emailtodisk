@@ -413,6 +413,21 @@ Run it per chat:
    export, and a refresh whose export lost the file drops a stored reconstructed link that fails
    these tests. That command is on the do-not-run list for agents: you run it yourself, per chat,
    and only if you still have the export.
+4. **After wave 132: give the units their seconds.** A chat unit imported earlier has no
+   `line_seconds` ([wave 132](docs/waves/132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)),
+   so the reconstruction in step 3 still decides by the minute for it. `--backfill-media-lines`
+   cannot add the seconds, because the stored body has none. Only a refresh from the export does,
+   per chat:
+
+   ```bash
+   uv run corpus import-chat --refresh --from ./export
+   ```
+
+   It adds `line_seconds` to the metadata without touching the body, re-analysing anything or spending
+   inference, and restates or drops reconstructed links by the second; a second refresh changes
+   nothing. WhatsApp exports that show only minutes (Android) give no seconds. `import-chat` is on the
+   do-not-run list for agents, so this is yours to run, and only where you still have the export. No
+   re-index is needed (`index` does not read the seconds).
 
 Then rebuild the index, so it reads the map
 ([wave 124](docs/waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md)):

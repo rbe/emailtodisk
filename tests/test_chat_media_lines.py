@@ -75,9 +75,10 @@ def write_metadata(unit_dir: Path, metadata: dict) -> None:
 
 
 def as_older_unit(unit_dir: Path) -> dict:
-    """The unit as an import before this module left it: no map at all."""
+    """The unit as an import before this module left it: no map, and no stored seconds."""
     metadata = metadata_of(unit_dir)
     metadata.pop("media_lines", None)
+    metadata.pop("line_seconds", None)
     write_metadata(unit_dir, metadata)
     return metadata
 

@@ -37,7 +37,7 @@ import json
 import re
 import shutil
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -46,6 +46,7 @@ from email_to_disk.acquire.attachments import collision_candidates
 from email_to_disk.acquire.chat import whatsapp
 from email_to_disk.acquire.chat.messages import ChatMessage
 from email_to_disk.archive import layout
+from email_to_disk.archive.carrying_line import LINE_SECONDS, line_seconds
 from email_to_disk.archive.chat_spans import CHAT_LINE, chat_spans
 from email_to_disk.archive.envelope import Span, SpanKind
 from email_to_disk.archive.provenance import is_audio_name
@@ -126,6 +127,76 @@ def _found_at(body: str, rendered: str, cursor: int, starts: dict[int, tuple[int
     return None
 
 
+def _placed(
+    messages: Sequence[tuple[ChatMessage, Sequence[str]]], body: str
+) -> Iterable[tuple[ChatMessage, int, Span]]:
+    """Each own message with the ordinal and span it stands at in ``body``.
+
+    A message is found at the first own span at or after the previous one's
+    end that starts with one of its renderings, so two identical lines - every
+    Telegram voice note in one minute - are told apart by order.
+    """
+    starts = own_lines(body)
+    cursor = 0
+    for message, renderings in messages:
+        found = None
+        for rendered in renderings:
+            position = _found_at(body, rendered, cursor, starts)
+            if position is not None:
+                found = (position, len(rendered))
+                break
+        if found is None:
+            # ``_line`` always writes ``[time] who:``, so this is defensive.
+            continue
+        position, length = found
+        cursor = position + length
+        ordinal, span = starts[position]
+        yield message, ordinal, span
+
+
+def second_lines(
+    messages: Sequence[tuple[ChatMessage, Sequence[str]]],
+    body: str,
+    clock: Callable[[ChatMessage], str],
+) -> list[dict]:
+    """``line_seconds`` for one burst: ``{"ordinal", "time"}`` for each own message whose export gave a second.
+
+    ``clock`` writes a message's send time as ``YYYY-MM-DD HH:MM:SS`` on the
+    declared zone's wall clock, the clock the body's minute is written on. A
+    message whose export gave only the minute stores nothing, so a burst of such
+    an export has an empty list. The ordinal is the one ``media_lines`` uses.
+    """
+    return [
+        {"ordinal": ordinal, "time": clock(message)}
+        for message, ordinal, _ in _placed(messages, body)
+        if message.second_stated
+    ]
+
+
+def seconds_carried_forward(computed: list[dict], stored: dict, body: str, *, before: str | None = None) -> list[dict]:
+    """``computed`` plus each stored second a refresh's export could not restate.
+
+    A refresh from an export that gives no second for a line (the same chat
+    exported again from a phone that shows minutes) says nothing against the
+    second an earlier export gave, so a stored entry is kept for an ordinal
+    ``computed`` does not name, when the body as it stands still supports it
+    (``carrying_line.line_seconds``). ``before`` is the body a refresh has just
+    replaced: after a rewrite a stored ordinal counts the old body's lines, so
+    it is believed only when no own line was added, removed or moved
+    (``_same_lines``). The export's own second always wins.
+    """
+    if before is not None and not _same_lines(before, body):
+        return computed
+    named = {entry["ordinal"] for entry in computed}
+    believed = line_seconds(stored, chat_spans(body))
+    kept = [
+        {"ordinal": ordinal, "time": f"{moment:%Y-%m-%d %H:%M:%S}"}
+        for ordinal, moment in believed.items()
+        if ordinal not in named
+    ]
+    return sorted([*computed, *kept], key=lambda entry: entry["ordinal"]) if kept else computed
+
+
 def link_messages(
     messages: Sequence[tuple[ChatMessage, Sequence[str]]],
     body: str,
@@ -141,22 +212,8 @@ def link_messages(
     ``destinations`` maps an attachment as the export wrote it to the unit
     file it is; one missing there is unlinked.
     """
-    starts = own_lines(body)
     entries: list[dict] = []
-    cursor = 0
-    for message, renderings in messages:
-        found = None
-        for rendered in renderings:
-            position = _found_at(body, rendered, cursor, starts)
-            if position is not None:
-                found = (position, len(rendered))
-                break
-        if found is None:
-            # ``_line`` always writes ``[time] who:``, so this is defensive.
-            continue
-        position, length = found
-        cursor = position + length
-        ordinal, span = starts[position]
+    for message, ordinal, span in _placed(messages, body):
         for name in dict.fromkeys(message.attachments):
             file = destinations.get(name)
             if not file:
@@ -313,10 +370,11 @@ TELEGRAM_AUDIO_FILE_LINE = "<audio file>"
 TELEGRAM_VOICE_FILE = re.compile(r"audio_\d+@\d{2}-\d{2}-\d{4}_\d{2}-\d{2}-\d{2}\.ogg")
 
 
-#: The stamp's parts, seconds left out: the line has no seconds to compare them with.
+#: The stamp's parts. The minute rule leaves the seconds out (the body's line has
+#: none); the second rule reads them against the stored ``line_seconds``.
 #: Matched against the whole name, so only Telegram's voice form is read.
 _STAMP = re.compile(
-    r"audio_\d+@(?P<d>\d{2})-(?P<mo>\d{2})-(?P<y>\d{4})_(?P<h>\d{2})-(?P<mi>\d{2})-\d{2}\.ogg"
+    r"audio_\d+@(?P<d>\d{2})-(?P<mo>\d{2})-(?P<y>\d{4})_(?P<h>\d{2})-(?P<mi>\d{2})-(?P<s>\d{2})\.ogg"
 )
 
 
@@ -381,12 +439,45 @@ def stamp_contradicts(file: str, minute: str) -> bool:
     return stamped != line
 
 
+#: What Telegram writes for a media message with no caption (``telegram._placeholder``),
+#: and the kinds whose file is never an audio recording: a picture, a video, an
+#: animation, a sticker, a round video. ``file``, ``audio file`` and ``voice
+#: message`` are not listed: any of those can be, or be taken for, the voice file.
+_NON_AUDIO_KINDS = frozenset({"photo", "video", "animation", "sticker", "video message"})
+_PLACEHOLDER = re.compile(r"<(?P<kind>[^<>,\n]+)(?:, not included in the export)?>")
+
+
+def _could_have_carried_a_voice_file(span: Span) -> bool:
+    """Whether a line of the body could be the one a lone voice file came with.
+
+    No only for a line that is just the placeholder of a picture, video,
+    animation or sticker, which has one media and no caption. Every other line
+    stays a candidate: one with words of its own, which may be a caption, and
+    every voice or audio placeholder, whether or not the export left its file
+    out (a refresh from an export made without media writes that placeholder
+    over a line whose file the unit kept). So does a ``(system)`` line: the
+    body cannot tell a service message from a message that had no sender (the
+    first message of a Telegram page after the first, ``joined`` and so
+    nameless, is written ``(system): <caption>``), so a "system note" is never
+    taken to carry no file.
+    """
+    text = _line_text(span)
+    if text is not None:
+        placeholder = _PLACEHOLDER.fullmatch(text)
+        if placeholder is not None:
+            return placeholder["kind"] not in _NON_AUDIO_KINDS
+    return True
+
+
 def _another_speaker_in_the_minute(body: str, minute: str, speaker: str) -> bool:
     """Whether another speaker has an own line of any kind at ``minute``.
 
-    A captioned voice note reads as an ordinary text line, so such a line could
-    be the one that carried the file. A line by the same speaker is no
-    candidate: the speaker would be the same either way.
+    The wave 131 rule, unnarrowed. A captioned voice note reads as an ordinary
+    text line, so such a line could be the one that carried the file. A line by
+    the same speaker is no candidate: the speaker would be the same either way.
+    No line is excluded as unable to carry a voice file: with no second stored
+    for the voice line, dropping a photo or a note from the candidates would
+    link where the rule refused, and the link may be to the wrong line.
     """
     for _, span in own_lines(body).values():
         prefix = _prefix(span)
@@ -395,13 +486,63 @@ def _another_speaker_in_the_minute(body: str, minute: str, speaker: str) -> bool
     return False
 
 
-def reconstruction_refused(file: str, minute: str, speaker: str, body: str) -> bool:
-    """Whether the stamp, or a second candidate in the line's minute, refuses the link.
+def _stamp_moment(file: str) -> datetime | None:
+    """The stamp in a voice file's name to the second, or None when the name or the moment is unreadable."""
+    match = _STAMP.fullmatch(file)
+    if match is None:
+        return None
+    try:
+        return datetime(
+            int(match["y"]), int(match["mo"]), int(match["d"]),
+            int(match["h"]), int(match["mi"]), int(match["s"]),
+        )
+    except ValueError:
+        return None
 
-    The stamp contradicting the line refuses it. So does another speaker's line
-    in the minute when the stamp does name that minute: a minute-only line
-    cannot tell the two apart. A name whose stamp is unreadable is decided as
-    before the stamp was read.
+
+def _another_line_in_the_second(
+    body: str, ordinal: int, minute: str, speaker: str, moment: datetime, seconds: dict[int, datetime]
+) -> bool:
+    """Whether another line that could have carried the file may have been sent at ``moment``.
+
+    A line with a stored second is a candidate only at exactly that second,
+    and only when it could have carried a voice file at all
+    (``_could_have_carried_a_voice_file``). One without a stored second is
+    judged by the minute as before, of any kind: another speaker's is a
+    candidate, the same speaker's is not.
+    """
+    for other, span in own_lines(body).values():
+        prefix = _prefix(span)
+        if other == ordinal or prefix is None or prefix[0] != minute:
+            continue
+        sent = seconds.get(other)
+        if sent is None:
+            if prefix[1] != speaker:
+                return True
+        elif sent == moment and _could_have_carried_a_voice_file(span):
+            return True
+    return False
+
+
+def reconstruction_refused(
+    file: str, minute: str, speaker: str, body: str,
+    *, ordinal: int | None = None, seconds: dict[int, datetime] | None = None,
+) -> bool:
+    """Whether the stamp, or a second candidate, refuses linking ``file`` to a line.
+
+    The stamp's date and minute contradicting the line's refuses it. When the
+    line's own second is stored (``seconds[ordinal]``, from
+    ``carrying_line.line_seconds``) and the stamp has a readable second, the
+    stamp must equal it exactly, and another line that could have carried the
+    file refuses only when it may have been sent at that very second: so a
+    reply in the same minute no longer costs the link, and a captioned carrier
+    of the same speaker is told from the voice line by the second. A line with
+    no stored second of its own is still judged by the minute.
+
+    Without a stored second for the line the minute rule of wave 131 applies,
+    unnarrowed: any line of another speaker in the minute refuses, a
+    minute-only line cannot tell the two apart. A name whose stamp is
+    unreadable is decided as before the stamp was read.
     """
     if stamp_contradicts(file, minute):
         return True
@@ -412,6 +553,10 @@ def reconstruction_refused(file: str, minute: str, speaker: str, body: str) -> b
         datetime(int(match["y"]), int(match["mo"]), int(match["d"]), int(match["h"]), int(match["mi"]))
     except ValueError:
         return False
+    moment = _stamp_moment(file)
+    own = (seconds or {}).get(ordinal) if ordinal is not None else None
+    if moment is not None and own is not None and seconds is not None and ordinal is not None:
+        return moment != own or _another_line_in_the_second(body, ordinal, minute, speaker, moment, seconds)
     return _another_speaker_in_the_minute(body, minute, speaker)
 
 
@@ -428,12 +573,17 @@ def reconstructed_telegram_lines(unit_dir: Path, body: str, metadata: dict) -> l
       ``audio_N@DD-MM-YYYY_HH-MM-SS.ogg``.
 
     A line whose file the export left out (``<voice message, not included in
-    the export>``) carried no file, so it contradicts nothing. The stamp in
+    the export>``) is not a voice line here, and it is not excluded as another
+    speaker's candidate either: a refresh from an export made without media
+    writes that placeholder over a line whose file the unit kept. The stamp in
     the file name must not contradict the line's minute either
     (``stamp_contradicts``), and no other speaker may have an own line of any
     kind in that minute (``reconstruction_refused``): a captioned voice note
     beside another speaker's ``<voice message>`` line is refused one way or the
-    other. The one link has
+    other. Where the unit stores the line's second (``line_seconds``) the stamp
+    must equal it and only a line that could have carried a voice file
+    (``_could_have_carried_a_voice_file``; a ``(system)`` line always) and was
+    sent in that very second refuses. The one link has
     ``how: reconstructed``, ``source: ""`` and ``message_id: ""``: the export
     path and the message id are what the export alone states.
     """
@@ -451,7 +601,12 @@ def reconstructed_telegram_lines(unit_dir: Path, body: str, metadata: dict) -> l
         return []
     [(ordinal, span)] = voice_lines
     entry = _entry(file, "", "", ordinal, span, HOW_RECONSTRUCTED)
-    if entry is None or reconstruction_refused(file, entry["minute"], entry["speaker"], body):
+    if entry is None:
+        return []
+    seconds = line_seconds(metadata, chat_spans(body))
+    if reconstruction_refused(
+        file, entry["minute"], entry["speaker"], body, ordinal=ordinal, seconds=seconds
+    ):
         return []
     return [entry]
 
@@ -469,7 +624,8 @@ def _same_lines(before: str, body: str) -> bool:
 
 
 def carried_forward(
-    computed: list[dict], stored: dict, body: str, unit_dir: Path, *, before: str | None = None
+    computed: list[dict], stored: dict, body: str, unit_dir: Path, *,
+    before: str | None = None, seconds: list[dict] | None = None,
 ) -> list[dict]:
     """``computed`` plus each stored ``reconstructed`` link a refresh could not restate.
 
@@ -483,7 +639,9 @@ def carried_forward(
     A stored reconstructed link (never one the export stated) is dropped when
     its stamp now contradicts the line or another speaker's line in its minute
     refuses it (``reconstruction_refused``), so a refresh keeps no known wrong
-    link; it is then neither in the written map nor counted as carried.
+    link; it is then neither in the written map nor counted as carried. That
+    check decides by the second where ``seconds`` (the ``line_seconds`` entries
+    the unit is being written with; the stored ones when None) has the line's.
 
     ``before`` is the body a refresh has just replaced with ``body``; None
     says the body was not rewritten. A stored ordinal counts lines of the old
@@ -501,6 +659,9 @@ def carried_forward(
     ordinals = {entry["ordinal"] for entry in computed}
     lines = own_lines(body)
     by_ordinal = {ordinal: span for ordinal, span in lines.values()}
+    moments = line_seconds(
+        {LINE_SECONDS: stored.get(LINE_SECONDS) if seconds is None else seconds}, chat_spans(body)
+    )
     kept: list[dict] = []
     for entry in entries:
         if not isinstance(entry, dict) or entry.get("how") != HOW_RECONSTRUCTED:
@@ -517,7 +678,9 @@ def carried_forward(
             continue
         # A link made before the stamp was read, or under a body that has since
         # gained another speaker's line in that minute, is a known wrong guess.
-        if reconstruction_refused(file, entry["minute"], entry["speaker"], body):
+        if reconstruction_refused(
+            file, entry["minute"], entry["speaker"], body, ordinal=ordinal, seconds=moments
+        ):
             continue
         kept.append(_entry(file, "", "", ordinal, span, HOW_RECONSTRUCTED))
         files.add(file)

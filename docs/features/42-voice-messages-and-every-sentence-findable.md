@@ -26,10 +26,15 @@ with the stop list for its second pass, decided on 22 November, in
 `111b940`). The filename-stamp check left open in module 3 was built afterwards, after the
 owner's answer of 22 November, in
 [wave 131](../waves/131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md). With
-it the feature has no part left waiting on the owner. Its known limits, none of them undecided: an
-export made on another zone's clock than the archive's gets no reconstructed Telegram link, and a
-reply in the same minute as a voice note costs that note's link ([wave 131](../waves/131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md),
-"What it still does not solve"); stemming is not built; module 9 is closed by decision; no real
+it the feature has no part left waiting on the owner. The owner then asked for the second wherever
+an export gives one, built in
+[wave 132](../waves/132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md):
+the line's second is stored as `line_seconds` and decides the reconstruction. Its known limits, none
+of them undecided: an export made on another zone's clock than the archive's gets no reconstructed
+Telegram link; a reply in the same minute as a voice note still costs that note's link in a unit with
+no stored second, and, where seconds are stored, a line sent in the very same second does
+([wave 131](../waves/131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md),
+"What it still does not solve"); the second is not in the index (`said_at` is the minute); stemming is not built; module 9 is closed by decision; no real
 transcription or export was run where it was built ([What shipped](#what-shipped)). Module 9, other engines, is not built and is closed
 by the owner's decision: whisper.cpp only, with the engine boundary checked for extensibility. Three choices were the owner's and are recorded under [Decided](#decided); all seven
 numbered decisions are settled under [Decisions for the owner](#decisions-for-the-owner).
@@ -744,6 +749,16 @@ listed twice (`importer.py:704-708`). A file map makes that a correctness bug. T
      writes is unverified), and a reply by another speaker in the same minute costs that note's
      link.
 
+     **Decided:** on 22 November 2026 the owner, told that the body's line has only the minute,
+     answered (translated): "Since we want to attribute statements in conversations correctly and make
+     them evaluable, the comment in the code is possibly wrong or comes from the past: where possible,
+     of course attribute to the second!" A Telegram voice file's name carries `HH-MM-SS`. Where the
+     export states the second (Telegram always, WhatsApp iOS), it is stored as `line_seconds` in
+     `unit_metadata.json`, and the stamp must equal the line's second; another line refuses only in
+     that very second. The body and the fingerprint stay minute-precise, because a digest rebuilt from
+     the stored body must equal one from a fresh export. A line with no stored second keeps the minute
+     rule above ([wave 132](../waves/132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)).
+
    Anything else stays unlinked and counted. These links have `how: reconstructed`.
 
 The local-only memory says the owner deletes real *mailbox* exports after import. This page
@@ -1285,7 +1300,10 @@ a list of stop words, as indexing systems like Elasticsearch use." So 2a stands 
 `index/stop_words.py` still has to hold as a word and is named in a note. Option c, the
 dictionary, is **not built**, and no minimum length was added. What it would address is measured in
 wave 130: among content words `ende` (2,556 unrelated inside passages) and `tag` (2,224) stay
-noisy. Whether that is worth a dictionary is not queued.
+noisy. Whether that was worth a dictionary the owner then answered on 22 November 2026 ("Ja, als
+Feature 43"): it is proposed as
+[feature 43](43-a-word-list-tells-a-compound-part-from-a-coincidence.md), with eleven decisions for
+the owner, and is not built.
 
 ### 3. `--said-by` with `--text` (module 6)
 
@@ -1628,7 +1646,10 @@ builds on their recommendations unless the owner has decided otherwise.
   the archive, would settle whose clock it is. A reconstructed link made before
   [wave 131](../waves/131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md) is not
   re-derived by `--backfill-media-lines`; `import-chat --refresh --from EXPORT`, which the owner
-  runs, restates it, and a refresh drops one that fails the stamp or second-speaker test.
+  runs, restates it, and a refresh drops one that fails the stamp or second-speaker test. The same
+  `--refresh` adds `line_seconds` to a unit written before
+  [wave 132](../waves/132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md);
+  `--backfill-media-lines` cannot, as the stored body has no seconds.
 - **After module 5:** `index`, then read the coverage block.
 
 ## What shipped
@@ -1699,6 +1720,23 @@ within about two minutes; the page records that review. **Costs, not solved:** a
 speaker in the same minute (a `(system)` note too) costs the note's link. **Not verified:** against
 a real export, the zone the stamp is on when the export was made elsewhere (it would refuse every
 correct link, as would a stamp one hour off), and whether a stamp can lag the message.
+
+**The second, built after the stamp check** ([wave 132](../waves/132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)):
+`ChatMessage.second_stated` says whether the export gave the second, and `import-chat` stores
+`line_seconds` (`ordinal`, `time` to the second on the declared zone) in `unit_metadata.json`,
+read back by `carrying_line.line_seconds` only where the body still agrees. Where a line has a stored
+second and the stamp's second is readable, `reconstruction_refused` requires the stamp to equal it and
+lets another line refuse only if its own stored second is that very second, which also tells a
+captioned carrier from the same speaker's lost `<voice message>` line; without a stored second (a
+unit not refreshed, or another line with none) wave 131's minute rule applies unnarrowed, as before.
+Only where both lines have a stored second, a bare photo, video, animation, sticker or video-message
+line is not a candidate; a `(system)` line always is, because a captioned voice note opening a
+Telegram page has no sender and is written `(system): <caption>` (the review's F1: narrowing it away
+linked a file to another speaker's line), and another speaker's `<voice message, not included in the
+export>` still is. `carried_forward` decides the same way. The body, fingerprint and identity are
+unchanged. **Costs, not solved:** a stamp one second off the title is refused where a second is
+stored; two lines in the same second refuse; a unit not refreshed has no seconds and gains nothing. **Not built:** the second in the index (`said_at`, `INDEX_VERSION` 17 to 18).
+**Not verified:** against a real export, whether the stamp's second equals the title's.
 
 **Module 4**, in [wave 124](../waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md):
 `index` reads `media_lines`. In a chat unit a transcript is one `voice` span with the envelope of

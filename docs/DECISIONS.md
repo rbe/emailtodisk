@@ -46,7 +46,7 @@ measured with a local model on the owner's machine. The owner's archive run come
 measurement, once, because modules 3 and 9 each make part of that run happen again. A choice the owner made on 9 November is written into
 the module it governs, and moves to the wave that builds it. Details live on the linked pages; this
 list only says what comes next, in order.
-Open: none; raised: #31. #35 (feature 42's seven) was settled on 21 November and is recorded on
+Open: [feature 43's eleven](#open); raised: #31. #35 (feature 42's seven) was settled on 21 November and is recorded on
 [the feature's page](features/42-voice-messages-and-every-sentence-findable.md#decisions-for-the-owner).
 #11 was settled on 9 November and is recorded on
 [feature 14](features/14-scale-sqlite-state-and-sharding.md); #37 on 13 November, and was built
@@ -162,7 +162,8 @@ What is left once the above is done is the feature list.
   committed as this is written) also looks for a word inside longer words, at `INDEX_VERSION` 17.
   The second list was noisy for common words; the owner decided on 22 November 2026 on a stop list,
   built in [wave 130](waves/130-a-common-word-no-longer-searches-inside-other-words.md). A German
-  dictionary for the noise left among content words (`ende`, `tag`) is not built and not queued.
+  dictionary for the noise left among content words (`ende`, `tag`) is not built; it is proposed as
+  [feature 43](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md), awaiting the owner.
   Module 5's
   build-time gate trips on its own archive too (1.4 times the earlier build, but 28 to 30 s per
   10,000 units against a bound of 10, which was already broken before module 5).
@@ -183,7 +184,12 @@ What is left once the above is done is the feature list.
 
 ## Open
 
-None. The last two are settled: #11 on [feature 14](features/14-scale-sqlite-state-and-sharding.md),
+- **[Feature 43](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md#decisions-for-the-owner)**
+  (proposed, not built): eleven decisions await the owner, with their options and recommendations on
+  the page. They are numbered there, not here; six of them (1 to 4, 6 and 7) govern a softening of
+  the local-only rule that only its last module needs.
+
+The two before it are settled: #11 on [feature 14](features/14-scale-sqlite-state-and-sharding.md),
 #37 by [wave 116](waves/116-what-each-module-left-was-still-on-the-list.md). A new open
 question gets a row here with `# | decision | options | recommendation | blocked by`.
 
