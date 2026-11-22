@@ -973,6 +973,11 @@ def _text_rows(
     hold the text and satisfy every filter, and passages select nothing.
     """
     match = text_match(conn, parse(spec.text))
+    if any("\ud800" <= c <= "\udfff" for c in spec.text or ""):
+        notes.append(
+            "--text held a byte that is not text; it was dropped and the words around it "
+            "were read as one."
+        )
     if match.query.empty:
         notes.append(f"--text {spec.text!r} holds no word to search for, so it matched nothing.")
     if not match.fts:

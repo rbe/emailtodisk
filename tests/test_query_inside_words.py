@@ -359,3 +359,14 @@ def test_a_lone_surrogate_in_the_text_is_dropped_not_a_crash(tmp_path):
 
     assert [t.text for t in parse("Zah\ud800lung").terms] == ["Zahlung"]
     assert paths(tmp_path, text="Zah\ud800lung") == ["2018-06-08_0900_a_0001"]
+
+
+def test_a_dropped_byte_in_the_text_is_said(tmp_path):
+    mail(tmp_path, "2018-06-08_0900_a_0001", body="Die Zahlung ist da.\n")
+    fts(tmp_path)
+
+    _, said = answer(tmp_path, text="Zah\ud800lung")
+    _, plain = answer(tmp_path, text="Zahlung")
+
+    assert any("not text" in note for note in said["notes"])
+    assert not any("not text" in note for note in plain["notes"])

@@ -291,9 +291,11 @@ exits 0. The first pass is field for field what it is at `eabdb1e` in 16 queries
 archive. The suite ran `5296 passed, 31 skipped, 4 xfailed`, exit 0, for that agent and again for
 the main session.
 
-It found one nit, **left for the owner**: the dropped byte is not announced.
-`--text $'Zah\xfflung'` is answered as `Zahlung` with no note that a byte of the query was not
-text. It also left unchecked: an old SQLite, the workshop in a browser, a lone surrogate through
+It found one nit: the dropped byte was not announced. `--text $'Zah\xfflung'` was answered as
+`Zahlung` with no note that a byte of the query was not text. **Fixed** in a following commit by
+the main session: `query` now adds the note "--text held a byte that is not text; it was dropped
+and the words around it were read as one." The test was seen failing first, and the suite then ran
+`5297 passed, 31 skipped, 4 xfailed`, exit 0. It also left unchecked: an old SQLite, the workshop in a browser, a lone surrogate through
 any flag other than `--text`, and whether the first pass should treat a word like `qb́` as a whole
 word too (it is a prefix there, which only costs recall).
 
