@@ -20,10 +20,10 @@ asking for text, in
 (committed as `f052b2b`); module 7, the marks and the player, in
 [wave 128](../waves/128-a-record-read-from-a-transcript-did-not-say-so.md) (committed as
 `eabdb1e`); module 8, words inside compounds, in
-[wave 129](../waves/129-a-word-inside-a-compound-was-never-found.md) (built, not yet committed),
+[wave 129](../waves/129-a-word-inside-a-compound-was-never-found.md) (committed as `433d93e`),
 with the stop list for its second pass, decided on 22 November, in
-[wave 130](../waves/130-a-common-word-no-longer-searches-inside-other-words.md) (built, not yet
-committed). See [What shipped](#what-shipped). Module 9, other engines, is not built and is closed
+[wave 130](../waves/130-a-common-word-no-longer-searches-inside-other-words.md) (committed as
+`111b940`). See [What shipped](#what-shipped). Module 9, other engines, is not built and is closed
 by the owner's decision: whisper.cpp only, with the engine boundary checked for extensibility. Three choices were the owner's and are recorded under [Decided](#decided); all seven
 numbered decisions are settled under [Decisions for the owner](#decisions-for-the-owner).
 
