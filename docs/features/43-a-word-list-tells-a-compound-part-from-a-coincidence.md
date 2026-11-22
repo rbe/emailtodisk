@@ -4,10 +4,13 @@ One design idea proposed by the project owner, part of the set indexed in
 [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each
 other.
 
-**Status: PROPOSED.** Nothing is built, and no file in `src/`, `tests/`, `CLAUDE.md` or
-`.claude/memory/` was changed for it. Eleven decisions are the owner's ([below](#decisions-for-the-owner));
-none is answered on this page. The recommended design (modules 1 to 5) needs **no change to the
-local-only rule**. Only module 6, a lookup at an external interface, does, and it comes last.
+**Status: PARTLY BUILT.** Module 1 is built ([wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)),
+**under the recommendations for decisions 8, 9 and 11, which the owner has not decided**; each is
+reversible ([What shipped](#what-shipped)). Modules 2 to 7 are not built. Eleven decisions are the
+owner's ([below](#decisions-for-the-owner)); none is answered on this page, and the six that govern
+module 6 (1 to 4, 6 and 7) are untouched. The recommended design (modules 1 to 5) needs **no change
+to the local-only rule**. Only module 6, a lookup at an external interface, does, and it comes last.
+Module 1 added no network code and left `CLAUDE.md` and `.claude/memory/` as they were.
 
 Where the numbers come from. Three pieces of research feed this page, each by a different hand, and
 every figure is labelled with whose run it is:
@@ -368,12 +371,16 @@ goes to a service is the owner's alone.
 **Recommendation: a.** No dictionary removes it, and whether Freitag under `tag` is noise or an
 answer is the owner's to say.
 
+*Built under the recommendation (a) in module 1; the owner has not decided.*
+
 ### 9. The letters-only list by default (module 1)
 
 - a. Listed in full.
 - **b. A count naming the words, with a flag to list them.**
 
 **Recommendation: b.** Never dropped silently.
+
+*Built under the recommendation (b) in module 1; the owner has not decided.*
 
 ### 10. The workshop (module 6)
 
@@ -395,6 +402,8 @@ downloads the file himself. No alternative was offered.
 
 **Recommendation: a.**
 
+*Built under the recommendation (a) in module 1; the owner has not decided.*
+
 ## Modules, in build order
 
 | # | Module | Owner | Acceptance test | Leaves out |
@@ -407,7 +416,11 @@ downloads the file himself. No alternative was offered.
 | 6 | Rule amendment (main session), then `query --expand` through the provider gate (pipeline-agent) | main session, pipeline-agent | Without the flag no socket is opened. Config and environment cannot open it. The banner names host and words. A time-out stops the run. The module joins the two gate tests named above. | dictionary services, archive words, caching |
 | 7 | Cross-language by a local file, only if module 6 measures poorly | pipeline-agent | An English word finds its German passage, listed apart | none beyond the above |
 
-Module 1 alone removes the measured residue.
+Module 1 alone removes the measured residue from the passage lists, not from the unit listing: a
+unit that matched only by letters-only passages stays in the answer, and since the review (F6 of
+[wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)) it is shown
+with a line naming the words it was found in, never bare. Whether to drop such units is the owner's
+call ([What shipped](#what-shipped), difference 4).
 
 ## Measuring it
 
@@ -432,6 +445,18 @@ template-generated gate archive.
 
 The gate archive is weak for this: 9,363 distinct words, three of them containing "ende". The pair
 fixture is the real instrument. The thresholds are the architect's proposal, not the owner's.
+
+**Correction, 22 November 2026 (the review of module 1, finding F10; the text above stands as
+proposed).** Re-counted on the gate archive by the verify agent, the "before" inside totals are:
+ende 2,556, laut 2,457, tag 2,224, amt 1, frist 2,509, verwaltung 2,888, kosten 2,533, **plan 2,423**
+(not 2,425: two Planungsbuero passages are also first-list prefix hits), and **zahlung 0** (not 2,444:
+Zahlungserinnerung is a first-list prefix hit for `zahlung`, so it is not inside; the 2,444 belongs
+to `erinnerung`). The same reason applies to the prototype's "3 missed" passages (Fristverlaengerung,
+Planungsbuero): they are first-list hits, not inside hits, so the criterion "loses at most 3" had no
+ae/ue loss to measure on the gate archive. The corrections are the reviewer's one run. The 0.95 and
+0.90 above are the architect's proposal; the owner has not set them, and the review measured the
+first build against them (precision 0.786, recall 0.750 on 360 pairs, before the fix); the fixed
+build's figures, on three fixtures, are under [What shipped](#what-shipped).
 
 ## Risks
 
@@ -477,3 +502,127 @@ fixture is the real instrument. The thresholds are the architect's proposal, not
 
 **Only the owner can:** run the measurements on a real archive; read the licences as they apply to
 him and download the files; decide what contact, if any, goes to a service; settle decisions 1 to 11.
+
+## What shipped
+
+**Module 1 only**, in [wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md).
+It is built under the recommendations for decisions 8, 9 and 11; **the owner has not decided any of
+the three**, and each can be reversed without touching the index.
+
+- **Decision 8 (Freitag), built as recommendation a:** `tag` finds Freitag in the compound list.
+  There is no fixed-word list.
+- **Decision 9 (the letters-only list), built as recommendation b:** a count that names the words
+  (at most 10, from at most 1,000 counted; "at least N more" where capped), and
+  `query --letters-only` lists the passages.
+- **Decision 11 (the file), built as recommendation a:** `search.word_list` in `config.json` names a
+  file the owner supplies, in the OpenThesaurus text format or one word per line. Nothing is bundled
+  or fetched; a value containing `://` is refused before anything is opened; only a regular text
+  file of at most 8 MiB (twice the OpenThesaurus file) that is valid UTF-8 is read, with `\r\n`, `\r`
+  or `\n` line ends and a leading BOM tolerated; any other bytes, Latin-1 included, give the note "is
+  not text". No command-line option or environment variable sets it, and a
+  saved question or a workshop request cannot carry a path. The workshop uses the configured list.
+- **The three lists.** A usable list splits the second pass into "inside a compound, as a part (by
+  the word list)" and "inside a longer word, by letters only"; part plus letters-only equals the old
+  inside total by construction, and the first list is untouched. `--passages` caps all three
+  together. JSON adds `…_as_a_part`, `…_by_letters_only`, the named words, the cap flag,
+  `word_list` (path as shown, digest, words), `found_only_by_letters` per unit and `inside_kind` per
+  passage. A unit that matched only by letters-only passages stays matched and says, in one line,
+  "found only inside a longer word, by letters: …" naming the words; it is never shown bare.
+- **The rule, in its final form.** A full-cover split in `index/compound.py`. Head pieces:
+  a list word of four letters or more, a three-letter list word that is no stop word, a list noun
+  without its final "e", or a list verb without "en" (stems of four letters or more, with guards
+  against a doubled consonant and against a noun's plural). Linking elements `s es n en e er`; the
+  closed set of prefixes `ab an auf aus bei ein mit nach vor zu` directly before the typed word,
+  **only when the typed word has six letters or more** and never after a three-letter head piece
+  (a prefix is never read as a head piece, so the gate binds `nach` too:
+  Nachteil / teil is refused); an inflection ending; the typed word as one piece (it alone may be shorter than four letters); "ae",
+  "oe", "ue" read as the umlaut where the word is not otherwise explained. Refused by rule:
+  participles in -ende, the suffix words `bar haft los sam schaft tum ling ade` closing a word,
+  `tisch` after an "a", and a short typed word closed by an ending in a word the list holds itself
+  (Plantage). A five-word deny list (`legende`, `dividende`, `spende`, `etage`, `insgesamt`), not
+  grown. The split is memoized and a word over 120 letters is never confirmed.
+- **No list, or an unusable one** (missing, not a regular file, too large, not text, no usable word,
+  `://`, no readable vocabulary): today's output plus one note naming the reason, only where the
+  second pass found something.
+- **No index change** (`INDEX_VERSION` stays 17): the archive's vocabulary is read per query from a
+  temporary `fts5vocab`.
+
+**Where it differs from this page.**
+
+1. A third module, `index/inside_parts.py`, holds the vocabulary read, the SQL and the naming; the
+   page names two (`word_list.py`, `compound.py`).
+2. The part list's highlighting still marks the typed letters inside the word, where the page says
+   "highlights are whole words".
+3. `DENIED` is a hard-coded set in `compound.py`, not extensible from the list file; the page named
+   five words and no mechanism.
+4. A unit found only by letters-only passages stays in `matched_units`, so unit counts do not move.
+   The page said the residue was removed; the review measured it moving to the unit listing (`laut`:
+   all 25 shown units without a passage). It is now named on a line under the unit, not left bare.
+   Excluding such units is the owner's call.
+5. Letters-only counts print without thousands separators ("2553"), as the existing output prints
+   counts; this page's tables write "2,553".
+6. The rule is wider than the page's description: verb stems, three-letter non-function head pieces,
+   the closed prefix set and the "ae/oe/ue" reading were added after the review, and four refusals
+   (participles, suffix words, `tisch` after "a", a short typed word closing a list word). The page's
+   risks section named "verb stems and short pieces" as over-acceptance; the review showed their
+   absence was the larger loss (`plan` lost all its Lieferplan passages).
+7. The workshop is wired: it uses the configured list, and only that one.
+
+**Reviewed three times, then fixed.** The first build was reviewed (ten findings F1 to F10: `plan`
+and the pair fixture failing the page's criteria as measured, a reader that could hang, bare units,
+an exponential split, false notes), fixed, and reviewed again on a held-out fixture (V1 to V8, chiefly
+the prefix rule over-accepting: Aufwand, Beispiel, Anzug), fixed again, and checked a third time on a
+third fixture (I1 to I3, N1 to N3). The details and every number are in
+[wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md). The third
+round was the last rule round; what remains is a limit, not a fix.
+
+**Measured, in the final state** (OpenThesaurus, 95,022 words; the third reviewer's figures; three
+fixtures of hand-labelled generic pairs, **each one agent's own labels, not adjudicated**). Against
+the architect's proposed 0.95 precision and 0.90 recall, which the owner has not set:
+
+| fixture | P | R |
+|---|---|---|
+| pairs (358 distinct) | 0.980 | 0.914 |
+| held-out (353) | 0.912 | 0.853 |
+| third (268) | 0.922 | 0.900 |
+| all three together | 0.934 | 0.889 |
+
+On the gate archive, with the list, part plus letters-only equals the old inside total in all 132
+queries that had inside hits, and the first list is unchanged; `ende` 0 part and 2,556 by letters
+only (übersendet 2,553), `laut` 0 and 2,457, `amt` 0 and 1; `tag` 2,224, `frist` 2,509, `verwaltung`
+2,888, `kosten` 2,533, `erinnerung` 2,444, `plan` 2,423 and `rechnung` 1,741 all parts, none by
+letters only. Without a list the output is HEAD's plus one note. Time: a list-sorted `corpus query`
+cold adds a median 0.307 s (0.243 to 0.406 s) against the proposed 0.3 s, **narrowly over, within the
+noise**; in one process it adds a median 13.7 ms (worst 44.9 ms). Suite `5568 passed, 31 skipped, 4
+xfailed`.
+
+**Not built or not fixed, as limits** (examples and the measured fix options are in the wave):
+
+- **The cold-load bound.** The list is read on every process start. No cache file was added and the
+  index was not touched. Moving the list into the index (`INDEX_VERSION` 18) is the page's stated
+  remedy, and the owner's call. The file cap (8 MiB) bounds the worst case at about 290 MB and 1 s.
+- **Rare three-letter heads** (Sektor, Pastor / tor; Karton / ton; Kapelle, Tabelle / elle).
+- **Competing covers** (Arbeitsamt, Bundesamt / samt; Lohnsteuer, Hundesteuer / teuer; Ortsteil /
+  steil): a rule against them was built and measured and cost far more recall than it gained
+  (held-out 0.947 / 0.697), so it is not shipped.
+- **The participle rule**: it refuses Schulende, and does not refuse Alleinerziehende or
+  Gewerbetreibende / ende (a measured one-rule fix exists, not taken).
+- **The suffix refusals** (Weinbar, Einzelhaft) and Sofatisch, refused by design.
+- **Prefixes**: short real compounds after one are letters-only (Ausland, Vorname, Ausfahrt,
+  Anteil); prefix nominalisations of six letters or more still pass (Abstimmung, Einladung,
+  Einstellung).
+- **Other false parts** (Kamerad, Stecknadel, England) and **missed ones** (words the list lacks,
+  such as Nordsee, Nachttisch, Zahnbürste; Alltag and Notarzt, because `all` and `not` are stop
+  words; Sonntag and Rollstuhl by the doubled-consonant guard).
+- A Latin-1 or UTF-16 list is refused as a whole ("is not UTF-8 text").
+- A typed inflected word (`zahlungen`) is not confirmed, because the typed word must itself be a
+  list word. A spelling the list lacks stays letters-only.
+- **Modules 4 to 7 are not built**; module 2 (the fixture as a standing instrument) exists only as
+  the three review fixtures, kept in the reviewers' scratch folders, not in the repository. Module
+  5 needs a source of word forms the owner accepts. Module 6 needs decisions 1 to 4, 6 and 7 and
+  the amendment to the local-only rule.
+
+**Not confirmed:** any real archive, and the real list on any machine but the reviewers'; a SQLite
+without `fts5vocab` or without the trigram tokenizer beyond a simulation and a provoked error; the
+workshop over HTTP (tested through `dispatch`); Windows. The 120-letter word cap is the
+pipeline-agent's choice; the 8 MiB file cap is justified by the memory measured in the wave.

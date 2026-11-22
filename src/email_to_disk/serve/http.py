@@ -570,7 +570,10 @@ def _handle_query_get(root: Path) -> ServeResponse:
     return _json_ok({"names": names, "queries": queries})
 
 
-def _handle_query_post(root: Path, parsed, payload: dict, *, near_miss_threshold: float) -> ServeResponse:
+def _handle_query_post(
+    root: Path, parsed, payload: dict, *, near_miss_threshold: float, word_list: str = ""
+) -> ServeResponse:
+    """``word_list`` is the operator's setting (a local file); a request or a saved question never names one."""
     path = parsed.path.rstrip("/") or "/"
     if path == "/api/query/save":
         handle = canonical_name(str(payload.get("name") or ""))
@@ -631,6 +634,7 @@ def _handle_query_post(root: Path, parsed, payload: dict, *, near_miss_threshold
     refusal = date_refusal(spec) or combination_refusal(spec)
     if refusal:
         return _json_error(400, refusal)
+    spec = replace(spec, word_list=word_list)
     conn = open_index(root, quiet=True)
     if conn is None:
         return _json_error(404, index_unavailable(root))
@@ -1094,7 +1098,11 @@ def _route(
             return err
         assert payload is not None
         return _handle_query_post(
-            root, parsed, payload, near_miss_threshold=near_miss_threshold
+            root,
+            parsed,
+            payload,
+            near_miss_threshold=near_miss_threshold,
+            word_list=settings.search.word_list if settings is not None else "",
         )
     if method == "POST" and path == "/api/index":
         return _handle_index_post(root, settings)

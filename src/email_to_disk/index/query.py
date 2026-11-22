@@ -152,6 +152,11 @@ class QuerySpec:
     #: never saved with the question (feature 42 §5).
     passages: int = 3
     by_relevance: bool = False
+    #: Feature 43: the word list's path (``search.word_list``, set by the command
+    #: from settings, never by a saved question or a request) and whether to list
+    #: the passages that hold the word inside a longer one by letters only.
+    word_list: str = ""
+    letters_only: bool = False
 
     @property
     def uses_mentions(self) -> bool:
@@ -413,6 +418,10 @@ class UnitHit:
     no_records: bool = False
     #: With ``--text``: up to ``--passages N`` of its passages that matched, in file order.
     passages: list[PassageHit] = field(default_factory=list)
+    #: With a word list (feature 43): the words, as written, that are the only reason this
+    #: unit matched, because it holds the typed word only inside them and the list does not
+    #: explain them. Empty for any other unit and where no list sorted.
+    found_only_by_letters: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -517,6 +526,20 @@ class QueryResult:
     matched_passages: int = 0
     #: Further passages the trigram pass found ("inside a longer word"): not in `matched_passages`.
     matched_passages_inside: int = 0
+    #: Feature 43, with a usable word list: `matched_passages_inside` split in two that
+    #: add up to it. Compounds the list explains; the rest, by letters only.
+    matched_passages_as_part: int = 0
+    matched_passages_by_letters_only: int = 0
+    #: The words behind the letters-only count, each in the spelling of a passage that
+    #: holds it with the passages that do, most first; and how many more there are.
+    letters_only_words: list[tuple[str, int]] = field(default_factory=list)
+    letters_only_more_words: int = 0
+    #: True when the words were counted up to a cap: "more words" is then a floor.
+    letters_only_more_capped: bool = False
+    #: The list that sorted them (path as set, digest, word count); None where none did.
+    word_list: dict | None = None
+    #: The two clauses over ``passages p`` the listing reads; None where no list sorted.
+    inside_split: "_InsideSplit | None" = field(default=None, repr=False)
     passage_copies_hidden: int = 0
     passages_speaker_unknown: int = 0
     passages_suspect: int = 0
@@ -922,6 +945,8 @@ class _TextRows:
     #: word pass did not ("inside a longer word"), under the same filters;
     #: None where there is no second pass.
     inside: tuple[str, list] | None = None
+    #: The units a record or a unit field (subject, gist) selected, whatever the passages hold.
+    not_by_passage: frozenset[int] = frozenset()
 
 
 def _passage_filters(
@@ -1009,6 +1034,7 @@ def _text_rows(
     if not asks_rows:
         sql, params = match.unit_fields()
         units.update(int(row[0]) for row in conn.execute(sql, params))
+    not_by_passage = frozenset(units)
 
     passage_sql, passage_params = (("0", []) if records_alone else match.passages())
     visible = [] if spec.with_quoted_copies else ["p.copy_of_unit IS NULL"]
@@ -1088,6 +1114,7 @@ def _text_rows(
         holds_text=(text_sql, list(text_params)),
         said_at_unknown=unplaced,
         inside=inside,
+        not_by_passage=not_by_passage,
     )
 
 
@@ -1925,12 +1952,180 @@ def _mixed_documents(conn: sqlite3.Connection) -> set[int]:
         return set()
 
 
+@dataclass(frozen=True)
+class _InsideSplit:
+    """The second pass's clauses over ``passages p``, sorted by a word list (feature 43)."""
+
+    part: tuple[str, list]
+    letters_only: tuple[str, list]
+    #: The `inside_parts.Split` behind them: its coincidences are the words left over.
+    split: object = None
+    #: Units whose every match is a letters-only passage.
+    only_units: frozenset[int] = frozenset()
+
+
+#: Said once beside an answer that has second-pass hits and no word list to sort them by.
+NO_WORD_LIST = (
+    "No word list is set (search.word_list), so a word found inside a longer one cannot be told "
+    "from a compound part: every such passage is listed by letters only."
+)
+#: What each kind of second-pass passage is listed under, by ``PassageHit.inside_kind``.
+_INSIDE_HEADINGS = {
+    "": "inside a longer word",
+    "part": "inside a compound, as a part (by the word list)",
+    "letters_only": "inside a longer word, by letters only",
+}
+NO_VOCABULARY = (
+    "The word list could not be applied: this index's vocabulary cannot be read ({error}), "
+    "so every word found inside a longer one is listed by letters only."
+)
+
+
+def _archive_root(conn: sqlite3.Connection):
+    from pathlib import Path
+
+    row = conn.execute("PRAGMA database_list").fetchone()
+    file = str(row[2] if row else "")
+    return Path(file).resolve().parent if file else Path(".")
+
+
+def _split_inside(
+    conn: sqlite3.Connection,
+    spec: QuerySpec,
+    result: QueryResult,
+    text_rows: _TextRows,
+    matched: set[int],
+) -> None:
+    """Sort the second pass's passages into compound parts and coincidences, or say why not.
+
+    Only called when the second pass found something: a query without such
+    hits costs nothing and carries no note. Without a usable list the answer
+    is today's, plus one note, and ``--letters-only`` has nothing to add.
+    """
+    from email_to_disk.index import inside_parts, word_list
+
+    loaded = word_list.load(spec.word_list)
+    root = _archive_root(conn)
+    split = None
+    problem = ""
+    if loaded.usable:
+        try:
+            split = inside_parts.split(conn, text_rows.match.query, loaded.words)
+        except inside_parts.VocabularyError as error:
+            problem = NO_VOCABULARY.format(error=error)
+    if split is None:
+        if not loaded.configured:
+            result.notes.append(NO_WORD_LIST)
+        elif not loaded.usable:
+            result.notes.append(loaded.note_for(shown_path(loaded.path, root)))
+        else:
+            result.notes.append(problem)
+        if spec.letters_only:
+            result.notes.append(
+                "--letters-only: no word list sorted the passages found inside longer words, "
+                "so every one is already listed."
+            )
+        return
+    inside_sql, inside_params = text_rows.inside
+    part = (f"{inside_sql} AND ({split.part[0]})", [*inside_params, *split.part[1]])
+    letters = (f"{inside_sql} AND NOT ({split.part[0]})", [*inside_params, *split.part[1]])
+    ids = sorted(matched)
+    result.matched_passages_as_part = count_passages(conn, ids, *part).matched
+    result.matched_passages_by_letters_only = (
+        result.matched_passages_inside - result.matched_passages_as_part
+    )
+    only_units: frozenset[int] = frozenset()
+    if result.matched_passages_by_letters_only:
+        (
+            result.letters_only_words,
+            result.letters_only_more_words,
+            result.letters_only_more_capped,
+        ) = inside_parts.name_coincidences(conn, split, ids, *letters)
+        only_units = _found_only_by_letters(conn, text_rows, part, letters) & matched
+    result.inside_split = _InsideSplit(part=part, letters_only=letters, split=split, only_units=only_units)
+    result.word_list = {
+        "path": shown_path(loaded.path, root),
+        "digest": loaded.digest,
+        "words": loaded.count,
+    }
+
+
+def _found_only_by_letters(
+    conn: sqlite3.Connection, text_rows: _TextRows, part: tuple[str, list], letters: tuple[str, list]
+) -> frozenset[int]:
+    """The units whose only match is a letters-only passage: no record, no field, no word, no part."""
+
+    def units_of(clause: tuple[str, list]) -> set[int]:
+        return {
+            int(row[0])
+            for row in conn.execute(f"SELECT DISTINCT p.unit_id FROM passages p WHERE {clause[0]}", clause[1])
+        }
+
+    return frozenset(
+        units_of(letters) - units_of(text_rows.passages) - units_of(part) - text_rows.not_by_passage
+    )
+
+
+def _name_units_found_only_by_letters(
+    conn: sqlite3.Connection, result: QueryResult, shown: list[tuple[int, UnitHit]]
+) -> None:
+    """Under each shown unit that matched only by letters, the words it holds (feature 43, review F6)."""
+    from email_to_disk.index import inside_parts
+
+    split = result.inside_split
+    if split is None or not split.only_units:
+        return
+    wanted = [unit_id for unit_id, _ in shown if unit_id in split.only_units]
+    words = inside_parts.unit_words(conn, split.split, wanted, *split.letters_only)
+    for unit_id, unit in shown:
+        unit.found_only_by_letters = words.get(unit_id, [])
+
+
+def _shown_inside(
+    conn: sqlite3.Connection,
+    result: QueryResult,
+    spec: QuerySpec,
+    text_rows: _TextRows,
+    shown_ids: list[int],
+    zone: str,
+) -> dict[int, list[PassageHit]]:
+    """The second pass's passages under each shown unit: parts, then (on request) letters only.
+
+    Without a word list there is one list, as before. Each list is asked for up
+    to ``--passages`` per unit and the caller cuts the three lists together.
+    """
+    if text_rows.inside is None:
+        return {}
+    split = result.inside_split
+    lists = (
+        [("", text_rows.inside)]
+        if split is None
+        else [("part", split.part)] + ([("letters_only", split.letters_only)] if spec.letters_only else [])
+    )
+    merged: dict[int, list[PassageHit]] = {}
+    for kind, clause in lists:
+        found = shown_passages(
+            conn,
+            shown_ids,
+            *clause,
+            most=max(0, spec.passages),
+            query=text_rows.match.query,
+            zone=zone,
+            inside=True,
+            inside_kind=kind,
+        )
+        for unit_id, hits in found.items():
+            merged.setdefault(unit_id, []).extend(hits)
+    return merged
+
+
 def _count_text_passages(
     conn: sqlite3.Connection,
     result: QueryResult,
     text_rows: _TextRows,
     matched: set[int],
     unit_scope: set[int] | None,
+    spec: QuerySpec,
 ) -> None:
     """The passages ``--text`` found in the matched units, and what each count admits.
 
@@ -1966,6 +2161,8 @@ def _count_text_passages(
             f"{result.passages_suspect} passage(s) found are from a transcript holding a "
             "segment flagged as possibly not speech."
         )
+    if result.matched_passages_inside:
+        _split_inside(conn, spec, result, text_rows, matched)
 
 
 def _by_relevance(
@@ -2125,9 +2322,13 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
         _note_undated(conn, result)
 
     if text_rows is not None:
-        _count_text_passages(conn, result, text_rows, matched, unit_scope)
+        _count_text_passages(conn, result, text_rows, matched, unit_scope, spec)
     elif spec.by_relevance:
         result.notes.append("--by-relevance orders what --text found; without --text it was ignored.")
+    if text_rows is None and spec.letters_only:
+        result.notes.append(
+            "--letters-only lists what --text found inside longer words; without --text it was ignored."
+        )
 
     # The same note can come from two flags naming one string (--person Anna
     # --said-by Anna); it is one fact, said once.
@@ -2251,17 +2452,8 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
             zone=zone,
             inside_words=not text_rows.match.fts,
         )
-        weaker: dict[int, list[PassageHit]] = {}
-        if text_rows.inside is not None:
-            weaker = shown_passages(
-                conn,
-                shown_ids,
-                *text_rows.inside,
-                most=max(0, spec.passages),
-                query=text_rows.match.query,
-                zone=zone,
-                inside=True,
-            )
+        weaker = _shown_inside(conn, result, spec, text_rows, shown_ids, zone)
+        _name_units_found_only_by_letters(conn, result, list(zip(shown_ids, result.units)))
         for unit_id, unit in zip(shown_ids, result.units):
             # --passages N is the total under a unit: the first pass's rows, then
             # the weaker ones while room remains.
@@ -2521,6 +2713,11 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
             lines.append(f"             claims: \"{unit.attachment_claim}\" - nothing recorded")
         if unit.matched_by_send_date:
             lines.append("             matched by its send date: no record in it is dated")
+        if unit.found_only_by_letters:
+            lines.append(
+                "             found only inside a longer word, by letters: "
+                + ", ".join(unit.found_only_by_letters)
+            )
         if spec.verified_only and unit.no_records:
             # Kept: --verified-only narrows records, and this hit has none.
             lines.append("             no records: found by its own text or metadata")
@@ -2566,11 +2763,11 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
             marks = _review_marks(hit)
             if marks:
                 lines.append(f"             {marks[:width - 13]}")
-        weaker_heading = False
+        weaker_heading: str | None = None
         for passage in unit.passages:
-            if passage.inside_word and not weaker_heading:
-                lines.append("  inside a longer word:")
-                weaker_heading = True
+            if passage.inside_word and passage.inside_kind != weaker_heading:
+                lines.append(f"  {_INSIDE_HEADINGS[passage.inside_kind]}:")
+                weaker_heading = passage.inside_kind
             lines.append(f"  » {passage.file} · {_who_line(passage)}{_passage_marks(passage)}")
             lines.append(f"    \"{marked(passage.snippet, passage.highlights)}\"")
         lines.append("")
@@ -2587,7 +2784,14 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
     summary += f" · {result.matched_events} record(s)"
     if spec.text:
         summary += f" · {result.matched_passages} passage(s)"
-        if result.matched_passages_inside:
+        if result.inside_split is not None:
+            for count, words in (
+                (result.matched_passages_as_part, "as a compound part"),
+                (result.matched_passages_by_letters_only, "inside a longer word by letters only"),
+            ):
+                if count:
+                    summary += f" + {count} {words}"
+        elif result.matched_passages_inside:
             summary += f" + {result.matched_passages_inside} inside a longer word"
         honesty = [
             f"{count} {words}"
@@ -2602,6 +2806,15 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
         if honesty:
             summary += f" ({'; '.join(honesty)})"
     lines.append(summary)
+    if spec.text and result.matched_passages_by_letters_only:
+        named = ", ".join(f"{word} {count}" for word, count in result.letters_only_words)
+        if result.letters_only_more_words:
+            floor = "at least " if result.letters_only_more_capped else ""
+            named += f" and {floor}{result.letters_only_more_words} more word(s)"
+        lines.append(
+            f"Inside longer words by letters only, {result.matched_passages_by_letters_only} "
+            f"passage(s): {named}." + ("" if spec.letters_only else " --letters-only lists them.")
+        )
     if spec.says_attached:
         audit = result.attachments
         lines.append(
@@ -2865,6 +3078,12 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
                 "no_records": unit.no_records,
                 "records": [_record_json(hit, spec) for hit in unit.events],
                 "passages": [passage_json(passage) for passage in unit.passages],
+                # Feature 43: only where a word list sorted the second pass.
+                **(
+                    {"found_only_by_letters": list(unit.found_only_by_letters)}
+                    if result.inside_split is not None
+                    else {}
+                ),
             }
             for unit in result.units
         ],
@@ -2880,6 +3099,19 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
         "hidden_left_out": result.hidden_left_out,
         "matched_by_send_date": result.matched_by_send_date,
     }
+    if result.inside_split is not None:
+        # Feature 43: only where a word list sorted the second pass; the three keys sum
+        # as the first one says.
+        payload["matched_passages_inside_a_longer_word_as_a_part"] = result.matched_passages_as_part
+        payload["matched_passages_inside_a_longer_word_by_letters_only"] = (
+            result.matched_passages_by_letters_only
+        )
+        payload["inside_by_letters_only_words"] = [
+            {"word": word, "passages": count} for word, count in result.letters_only_words
+        ]
+        payload["inside_by_letters_only_more_words"] = result.letters_only_more_words
+        payload["inside_by_letters_only_more_words_capped"] = result.letters_only_more_capped
+        payload["word_list"] = dict(result.word_list or {})
     if spec.uses_roles:
         payload["role_coverage"] = {
             flag: {
@@ -3127,6 +3359,7 @@ def spec_from_args(args, *, near_miss_threshold: float = 0.8) -> QuerySpec:
         include_hidden=bool(getattr(args, "include_hidden", False)),
         passages=_passages_shown(getattr(args, "passages", None)),
         by_relevance=bool(getattr(args, "by_relevance", False)),
+        letters_only=bool(getattr(args, "letters_only", False)),
     )
 
 
@@ -3275,8 +3508,11 @@ def run_query(settings, args=None) -> None:
             passages=flags.passages,
             by_relevance=flags.by_relevance,
         )
+        spec = replace(spec, letters_only=flags.letters_only)
     else:
         spec = flags
+    # The list is the owner's setting, never a question's: a saved query holds none.
+    spec = replace(spec, word_list=settings.search.word_list)
 
     # A date that is not one is an error, not an answer (bug 128): nothing is
     # run or saved, and the exit status says so to a script.

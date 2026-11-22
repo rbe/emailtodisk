@@ -60,6 +60,9 @@ class PassageHit:
     quoted_from: str = ""
     #: Found only by the trigram pass: the word lies inside a longer one (a weaker match).
     inside_word: bool = False
+    #: With a word list (feature 43): ``part`` (a compound the list explains) or
+    #: ``letters_only``; empty where no list sorted the second pass.
+    inside_kind: str = ""
 
     def party(self, role: str) -> list[PartyHit]:
         return self.roles.get(role, [])
@@ -76,6 +79,7 @@ def shown_passages(
     zone: str,
     inside_words: bool = False,
     inside: bool = False,
+    inside_kind: str = "",
 ) -> dict[int, list[PassageHit]]:
     """Up to ``most`` passages ``where`` keeps in each unit, in file order.
 
@@ -136,6 +140,7 @@ def shown_passages(
             from_edited_text=bool(row["from_edited_text"]),
             suspect=bool(row["suspect"]),
             inside_word=inside,
+            inside_kind=inside_kind,
         )
         hits[int(row["id"])] = hit
         by_unit.setdefault(int(row["unit_id"]), []).append(hit)
@@ -218,7 +223,7 @@ def _address_the_conversation(
 
 def passage_json(hit: PassageHit) -> dict:
     """A passage in the record's role shape: the four roles a passage has, always present."""
-    return {
+    shape = {
         "file": hit.file,
         "source": hit.source,
         "ordinal": hit.ordinal,
@@ -257,6 +262,9 @@ def passage_json(hit: PassageHit) -> dict:
         "suspect": hit.suspect,
         "inside_a_longer_word": hit.inside_word,
     }
+    if hit.inside_kind:
+        shape["inside_kind"] = hit.inside_kind
+    return shape
 
 
 @dataclass

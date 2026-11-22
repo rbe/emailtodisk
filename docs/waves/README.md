@@ -965,6 +965,34 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     not yet re-measured). A stamp one second off the title is refused, a recorded cost (F3). Not
     built: the second in the index and `--said-since` (`INDEX_VERSION` 17 to 18); no real export
     read; no `INDEX_VERSION` change; not committed when written.
+134. [`133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md`](133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md) — Wave 133,
+    module 1 of [feature 43](../features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md),
+    built under the page's recommendations for decisions 8, 9 and 11, none of which the owner has
+    decided. With `search.word_list` set to a file the owner supplies (the OpenThesaurus text file or
+    one word per line; nothing bundled, a `://` value refused), `query --text` sorts the second
+    pass's "inside a longer word" passages into "inside a compound, as a part (by the word list)" and
+    "inside a longer word, by letters only", which add up to the old total; the letters-only words are
+    counted and named, and `--letters-only` lists them; a unit found only by letters says so on a line
+    naming the words. The rule is a full-cover split (head pieces including verb stems, short
+    non-function words and a closed set of prefixes; linking elements; an inflection ending; the
+    "ae/oe/ue" spellings; four refusals by rule; a five-word deny list; a prefix counts only before a
+    typed word of six letters or more), read at query time from a
+    temporary `fts5vocab`: no `INDEX_VERSION` change, no network, no model. Without a usable list the
+    answer is today's plus one note. Three independent reviews: ten findings on the first build (F1 to F10:
+    `plan` lost its Lieferplan passages, precision 0.786 and recall 0.750 on a 360-pair fixture
+    against the architect's 0.95 and 0.90, a reader that could hang, bare units, an exponential split,
+    a false workshop note, wrong before-figures on the page); eight on a held-out fixture (V1 to V8:
+    the prefix rule now needs a typed word of six letters or more, the reader takes CR and CRLF line
+    ends and a BOM, a non-UTF-8 file is "is not UTF-8 text", the file cap is 8 MiB, a timing test that
+    guarded nothing was replaced); and a final check on a third fixture (I1 to I3). A rule against
+    competing covers was built, measured (held-out recall 0.697) and not shipped. Final figures on the
+    three fixtures: precision 0.980, 0.912, 0.922 and recall 0.914, 0.853, 0.900 (the 0.95 and 0.90
+    are the architect's proposal, not the owner's); the cold load adds a median 0.307 s against the
+    proposed 0.3 s, narrowly over. Named limits, not fixed: rare three-letter heads (Sektor),
+    competing covers (Arbeitsamt / samt), the participle rule (Schulende
+    refused), the suffix refusals (Weinbar), prefix compounds
+    (Ausland). The workshop uses the configured list. Not built: any external lookup (module 6), typed
+    inflected words, synonyms and other forms.
 
 ## See also
 

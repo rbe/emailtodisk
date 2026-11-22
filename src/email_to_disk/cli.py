@@ -1373,6 +1373,18 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     sub["query"].add_argument(
+        "--letters-only",
+        dest="letters_only",
+        action="store_true",
+        default=False,
+        help=(
+            "With --text and a word list (search.word_list), also list the passages "
+            "that hold the word inside a longer one by letters only (übersendet for "
+            "ende); by default they are counted and the words named. Listed after the "
+            "compound parts, within --passages. Not saved with --save"
+        ),
+    )
+    sub["query"].add_argument(
         "--kind",
         dest="kinds",
         nargs="+",

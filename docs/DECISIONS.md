@@ -162,8 +162,12 @@ What is left once the above is done is the feature list.
   committed as this is written) also looks for a word inside longer words, at `INDEX_VERSION` 17.
   The second list was noisy for common words; the owner decided on 22 November 2026 on a stop list,
   built in [wave 130](waves/130-a-common-word-no-longer-searches-inside-other-words.md). A German
-  dictionary for the noise left among content words (`ende`, `tag`) is not built; it is proposed as
-  [feature 43](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md), awaiting the owner.
+  dictionary for the noise left among content words (`ende`, `tag`) is proposed as
+  [feature 43](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md), whose module 1
+  is built ([wave 133](waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)):
+  with a word list the owner supplies, the second list is split into compound parts and letters-only
+  coincidences (reviewed and fixed in the same wave; the workshop uses the configured list). It is built under the page's recommendations for decisions 8, 9 and 11, which the
+  owner has not decided; the rest of the feature awaits him.
   Module 5's
   build-time gate trips on its own archive too (1.4 times the earlier build, but 28 to 30 s per
   10,000 units against a bound of 10, which was already broken before module 5).
@@ -185,9 +189,22 @@ What is left once the above is done is the feature list.
 ## Open
 
 - **[Feature 43](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md#decisions-for-the-owner)**
-  (proposed, not built): eleven decisions await the owner, with their options and recommendations on
-  the page. They are numbered there, not here; six of them (1 to 4, 6 and 7) govern a softening of
-  the local-only rule that only its last module needs.
+  (module 1 built, modules 2 to 7 not): eleven decisions await the owner, with their options and
+  recommendations on the page. They are numbered there, not here; six of them (1 to 4, 6 and 7)
+  govern a softening of the local-only rule that only its last module needs. Module 1
+  ([wave 133](waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)) was built
+  under the recommendations for **8, 9 and 11**, so those three are built but still **open**: the
+  owner has not decided them, and answering differently changes the output, not the index. An
+  three independent reviews of that build fixed what the rule could fix (the third was the last rule
+  round; the remaining false and missed parts are named limits in the wave); two things are left for
+  the owner: the cold-load time of a list-sorted `query` is, by the third review's measurement, a
+  median 0.307 s added, narrowly over the page's proposed 0.3 s and within its noise (the page's
+  remedy is the list in the index, `INDEX_VERSION` 18), and whether a unit found only by letters-only passages should stay in the
+  answer (it does, with a line naming the words). The page's precision and recall thresholds
+  (0.95, 0.90) are the architect's proposal, not the owner's; measured on three fixtures, each one
+  agent's labels, precision is 0.980, 0.912 and 0.922 and recall 0.914, 0.853 and 0.900. Modules 4 to
+  7 are not built: 5 needs a source of word forms the owner accepts, 6 needs decisions 1 to 4, 6 and
+  7 and the amendment to the local-only rule.
 
 The two before it are settled: #11 on [feature 14](features/14-scale-sqlite-state-and-sharding.md),
 #37 by [wave 116](waves/116-what-each-module-left-was-still-on-the-list.md). A new open

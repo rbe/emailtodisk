@@ -766,6 +766,59 @@ uv run corpus query --text Kündigung --passages 5 --by-relevance
   highlighted as in the first pass). "Schule" is not found in "Schulkosten" (the
   joining form drops the "e"). `index` builds the table for this (about 13% more disk); an SQLite
   without the trigram tokenizer says so once and searches without it.
+- **A word list tells a compound part from a coincidence.** Letters alone cannot: `ende` is inside
+  "übersendet" as much as `frist` is inside "Kündigungsfrist". Set `search.word_list` in
+  `config.json` to a file of German words and the second pass is sorted into three lists, never
+  mixed: the passages where the word is a whole word or a prefix (unchanged); "inside a compound,
+  as a part (by the word list)"; and "inside a longer word, by letters only". The last two add up to
+  what "inside a longer word" was. A longer word counts as a compound when the list can account for
+  all of it: pieces that are list words (of four letters or more, or of three when they are no
+  function word), a noun without its final "e" or a verb without "en" (`Lieferplan`, `Wohnzimmer`),
+  a linking `s`, `es`, `n`, `en`, `e` or `er`, a prefix such as `ab` or `zu` before a typed word of
+  six letters or more (`Nebenkostenabrechnung` for `rechnung`; `Aufwand` is not a part of `wand`),
+  an inflection ending (Kündigungsfrist*en*), "ae", "oe",
+  "ue" for an umlaut, and the typed word as one piece (`tag` in "Freitag" counts, deliberately). Some
+  look-alikes are refused by rule: a participle (`Reisende` is no part of `ende`), a suffix that is
+  also a word when it closes the word (`-bar`, `-haft`, `-los`, `-schaft`, so `Milchbar` and
+  `sichtbar` are both letters-only), and a few more; five words are refused by hand (`Legende`,
+  `Dividende`, `Spende`, `Etage`, `insgesamt`). The by-letters-only passages are **counted and the
+  words named**, not dropped: "Inside longer words by letters only, 2553 passage(s): übersendet 2553,
+  senden 2, …" (with "and at least N more word(s)" when more than a thousand words were counted);
+  add `--letters-only` to list them under each unit, after the compound parts. A unit that matched
+  only that way stays in the answer and says so: "found only inside a longer word, by letters:
+  übersendet". `--passages N` still caps all the lists together. A word the list does not hold (a
+  name, a new compound) stays in the by-letters-only list, so a missing word is a missing label,
+  never a missing hit. The rule cannot always tell a compound from a look-alike (it confirms
+  `Arbeitsamt` for `samt` and `Sektor` for `tor`, and refuses `Sonntag` for `tag` and `Ausland` for
+  `land`); a wrong refusal is the cheaper error.
+  `--json` keeps `matched_passages_inside_a_longer_word` as the total and adds
+  `matched_passages_inside_a_longer_word_as_a_part`, `…_by_letters_only`,
+  `inside_by_letters_only_words`, `inside_by_letters_only_more_words` (and `…_capped`), `word_list`
+  (path, SHA-256, word count), `found_only_by_letters` on each unit and `inside_kind` on each
+  passage; `--letters-only` is a setting of this run and is not saved by `--save`.
+  - **Without a list** (none set, a missing, empty or unusable file, an index whose SQLite cannot
+    read its vocabulary) `query` prints what it printed before plus one note naming the reason, only
+    when something was found inside a longer word, and every such passage is listed by letters only.
+    A value containing `://` is refused without being opened: the list is a local file, never an
+    address. Only a regular file of at most 8 MiB, valid UTF-8 (a BOM and `\r\n`, `\r` or `\n` line
+    ends are fine), is read; any other bytes, Latin-1 included, give the note "is not UTF-8 text"; a
+    directory, a pipe or a device is not opened.
+  - **Where to get a list.** The project ships none and fetches none. The OpenThesaurus download
+    (openthesaurus.de, "about/download") is the format it was written for, and a plain text file with
+    one word per line works as well. **Its licence is yours to read for your use**: the file's own
+    notice is the LGPL 2.1 and its `LICENSE.txt` offers the LGPL 2.1 or CC BY-SA 4.0; this project
+    gives no legal reading of either.
+  - **Limits.** Nothing leaves the machine and no index change is needed: the list is read when
+    `query` runs, so a command-line `query` with a list pays the load (a fraction of a second for the
+    OpenThesaurus file) on every run. The workshop (`corpus serve`) uses the same configured list.
+    Searching an inflected word (`zahlungen`) is not confirmed, because the typed word itself must be
+    in the list. Whether this separates well on your archive has not been measured: the project's
+    only numbers are from a template-generated one and three hand-labelled pair fixtures (precision
+    0.98, 0.91 and 0.92, recall 0.91, 0.85 and 0.90), and an independent check of the cold-load time
+    found a median 0.307 s added, just over the feature page's proposed 0.3 s. Named limits: rare
+    short list words are accepted as pieces (`Sektor`), a word with two readings (`Arbeitsamt` for
+    `samt`) is accepted, and
+    suffix words (`Weinbar`) and short compounds after a prefix (`Ausland`) are letters only.
 - `"Quoted words"` are an exact phrase, with no prefix. A token with a digit or punctuation
   (`1.840,00`, `4711/23`) is a phrase of its parts. `AND`, `OR`, `NOT` and `NEAR` are ordinary words
   here, not operators. Stemming is not done: "Haus" does not find "Häuser".
@@ -1197,6 +1250,16 @@ to a local file; a URL is refused.
 - `asr_engine` (`whisper.cpp`, the only engine so far), `asr_threads` (4), and
   `asr_max_minutes` (60): a longer recording is refused, not transcribed.
 - Per run: `--asr-model PATH`, `--asr-lang CODE`, `--asr-engine NAME`.
+
+The word list for `query --text` is a setting of its own, a path to a local file you supply
+(the `query --text` notes under Commands say what it does):
+
+```json
+"search": { "word_list": "~/lists/openthesaurus.txt" }
+```
+
+It is empty by default, has no command-line option or environment variable, and a value containing
+`://` is refused.
 
 The programs are found on `PATH`; no setting names one. A transcript is a machine's hearing, as
 OCR is a machine's reading: a record "verified" against it says what the transcript says. Which
