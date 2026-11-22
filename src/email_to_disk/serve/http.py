@@ -234,7 +234,7 @@ _LIST_KEYS = frozenset(
     }
 )
 #: Payload keys read as a whole number; empty means the handler's default.
-_NUMBER_KEYS = frozenset({"limit", "offset", "before", "after"})
+_NUMBER_KEYS = frozenset({"limit", "offset", "before", "after", "passages"})
 #: Payload keys read as an object, itself checked by these rules.
 _OBJECT_KEYS = frozenset({"spec"})
 
@@ -617,6 +617,7 @@ def _handle_query_post(root: Path, parsed, payload: dict, *, near_miss_threshold
             near_miss_threshold=near_miss_threshold,
             limit=limit,
             offset=offset,
+            **_shown(payload),
         )
     else:
         limit, offset = _page(payload)
@@ -625,6 +626,7 @@ def _handle_query_post(root: Path, parsed, payload: dict, *, near_miss_threshold
             near_miss_threshold=near_miss_threshold,
             limit=limit,
             offset=offset,
+            **_shown(payload),
         )
     refusal = date_refusal(spec) or combination_refusal(spec)
     if refusal:
@@ -649,6 +651,18 @@ def _page(payload: dict) -> tuple[int, int]:
     except (TypeError, ValueError):
         offset = 0
     return limit, offset
+
+
+def _shown(payload: dict) -> dict:
+    """``passages`` and ``by_relevance``: invocation settings beside ``limit``, never saved."""
+    shown: dict = {"by_relevance": bool(payload.get("by_relevance"))}
+    # As `_page` reads limit: anything blank or unreadable is the default. 0 is
+    # a real answer here (show none), so it is not read through ``or``.
+    try:
+        shown["passages"] = max(0, int(payload["passages"]))
+    except (KeyError, TypeError, ValueError):
+        pass
+    return shown
 
 
 def _handle_index_post(root: Path, settings=None) -> ServeResponse:

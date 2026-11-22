@@ -64,9 +64,12 @@ function asksRecords(body) {
 // without a word; anything else is refused here and nothing is asked.
 const QUERY_DATE = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/;
 
+// "Since" and "Until" bound the date a record is about: a passage found by its
+// text has none, so they are named for records (feature 42 §5). When it was
+// said, record or passage, is "Said since" and "Said until".
 const DATE_FIELDS = [
-  ["since", "q-since", "Since"],
-  ["until", "q-until", "Until"],
+  ["since", "q-since", "Records dated since"],
+  ["until", "q-until", "Records dated until"],
   ["said_since", "q-said-since", "Said since"],
   ["said_until", "q-said-until", "Said until"],
 ];
@@ -369,12 +372,25 @@ function hitHeading(hit) {
   return subject || "Message";
 }
 
-function hitBlurb(hit) {
+// With a text, the hit's first matching passage is the blurb: the words that
+// were asked for, not the gist (feature 42 §5). Its who-line goes beside the
+// caption, never inside it: the blurb is plain text.
+export function hitBlurb(hit) {
+  const passage = (hit.passages || [])[0];
+  if (passage && passage.snippet) return clipText(String(passage.snippet), 220);
   const gist = String(hit.gist || "").trim();
   if (gist) return clipText(gist, 220);
   const record = (hit.records || []).find((row) => row.description);
   if (record) return clipText(record.description, 220);
   return "";
+}
+
+// Which file the blurb's passage is in, and who said it: the record's who-line.
+export function passageWho(hit) {
+  const passage = (hit.passages || [])[0];
+  if (!passage || !passage.snippet) return "";
+  const file = `<p class="caption path">${escapeHtml(String(passage.file || ""))}</p>`;
+  return file + whoLine(passage);
 }
 
 function viewerFiles(files) {
@@ -423,6 +439,7 @@ function renderUnitHits(hits, withRecords) {
         <h3>${escapeHtml(heading)}</h3>
         ${when ? `<p class="stamp">${escapeHtml(when)}</p>` : ""}
         ${blurb ? `<p class="caption">${escapeHtml(blurb)}</p>` : ""}
+        ${passageWho(hit)}
         ${withRecords ? matchedRecords(hit) : ""}
       </article>`;
     })

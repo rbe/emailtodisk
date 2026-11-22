@@ -870,6 +870,15 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     and quote normalisation waits for the first lookup. Every index row is the same, checked
     table by table by two agents. On the gate's archive a rebuild is back to 1.09 times what it
     was before module 5; the bound of 10 s per 10,000 units is still broken, as it was before.
+128. [`127-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md`](127-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md) — Wave 127,
+    feature 42's module 6 (decision 3a): `query --text` reads bare words as ANDed prefixes within
+    one row (`Zahlung` finds "Zahlungen"), quoted words as a phrase, and `AND`, `OR`, `NOT` as
+    words. With `--said-by`, `--said-to`, `--said-since` or `--said-until` the record or passage
+    holding the words must itself satisfy them. Up to `--passages N` snippets are shown under each
+    unit, `--by-relevance` orders by bm25, and the workshop shows the first passage. No schema
+    change (`INDEX_VERSION` 16). A saved `text` is read by the new rules and can find more units or
+    fewer. Stemming, the marks and the player (module 7) and compounds (module 8) are not built;
+    not committed when written.
 
 ## See also
 

@@ -444,9 +444,32 @@ What changes in a search:
   where it was first written. `--with-quoted-copies` searches it too.
 - A knowledge unit's files are read to 2,000,000 characters each, not 80,000.
 
-Prefix matching and the new syntax are not built yet. The time and size of this build on a large
-archive are unmeasured: if `index` is much slower than before, or `.index.sqlite3` much larger,
-say so.
+Prefix matching and the new syntax came with
+[wave 127](docs/waves/127-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md),
+below. The time and size of this build on a large archive are unmeasured: if `index` is much slower
+than before, or `.index.sqlite3` much larger, say so.
+
+## After wave 127: saved questions with a text read differently
+
+`query --text` now reads bare words as prefixes, ANDed within one row, and, with a person or a
+said-at bound, row by row
+([wave 127](docs/waves/127-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)).
+The index is unchanged (still version 16), so **no rebuild is needed** and nothing in
+`queries.json` is rewritten. What changes is what a saved question finds when it is loaded
+(`query --load NAME`, or the workshop's query screen). `--passages` and `--by-relevance` are
+settings of one run and are never saved.
+
+- A saved `text` alone finds **more**: each word is now a prefix, ANDed within one row, over every
+  source text, so "Zahlung" finds "Zahlungen" and two words need not be a phrase.
+- A saved `text` together with `said_by`, `said_to`, `said_since` or `said_until` can find
+  **fewer** units, because the words were in someone else's record or passage, and **more**,
+  because the person's own words in a passage now count. The row that holds the words must itself
+  satisfy the person and the date.
+- A unit whose only hit is a quoted copy of a message that is in the archive is no longer selected
+  unless `--with-quoted-copies` is given.
+
+To compare, run an old question before and after, and read the notes `query` prints. A question
+that must stay an exact phrase needs its words in quotes: `"Kosten der Schule"`.
 
 ## After module 9: optional
 

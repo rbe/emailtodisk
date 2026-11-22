@@ -287,7 +287,8 @@ def test_an_unreadable_date_is_never_sent_as_a_filter():
         }
     )
     assert out["good"] == {"since": "2024-03", "said_since": "2024"}
-    assert "Until: " in out["bad"]["thrown"] and "05.03.2024" in out["bad"]["thrown"]
+    # Named for records since feature 42 §5: a passage has no date it is about.
+    assert "Records dated until: " in out["bad"]["thrown"] and "05.03.2024" in out["bad"]["thrown"]
     # The payload is built through the check, and nowhere else reads the date fields.
     source = (STATIC_DIR / "query.js").read_text(encoding="utf-8")
     body = re.search(r"function queryPayload\(\) \{(.*?)\n\}", source, re.S)

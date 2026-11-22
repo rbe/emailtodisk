@@ -11,10 +11,12 @@ and, with the Telegram reconstruction, in
 [wave 123](../waves/123-a-lone-voice-note-is-found-again-without-its-export.md); module 4,
 attribution, in [wave 124](../waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md); module 5,
 passages in the index, in
-[wave 125](../waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md). See
-[What shipped](#what-shipped). Modules 6 to 9 are not built: the query over passages (6), the
-marks and the player (7), words inside compounds (8), and other engines (9, only when the owner
-names one). Three choices were the owner's and are recorded under [Decided](#decided); all seven
+[wave 125](../waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md); module 6,
+asking for text, in
+[wave 127](../waves/127-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)
+(built, not yet committed). See
+[What shipped](#what-shipped). Modules 7 to 9 are not built: the marks and the player (7), words
+inside compounds (8), and other engines (9, only when the owner names one). Three choices were the owner's and are recorded under [Decided](#decided); all seven
 numbered decisions are settled under [Decisions for the owner](#decisions-for-the-owner).
 
 Code references are `path:line` at commit `0dbf826` (wave 97), relative to
@@ -973,12 +975,16 @@ asserts it. Passages resolve people by the same rule as records.
 
 - **`--about` asks about records only.** Passages carry no `about` (below). With `--about` and
   `--text`, text hits come from records, and a note says so.
-- **Record-only filters** are `--kind`, `--since`, `--until`, `--verified-only`, `--unanswered`
-  and `--grade`.
+- **Record-only filters** are `--kind`, `--since`, `--until`, `--date-check`, `--verified-only` and
+  `--unanswered` (as built: `_RECORD_ONLY_FLAGS`; `--grade` is not among them).
   - They ask about records, and `--since`/`--until` about the date a record is *about*
     (`query.py:645-661`).
-  - A passage hit does not satisfy them alone, and a note says so when `--text` is combined with
-    one.
+  - Beside `--text` alone, a passage hit does not satisfy them: the unit must also hold a record
+    that does, and a note says so.
+  - Beside `--text` **and** a person or said-at filter, one record must satisfy everything
+    (`_records_alone`): passages are not searched, and a note says so. A hit is lost by design: a
+    passage of Anna's holding the word, next to a record of hers that does not hold it, is not
+    found when a record-only filter is set.
   - `--said-since`/`--said-until` bound passages by when they were said. The workshop sends
     `since`/`until` with a text (`serve/static/query.js:90-91`), so its date fields are labelled
     accordingly.
@@ -1014,8 +1020,9 @@ says "Matched literally" and is rewritten.
 ```
 
 **Snippets and highlighting.** A helper `search_fold_display(text)` returns the folded text and a
-map back to the original. It is used for both the snippet's highlight and the LIKE fallback, so
-both apply the token rule: casefold, diacritics removed, `ß→ss`.
+map back to the original. It is used for the snippet's highlight; the no-FTS5 fallback reads text
+through `match_fold` as well, so both apply the token rule: casefold, diacritics removed, `ß→ss`
+(an approximation of `unicode61`: see the fallback below).
 
 **The summary line** adds passages and their honesty notes:
 `3 unit(s) matched · 2 record(s) · 7 passage(s) (12 quoted copies hidden; 1 with no known speaker; 1 from a transcript flagged as possibly not speech)`.
@@ -1048,13 +1055,24 @@ their matching passages.
 - they are accepted with `--load` (`query.py:2041-2047`);
 - the workshop's payload carries them beside `limit` and `offset` (`serve/http.py`'s `_page`).
 
-**Without FTS5,** the LIKE fallback (`query.py:610-619`) gives no folding: SQLite's `LIKE` folds
-ASCII case only. Instead:
-- `search_fold` is registered with `conn.create_function`, applying casefold, NFKD diacritic
-  stripping and `ß→ss`.
-- Each bare word becomes `search_fold(column) LIKE '%' || fold(word) || '%'`, ANDed, over
-  records and passages alike.
-- The note says the fallback matches inside words and is slower.
+**Without FTS5,** as built (`index/text_match.py`), no `LIKE`: SQLite's `LIKE` folds ASCII case
+only and has a pattern-length limit. Instead:
+- `match_tokens` and `passage_tokens` are registered with `conn.create_function`. Each reads a row
+  as the tokens FTS5 would index (a passage through `passages.indexed_text`), folded by
+  `match_fold`.
+- Each term is matched with `instr` over those tokens, ANDed, over records, analysed units'
+  subject and gist (`analysis_state = 'analysed'`, as FTS5 indexes them) and passages alike.
+- It matches inside words and is slower, so it can find more than FTS5, never less; a note says so.
+  `match_fold` approximates `unicode61`: NFKD also folds compatibility forms (the ligature "ﬁ",
+  full-width digits) and every combining mark is stripped.
+- Narrowed, not exact: it reads `units.subject`, which prefers the metadata subject, where FTS5
+  holds `analysis.subject`; closing that needs a stored column.
+
+**The query text** is read in NFC, and control (Cc) and format (Cf) characters that are not
+whitespace are dropped before it is parsed; a term of any length is accepted.
+`QueryResult.passages_said_at_unknown` counts the passages holding the text, and satisfying every
+other filter, that have no `said_at` under `--said-since`/`--said-until`; a note and a summary
+clause report it. In the records-alone case the unresolved-person note counts no passages.
 
 **The workshop.** When a text is given, the hit's blurb becomes the first passage's snippet,
 instead of the gist (`serve/static/query.js:252-258`). The blurb is escaped as plain text
@@ -1458,7 +1476,7 @@ builds on their recommendations unless the owner has decided otherwise.
    - Copy records no longer selecting through `--text`.
    - Text and JSON output in the record role shape.
    - `--passages` and `--by-relevance` as invocation settings.
-   - The folded LIKE fallback, `search_fold_display`, and notes in `result.notes`.
+   - The no-FTS5 fallback (`instr` over folded tokens), `search_fold_display`, and notes in `result.notes`.
    - The workshop blurb and who-line, and its date-field labels.
    - The recall tests from *Measuring it*, and the `AND OR` input test.
    - **Docs:**
@@ -1640,4 +1658,45 @@ not built, and module 6 goes ahead.
 **Not verified:** the gate on the owner's own archive; the SQLite-without-FTS5 path is written and not exercised; nothing
 was run on a real export, a real transcript or a large archive.
 
-**Not built:** modules 6 to 9.
+**Module 6**, in [wave 127](../waves/127-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)
+(decision 3a): `query --text` is parsed by `index/text_query.py` (bare words ANDed, each a prefix,
+within one row; a word under three letters whole; `"quoted"` an exact phrase; a token with a digit
+or punctuation a phrase of its parts; `AND`, `OR`, `NOT`, `NEAR` are words) and selected row by row
+by `index/text_match.py`. With `--said-by`, `--said-to`, `--said-since` or `--said-until` the record
+or passage holding the words must itself satisfy them; an analysed unit's subject or gist then selects
+nothing. A chat line naming no addressee matches `--said-to` through its conversation's members,
+read at query time (`index/conversation_members.py`). `--passages N` (default 3) and
+`--by-relevance` are invocation settings, never saved; passages are shown with the record's role
+shape and snippets (`index/passage_hits.py`); `--with-quoted-copies` governs passages as well as
+records. The workshop shows the first passage as the blurb, and its date labels are now "Records
+dated since" and "Records dated until". No `INDEX_VERSION` change (16).
+
+Where the build differs from this page:
+- the no-FTS5 fallback registers `match_tokens` and `passage_tokens` (not `search_fold`), which fold
+  with `match_fold`: the existing `search_fold` folds only `ß`, and `match_fold` also casefolds and
+  removes diacritics, approximating the tokenizer; terms are matched with `instr`, not `LIKE`;
+- with a record-only filter beside a person or said-at filter, one record must satisfy everything
+  and passages are not searched (`_records_alone`, found by the first review);
+- a passage with no `said_at` under a said-at filter is counted (`passages_said_at_unknown`), the
+  query text is NFC-normalised with Cc and Cf characters dropped, and the unit subject or gist is
+  only an analysed unit's (see wave 127, *What the review found*);
+- the workshop page does not show `passages_said_at_unknown`; its note reaches the meta line;
+- `_RoleFilter.clause(target, members)` and `_said_at_clause(spec, target)` take `"event"` or
+  `"passage"` rather than a table name and key;
+- `_units_for_text` is replaced by `_text_rows`, which returns the event ids, the units matched by
+  subject or gist, and the passage clause;
+- `--said-to` on a chat passage matches through the conversation's members only when the line has a
+  speaker and no addressee or passer-on, and never when the person asked about is its speaker;
+- `--by-relevance` without `--text` is not an error: the query runs newest first and says the flag
+  was ignored;
+- passage counts reach `result.notes` only where they admit something (hidden copies, no known
+  speaker, possibly not speech), and the JSON has one extra top-level key, `passages_suspect`;
+- text output does not print the "from a transcript" or "possibly not speech" marks on a passage's
+  line: the JSON carries `from_transcript` and `suspect`, and the marks are module 7.
+
+**Not verified:** the no-FTS5 path, tested only by patching `has_fts5` to false; `--said-to` through
+`people.json` merges across conversations; the workshop script in a browser (a node harness ran it);
+anything on a real archive.
+
+**Not built:** modules 7 to 9, and stemming (RQ12 stays partly open as
+[bug 122](../bugs/index-and-chat.md)).

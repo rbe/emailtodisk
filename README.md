@@ -707,6 +707,52 @@ uv run corpus query --to bob@example.test --source-kind chat
 uv run corpus query --said-by anna@example.test --kind commitment --said-since 2018-06-01
 ```
 
+**Searching for words.** `--text` looks in every passage of every source file (a message body, an
+attachment, an imported file, a page, a transcript), in each record's description and quote, and in
+an analysed unit's subject and gist. It is lexical, not semantic: a hit can be shown and checked.
+
+```bash
+uv run corpus query --text Zahlung                         # also finds "Zahlungen"
+uv run corpus query --text "Kosten Schule"                 # finds "Kosten der Schule"
+uv run corpus query --text '"Kosten der Schule"'           # exactly these words in this order
+uv run corpus query --text 1.840,00                        # a number is a phrase of its parts
+uv run corpus query --said-by anna@example.test --text Miete --said-since 2021-01
+uv run corpus query --text Kündigung --passages 5 --by-relevance
+```
+
+- Bare words are ANDed, and each is a **prefix**, inside one row: one passage, or one record's
+  description or quote, never half in one place and half in another. A word under three letters is
+  matched whole, so `zu` is not every word starting with "zu". `ß` and `ss` are the same.
+- `"Quoted words"` are an exact phrase, with no prefix. A token with a digit or punctuation
+  (`1.840,00`, `4711/23`) is a phrase of its parts. `AND`, `OR`, `NOT` and `NEAR` are ordinary words
+  here, not operators. Stemming is not done: "Haus" does not find "Häuser".
+- With `--said-by`, `--said-to`, `--said-since` or `--said-until`, the row that holds the words
+  must itself satisfy them: `--said-by anna --text Miete` is Anna saying Miete, not Miete in a unit
+  Anna also spoke in. A passage is judged by its own speaker, addressees and time; a unit's subject
+  or gist has none, so it selects nothing then. A chat line that names no addressee counts as said
+  to the rest of its conversation. A PDF someone forwarded is not that person's words.
+- `--about` asks about records only, and `--kind`, `--since`, `--until`, `--date-check`,
+  `--verified-only` and `--unanswered` too: a passage hit does not satisfy them alone, and a note
+  says so. With one of those **and** a person or said-at filter, one record must satisfy everything:
+  passages are not searched, and a note says so. So a passage of Anna's holding the word, next to a
+  record of hers that does not hold it, is not found then. `--since` and `--until` are the date a
+  record is about; `--said-since` and `--said-until` are when it was said, for a passage as well.
+  A passage holding the text with no known said time cannot match those two; it is counted in a
+  note, not dropped silently.
+- The words are read in NFC, and control and invisible format characters (a soft hyphen, a
+  zero-width space) in them are dropped. A term of any length is accepted.
+- Without FTS5 the words are matched inside words too, so that run may find more than one with
+  FTS5, never less.
+- Under each unit, up to `--passages N` matching passages are shown (default 3, `0` none), in file
+  order, each with who said it and a snippet around the hit. `--by-relevance` lists units by
+  their best passage instead of newest first; a unit matched only through a record follows,
+  newest first. Both are settings of this run and are not saved by `--save`. Without `--text`,
+  `--by-relevance` is ignored and says so.
+- A quoted copy of a message that is itself in the archive is left out, and counted, for records
+  and passages alike; `--with-quoted-copies` lists it.
+- A saved question's `text` is read by these rules when it is loaded (see
+  [`UPDATING_ARCHIVE.md`](UPDATING_ARCHIVE.md)).
+
 **Who said it, to whom, about whom, and when.** `--person`, `--from` and `--to` select whole
 *units*, so `--person Anna --kind commitment` also lists the owner's own commitment on a message
 to Anna. `--said-by`, `--said-to` and `--about` select *records*. `index` cuts every file a
@@ -743,7 +789,7 @@ no model, and a unit whose files cannot be read or cut is rendered without the l
 does not carry it: `render`, the last step of the run order, gives the shards theirs.
 
 `corpus serve` shows the same from the index. Query has **Said by**, **Said to** and **About**
-(several names, separated by `;`), **Said since** and **Said until**, and **show quoted copies**.
+(several names, separated by `;`), **Said since** and **Said until**, and **show quoted copies**. The date fields **Records dated since** and **Records dated until** bound the date a record is about. With a text, each hit shows its first matching passage with its file and who said it.
 Each record carries one line saying who said it, to whom, about whom and when, each with how it
 was known, and the role denominators and the number of hidden quoted copies sit above the hits.
 The timeline's record cards and an open unit's events carry the line too. A quoted copy stays on
@@ -1112,9 +1158,10 @@ transcription run, `summarize --redo-changed-sources` re-analyses the units that
 transcript.
 
 `query --text` now also finds the text of source files, a transcript's sentences among them
-(rebuild the index first: `corpus index`). It still matches one literal phrase, so there is no
-prefix matching yet, and nothing marks a hit as coming from a transcript. `ß` and `ss` are the
-same. A quoted copy of a mail that is itself in the archive is left out unless you give
+(rebuild the index first: `corpus index`). Words match as prefixes (see *Searching for words*
+above). The JSON says which passage comes from a transcript (`from_transcript`) and which holds a
+segment flagged as possibly not speech (`suspect`); the text output does not mark them yet. `ß`
+and `ss` are the same. A quoted copy of a mail that is itself in the archive is left out unless you give
 `--with-quoted-copies`.
 
 ## Development

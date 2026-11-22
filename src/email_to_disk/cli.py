@@ -1334,13 +1334,38 @@ def build_parser() -> argparse.ArgumentParser:
         "--text",
         type=str,
         default=None,
-        metavar="PHRASE",
+        metavar="WORDS",
         help=(
-            "Units whose subject, gist, a record's description, a verified "
-            "quote, or a knowledge unit's converted text contains this phrase. "
-            "Matched literally, not semantically - "
-            "a lexical hit can be shown and checked, which is the standard the "
-            "rest of this pipeline holds itself to"
+            "Units holding these words in one row: a passage of any source file "
+            "(body, attachment, transcript, imported file, page), a record's "
+            "description or quote, or the unit's subject or gist. Bare words are "
+            "ANDed, each as a prefix (Zahlung finds Zahlungen; a word under three "
+            "letters is matched whole); \"quoted words\" are an exact phrase; a "
+            "token with digits or punctuation (1.840,00) is a phrase of its parts. "
+            "AND, OR, NOT and NEAR are words. With --said-by, --said-to, "
+            "--said-since or --said-until the row itself must satisfy them: that "
+            "person said the text. Lexical, not semantic: a hit can be shown and checked"
+        ),
+    )
+    sub["query"].add_argument(
+        "--passages",
+        type=int,
+        default=None,
+        metavar="N",
+        help=(
+            "With --text, show up to N matching passages under each unit, in file "
+            "order (default 3; 0 shows none). Not saved with --save"
+        ),
+    )
+    sub["query"].add_argument(
+        "--by-relevance",
+        dest="by_relevance",
+        action="store_true",
+        default=False,
+        help=(
+            "With --text, order units by their best-matching passage (bm25) instead "
+            "of newest first; units matched only through a record follow, newest "
+            "first. Not saved with --save"
         ),
     )
     sub["query"].add_argument(
@@ -1436,8 +1461,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help=(
             "Also list records read from a reply's quoted history whose original "
-            "message is in the archive. Hidden by default, and counted: the "
-            "original is listed where it was said"
+            "message is in the archive, and, with --text, passages of quoted history "
+            "whose original is. Both are hidden by default and counted apart, "
+            "records and passages: the original is listed where it was said"
         ),
     )
     sub["query"].add_argument(
