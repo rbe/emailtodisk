@@ -24,7 +24,7 @@ from __future__ import annotations
 import hashlib
 import re
 import stat as stat_module
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from email_to_disk.index.search_fold import match_fold
@@ -61,6 +61,9 @@ class WordList:
     #: Why the list is unusable, as a phrase after the path ("is not text"); empty for a usable one.
     reason: str = ""
     configured: bool = False
+    #: The file as read (decoded, unparsed), kept for `synonym_sets`, which reads it only on a run
+    #: that asks for synonyms. Holding the string costs a reference, not a parse.
+    text: str = field(default="", repr=False, compare=False)
 
     @property
     def count(self) -> int:
@@ -69,6 +72,11 @@ class WordList:
     @property
     def usable(self) -> bool:
         return bool(self.words)
+
+    @property
+    def is_url(self) -> bool:
+        """Whether the setting was refused for being a URL (nothing was opened)."""
+        return self.reason == _URL
 
     @property
     def note(self) -> str:
@@ -160,6 +168,7 @@ def load(value: str) -> WordList:
         digest=hashlib.sha256(raw).hexdigest(),
         reason="" if words else "holds no usable word",
         configured=True,
+        text=text,
     )
     _cache[key] = loaded
     return loaded

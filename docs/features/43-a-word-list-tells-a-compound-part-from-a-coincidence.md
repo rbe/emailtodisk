@@ -4,13 +4,16 @@ One design idea proposed by the project owner, part of the set indexed in
 [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each
 other.
 
-**Status: PARTLY BUILT.** Module 1 is built ([wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)),
+**Status: PARTLY BUILT.** Modules 1 and 4 are built ([wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md),
+[wave 134](../waves/134-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)),
 **under the recommendations for decisions 8, 9 and 11, which the owner has not decided**; each is
-reversible ([What shipped](#what-shipped)). Modules 2 to 7 are not built. Eleven decisions are the
+reversible ([What shipped](#what-shipped)). Module 2 exists only as the reviewers' fixtures, outside
+the repository; module 3 is this record; module 5 needs a source of word forms the owner accepts;
+module 6 needs decisions 1 to 4, 6 and 7 and the rule amendment; module 7 depends on module 6. Eleven decisions are the
 owner's ([below](#decisions-for-the-owner)); none is answered on this page, and the six that govern
 module 6 (1 to 4, 6 and 7) are untouched. The recommended design (modules 1 to 5) needs **no change
 to the local-only rule**. Only module 6, a lookup at an external interface, does, and it comes last.
-Module 1 added no network code and left `CLAUDE.md` and `.claude/memory/` as they were.
+Modules 1 and 4 added no network code and left `CLAUDE.md` and `.claude/memory/` as they were.
 
 Where the numbers come from. Three pieces of research feed this page, each by a different hand, and
 every figure is labelled with whose run it is:
@@ -411,7 +414,7 @@ downloads the file himself. No alternative was offered.
 | 1 | Part test at query time: `search.word_list` path setting (mirrors `extraction.asr_model`), new `index/word_list.py` and `index/compound.py`, the vocabulary read, the three lists, notes, JSON keys | pipeline-agent | A new test file with a `tmp_path` list. Confirmed: frist in Kündigungsfrist and Kündigungsfristen, zahlung in Mietzahlung. Not confirmed: ende in übersendet, amt in gesamten, laut in erläutert. Deny list: Legende, Dividende, Spende, Etage, insgesamt. Part plus letters-only equals the old inside total. No file gives today's output plus one note. A `://` value is refused. `test_every_command_dest_is_read` passes. | forms, synonyms, network, index change, first-list prefix noise, a fixed-word list |
 | 2 | Gate measurement and a labelled pair fixture ([below](#measuring-it)) | verify-agent | The numbers of that section, re-run independently | any real archive |
 | 3 | Record: this page, `docs/artifacts.md` (a file the pipeline reads), README query section, the feature index, a wave page | docs-agent | The review skill's docs-against-code pass | the rule text |
-| 4 | `--synonyms` from the same file | pipeline-agent | Rechnung finds a passage holding only "Abrechnung", in its own list with the word named. Without the flag the output is byte-identical. | sense choice, multi-word terms |
+| 4 | `--synonyms` from the same file (**built**, [wave 134](../waves/134-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)) | pipeline-agent | Rechnung finds a passage holding only "Abrechnung", in its own list with the word named. Without the flag the output is byte-identical. *As built, the check is restated with Faktura, because on a normal index Abrechnung is already in the compound list ([What shipped](#what-shipped), module 4).* | sense choice, multi-word terms |
 | 5 | Other forms, from a local full-form file; begins with an inspection of that file, which needs a source the owner accepts | pipeline-agent, verify-agent measures | zahlen finds zahlte and gezahlt, listed apart. Build time and size stay within the bound if a table is added. | derivation (Zahlung from zahlen) |
 | 6 | Rule amendment (main session), then `query --expand` through the provider gate (pipeline-agent) | main session, pipeline-agent | Without the flag no socket is opened. Config and environment cannot open it. The banner names host and words. A time-out stops the run. The module joins the two gate tests named above. | dictionary services, archive words, caching |
 | 7 | Cross-language by a local file, only if module 6 measures poorly | pipeline-agent | An English word finds its German passage, listed apart | none beyond the above |
@@ -505,7 +508,7 @@ him and download the files; decide what contact, if any, goes to a service; sett
 
 ## What shipped
 
-**Module 1 only**, in [wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md).
+**Module 1**, in [wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md).
 It is built under the recommendations for decisions 8, 9 and 11; **the owner has not decided any of
 the three**, and each can be reversed without touching the index.
 
@@ -617,7 +620,7 @@ xfailed`.
 - A Latin-1 or UTF-16 list is refused as a whole ("is not UTF-8 text").
 - A typed inflected word (`zahlungen`) is not confirmed, because the typed word must itself be a
   list word. A spelling the list lacks stays letters-only.
-- **Modules 4 to 7 are not built**; module 2 (the fixture as a standing instrument) exists only as
+- **Modules 5 to 7 are not built** (module 4 is, below); module 2 (the fixture as a standing instrument) exists only as
   the three review fixtures, kept in the reviewers' scratch folders, not in the repository. Module
   5 needs a source of word forms the owner accepts. Module 6 needs decisions 1 to 4, 6 and 7 and
   the amendment to the local-only rule.
@@ -626,3 +629,43 @@ xfailed`.
 without `fts5vocab` or without the trigram tokenizer beyond a simulation and a provoked error; the
 workshop over HTTP (tested through `dispatch`); Windows. The 120-letter word cap is the
 pipeline-agent's choice; the 8 MiB file cap is justified by the memory measured in the wave.
+
+### Module 4, `--synonyms`, in [wave 134](../waves/134-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)
+
+Built under the recommendation for decision 11 (the file by path); **the owner has not decided it**.
+
+- **What it does.** `query --text --synonyms` reads each typed word's synonyms from the sets of the
+  same `search.word_list` file (an OpenThesaurus line is one set, terms divided by `;`) and shows the
+  passages holding one in a list of its own, after the compound parts and the letters-only list,
+  headed "by a synonym, Faktura for rechnung" and highlighted. A passage already in an earlier list is
+  counted as "listed above", not repeated. `--passages` caps all lists together. A one-word-per-line
+  list has no sets and gives a note. The flag is per run and not stored by `--save`. Without it the
+  output is byte-identical to HEAD (the reviewer's 315 queries, before the fixes). No index change
+  (`INDEX_VERSION` 17), no network, no model, no data file in the repository.
+- **Rules.** A word in several sets takes the union of their synonyms and the note says no sense is
+  chosen. No synonyms for a phrase or a term with a digit, a stop word, or a word folding under three
+  letters. At most 25 synonyms per typed word, in file order, among those the archive holds; a cut is
+  stated in the output. A synonym is a whole word or a prefix, never inside a longer word.
+- **Decided in the build (the owner has not seen these).** Prefix matching, so Date also finds
+  Dateinamen. Every accented synonym is left out and named, because the index folds umlauts and
+  would search Zählung as Zahlung (review finding F1, which had put a wrong reason on 3,123 of 4,819
+  hits). Units found only by a synonym stay in `matched_units` and `matched_records`, labelled, and are
+  ordered after the units the typed word found.
+- **Where it differs from this page.**
+  1. **The acceptance example does not hold.** "Rechnung finds a passage holding only Abrechnung, in
+     its own list": on a normal index the trigram pass lists such a passage as a compound part (ab and
+     rechnung) and it is counted as listed above. It reaches the synonym list only where there is no
+     second pass. The list does add synonyms that share no letters with the word (Faktura,
+     Kalkulation, Zeche); the check is restated with Faktura. Whether a synonym that holds the typed
+     word should be listed again is the owner's call.
+  2. A synonym is not searched inside longer words, which section 2.3 did not say.
+  3. Only passages are searched, not record descriptions, subjects or gists.
+- **Measured (the reviewer's run, before the fixes; one agent's labels).** On the gate archive with
+  the real list, 102 hits labelled by hand: 36 apt (35 %), 66 if related-topic invoices count. Three
+  patterns hold 4,807 of 4,819 hits. This is not a quality figure for real mail. After the fixes
+  the re-check counted 3,932 synonym passages over 312 queries (10,543 before; the removed ones include the mislabelled Zählung hits) and did not label a new sample.
+- **Named limits.** No sense choice (`ende` is in 10 sets, `amt` in 9). Multi-word and hyphenated
+  terms left out. Prefix matching brings Dateinamen, absichtlich, Damen. Accented synonyms left out
+  (Büro, Prüfung). The "in this archive" check probes the whole index, so a synonym found only in
+  hidden quoted copies still takes one of the 25 places. `passages_speaker_unknown` and
+  `passages_suspect` include synonym passages. Not read by anyone: a real archive.

@@ -166,7 +166,9 @@ What is left once the above is done is the feature list.
   [feature 43](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md), whose module 1
   is built ([wave 133](waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)):
   with a word list the owner supplies, the second list is split into compound parts and letters-only
-  coincidences (reviewed and fixed in the same wave; the workshop uses the configured list). It is built under the page's recommendations for decisions 8, 9 and 11, which the
+  coincidences (reviewed and fixed in the same wave; the workshop uses the configured list), and
+  module 4, `query --synonyms`, is built too ([wave 134](waves/134-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)).
+  It is built under the page's recommendations for decisions 8, 9 and 11, which the
   owner has not decided; the rest of the feature awaits him.
   Module 5's
   build-time gate trips on its own archive too (1.4 times the earlier build, but 28 to 30 s per
@@ -189,7 +191,7 @@ What is left once the above is done is the feature list.
 ## Open
 
 - **[Feature 43](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md#decisions-for-the-owner)**
-  (module 1 built, modules 2 to 7 not): eleven decisions await the owner, with their options and
+  (modules 1 and 4 built; 2 exists only as reviewers' fixtures, 3 is the record, 5 to 7 are not built): eleven decisions await the owner, with their options and
   recommendations on the page. They are numbered there, not here; six of them (1 to 4, 6 and 7)
   govern a softening of the local-only rule that only its last module needs. Module 1
   ([wave 133](waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)) was built
@@ -202,9 +204,13 @@ What is left once the above is done is the feature list.
   remedy is the list in the index, `INDEX_VERSION` 18), and whether a unit found only by letters-only passages should stay in the
   answer (it does, with a line naming the words). The page's precision and recall thresholds
   (0.95, 0.90) are the architect's proposal, not the owner's; measured on three fixtures, each one
-  agent's labels, precision is 0.980, 0.912 and 0.922 and recall 0.914, 0.853 and 0.900. Modules 4 to
-  7 are not built: 5 needs a source of word forms the owner accepts, 6 needs decisions 1 to 4, 6 and
-  7 and the amendment to the local-only rule.
+  agent's labels, precision is 0.980, 0.912 and 0.922 and recall 0.914, 0.853 and 0.900. Module 4
+  (wave 134) leaves two further things to the owner: whether a unit found only by a synonym should
+  count in `matched_units` and `matched_records` (it does, labelled, after the units the word itself
+  found), and whether a synonym that holds the typed word should be listed again (the page's
+  acceptance example, Abrechnung for Rechnung, is a compound part and is counted as listed above).
+  Modules 5 to 7 are not built: 5 needs a source of word forms the owner accepts, 6 needs decisions 1
+  to 4, 6 and 7 and the amendment to the local-only rule, and 7 depends on 6.
 
 The two before it are settled: #11 on [feature 14](features/14-scale-sqlite-state-and-sharding.md),
 #37 by [wave 116](waves/116-what-each-module-left-was-still-on-the-list.md). A new open

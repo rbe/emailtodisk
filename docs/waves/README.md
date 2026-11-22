@@ -993,6 +993,20 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     refused), the suffix refusals (Weinbar), prefix compounds
     (Ausland). The workshop uses the configured list. Not built: any external lookup (module 6), typed
     inflected words, synonyms and other forms.
+135. [`134-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md`](134-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md) —
+    module 4 of [feature 43](../features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md):
+    `query --text --synonyms` reads each typed word's synonyms from the sets of the same word list and
+    shows the passages holding one in a list of their own, naming the synonym and the word it stands
+    for. Per run, not saved by `--save`, no index change, no network, no model. Without the flag the
+    output is byte-identical to HEAD (315 queries, the reviewer's run). The review found two
+    important faults in the first build: the index folds umlauts, so Zählung was searched as Zahlung
+    and 3,123 of 4,819 hits on the gate archive carried a wrong reason (fixed: every accented synonym
+    is now left out and named); and units found only by a synonym displaced word-holding units from the
+    first page (fixed: they come after). Also fixed: quoted copies counted, the each-other's-synonyms
+    pair named, the list text cached. Named limits: no sense choice, multi-word terms, prefix matching
+    (Date finds Dateinamen), and an apt share of 35 % on 102 hits that one agent labelled on the
+    template-generated archive; no real archive was read. The page's acceptance example (Abrechnung)
+    lands in the compound list on a normal index, not the synonym list. The re-check found both important findings fixed and the output without the flag byte-identical to `9bd9e1a` on 315 queries; 16,050 of 96,275 list terms are left out as synonyms because they carry an umlaut or accent.
 
 ## See also
 

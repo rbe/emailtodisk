@@ -803,6 +803,34 @@ uv run corpus query --text Kündigung --passages 5 --by-relevance
     address. Only a regular file of at most 8 MiB, valid UTF-8 (a BOM and `\r\n`, `\r` or `\n` line
     ends are fine), is read; any other bytes, Latin-1 included, give the note "is not UTF-8 text"; a
     directory, a pipe or a device is not opened.
+  - **`--synonyms` lists other words that mean the same, apart.** With `--text` and a word list in the
+    OpenThesaurus format (one set of synonyms per line, terms divided by `;`), `query --synonyms`
+    also searches each typed word's synonyms from that file and shows the passages holding one in a
+    list of its own, after the others: "by a synonym, Faktura for rechnung", the synonym highlighted,
+    and under a unit found only that way "found only by a synonym: Faktura for rechnung". A synonym
+    is found as a whole word or at the start of a longer word (`Date` also finds "Dateinamen"), not
+    inside longer words. A passage already in an earlier list is **counted, not repeated**
+    ("N more passage(s) holding a synonym are already listed above"): on a normal index `Rechnung`
+    already finds "Abrechnung" as a compound part, so the synonym list adds words that share no
+    letters with it (`Faktura`, `Kalkulation`). `--passages` caps all lists together. Units found only
+    by a synonym come after the units the typed word found, and count in the unit totals.
+    The list says what it cannot do, in notes: **no sense is chosen**, so a word in several sets
+    gets the synonyms of all of them ("is in 10 synonym sets, and no sense is chosen"); a stop word,
+    a phrase, a term with a digit or a word of fewer than three letters gets none, each with its
+    reason; multi-word and hyphenated terms are left out and counted; at most 25 synonyms per typed
+    word are searched, in the file's order, and a cut says "the bound of 25 synonyms per word left out
+    N" and names them; **a synonym with an accent or umlaut is left out and named** ("Zählung
+    (searched as zahlung)"), because the index folds accents and cannot tell it from another word;
+    two typed words that are each other's synonyms are named. Synonyms are found in passages only,
+    not in a record's description, subject or gist. A list without sets (one word per line) or none
+    at all gives one note and no synonym. The synonyms come only from the local file: no network, no
+    model, and without the flag the output is what it was. The flag is a setting of this run and is
+    not saved by `--save`; the workshop does not take it. `--json` adds, only with the flag,
+    `matched_passages_by_synonym`, `matched_passages_by_synonym_listed_above`, a `synonyms` object
+    (`searched`, `word_list`, `bound`, per word the reason, set count, synonyms used with passage
+    counts, those left out, `ambiguous`, plus `passage_copies_hidden` and the pairs),
+    `found_only_by_synonym` on each unit and `synonyms` on each synonym passage. A synonym that is
+    no synonym of the sense you meant is still listed, with its name: read the heading.
   - **Where to get a list.** The project ships none and fetches none. The OpenThesaurus download
     (openthesaurus.de, "about/download") is the format it was written for, and a plain text file with
     one word per line works as well. **Its licence is yours to read for your use**: the file's own

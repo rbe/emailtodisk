@@ -1385,6 +1385,20 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     sub["query"].add_argument(
+        "--synonyms",
+        dest="synonyms",
+        action="store_true",
+        default=False,
+        help=(
+            "With --text and a word list (search.word_list) in the OpenThesaurus format "
+            "(one synonym set per line), also search each typed word's synonyms from "
+            "that file, as whole words or their prefixes, and list those passages apart "
+            "with the synonym named (Abrechnung for Rechnung). No sense is chosen: the "
+            "synonyms of every set holding the word are used, at most 25 per word, "
+            "and a note says what was cut. Nothing leaves this machine. Not saved with --save"
+        ),
+    )
+    sub["query"].add_argument(
         "--kind",
         dest="kinds",
         nargs="+",

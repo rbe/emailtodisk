@@ -82,7 +82,7 @@ from email_to_disk.index.passage_hits import (
     shown_passages,
 )
 from email_to_disk.index.people import normalise
-from email_to_disk.index import trigram
+from email_to_disk.index import synonym_hits, trigram
 from email_to_disk.index.text_match import TextMatch, ranked, text_match
 from email_to_disk.index.text_query import marked, parse
 from email_to_disk.index.relations import (
@@ -157,6 +157,9 @@ class QuerySpec:
     #: the passages that hold the word inside a longer one by letters only.
     word_list: str = ""
     letters_only: bool = False
+    #: Feature 43, module 4: also search the typed words' synonyms, read from the same list.
+    #: Per run, like ``letters_only``: never saved with a question.
+    synonyms: bool = False
 
     @property
     def uses_mentions(self) -> bool:
@@ -422,6 +425,9 @@ class UnitHit:
     #: unit matched, because it holds the typed word only inside them and the list does not
     #: explain them. Empty for any other unit and where no list sorted.
     found_only_by_letters: list[str] = field(default_factory=list)
+    #: With ``--synonyms``: the ``(typed word, synonym)`` pairs that are the only reason this
+    #: unit matched. Empty for any other unit.
+    found_only_by_synonym: list[tuple[str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -540,6 +546,13 @@ class QueryResult:
     word_list: dict | None = None
     #: The two clauses over ``passages p`` the listing reads; None where no list sorted.
     inside_split: "_InsideSplit | None" = field(default=None, repr=False)
+    #: ``--synonyms`` (feature 43, module 4): the passages found by a synonym of a typed word,
+    #: in a list of their own, not in any count above; and how many more holding a synonym an
+    #: earlier list already shows.
+    matched_passages_by_synonym: int = 0
+    matched_passages_synonym_listed_above: int = 0
+    synonym_rows: "synonym_hits.Rows | None" = field(default=None, repr=False)
+    synonym_counts: "synonym_hits.Counts | None" = field(default=None, repr=False)
     passage_copies_hidden: int = 0
     passages_speaker_unknown: int = 0
     passages_suspect: int = 0
@@ -947,6 +960,35 @@ class _TextRows:
     inside: tuple[str, list] | None = None
     #: The units a record or a unit field (subject, gist) selected, whatever the passages hold.
     not_by_passage: frozenset[int] = frozenset()
+    #: ``--synonyms``: the synonym list's rows (None without the flag, or where it could not apply),
+    #: and the units that matched by it alone.
+    synonyms: "synonym_hits.Rows | None" = None
+    synonym_only_units: frozenset[int] = frozenset()
+
+
+def _synonym_rows(
+    conn: sqlite3.Connection,
+    spec: QuerySpec,
+    match: TextMatch,
+    records_alone: bool,
+    scope: tuple[list[str], list],
+    second: tuple[str, list] | None,
+    notes: list[str],
+) -> "synonym_hits.Rows | None":
+    """The synonym list for ``--synonyms``, or None with a note saying why there is none."""
+    from email_to_disk.index import word_list
+
+    if records_alone:
+        notes.append("--synonyms: passages were not searched here, so no synonym was added.")
+        return None
+    if not match.fts:
+        notes.append("--synonyms needs FTS5, which this SQLite lacks, so no synonym was added.")
+        return None
+    if match.query.empty:
+        return None
+    loaded = word_list.load(spec.word_list)
+    shown = shown_path(loaded.path, _archive_root(conn)) if loaded.path else ""
+    return synonym_hits.search(conn, match.query, loaded, shown, scope, second, notes)
 
 
 def _passage_filters(
@@ -1067,6 +1109,16 @@ def _text_rows(
                         f"SELECT DISTINCT p.unit_id FROM passages p WHERE {clause[0]}", clause[1]
                     )
                 )
+    synonym_rows = None
+    synonym_only: frozenset[int] = frozenset()
+    if spec.synonyms:
+        synonym_rows = _synonym_rows(
+            conn, spec, match, records_alone, ([*visible, *filters], list(filter_params)), second, notes
+        )
+        if synonym_rows is not None:
+            # A unit the list adds says so under itself: it matched by nothing else.
+            synonym_only = frozenset(synonym_rows.units - units)
+            units.update(synonym_rows.units)
     # Either pass's hit: what a hidden copy or a missing said_at is counted over.
     either_sql, either_params = passage_sql, list(passage_params)
     if second is not None:
@@ -1115,6 +1167,8 @@ def _text_rows(
         said_at_unknown=unplaced,
         inside=inside,
         not_by_passage=not_by_passage,
+        synonyms=synonym_rows,
+        synonym_only_units=synonym_only,
     )
 
 
@@ -2119,6 +2173,46 @@ def _shown_inside(
     return merged
 
 
+def _shown_synonyms(
+    conn: sqlite3.Connection,
+    spec: QuerySpec,
+    text_rows: _TextRows,
+    shown_ids: list[int],
+    zone: str,
+) -> dict[int, list[PassageHit]]:
+    """The synonym list's passages under each shown unit, grouped by the synonym they hold."""
+    rows = text_rows.synonyms
+    if rows is None or rows.new is None:
+        return {}
+    found = shown_passages(
+        conn,
+        shown_ids,
+        *rows.new,
+        most=max(0, spec.passages),
+        query=rows.expansion.highlight(),
+        zone=zone,
+        named=rows.expansion.found_in,
+    )
+    order = {(s.of, s.written): number for number, s in enumerate(rows.expansion.used)}
+    for hits in found.values():
+        # Stable: file order within a synonym, and one heading per synonym.
+        hits.sort(key=lambda hit: tuple(order.get(pair, 0) for pair in hit.synonyms))
+    return found
+
+
+def _name_units_found_only_by_synonym(
+    conn: sqlite3.Connection, text_rows: _TextRows, shown: list[tuple[int, UnitHit]]
+) -> None:
+    """Under each shown unit that matched only by a synonym, the synonyms it holds (every hit says why)."""
+    rows = text_rows.synonyms
+    if rows is None:
+        return
+    only = [unit_id for unit_id, _ in shown if unit_id in text_rows.synonym_only_units]
+    pairs = synonym_hits.unit_pairs(conn, rows, only)
+    for unit_id, unit in shown:
+        unit.found_only_by_synonym = pairs.get(unit_id, [])
+
+
 def _count_text_passages(
     conn: sqlite3.Connection,
     result: QueryResult,
@@ -2141,6 +2235,24 @@ def _count_text_passages(
         result.matched_passages_inside = weaker.matched
         result.passages_speaker_unknown += weaker.speaker_unknown
         result.passages_suspect += weaker.suspect
+    if text_rows.synonyms is not None:
+        result.synonym_rows = text_rows.synonyms
+        found = synonym_hits.count(conn, text_rows.synonyms, sorted(matched))
+        result.synonym_counts = found
+        result.matched_passages_by_synonym = found.passages.matched
+        result.matched_passages_synonym_listed_above = found.listed_above
+        result.passages_speaker_unknown += found.passages.speaker_unknown
+        result.passages_suspect += found.passages.suspect
+        if text_rows.synonyms.copies is not None:
+            found.copies_hidden = count_in(
+                conn, None if unit_scope is None else sorted(unit_scope), *text_rows.synonyms.copies
+            )
+            if found.copies_hidden:
+                result.notes.append(
+                    f"{found.copies_hidden} passage(s) holding a synonym are quoted copies of "
+                    "a message that is in the archive, and are listed there rather than here. "
+                    "--with-quoted-copies shows them."
+                )
     if text_rows.copies is not None:
         result.passage_copies_hidden = count_in(
             conn, None if unit_scope is None else sorted(unit_scope), *text_rows.copies
@@ -2329,6 +2441,10 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
         result.notes.append(
             "--letters-only lists what --text found inside longer words; without --text it was ignored."
         )
+    if text_rows is None and spec.synonyms:
+        result.notes.append(
+            "--synonyms searches the typed words' synonyms; without --text it was ignored."
+        )
 
     # The same note can come from two flags naming one string (--person Anna
     # --said-by Anna); it is one fact, said once.
@@ -2351,6 +2467,9 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     zone = index_zone(conn)
     if text_rows is not None and spec.by_relevance:
         order = _by_relevance(conn, result, text_rows, order)
+    if text_rows is not None and text_rows.synonym_only_units:
+        # A unit only a synonym found never pushes one the typed word found off a page.
+        order = sorted(order, key=lambda row: int(row["id"]) in text_rows.synonym_only_units)
 
     where, params = _event_clauses(spec, roles, shown=True, statements=statements)
     # Under a unit, only the records that hold the text and satisfy the filters
@@ -2453,13 +2572,15 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
             inside_words=not text_rows.match.fts,
         )
         weaker = _shown_inside(conn, result, spec, text_rows, shown_ids, zone)
+        synonymous = _shown_synonyms(conn, spec, text_rows, shown_ids, zone)
         _name_units_found_only_by_letters(conn, result, list(zip(shown_ids, result.units)))
+        _name_units_found_only_by_synonym(conn, text_rows, list(zip(shown_ids, result.units)))
         for unit_id, unit in zip(shown_ids, result.units):
             # --passages N is the total under a unit: the first pass's rows, then
-            # the weaker ones while room remains.
+            # the weaker ones, then the synonyms', while room remains.
             first = found.get(unit_id, [])
             room = max(0, spec.passages) - len(first)
-            unit.passages = first + weaker.get(unit_id, [])[:room]
+            unit.passages = first + (weaker.get(unit_id, []) + synonymous.get(unit_id, []))[:room]
     if result.matched_by_send_date:
         result.notes.append(
             f"{result.matched_by_send_date} unit(s) hold no dated record and were matched "
@@ -2718,6 +2839,10 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
                 "             found only inside a longer word, by letters: "
                 + ", ".join(unit.found_only_by_letters)
             )
+        if unit.found_only_by_synonym:
+            lines.append(
+                "             found only by a synonym: " + synonym_hits.pair_names(unit.found_only_by_synonym)
+            )
         if spec.verified_only and unit.no_records:
             # Kept: --verified-only narrows records, and this hit has none.
             lines.append("             no records: found by its own text or metadata")
@@ -2765,9 +2890,15 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
                 lines.append(f"             {marks[:width - 13]}")
         weaker_heading: str | None = None
         for passage in unit.passages:
-            if passage.inside_word and passage.inside_kind != weaker_heading:
-                lines.append(f"  {_INSIDE_HEADINGS[passage.inside_kind]}:")
-                weaker_heading = passage.inside_kind
+            if passage.by_synonym:
+                shown_heading = synonym_hits.heading(passage.synonyms) if passage.synonyms else "by a synonym"
+            elif passage.inside_word:
+                shown_heading = _INSIDE_HEADINGS[passage.inside_kind]
+            else:
+                shown_heading = None
+            if shown_heading is not None and shown_heading != weaker_heading:
+                lines.append(f"  {shown_heading}:")
+                weaker_heading = shown_heading
             lines.append(f"  » {passage.file} · {_who_line(passage)}{_passage_marks(passage)}")
             lines.append(f"    \"{marked(passage.snippet, passage.highlights)}\"")
         lines.append("")
@@ -2793,6 +2924,8 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
                     summary += f" + {count} {words}"
         elif result.matched_passages_inside:
             summary += f" + {result.matched_passages_inside} inside a longer word"
+        if result.matched_passages_by_synonym:
+            summary += f" + {result.matched_passages_by_synonym} by a synonym"
         honesty = [
             f"{count} {words}"
             for count, words in (
@@ -2815,6 +2948,8 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
             f"Inside longer words by letters only, {result.matched_passages_by_letters_only} "
             f"passage(s): {named}." + ("" if spec.letters_only else " --letters-only lists them.")
         )
+    if spec.text and spec.synonyms and result.synonym_counts is not None:
+        lines += _synonym_lines(result)
     if spec.says_attached:
         audit = result.attachments
         lines.append(
@@ -2842,6 +2977,29 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
     for note in result.notes:
         lines.append(f"note: {note}")
     return "\n".join(lines).rstrip()
+
+
+def _synonym_lines(result: QueryResult) -> list[str]:
+    """The synonym list's count, each synonym's share, and what an earlier list already shows."""
+    lines: list[str] = []
+    counts = result.synonym_counts
+    new = result.matched_passages_by_synonym
+    above = result.matched_passages_synonym_listed_above
+    if new:
+        named = ", ".join(f"{written} (for {of}) {number}" for of, written, number in counts.by_synonym)
+        overlap = sum(number for _, _, number in counts.by_synonym) > new
+        lines.append(
+            f"By a synonym, {new} passage(s): {named}."
+            + (" (a passage holding more than one is counted under each)" if overlap else "")
+        )
+    if above:
+        lead = "" if new else "By a synonym, none that no earlier list holds. "
+        more = "more " if new else ""
+        lines.append(
+            f"{lead}{above} {more}passage(s) holding a synonym are already listed above, in the list of "
+            "words found inside longer words, and not repeated."
+        )
+    return lines
 
 
 #: Where a refusal was found, by the derivation of the relation that carries it.
@@ -3084,6 +3242,12 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
                     if result.inside_split is not None
                     else {}
                 ),
+                # Feature 43, module 4: only on a run that asked for synonyms.
+                **(
+                    {"found_only_by_synonym": [{"of": of, "synonym": written} for of, written in unit.found_only_by_synonym]}
+                    if spec.synonyms and spec.text
+                    else {}
+                ),
             }
             for unit in result.units
         ],
@@ -3112,6 +3276,11 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
         payload["inside_by_letters_only_more_words"] = result.letters_only_more_words
         payload["inside_by_letters_only_more_words_capped"] = result.letters_only_more_capped
         payload["word_list"] = dict(result.word_list or {})
+    if spec.synonyms and spec.text:
+        # Module 4: counted apart, never inside the totals above.
+        payload["matched_passages_by_synonym"] = result.matched_passages_by_synonym
+        payload["matched_passages_by_synonym_listed_above"] = result.matched_passages_synonym_listed_above
+        payload["synonyms"] = synonym_hits.report(result.synonym_rows, result.synonym_counts)
     if spec.uses_roles:
         payload["role_coverage"] = {
             flag: {
@@ -3360,6 +3529,7 @@ def spec_from_args(args, *, near_miss_threshold: float = 0.8) -> QuerySpec:
         passages=_passages_shown(getattr(args, "passages", None)),
         by_relevance=bool(getattr(args, "by_relevance", False)),
         letters_only=bool(getattr(args, "letters_only", False)),
+        synonyms=bool(getattr(args, "synonyms", False)),
     )
 
 
@@ -3508,7 +3678,7 @@ def run_query(settings, args=None) -> None:
             passages=flags.passages,
             by_relevance=flags.by_relevance,
         )
-        spec = replace(spec, letters_only=flags.letters_only)
+        spec = replace(spec, letters_only=flags.letters_only, synonyms=flags.synonyms)
     else:
         spec = flags
     # The list is the owner's setting, never a question's: a saved query holds none.

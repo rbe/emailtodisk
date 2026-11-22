@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -63,6 +63,10 @@ class PassageHit:
     #: With a word list (feature 43): ``part`` (a compound the list explains) or
     #: ``letters_only``; empty where no list sorted the second pass.
     inside_kind: str = ""
+    #: With ``--synonyms`` (feature 43): found by a synonym of a typed word, not by the word.
+    #: ``synonyms`` names each ``(typed word, synonym)`` the passage holds.
+    by_synonym: bool = False
+    synonyms: list[tuple[str, str]] = field(default_factory=list)
 
     def party(self, role: str) -> list[PartyHit]:
         return self.roles.get(role, [])
@@ -80,12 +84,16 @@ def shown_passages(
     inside_words: bool = False,
     inside: bool = False,
     inside_kind: str = "",
+    named: Callable[[str], list[tuple[str, str]]] | None = None,
 ) -> dict[int, list[PassageHit]]:
     """Up to ``most`` passages ``where`` keeps in each unit, in file order.
 
     ``inside``: they are the trigram pass's (words inside longer words): marked
     so, and only the words the second pass searched are shown where they lie
     inside words (the others as in the first pass).
+
+    ``named``: they are the synonym list's. It reads a passage's whole text and
+    answers the ``(typed word, synonym)`` pairs the passage holds.
     """
     from email_to_disk.index.query import said_at_shown
 
@@ -141,6 +149,8 @@ def shown_passages(
             suspect=bool(row["suspect"]),
             inside_word=inside,
             inside_kind=inside_kind,
+            by_synonym=named is not None,
+            synonyms=named(row["text"] or "") if named is not None else [],
         )
         hits[int(row["id"])] = hit
         by_unit.setdefault(int(row["unit_id"]), []).append(hit)
@@ -264,6 +274,8 @@ def passage_json(hit: PassageHit) -> dict:
     }
     if hit.inside_kind:
         shape["inside_kind"] = hit.inside_kind
+    if hit.by_synonym:
+        shape["synonyms"] = [{"of": of, "synonym": written} for of, written in hit.synonyms]
     return shape
 
 
