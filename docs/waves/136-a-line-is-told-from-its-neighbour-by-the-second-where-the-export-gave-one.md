@@ -1,14 +1,15 @@
 # A line is told from its neighbour by the second, where the export gave one
 
-Wave 132: the reconstruction of a Telegram voice file's line (wave 123, 131) decides by the second
+Wave 136: the reconstruction of a Telegram voice file's line (wave 127, 135) decides by the second
 the export stated, stored beside the map, instead of by the minute alone. Part of the development
 log split described in [`docs/waves/README.md`](README.md).
+Numbered 132 on its branch `feature-42-audio-converter`; renumbered when it was merged after main's waves 121–124 (23 November).
 
 ---
 
 ## What was true before
 
-[Wave 131](131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md) made a lone voice
+[Wave 135](135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md) made a lone voice
 file's link depend on the minute: the stamp in `audio_N@DD-MM-YYYY_HH-MM-SS.ogg` had to have the
 line's date, hour and minute, and any other speaker's line in that minute refused the link, because
 the body's lines carry the minute and nothing finer. Two costs followed and were measured by that
@@ -60,12 +61,12 @@ form `[d.m.y, HH:MM:SS]`.
   stored second and a stamp whose second is readable, the file is refused unless the stamp equals that
   second exactly; then another line refuses only if its own stored second equals the stamp and it
   could have carried a voice file. Narrowing happens only where a second is stored for both lines
-  compared: a voice line with no stored second is judged by wave 131's minute rule, unnarrowed (any
+  compared: a voice line with no stored second is judged by wave 135's minute rule, unnarrowed (any
   line of another speaker in the minute refuses, whatever its kind, the same speaker's does not), and
   so is another line in the minute that has no stored second of its own (a mixed unit). A captioned carrier beside the same speaker's `<voice message>` line whose
   file was lost is now decided by the second and the ordinal: the wrong second is refused, the right
   one linked to the right line, the same second refused. An unreadable stamp second, a missing stored
-  second or a tampered list falls back to wave 131 unchanged.
+  second or a tampered list falls back to wave 135 unchanged.
 - **`carried_forward` uses the same function**, with the seconds the unit is being written with
   (`carried_forward(..., seconds=)`), so a stored reconstructed link is dropped by the second too.
 - **The candidates are narrowed, where seconds are stored**, which is the avoidable refusals of wave
@@ -95,7 +96,7 @@ exports whose lines carry seconds and found the same.
 The figures are the verify agent's own runs, in a scratchpad outside the repository, on the tree
 before the fixes of that review; the same 3,000 generated one-unit exports per arm, a second
 generator added, and the commit before this change (`ceefa17`) run on the same inputs. The first
-generator reproduces wave 131's table exactly.
+generator reproduces wave 135's table exactly.
 
 | arm | generator | correct link | refused | wrong speaker | wrong line, same speaker | correct link refused / linkable |
 |---|---|---|---|---|---|---|
@@ -151,7 +152,7 @@ acceptable. The fixes follow that ranking.
   Unverified: other real export layouts that give a page-top message no sender.
 - **F2, important: without `line_seconds` the narrowing turned refusals into links to the wrong
   line.** In a unit with no stored seconds (every archive made before this wave), narrowing the
-  candidates linked some files wave 131 refused, and some of those went to the wrong line of the
+  candidates linked some files wave 135 refused, and some of those went to the wrong line of the
   right speaker: 48 to 61 (first generator) and 54 to 87 (second) per 3,000 exports, against 88 and
   150 correct links gained. **Done:** the narrowing applies only where a second is stored for both
   lines compared (rule under "What changed"). A unit without stored seconds, and a mixed unit, refuse
@@ -226,25 +227,25 @@ The main session ran `make test` on the fixed tree with `pipefail`: 5446 passed,
   already supports precision `second`. The second serves ordering and filtering inside one minute
   and an event's time; not built, because this change is about which line carried a file.
 - **Exports without seconds.** WhatsApp Android and the twelve-hour forms as the fixtures write
-  them store none, and keep wave 131's minute rule. No real WhatsApp export was read; only the iOS
+  them store none, and keep wave 135's minute rule. No real WhatsApp export was read; only the iOS
   form was established from the parser and its fixtures.
 - **A unit imported earlier and not refreshed.** `--backfill-media-lines` cannot add seconds: the
   stored body has none (a test pins it). Only `import-chat --refresh --from EXPORT` can.
-- **A stamp that is no date, and a stamp's clock.** Whose clock the stamp is on (wave 131 F2: an
+- **A stamp that is no date, and a stamp's clock.** Whose clock the stamp is on (wave 135 F2: an
   export made on another zone's clock loses every reconstructed link) is unchanged and unverified,
   and now also whether the stamp's second equals the title's second.
 - **A stamp one second off (review F3), a known cost.** Where a second is stored the rule is exact,
-  so a stamp off by one second is refused where wave 131 would have linked it: 0 of 241 lone voice
+  so a stamp off by one second is refused where wave 135 would have linked it: 0 of 241 lone voice
   notes linked at plus or minus one second (and +59 s), against 158, 112 and 129 of 241 for `ceefa17`.
   Kept on purpose: a refused correct link is the owner's acceptable outcome, and a tolerance would
   risk the neighbour's file. Unverified whether a real Telegram stamp equals the title's second.
 - **Proving a `(system)` line is a service message** (F1). Not attempted: it would change the body,
   the fingerprint or the identity.
-- **Two lines of one speaker in the very same second.** Identical-timestamp fixtures that wave 131
+- **Two lines of one speaker in the very same second.** Identical-timestamp fixtures that wave 135
   linked now refuse where the second is stored: they cannot be told apart, and the refusal is the
   safe outcome. Tests that model a pre-seconds unit strip `line_seconds` (`as_older_unit`).
 - **Another speaker's `<voice message, not included in the export>`** stays a candidate (above), so
-  part of wave 131's 140 avoidable refusals remains; with seconds stored it matters little, since a
+  part of wave 135's 140 avoidable refusals remains; with seconds stored it matters little, since a
   different second no longer refuses.
 - **No prompt, schema or model change.** Nothing under `src/email_to_disk/prompts/`.
 - **No real export was read**, no end-to-end run, and no lint (`ruff` is not installed in the

@@ -148,32 +148,32 @@ What is left once the above is done is the feature list.
   5–6. The passages are the message bodies [RQ12](AUDIT-2026-09-28.md#rq12) found missing, so both
   parts of RQ12 close there except stemming. Compounds are module 8, the trigram table. Audio is
   modules 1–4, with its marks and player in module 7. Modules 1 to 8 are built
-  ([wave 121](waves/121-a-voice-message-is-heard-on-this-machine.md),
-  [122](waves/122-a-voice-note-belongs-to-the-line-that-carried-it.md),
-  [123](waves/123-a-lone-voice-note-is-found-again-without-its-export.md),
-  [124](waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md),
-  [125](waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md),
-  [127](waves/127-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md),
-  [128](waves/128-a-record-read-from-a-transcript-did-not-say-so.md),
-  [129](waves/129-a-word-inside-a-compound-was-never-found.md)); module 5
+  ([wave 125](waves/125-a-voice-message-is-heard-on-this-machine.md),
+  [126](waves/126-a-voice-note-belongs-to-the-line-that-carried-it.md),
+  [127](waves/127-a-lone-voice-note-is-found-again-without-its-export.md),
+  [128](waves/128-a-transcript-belongs-to-whoever-spoke-the-line.md),
+  [129](waves/129-a-sentence-in-a-source-file-is-found-where-it-was-written.md),
+  [131](waves/131-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md),
+  [132](waves/132-a-record-read-from-a-transcript-did-not-say-so.md),
+  [133](waves/133-a-word-inside-a-compound-was-never-found.md)); module 5
   put the passages in the index, module 6 reads `query --text` as ANDed prefixes within one row
   and, with a person or a said-at bound, row by row, module 7 says where a sentence came from
   and plays audio in the workshop (committed as `f052b2b` and `eabdb1e`), and module 8 (built, not
   committed as this is written) also looks for a word inside longer words, at `INDEX_VERSION` 17.
   The second list was noisy for common words; the owner decided on 22 November 2026 on a stop list,
-  built in [wave 130](waves/130-a-common-word-no-longer-searches-inside-other-words.md). A German
+  built in [wave 134](waves/134-a-common-word-no-longer-searches-inside-other-words.md). A German
   dictionary for the noise left among content words (`ende`, `tag`) is proposed as
   [feature 43](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md), whose module 1
-  is built ([wave 133](waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)):
+  is built ([wave 137](waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)):
   with a word list the owner supplies, the second list is split into compound parts and letters-only
   coincidences (reviewed and fixed in the same wave; the workshop uses the configured list), and
-  module 4, `query --synonyms`, is built too ([wave 134](waves/134-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)).
+  module 4, `query --synonyms`, is built too ([wave 138](waves/138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)).
   It was built under the page's recommendations for decisions 8, 9 and 11, which the
   owner confirmed as built on 23 November 2026; the rest of the feature awaits him.
   Module 5's
   build-time gate trips on its own archive too (1.4 times the earlier build, but 28 to 30 s per
   10,000 units against a bound of 10, which was already broken before module 5).
-  [Wave 126](waves/126-a-rebuild-compared-every-obligation-with-every-unit.md) removed the
+  [Wave 130](waves/130-a-rebuild-compared-every-obligation-with-every-unit.md) removed the
   largest costs without a cache (tier 2 of `derive_relations` among them): a rebuild is now 1.09
   times the build before module 5, and 21 s per 10,000 units, where it was 20 s before. The owner accepted that
   build time on 21 November; the per-unit cache is not built. Module 8 measured 22.4 s per 10,000
@@ -194,23 +194,23 @@ What is left once the above is done is the feature list.
   (modules 1 and 4 built; 2 exists only as reviewers' fixtures, 3 is the record, 5 to 7 are not built): eight decisions await the owner (1 to 7 and 10), with their options and
   recommendations on the page. They are numbered there, not here; six of them (1 to 4, 6 and 7)
   govern a softening of the local-only rule that only its last module needs. Module 1
-  ([wave 133](waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)) was built
+  ([wave 137](waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)) was built
   under the recommendations for 8, 9 and 11, which the owner confirmed as built on 23 November 2026
   ("Ja, so lassen"); they are settled and recorded on the feature page, not here. Three
   independent reviews of that build fixed what the rule could fix (the third was the last rule
   round; the remaining false and missed parts are named limits in the wave); two things are left for
   the owner: the cold-load time of a list-sorted `query` is, by the third review's measurement, a
   median 0.307 s added, narrowly over the page's proposed 0.3 s and within its noise (the page's
-  remedy is the list in the index, `INDEX_VERSION` 19, since [wave 135](waves/135-a-chat-line-is-said-at-the-second-the-export-stated.md) took 18), and whether a unit found only by letters-only passages should stay in the
+  remedy is the list in the index, `INDEX_VERSION` 19, since [wave 139](waves/139-a-chat-line-is-said-at-the-second-the-export-stated.md) took 18), and whether a unit found only by letters-only passages should stay in the
   answer (it does, with a line naming the words). The page's precision and recall thresholds
   (0.95, 0.90) are the architect's proposal, not the owner's; measured on three fixtures, each one
   agent's labels, precision is 0.980, 0.912 and 0.922 and recall 0.914, 0.853 and 0.900. Module 4
-  (wave 134) leaves two further things to the owner: whether a unit found only by a synonym should
+  (wave 138) leaves two further things to the owner: whether a unit found only by a synonym should
   count in `matched_units` and `matched_records` (it does, labelled, after the units the word itself
   found), and whether a synonym that holds the typed word should be listed again (the page's
   acceptance example, Abrechnung for Rechnung, is a compound part and is counted as listed above).
   The accented-synonym rule was narrowed on the owner's decision of 23 November 2026
-  ([wave 136](waves/136-a-synonym-is-left-out-only-when-its-spelling-really-collides.md)).
+  ([wave 140](waves/140-a-synonym-is-left-out-only-when-its-spelling-really-collides.md)).
   Modules 5 to 7 are not built: 5 needs a source of word forms the owner accepts (he asked on 23
   November for sources to be proposed; the proposal is on the feature page and waits for his answers), 6 needs decisions 1
   to 4, 6 and 7 and the amendment to the local-only rule, and 7 depends on 6.

@@ -1,23 +1,24 @@
 # A synonym is left out only when its spelling really collides
 
-Wave 136: module 4 of [feature 43](../features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md)
-(`query --text --synonyms`, [wave 134](134-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md))
+Wave 140: module 4 of [feature 43](../features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md)
+(`query --text --synonyms`, [wave 138](138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md))
 no longer leaves out every synonym with an umlaut or accent, only those whose search would find a
 different word. Part of the development log split described in [`docs/waves/README.md`](README.md).
+Numbered 136 on its branch `feature-42-audio-converter`; renumbered when it was merged after main's waves 121–124 (23 November).
 
 ---
 
 ## What was true before
 
-The index folds accents and umlauts, so it cannot tell Zählung from Zahlung. Wave 134's review (finding
+The index folds accents and umlauts, so it cannot tell Zählung from Zahlung. Wave 138's review (finding
 F1) found 3,123 of 4,819 synonym hits on the gate archive under a wrong reason, and the fix was the
 blunt one: **every** single-word synonym whose spelling differs from its index fold was left out and
 named. The re-check of the fixed state put the price in numbers ("The re-check of the fixed state", V1
-in wave 134): 16,050 of 96,275 single-word OpenThesaurus terms were left out, of which only 334 fold
+in wave 138): 16,050 of 96,275 single-word OpenThesaurus terms were left out, of which only 334 fold
 onto another list term. Apt synonyms went with them: Übereinkunft for vertrag, Geschäftszimmer for
 büro, Kalkül for plan. The same re-check named a second nit (V2): a typed word with an accent
 (`--text zählung`) was searched as `zahlung` and then listed synonyms "for zählung", with no warning.
-The narrower rule was not built; wave 134 called it the owner's call.
+The narrower rule was not built; wave 138 called it the owner's call.
 
 ## The owner's decision
 
@@ -45,7 +46,7 @@ An unaccented synonym is searched as before. An accented one that passes both ch
   ambiguity through it; `Sets.collides_with` names the other list term.
 - **`index/synonym_hits.py`**: `_archive_other` reads the archive's spellings with no index change. It
   finds the passages holding the synonym by FTS `MATCH` (`LIMIT SPELLING_SCAN + 1`), reads their text
-  in chunks of 200, splits with the same token regex as wave 133's spelling read and compares the
+  in chunks of 200, splits with the same token regex as wave 137's spelling read and compares the
   folded and spelled forms per token. It runs only for accented synonyms the archive is confirmed to
   hold. The cost is bounded: `SPELLING_SCAN` (2,000 passages per word) and `SPELLING_BUDGET` (20,000 per
   run). The result is exact only when the passages are read to the end; a word with more passages than
@@ -53,7 +54,7 @@ An unaccented synonym is searched as before. An accented one that passes both ch
 - **The note** still names every synonym left out, now with the reason: `Zählung (searched as zahlung;
   the list also spells Zahlung)`, `this archive holds Kalkulationsblatt`, or `its spelling in this
   archive was not checked to the end`.
-- **The typed word (V2 of wave 134).** With `--synonyms`, a typed word whose spelling differs from its
+- **The typed word (V2 of wave 138).** With `--synonyms`, a typed word whose spelling differs from its
   fold gets a warning under the same two rules ("`--synonyms`: zählung is searched as zahlung (the index
   folds accents and umlauts); the list also spells Zahlung, so a hit may be that word."). A typed word
   is warned about, never left out. Without the flag nothing changes, because the expansion runs only
@@ -122,11 +123,11 @@ them; they are no longer excluded by rule. A typed accented word held by more pa
   the end; the bound trades synonyms for certainty.
 - **An index change.** The archive's spellings are read from the passages at query time; a stored table of
   spellings per fold (`INDEX_VERSION` 19) would answer faster and was not built.
-- **Wave 134's pre-existing limit.** A search for the unaccented synonym finds a longer accented word that
+- **Wave 138's pre-existing limit.** A search for the unaccented synonym finds a longer accented word that
   shares its prefix (Zahlung finding Zählungen); the narrowing does not check it, as before.
 - **Hidden quoted copies.** The archive check reads them too, which is stricter and safe.
 - **Sense choice, multi-word terms, prefix matching, the 25-synonym bound, passages only.** Unchanged
-  from wave 134, with the owner's calls on units and on a synonym that holds the typed word still open.
+  from wave 138, with the owner's calls on units and on a synonym that holds the typed word still open.
 - **Decisions 8, 9 and 11.** Confirmed by the owner on the same day; recorded on the feature page.
 - **Word forms (module 5).** The owner asked for sources to be looked for and proposed, and nothing to be
   built; the research is a section of the feature page.

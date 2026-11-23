@@ -1,12 +1,13 @@
 # A word inside a compound was never found, and finding it costs a noisy second list
 
-Wave 129: module 8 of [feature 42](../features/42-voice-messages-and-every-sentence-findable.md),
+Wave 133: module 8 of [feature 42](../features/42-voice-messages-and-every-sentence-findable.md),
 "Words inside compounds". Part of the development log split described in
 [`docs/waves/README.md`](README.md).
+Numbered 129 on its branch `feature-42-audio-converter`; renumbered when it was merged after main's waves 121–124 (23 November).
 
 ---
 
-After [wave 127](127-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)
+After [wave 131](131-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)
 `query --text` read bare words as ANDed prefixes: `Zahlung` found "Zahlungen". A prefix never
 reaches the middle of a word, so `Zahlung` did not find "Mietzahlung", nor `Frist` "Kündigungsfrist".
 German joins its nouns, and that is where a word search missed most. Feature 42's decision 2 chose a

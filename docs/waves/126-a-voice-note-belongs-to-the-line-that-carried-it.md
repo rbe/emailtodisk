@@ -1,9 +1,10 @@
 # A voice note belongs to the line that carried it
 
-Wave 122: module 3 of [feature 42](../features/42-voice-messages-and-every-sentence-findable.md),
+Wave 126: module 3 of [feature 42](../features/42-voice-messages-and-every-sentence-findable.md),
 the map from each chat file to the line that carried it, built without the Telegram reconstruction
 because decision 4 is open. Part of the development log split described in
 [`docs/waves/README.md`](README.md).
+Numbered 122 on its branch `feature-42-audio-converter`; renumbered when it was merged after main's waves 121–124 (21 November).
 
 ---
 

@@ -766,7 +766,7 @@ def test_a_name_with_no_stamp_or_a_malformed_one_is_decided_as_before(tmp_path):
 
 
 def test_a_captioned_voice_note_beside_another_speakers_voice_line_is_not_linked_to_it(tmp_path):
-    """Wave 123's known wrong link. Anna's voice note carries a caption, so her line
+    """Wave 127's known wrong link. Anna's voice note carries a caption, so her line
     reads as text and the unit holds her file; Bob's ``<voice message>`` line
     is the only one that reads so, and its file is not in the unit. Anna's file
     stamp is 14:41 and Bob's line is 14:43: it was not his."""
@@ -778,7 +778,7 @@ def test_a_captioned_voice_note_beside_another_speakers_voice_line_is_not_linked
 
 @pytest.mark.parametrize("gap", [0, 1, 2, 5])
 def test_a_captioned_voice_note_beside_another_speakers_voice_line_is_never_linked_to_it(tmp_path, gap):
-    """Wave 123's wrong link, at every gap. Anna's captioned voice note reads as text
+    """Wave 127's wrong link, at every gap. Anna's captioned voice note reads as text
     and her file is stamped at her time; Bob's ``<voice message>`` line, ``gap``
     minutes later, lost its file. At gap 0 the stamp cannot tell the two lines
     apart and another speaker's line in the minute refuses the link; at the others
@@ -826,7 +826,7 @@ def test_any_line_of_another_speaker_in_the_minute_refuses_the_link(tmp_path, ot
 
 
 def test_a_stamp_exactly_one_hour_off_is_refused_and_counted(tmp_path, settings, capsys):
-    """KNOWN COST, recorded in wave 131, not an oversight. An export made with its
+    """KNOWN COST, recorded in wave 135, not an oversight. An export made with its
     clock in another zone than the archive's declared ``time_zone`` has file stamps
     whole hours off the lines' wall clock; the unit does not store the export's
     offset, so every reconstructed link of such an export is refused. They stay

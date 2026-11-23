@@ -1,16 +1,17 @@
 # A common word no longer searches inside other words
 
-Wave 130: a follow-up to module 8 of
+Wave 134: a follow-up to module 8 of
 [feature 42](../features/42-voice-messages-and-every-sentence-findable.md), "Words inside
-compounds" ([wave 129](129-a-word-inside-a-compound-was-never-found.md)), closing its decision 2's
+compounds" ([wave 133](133-a-word-inside-a-compound-was-never-found.md)), closing its decision 2's
 open question about noise. Part of the development log split described in
 [`docs/waves/README.md`](README.md).
+Numbered 130 on its branch `feature-42-audio-converter`; renumbered when it was merged after main's waves 121–124 (23 November).
 
 ---
 
 ## What was true before
 
-Wave 129 gave `query --text` a second pass over a trigram table, so `Zahlung` finds "Mietzahlung".
+Wave 133 gave `query --text` a second pass over a trigram table, so `Zahlung` finds "Mietzahlung".
 Every bare word of three characters or more, once folded, went to it. Its noise table, from the
 verify agent's runs on the gate archive, showed what that costs for the words people type most: all
 12 function words among the 15 that got any second-pass hit got only unrelated ones, about 9,000
@@ -185,10 +186,10 @@ repository.
   the trigram note is. Test seen failing.
 - **REVIEW-F6. The record described a world the code no longer is.** Medium, against the hard rule
   in `CLAUDE.md`. `README.md` still said "`der` also finds 'fordert'", `docs/DECISIONS.md` called
-  the stop list open, wave 129's log entry listed it as open, and the builder had added only one
-  bullet to wave 129. **Fixed by this pass** (the docs pass read each page): `README.md`;
-  `docs/DECISIONS.md`; `docs/waves/README.md`, whose wave 129 entry now points to this wave; the
-  feature 42 page; `.claude/skills/develop/reference.md`. Wave 129's own body stays as written (it
+  the stop list open, wave 133's log entry listed it as open, and the builder had added only one
+  bullet to wave 133. **Fixed by this pass** (the docs pass read each page): `README.md`;
+  `docs/DECISIONS.md`; `docs/waves/README.md`, whose wave 133 entry now points to this wave; the
+  feature 42 page; `.claude/skills/develop/reference.md`. Wave 133's own body stays as written (it
   is history) with its one added bullet.
 - **REVIEW-F7. Weak guards.** Nit. The `DER` and `Der` cases passed vacuously on HEAD, and the
   test's deny-list did not hold the ambiguous entries; two new ruff SIM905 warnings were in
@@ -267,7 +268,7 @@ independent scan.
 | `sich`, `eine`, `von`, `nach` | 0 to 3,344 | 1 to 3 each, to 0 | | absichtlich, versicherung, keinen, davon, textnachricht |
 
 - The inside lists of the 15 stop words that had any hit shrank from 15,363 passages to 0. Their
-  first lists are unchanged. Five of the 28 words of the wave 129 table were never recorded there, so
+  first lists are unchanged. Five of the 28 words of the wave 133 table were never recorded there, so
   the verify agent measured `wie`, `aus`, `bei`, `dem`, `vom` in their place.
 - 58 function words measured: none still gives an inside list after the change among the words in the
   list. Of the 58, `das`, `mal` and `dass` were function words that were **not** in the first list
@@ -280,7 +281,7 @@ independent scan.
   `rechnung` 2,474 and 1,741; `erinnerung`, `abrechnung`, `tag`, `ende`, `amt` likewise). 10 of the 40
   most frequent words are stop words; `am` and `in` are under three characters and never had a second
   pass.
-- Query time on the 20 standard queries of wave 129 is unchanged within the spread between runs
+- Query time on the 20 standard queries of wave 133 is unchanged within the spread between runs
   (median of medians 192.2 and 194.4 ms before, 196.8 and 186.8 ms after, two rounds). Queries on a
   stop word are faster, because the second pass is skipped: `und` 180 to 21 ms, `aus` 200 to 25 ms,
   `and` 182 to 24 ms, `der` 306 to 185 ms (its first list is long); `ich` stays at about 300 ms. In one
@@ -299,7 +300,7 @@ independent scan.
   `der` has 2,577 first-list passages before and after. Only the search inside longer words is skipped.
   A stop word in a query still has to hold as a word, never dropped.
 - **Diacritics folded inside words.** The tokenizer still removes accents inside a word, so a word
-  not in the list is still matched against accent-folded text inside others (wave 129's
+  not in the list is still matched against accent-folded text inside others (wave 133's
   MEASURE-F1). The list removed the common case (`und` in "Kündigungsfrist") by
   naming the word, not by changing the fold.
 - **A German compound dictionary (decision 2, option c).** Not built. The residue the verify agent
@@ -326,9 +327,9 @@ independent scan.
   entry without editing `index/stop_words.py`.
 - **No `INDEX_VERSION` change.** The list acts at query time only: no table, schema or indexed text
   changed, and an index built at version 17 is valid as it is. **No step for an existing archive**, so
-  [`UPDATING_ARCHIVE.md`](../../UPDATING_ARCHIVE.md) gets no new section (its wave 129 section says
+  [`UPDATING_ARCHIVE.md`](../../UPDATING_ARCHIVE.md) gets no new section (its wave 133 section says
   that `der` is noisy; that sentence is corrected there).
-- **A minimum length for the second pass** (the second option of wave 129). Not built; the owner
+- **A minimum length for the second pass** (the second option of wave 133). Not built; the owner
   chose the list.
 - **`src/email_to_disk/prompts/`.** Untouched.
 - **Module 9.** No second engine was built. The decision and what the extensibility check found are
@@ -352,7 +353,7 @@ From the three checks' own "not checked" accounts:
   archive has no compounds holding them.
 - A real `whisper-cli --version` output (only fakes), a real second engine, the `serve` and
   workshop paths for `UnknownEngine`, and a ZIP of audio under a second engine.
-- The wave 129 table never recorded 5 of its 28 words; `wie`, `aus`, `bei`, `dem`, `vom` were
+- The wave 133 table never recorded 5 of its 28 words; `wie`, `aus`, `bei`, `dem`, `vom` were
   measured in their place.
 
 From this pass:

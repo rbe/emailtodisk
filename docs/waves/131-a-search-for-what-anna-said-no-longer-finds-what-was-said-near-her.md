@@ -1,12 +1,13 @@
 # A search for what Anna said no longer finds what was said near her
 
-Wave 127: module 6 of [feature 42](../features/42-voice-messages-and-every-sentence-findable.md),
+Wave 131: module 6 of [feature 42](../features/42-voice-messages-and-every-sentence-findable.md),
 "Asking for text" (decision 3a). Part of the development log split described in
 [`docs/waves/README.md`](README.md).
+Numbered 127 on its branch `feature-42-audio-converter`; renumbered when it was merged after main's waves 121–124 (23 November).
 
 ---
 
-After [wave 125](125-a-sentence-in-a-source-file-is-found-where-it-was-written.md) `query --text`
+After [wave 129](129-a-sentence-in-a-source-file-is-found-where-it-was-written.md) `query --text`
 searched passages as well as records, but with module 5's stopgap rule: the whole text was one
 literal phrase, and a unit was selected if *any* of its rows held it. So `--text Zahlung` missed
 "Zahlungen", `--text "Kosten Schule"` missed "Kosten der Schule", and `--said-by anna --text Miete`
@@ -52,7 +53,7 @@ filter is set. A quoted copy, record or passage, selects nothing unless
 
 **`--said-to` on a chat line** (`index/conversation_members.py`, new). A chat message that names no
 addressee is said to the rest of its conversation (feature 40, decision 4). Passages carry no
-`conversation` row, because one row per member on every line tripped wave 125's gate, so the members
+`conversation` row, because one row per member on every line tripped wave 129's gate, so the members
 are read at query time: the speakers each chat unit recorded with `headers` provenance, over every
 unit of the same conversation. A line matches `--said-to P` this way only if it has a speaker, no
 addressee and no passer-on, and P is not its speaker. The same members make the who-line's
@@ -160,7 +161,7 @@ records-alone case beyond the one tested was not checked.
 ## What it deliberately left alone
 
 - **No schema change.** `INDEX_VERSION` stays 16 and no rebuild is needed; the module reads rows
-  wave 125 wrote. It does not touch `build.py`. The builder timed a rebuild on the gate archive
+  wave 129 wrote. It does not touch `build.py`. The builder timed a rebuild on the gate archive
   (10,251 units) before and after: 17.2 to 19.2 s before, 17.9 to 18.4 s after, three runs each, the
   same 48.4 MB file; that is noise, not a change.
 - **Stemming.** Prefixes cover "Zahlung" and "Zahlungen"; "Kosten Schule" finds "Kosten der Schule"

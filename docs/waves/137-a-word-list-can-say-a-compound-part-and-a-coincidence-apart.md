@@ -1,17 +1,18 @@
 # A word list can say a compound part and a coincidence apart
 
-Wave 133: module 1 of [feature 43](../features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md),
+Wave 137: module 1 of [feature 43](../features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md),
 built under the page's recommendations for decisions 8, 9 and 11, which **the owner has not decided**.
-Closes, for a query run with a word list, the noise [wave 130](130-a-common-word-no-longer-searches-inside-other-words.md)
+Closes, for a query run with a word list, the noise [wave 134](134-a-common-word-no-longer-searches-inside-other-words.md)
 left among content words (finding STOP-F4). Part of the development log split described in
 [`docs/waves/README.md`](README.md).
+Numbered 133 on its branch `feature-42-audio-converter`; renumbered when it was merged after main's waves 121–124 (23 November).
 
 ---
 
 ## What was true before
 
 `query --text` lists a word found inside a longer one apart, "inside a longer word", but by letters
-alone: `ende` found "übersendet" as readily as `frist` found "Kündigungsfrist". Wave 130's stop list
+alone: `ende` found "übersendet" as readily as `frist` found "Kündigungsfrist". Wave 134's stop list
 removed the function words and left content words alone on purpose, because a wrong entry hides a
 compound; the gate archive's residue was `ende` (2,556 passages), `laut` (2,457), `tag` (2,224) and
 `amt` (1), by the feature page's account. The trigram table holds letters, not morphemes, so no

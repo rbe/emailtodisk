@@ -84,7 +84,7 @@ against a table showing 39, which is what hand-counting buys. Current tally: **1
 **5** Partially fixed ([39](analysis.md) and 4 of bugs 99–135: [106](analysis.md) and
 [119](index-and-chat.md) built in wave 117 and awaiting the owner's model run,
 [122](index-and-chat.md) with prefixes and message bodies built and stemming not
-([wave 127](../waves/127-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)),
+([wave 131](../waves/131-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)),
 and one in [`config-cli.md`](config-cli.md)),
 **131** Fixed, **4** Closed, severity totals 10 Critical / 39 High / 73 Medium / 19 Low.
 

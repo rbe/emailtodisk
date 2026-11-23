@@ -8,32 +8,32 @@ other.
 feature is complete with whisper.cpp as its one engine; further engines are a matter of
 extensibility only (see [Decided](#decisions-for-the-owner) under *Engines on demand* and
 *What shipped*). Stemming is not built. Modules 1 and 2, the audio converter, shipped in
-[wave 121](../waves/121-a-voice-message-is-heard-on-this-machine.md) (21 November 2026); module 3,
-the file-to-line map, in [wave 122](../waves/122-a-voice-note-belongs-to-the-line-that-carried-it.md)
+[wave 125](../waves/125-a-voice-message-is-heard-on-this-machine.md) (21 November 2026); module 3,
+the file-to-line map, in [wave 126](../waves/126-a-voice-note-belongs-to-the-line-that-carried-it.md)
 and, with the Telegram reconstruction, in
-[wave 123](../waves/123-a-lone-voice-note-is-found-again-without-its-export.md); module 4,
-attribution, in [wave 124](../waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md); module 5,
+[wave 127](../waves/127-a-lone-voice-note-is-found-again-without-its-export.md); module 4,
+attribution, in [wave 128](../waves/128-a-transcript-belongs-to-whoever-spoke-the-line.md); module 5,
 passages in the index, in
-[wave 125](../waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md); module 6,
+[wave 129](../waves/129-a-sentence-in-a-source-file-is-found-where-it-was-written.md); module 6,
 asking for text, in
-[wave 127](../waves/127-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)
+[wave 131](../waves/131-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)
 (committed as `f052b2b`); module 7, the marks and the player, in
-[wave 128](../waves/128-a-record-read-from-a-transcript-did-not-say-so.md) (committed as
+[wave 132](../waves/132-a-record-read-from-a-transcript-did-not-say-so.md) (committed as
 `eabdb1e`); module 8, words inside compounds, in
-[wave 129](../waves/129-a-word-inside-a-compound-was-never-found.md) (committed as `433d93e`),
+[wave 133](../waves/133-a-word-inside-a-compound-was-never-found.md) (committed as `433d93e`),
 with the stop list for its second pass, decided on 22 November, in
-[wave 130](../waves/130-a-common-word-no-longer-searches-inside-other-words.md) (committed as
+[wave 134](../waves/134-a-common-word-no-longer-searches-inside-other-words.md) (committed as
 `111b940`). The filename-stamp check left open in module 3 was built afterwards, after the
 owner's answer of 22 November, in
-[wave 131](../waves/131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md). With
+[wave 135](../waves/135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md). With
 it the feature has no part left waiting on the owner. The owner then asked for the second wherever
 an export gives one, built in
-[wave 132](../waves/132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md):
+[wave 136](../waves/136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md):
 the line's second is stored as `line_seconds` and decides the reconstruction. Its known limits, none
 of them undecided: an export made on another zone's clock than the archive's gets no reconstructed
 Telegram link; a reply in the same minute as a voice note still costs that note's link in a unit with
 no stored second, and, where seconds are stored, a line sent in the very same second does
-([wave 131](../waves/131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md),
+([wave 135](../waves/135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md),
 "What it still does not solve"); the second is not in the index (`said_at` is the minute); stemming is not built; module 9 is closed by decision; no real
 transcription or export was run where it was built ([What shipped](#what-shipped)). Module 9, other engines, is not built and is closed
 by the owner's decision: whisper.cpp only, with the engine boundary checked for extensibility. Three choices were the owner's and are recorded under [Decided](#decided); all seven
@@ -303,7 +303,7 @@ unchanged.
 |---|---|---|
 | `transcribed` | `bool = False` | true for a transcript; the twin of `used_ocr` |
 | `engine` | `str = ""` | `whisper.cpp`, … |
-| `engine_version` | `str = ""` | the version number `whisper-cli --version` prints, e.g. `1.9.5` (never the line, which can carry a build path); `unknown` when it does not say; compared by nothing (since [wave 130](../waves/130-a-common-word-no-longer-searches-inside-other-words.md); a row written earlier keeps the whole line) |
+| `engine_version` | `str = ""` | the version number `whisper-cli --version` prints, e.g. `1.9.5` (never the line, which can carry a build path); `unknown` when it does not say; compared by nothing (since [wave 134](../waves/134-a-common-word-no-longer-searches-inside-other-words.md); a row written earlier keeps the whole line) |
 | `engine_sha256` | `str = ""` | digest of the binary. The binary alone does not identify the code that ran: Homebrew links libwhisper and the separate `ggml` formula as shared libraries, so the version is recorded beside it |
 | `model` | `str = ""` | the model's file name, not its path |
 | `model_sha256` | `str = ""` | computed once per run and cached by path, size and mtime |
@@ -588,7 +588,7 @@ synthetic archive with a fake ffmpeg and no whisper-cli or model:
   of a non-local engine, the default name, an unknown engine stopping the run, and that no binary
   path or environment variable is a setting. Extensibility was claimed in this page before; it is now
   measured once, by a probe that is not in the repository.
-- **Obstacle, closed in the wave 130 follow-up: `diag` was hard-coded for whisper.cpp.**
+- **Obstacle, closed in the wave 134 follow-up: `diag` was hard-coded for whisper.cpp.**
   `diag/machine.py` probed `whisper-cli` and its version in an
   `if extraction.asr_engine == "whisper.cpp"` branch, and the `Transcriber` contract had no hook
   for such facts, so a second engine showed only `Transcription engine=<name>`, ffmpeg and the
@@ -611,12 +611,12 @@ synthetic archive with a fake ffmpeg and no whisper-cli or model:
   only the number because the line can carry a build path or a user name. The check fed it
   `whisper.cpp version: 1.7.5 (built from /opt/builds/alice-private/whisper.cpp)` and the full line,
   path included, came back. What a real `whisper-cli --version` prints was not checked.
-  **Fixed in the wave 130 follow-up:** nothing compares `engine_version` (`_made_otherwise` reads
+  **Fixed in the wave 134 follow-up:** nothing compares `engine_version` (`_made_otherwise` reads
   `engine`, `model` and `model_sha256`; the field is only written and read back), so the row now
   stores the version number only (the pattern `diag` uses, defined once in `whisper_cpp.py`),
   `unknown` when the output does not say or the command fails, and `""` with no binary. A row
   written earlier keeps its whole line.
-- **Diag hook (wave 130 follow-up):** `Transcriber.facts(settings, which, run)` returns
+- **Diag hook (wave 134 follow-up):** `Transcriber.facts(settings, which, run)` returns
   (label, value) pairs, none by default; the 5 s time-out on a probe stays `diag`'s, set by
   wrapping `state.runner`. What remains of the extensibility findings: the `audio.py` ones (the
   no-VAD notice naming `extraction.asr_vad_model` for every engine, the Whisper phantom list applied
@@ -741,7 +741,7 @@ listed twice (`importer.py:704-708`). A file map makes that a correctness bug. T
      voice note reads as a text line, and a minute-only line cannot tell the two apart), or the
      link is refused and the file counted as awaiting the export. A `--refresh` drops a stored
      reconstructed link that now fails either test; a link the export stated is never dropped by
-     them ([wave 131](../waves/131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md)).
+     them ([wave 135](../waves/135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md)).
      The first build allowed a minute of tolerance and checked only the stamp; an adversarial review
      showed that still linked the wrong speaker within about two minutes, and the second rule and
      the removal of the tolerance answer it. Costs, not solved: an export made on another zone's
@@ -757,7 +757,7 @@ listed twice (`importer.py:704-708`). A file map makes that a correctness bug. T
      `unit_metadata.json`, and the stamp must equal the line's second; another line refuses only in
      that very second. The body and the fingerprint stay minute-precise, because a digest rebuilt from
      the stored body must equal one from a fresh export. A line with no stored second keeps the minute
-     rule above ([wave 132](../waves/132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)).
+     rule above ([wave 136](../waves/136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)).
 
    Anything else stays unlinked and counted. These links have `how: reconstructed`.
 
@@ -1230,7 +1230,7 @@ The wave and README say both, and nothing is migrated.
     Ogg Opus was not checked.
 - **`diag`** adds the engine's facts next to the provider's (`diag/machine.py:74-114`):
   - the engine, and whether its binary and ffmpeg are found;
-  - `whisper-cli --version` (as built; since wave 130 these two facts come from the engine's own
+  - `whisper-cli --version` (as built; since wave 134 these two facts come from the engine's own
     `facts()` hook, so any registered engine names its own);
   - the model's file name and size;
   - VAD on or off.
@@ -1262,7 +1262,7 @@ Formerly DECISIONS #35, now settled and removed from there. Each has a recommend
 
 **Decided:** a (21 November 2026). A chat voice note is the speaker's own words: its span kind is
 `voice`, and it takes the envelope of the line that carried it. Built in
-[wave 124](../waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md).
+[wave 128](../waves/128-a-transcript-belongs-to-whoever-spoke-the-line.md).
 
 ### 2. Words inside compounds (module 8)
 
@@ -1289,17 +1289,17 @@ trigram tokenizer exists with `has_fts5`'s method, and degrades to (b) where it 
 measuring its size and build time, as module 8 does.
 
 The owner had also asked whether a German dictionary (c) would help in any case. Module 8's
-measurements are in [wave 129](../waves/129-a-word-inside-a-compound-was-never-found.md): the
+measurements are in [wave 133](../waves/133-a-word-inside-a-compound-was-never-found.md): the
 second list was noisy for common words.
 
 **Decided:** a stop list (22 November 2026), in the owner's words (translated): "Of course Zahlung
 must also find Mietzahlung. Frequent German words such as articles (der) should not be searched, by
 a list of stop words, as indexing systems like Elasticsearch use." So 2a stands as built in wave
 129 and its second pass skips function words, built in
-[wave 130](../waves/130-a-common-word-no-longer-searches-inside-other-words.md): a word in
+[wave 134](../waves/134-a-common-word-no-longer-searches-inside-other-words.md): a word in
 `index/stop_words.py` still has to hold as a word and is named in a note. Option c, the
 dictionary, is **not built**, and no minimum length was added. What it would address is measured in
-wave 130: among content words `ende` (2,556 unrelated inside passages) and `tag` (2,224) stay
+wave 134: among content words `ende` (2,556 unrelated inside passages) and `tag` (2,224) stay
 noisy. Whether that was worth a dictionary the owner then answered on 22 November 2026 ("Ja, als
 Feature 43"): it is proposed as
 [feature 43](43-a-word-list-tells-a-compound-part-from-a-coincidence.md), with eleven decisions for
@@ -1330,7 +1330,7 @@ contradict is a cross-check, not a guess.
 
 **Decided:** a (21 November 2026). Without the export, only the Telegram links nothing
 contradicts are reconstructed; the rest stay unlinked and counted. Built in
-[wave 123](../waves/123-a-lone-voice-note-is-found-again-without-its-export.md).
+[wave 127](../waves/127-a-lone-voice-note-is-found-again-without-its-export.md).
 
 ### 5. Audio inside ZIPs and behind web links (module 2)
 
@@ -1342,7 +1342,7 @@ contradicts are reconstructed; the rest stay unlinked and counted. Built in
 (`convert/zipped.py:74-90`). A web page's audio is a download nobody sent.
 
 **Decided:** a, by this page's rule for module 2: the owner had not decided otherwise when
-[wave 121](../waves/121-a-voice-message-is-heard-on-this-machine.md) built it (21 November 2026).
+[wave 125](../waves/125-a-voice-message-is-heard-on-this-machine.md) built it (21 November 2026).
 
 ### 6. Registering the converter where no engine is installed (module 2)
 
@@ -1355,7 +1355,7 @@ contradicts are reconstructed; the rest stay unlinked and counted. Built in
 archive should count the same way on every machine.
 
 **Decided:** a, by the same rule, in
-[wave 121](../waves/121-a-voice-message-is-heard-on-this-machine.md).
+[wave 125](../waves/125-a-voice-message-is-heard-on-this-machine.md).
 
 ### 7. The default model in the README (module 2)
 
@@ -1372,7 +1372,7 @@ The setting is a path, so this is advice, not code:
 on the owner's voice notes.
 
 **Decided:** a, by the same rule, as the README's advice
-([wave 121](../waves/121-a-voice-message-is-heard-on-this-machine.md)). It is still pending the
+([wave 125](../waves/125-a-voice-message-is-heard-on-this-machine.md)). It is still pending the
 owner's measurement, and changing it later changes one line of the README and no code.
 
 The VAD model is `ggml-silero-v6.2.0.bin` from `ggml-org/whisper-vad`. Its size, 885,098 bytes,
@@ -1541,7 +1541,7 @@ builds on their recommendations unless the owner has decided otherwise.
    - The collision walk, and the refresh comparison.
    - `_write_metadata` keeping a stored map.
    - `--backfill-media-lines`: WhatsApp from all three marker forms; Telegram per decision 4,
-     without the stamp (built afterwards, [wave 131](../waves/131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md)).
+     without the stamp (built afterwards, [wave 135](../waves/135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md)).
    - **Fixtures:**
      - a WhatsApp voice note. None exists: `tests/fixtures/chat.py` writes only
        `<angehängt: NAME>` lines for pictures and PDFs;
@@ -1620,9 +1620,9 @@ builds on their recommendations unless the owner has decided otherwise.
      - `artifacts.md`: the `unit_summary.md` source line.
 8. **Inside compounds** (decision 2). The trigram table and its second pass, if (a). Its size and
    build time go in the wave. It was to be `INDEX_VERSION` 14, unless decided before module 5, in
-   which case it joined 13. Module 5 shipped at 16 without it ([wave 125](../waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md)),
+   which case it joined 13. Module 5 shipped at 16 without it ([wave 129](../waves/129-a-sentence-in-a-source-file-is-found-where-it-was-written.md)),
    so this module bumps to 17. **Built** in
-   [wave 129](../waves/129-a-word-inside-a-compound-was-never-found.md); see *What shipped*.
+   [wave 133](../waves/133-a-word-inside-a-compound-was-never-found.md); see *What shipped*.
    - **Docs:** `.claude/skills/develop/reference.md` and `artifacts.md` (the index version).
 9. **Other engines, on demand.** One module per engine the owner asks for, from §2's table. Each
    needs:
@@ -1644,17 +1644,17 @@ builds on their recommendations unless the owner has decided otherwise.
   exists. The Telegram stamp's clock was given by the owner on 22 November 2026 (see the
   decision under module 3); no real export has checked it, and one that did, for a Telegram chat in
   the archive, would settle whose clock it is. A reconstructed link made before
-  [wave 131](../waves/131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md) is not
+  [wave 135](../waves/135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md) is not
   re-derived by `--backfill-media-lines`; `import-chat --refresh --from EXPORT`, which the owner
   runs, restates it, and a refresh drops one that fails the stamp or second-speaker test. The same
   `--refresh` adds `line_seconds` to a unit written before
-  [wave 132](../waves/132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md);
+  [wave 136](../waves/136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md);
   `--backfill-media-lines` cannot, as the stored body has no seconds.
 - **After module 5:** `index`, then read the coverage block.
 
 ## What shipped
 
-**Modules 1 and 2**, in [wave 121](../waves/121-a-voice-message-is-heard-on-this-machine.md)
+**Modules 1 and 2**, in [wave 125](../waves/125-a-voice-message-is-heard-on-this-machine.md)
 (21 November 2026): the engine boundary with whisper.cpp, the `audio` converter, and the record
 in `.sidecars.json`. `convert` transcribes an audio attachment on this machine and writes the
 words as a sidecar, which `summarize` reads like any other attachment's text.
@@ -1680,7 +1680,7 @@ owner's.
 **Not built after module 2:** modules 3 to 9. A chat voice note's transcript has no speaker yet,
 search finds records and not sentences, and nothing marks a record as coming from a transcript.
 
-**Module 3**, in [wave 122](../waves/122-a-voice-note-belongs-to-the-line-that-carried-it.md):
+**Module 3**, in [wave 126](../waves/126-a-voice-note-belongs-to-the-line-that-carried-it.md):
 `media_lines` in `unit_metadata.json`, written by `import-chat` on both import paths and on
 `--refresh`; the collision walk (two different files with one basename are `NAME` and `NAME_2`);
 `_write_metadata` keeping a stored map; and `import-chat --backfill-media-lines` for WhatsApp,
@@ -1689,8 +1689,8 @@ from all three marker forms. The logic is in `acquire/chat/media_lines.py`.
 **Shipped without the Telegram reconstruction, because decision 4 was open.** Only what options 4a
 and 4b share was built: a Telegram unit's map was written by `--refresh` with the export present,
 and path 3 was a seam returning `[]`. The owner chose 4a on 21 November 2026 and
-[wave 123](../waves/123-a-lone-voice-note-is-found-again-without-its-export.md) filled it (below).
-The filename-stamp check was built later (below, wave 131).
+[wave 127](../waves/127-a-lone-voice-note-is-found-again-without-its-export.md) filled it (below).
+The filename-stamp check was built later (below, wave 135).
 
 Where the build differs from §3: the page's `_unique_capped_path` is `attachments._destination`
 (its order is now `collision_candidates`); `_write_metadata`'s argument is `media_map`; each
@@ -1700,7 +1700,7 @@ longer has; and every older chat unit gains `media_lines: []` or a map on its ne
 **Not verified:** against a real WhatsApp or Telegram export.
 
 **Path 3, the Telegram reconstruction** (decision 4a), in
-[wave 123](../waves/123-a-lone-voice-note-is-found-again-without-its-export.md).
+[wave 127](../waves/127-a-lone-voice-note-is-found-again-without-its-export.md).
 `import-chat --backfill-media-lines` now links a Telegram voice note with `how: reconstructed`
 when the burst has exactly one own `<voice message>` line, no own `<audio file>` line, and one
 audio file that `documents` lists, the folder holds and Telegram's voice name fits. A refresh
@@ -1708,7 +1708,7 @@ keeps such a link when the export no longer names the file (`carried_forward`), 
 from the links the export made; after a rewritten body only when no own line was added, removed
 or moved, else the link is dropped. Where the build differs from §3: a listed audio file the folder
 lost, and an audio file the folder holds that `documents` does not list, each refuse the link.
-**The filename-stamp check, built after module 3** ([wave 131](../waves/131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md)):
+**The filename-stamp check, built after module 3** ([wave 135](../waves/135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md)):
 `stamp_contradicts` is read by the reconstruction. The owner confirmed on 22 November 2026 that the
 stamp is the local time of sending; it is compared with the line's minute as wall clock in the
 declared zone, and must have exactly the line's minute and date (no tolerance). A link is also
@@ -1721,14 +1721,14 @@ speaker in the same minute (a `(system)` note too) costs the note's link. **Not 
 a real export, the zone the stamp is on when the export was made elsewhere (it would refuse every
 correct link, as would a stamp one hour off), and whether a stamp can lag the message.
 
-**The second, built after the stamp check** ([wave 132](../waves/132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)):
+**The second, built after the stamp check** ([wave 136](../waves/136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)):
 `ChatMessage.second_stated` says whether the export gave the second, and `import-chat` stores
 `line_seconds` (`ordinal`, `time` to the second on the declared zone) in `unit_metadata.json`,
 read back by `carrying_line.line_seconds` only where the body still agrees. Where a line has a stored
 second and the stamp's second is readable, `reconstruction_refused` requires the stamp to equal it and
 lets another line refuse only if its own stored second is that very second, which also tells a
 captioned carrier from the same speaker's lost `<voice message>` line; without a stored second (a
-unit not refreshed, or another line with none) wave 131's minute rule applies unnarrowed, as before.
+unit not refreshed, or another line with none) wave 135's minute rule applies unnarrowed, as before.
 Only where both lines have a stored second, a bare photo, video, animation, sticker or video-message
 line is not a candidate; a `(system)` line always is, because a captioned voice note opening a
 Telegram page has no sender and is written `(system): <caption>` (the review's F1: narrowing it away
@@ -1736,10 +1736,10 @@ linked a file to another speaker's line), and another speaker's `<voice message,
 export>` still is. `carried_forward` decides the same way. The body, fingerprint and identity are
 unchanged. **Costs, not solved:** a stamp one second off the title is refused where a second is
 stored; two lines in the same second refuse; a unit not refreshed has no seconds and gains nothing. The second in the index (`said_at`, `INDEX_VERSION` 17 to 18) was left to
-[wave 135](../waves/135-a-chat-line-is-said-at-the-second-the-export-stated.md), below.
+[wave 139](../waves/139-a-chat-line-is-said-at-the-second-the-export-stated.md), below.
 **Not verified:** against a real export, whether the stamp's second equals the title's.
 
-**Module 4**, in [wave 124](../waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md):
+**Module 4**, in [wave 128](../waves/128-a-transcript-belongs-to-whoever-spoke-the-line.md):
 `index` reads `media_lines`. In a chat unit a transcript is one `voice` span with the envelope of
 the line that carried the recording, after checking the line's minute and speaker against the
 link; a link the line disagrees with is refused and the transcript stays unattributed. Where the
@@ -1751,7 +1751,7 @@ file's recording keeps what the model named in it. The coverage block counts the
 record cites, by `how`. No `INDEX_VERSION` change. Not verified against a real transcript or a
 real export.
 
-**Module 5**, in [wave 125](../waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md):
+**Module 5**, in [wave 129](../waves/129-a-sentence-in-a-source-file-is-found-where-it-was-written.md):
 `index` cuts every file of every unit, analysed or not, into passages (`index/passages.py`) and
 writes `passages`, `passage_roles` and a folded, contentless `passages_fts`. `INDEX_VERSION` is 16.
 `documents.transcribed` is added; the knowledge path's `KNOWLEDGE_FTS_CAP` is removed, and raw
@@ -1766,7 +1766,7 @@ not cut or cut short.
 Where the build differs from this page:
 - the version is 16, not 13: the page was written at 12, and later waves took the index to 15;
 - no trigram table, so module 8 needed its own bump to 17 (the seam is commented in `FTS_SCHEMA`);
-  it shipped in [wave 129](../waves/129-a-word-inside-a-compound-was-never-found.md);
+  it shipped in [wave 133](../waves/133-a-word-inside-a-compound-was-never-found.md);
 - a transcript is labelled `transcript` wherever it lies, an imported audio file's included;
 - raw inputs are chosen by the index's input role, as the retired knowledge path did;
 - `## ` headings start a new part and stay in it, and a forwarded block loses its header lines
@@ -1788,7 +1788,7 @@ about 9 s after remedy 1 and an index on `documents (unit_id)`: 2.5 times the ea
 which is what the module is for. The owner's choice, before module 6: accept that cost; or have
 remedy 2 built (a per-unit passage cache, so a rebuild after one annotation re-cuts only what
 changed); or first have the gate's own archive built and measured, since a mixed, analysed archive
-will show a smaller ratio. [Wave 125](../waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md)
+will show a smaller ratio. [Wave 129](../waves/129-a-sentence-in-a-source-file-is-found-where-it-was-written.md)
 has the table.
 
 The owner chose the third on 21 November 2026, and it was measured the same day on the gate's own
@@ -1799,7 +1799,7 @@ module 5 (20 to 21 s), mostly by `relations.derive_relations`, whose tier 2 grow
 times units. With no chat analysed the rebuild more than doubles (8.6 s to 19.5 s). The choice
 between accepting the cost and building the cache is still the owner's, and module 6 still waits.
 
-[Wave 126](../waves/126-a-rebuild-compared-every-obligation-with-every-unit.md) then removed
+[Wave 130](../waves/130-a-rebuild-compared-every-obligation-with-every-unit.md) then removed
 costs that need no cache, changing no row: on the same archive a rebuild takes 21.9 s, 1.09 times
 the build before module 5 (20.1 s). The doubling bound holds there. The 10-second bound does not
 (21.4 s per 10,000 units) and did not before module 5 (19.6 s). The archive with no chat unit
@@ -1811,7 +1811,7 @@ not built, and module 6 goes ahead.
 **Not verified:** the gate on the owner's own archive; the SQLite-without-FTS5 path is written and not exercised; nothing
 was run on a real export, a real transcript or a large archive.
 
-**Module 6**, in [wave 127](../waves/127-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)
+**Module 6**, in [wave 131](../waves/131-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)
 (decision 3a): `query --text` is parsed by `index/text_query.py` (bare words ANDed, each a prefix,
 within one row; a word under three letters whole; `"quoted"` an exact phrase; a token with a digit
 or punctuation a phrase of its parts; `AND`, `OR`, `NOT`, `NEAR` are words) and selected row by row
@@ -1832,7 +1832,7 @@ Where the build differs from this page:
   and passages are not searched (`_records_alone`, found by the first review);
 - a passage with no `said_at` under a said-at filter is counted (`passages_said_at_unknown`), the
   query text is NFC-normalised with Cc and Cf characters dropped, and the unit subject or gist is
-  only an analysed unit's (see wave 127, *What the review found*);
+  only an analysed unit's (see wave 131, *What the review found*);
 - the workshop page does not show `passages_said_at_unknown`; its note reaches the meta line;
 - `_RoleFilter.clause(target, members)` and `_said_at_clause(spec, target)` take `"event"` or
   `"passage"` rather than a table name and key;
@@ -1854,7 +1854,7 @@ anything on a real archive.
 **Not built after module 6:** modules 7 to 9, and stemming (RQ12 stays partly open as
 [bug 122](../bugs/index-and-chat.md)). Module 7 followed (below).
 
-**Module 7**, in [wave 128](../waves/128-a-record-read-from-a-transcript-did-not-say-so.md): where a
+**Module 7**, in [wave 132](../waves/132-a-record-read-from-a-transcript-did-not-say-so.md): where a
 sentence came from is said, and the workshop plays audio. No `INDEX_VERSION` change (16) and no
 change to the extraction prompt.
 
@@ -1911,7 +1911,7 @@ seeked and fell back on a broken mp3, and only Chromium (not Safari or Firefox, 
 fails after its metadata has loaded, not the CSS); whether Safari plays Ogg Opus; a real `whisper-cli --version`; `make check-deps`;
 `unit_detail`'s speed on a unit with very many files; anything on a real archive.
 
-**Module 8**, in [wave 129](../waves/129-a-word-inside-a-compound-was-never-found.md): decision 2a,
+**Module 8**, in [wave 133](../waves/133-a-word-inside-a-compound-was-never-found.md): decision 2a,
 the trigram table and a second pass. `INDEX_VERSION` 17 and no change to the extraction prompt.
 
 - `index/trigram.py` (new): `passages_trigram`, a contentless FTS5 table keyed by `passages.id`,
@@ -1969,7 +1969,7 @@ Chromium); timing through the command line; anything on a real or large archive.
 longer minimum for the second pass. The owner then decided on 22 November: the stop list below, and
 module 9 closed.
 
-**The stop list**, in [wave 130](../waves/130-a-common-word-no-longer-searches-inside-other-words.md):
+**The stop list**, in [wave 134](../waves/134-a-common-word-no-longer-searches-inside-other-words.md):
 decision 2's remedy for the noise, by the owner's decision of 22 November 2026. No `INDEX_VERSION`
 change (it acts at query time), no configuration key, no step for an existing archive, nothing under
 `prompts/`.
@@ -1979,7 +1979,7 @@ change (it acts at query time), no configuration key, no step for an existing ar
   a word is in only if it is a function word and a reader would not type it to find a compound
   that holds it (`waren`, `wohl`, `soll`, `laut` are out; `das`, `dass`, `mal`, `eben`, `halt`,
   `pro` and `statt` are in). Counts as of the review follow-up in
-  [wave 130](../waves/130-a-common-word-no-longer-searches-inside-other-words.md), which lists the
+  [wave 134](../waves/134-a-common-word-no-longer-searches-inside-other-words.md), which lists the
   entries kept on purpose and what the three checks found.
 - `trigram.eligible()` is false for a stop word, so it is not sent to the trigram `MATCH`; like a
   short word it must still hold as a word by the word table in the same passage, and the first
@@ -2015,11 +2015,11 @@ entry beyond the 98 words measured, a re-measurement after the follow-up, and a 
 **Module 9** is closed by the owner's decision of 22 November 2026 (see *Engines on demand*): the
 feature is complete with whisper.cpp as its one engine. The extensibility check found a second local
 engine goes through convert, the sidecar row, `index` and `query` with one registry entry, and found
-obstacles that a later engine would meet. Closed in the wave 130 follow-up: `diag` was hard-coded for
+obstacles that a later engine would meet. Closed in the wave 134 follow-up: `diag` was hard-coded for
 whisper.cpp (now `Transcriber.facts()`), and `whisper_cpp._version` stored the whole `--version`
 line in each transcript's row (now the number only; rows written earlier keep the line). **What
 remains** (ENGINE-F2): the no-VAD notice and the Whisper phantom list in `convert/audio.py` apply to
 every engine, and the phantom reason stored in rows says "Whisper"; a new engine is an import and a
 `register()` line, with no discovery. **Not built:** stemming and a decompounding dictionary.
 
-**The second in the index**, in [wave 135](../waves/135-a-chat-line-is-said-at-the-second-the-export-stated.md), the owner's "where possible, of course attribute to the second" of 22 November 2026 applied to `query`. `archive/chat_seconds.with_seconds` puts the second [wave 132](../waves/132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md) stored (`line_seconds`, believed only through `carrying_line.line_seconds`) on the line's own time at the one body cut in `analysis/attribution`, so a chat passage, a record quoted from the line and a voice transcript linked to the line (this feature's modules 3 and 4) get `said_at` to the second, precision `second`, exactly where they took the minute before; a forward takes it in `passed_on_at`. A line without a believed second stays at its minute, and so does a malformed list. `INDEX_VERSION` 18 (no DDL change; `corpus index` rebuilds, `query` refuses 17). `query` shows the second where the precision is second, and `--said-since` / `--said-until` take a time with seconds and compare by the period a time states (`index/said_bounds.py`): a minute-precise passage is kept by a bound with seconds that falls in its minute and dropped outside it. A record whose same-minute lines carry different seconds keeps the shared minute. Body, `conversation_fingerprint` and message identity are untouched. **Not built, named limits:** a context-only line shows the minute; a forward's second has no precision column; the period rule differs from HEAD for a bound finer than a passage's precision, which the owner has not decided. **Not verified:** a real export or archive; the fixed state was not re-measured.
+**The second in the index**, in [wave 139](../waves/139-a-chat-line-is-said-at-the-second-the-export-stated.md), the owner's "where possible, of course attribute to the second" of 22 November 2026 applied to `query`. `archive/chat_seconds.with_seconds` puts the second [wave 136](../waves/136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md) stored (`line_seconds`, believed only through `carrying_line.line_seconds`) on the line's own time at the one body cut in `analysis/attribution`, so a chat passage, a record quoted from the line and a voice transcript linked to the line (this feature's modules 3 and 4) get `said_at` to the second, precision `second`, exactly where they took the minute before; a forward takes it in `passed_on_at`. A line without a believed second stays at its minute, and so does a malformed list. `INDEX_VERSION` 18 (no DDL change; `corpus index` rebuilds, `query` refuses 17). `query` shows the second where the precision is second, and `--said-since` / `--said-until` take a time with seconds and compare by the period a time states (`index/said_bounds.py`): a minute-precise passage is kept by a bound with seconds that falls in its minute and dropped outside it. A record whose same-minute lines carry different seconds keeps the shared minute. Body, `conversation_fingerprint` and message identity are untouched. **Not built, named limits:** a context-only line shows the minute; a forward's second has no precision column; the period rule differs from HEAD for a bound finer than a passage's precision, which the owner has not decided. **Not verified:** a real export or archive; the fixed state was not re-measured.

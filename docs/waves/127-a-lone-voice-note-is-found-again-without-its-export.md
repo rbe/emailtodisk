@@ -1,9 +1,10 @@
 # A lone voice note is found again without its export
 
-Wave 123: the Telegram reconstruction of [feature 42](../features/42-voice-messages-and-every-sentence-findable.md)
-§3, path 3, which [wave 122](122-a-voice-note-belongs-to-the-line-that-carried-it.md) left as a seam.
+Wave 127: the Telegram reconstruction of [feature 42](../features/42-voice-messages-and-every-sentence-findable.md)
+§3, path 3, which [wave 126](126-a-voice-note-belongs-to-the-line-that-carried-it.md) left as a seam.
 The owner chose decision 4a on 21 November 2026. Part of the development log split described in
 [`docs/waves/README.md`](README.md).
+Numbered 123 on its branch `feature-42-audio-converter`; renumbered when it was merged after main's waves 121–124 (21 November).
 
 ---
 
@@ -101,4 +102,4 @@ A fourth reader then tried the fixed code and reproduced one more, fixed the sam
 - **A real export.** The fixtures model Telegram's naming; nothing was checked against a real one.
 - **WhatsApp.** Its path (`how: body`) is unchanged.
 
-`make test`: 5,062 passed, 31 skipped, 4 xfailed (the count includes wave 124).
+`make test`: 5,062 passed, 31 skipped, 4 xfailed (the count includes wave 128).

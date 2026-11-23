@@ -228,7 +228,7 @@ the timeline shards, worked out from the unit's own files by the same
 `unit_spans` and `attribute` (no index, no person model: names are as stated).
 `summarize` writes it into each summary, but its end-of-run timeline lacks it;
 `render` adds it. The same goes for `derived`
-([wave 128](../../../docs/waves/128-a-record-read-from-a-transcript-did-not-say-so.md)): `render` stays
+([wave 132](../../../docs/waves/132-a-record-read-from-a-transcript-did-not-say-so.md)): `render` stays
 pure and is handed a mapping of cited file to `transcript` (`DERIVED_TRANSCRIPT`; the folder is read
 by `pipeline._derived_in` with `attribution.source_of`, never by `render`), and a `DerivedFiles`,
 keyed by analysis object as `WhoSaid` is, for the timeline; a record citing one ends its `source:`

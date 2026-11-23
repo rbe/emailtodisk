@@ -648,7 +648,7 @@ def test_a_registry_without_audio_still_counts_it_unreadable(tmp_path, settings_
 
 
 # ---------------------------------------------------------------------------
-# Review of wave 121
+# Review of wave 125
 # ---------------------------------------------------------------------------
 
 
@@ -735,7 +735,7 @@ def test_a_skipped_transcript_is_not_counted_as_transcribed_by_this_run(
 
 
 # ---------------------------------------------------------------------------
-# Second review of wave 121
+# Second review of wave 125
 # ---------------------------------------------------------------------------
 
 

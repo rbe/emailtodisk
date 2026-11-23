@@ -1,8 +1,9 @@
 # A sentence in a source file is found where it was written
 
-Wave 125: module 5 of [feature 42](../features/42-voice-messages-and-every-sentence-findable.md),
+Wave 129: module 5 of [feature 42](../features/42-voice-messages-and-every-sentence-findable.md),
 passages in the index. Part of the development log split described in
 [`docs/waves/README.md`](README.md).
+Numbered 125 on its branch `feature-42-audio-converter`; renumbered when it was merged after main's waves 121–124 (21 November).
 
 ---
 

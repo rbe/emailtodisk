@@ -472,7 +472,7 @@ def _could_have_carried_a_voice_file(span: Span) -> bool:
 def _another_speaker_in_the_minute(body: str, minute: str, speaker: str) -> bool:
     """Whether another speaker has an own line of any kind at ``minute``.
 
-    The wave 131 rule, unnarrowed. A captioned voice note reads as an ordinary
+    The wave 135 rule, unnarrowed. A captioned voice note reads as an ordinary
     text line, so such a line could be the one that carried the file. A line by
     the same speaker is no candidate: the speaker would be the same either way.
     No line is excluded as unable to carry a voice file: with no second stored
@@ -539,7 +539,7 @@ def reconstruction_refused(
     of the same speaker is told from the voice line by the second. A line with
     no stored second of its own is still judged by the minute.
 
-    Without a stored second for the line the minute rule of wave 131 applies,
+    Without a stored second for the line the minute rule of wave 135 applies,
     unnarrowed: any line of another speaker in the minute refuses, a
     minute-only line cannot tell the two apart. A name whose stamp is
     unreadable is decided as before the stamp was read.

@@ -19,13 +19,13 @@ here, beside the index it reads. Bugs 113–135 were folded in from the dated re
 
 #### 122. Full-text search is a literal phrase, and does not search message bodies
 
-**Severity:** Medium · **Status:** Partially fixed — message bodies in [wave 125](../waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md), prefixes in [wave 127](../waves/127-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md), stemming not built · **Location:** `src/email_to_disk/index/query.py`, `index/text_query.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rq12) (RQ12)
+**Severity:** Medium · **Status:** Partially fixed — message bodies in [wave 129](../waves/129-a-sentence-in-a-source-file-is-found-where-it-was-written.md), prefixes in [wave 131](../waves/131-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md), stemming not built · **Location:** `src/email_to_disk/index/query.py`, `index/text_query.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rq12) (RQ12)
 
 There was no prefix matching or stemming: "Zahlung" missed "Zahlungen", and "Kosten Schule" missed
 "Kosten der Schule". It searched descriptions, quotes, subjects and gists, not the bodies.
 
 **Fixed so far.** [Feature 42](../features/42-voice-messages-and-every-sentence-findable.md)'s
-passages are the message bodies, searched since wave 125. Since wave 127 bare words are ANDed
+passages are the message bodies, searched since wave 129. Since wave 131 bare words are ANDed
 within one row, each as a prefix (a word under three letters is matched whole), so `--text Zahlung`
 finds "Zahlungen" and `--text "Kosten Schule"` finds "Kosten der Schule". Pinned by
 `tests/test_text_query.py` and `tests/test_query_text.py`.

@@ -1,16 +1,17 @@
 # A chat line is said at the second the export stated, not at its minute
 
-Wave 135: `index` and `query` carry the second that [wave 132](132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)
+Wave 139: `index` and `query` carry the second that [wave 136](136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)
 stored in `line_seconds`: a chat line's passages, the records quoted from it and a linked voice note's
 transcript get `said_at` to the second, precision `second`, and `--said-since` / `--said-until` take a
 time with seconds. `INDEX_VERSION` 17 to 18. Part of the development log split described in
 [`docs/waves/README.md`](README.md).
+Numbered 135 on its branch `feature-42-audio-converter`; renumbered when it was merged after main's waves 121–124 (23 November).
 
 ---
 
 ## What was true before
 
-[Wave 132](132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md) stored
+[Wave 136](136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md) stored
 the second of each chat line whose export stated one (`line_seconds` in `unit_metadata.json`, read
 back only through `carrying_line.line_seconds`) and deliberately left the index alone: a chat passage
 still got the line's minute (`said_at`, precision `minute`) through `chat_spans` and `moment_columns`.
@@ -22,7 +23,7 @@ by it, and a bound finer than a minute had nothing to compare with.
 On 22 November 2026 the owner said (translated from German): "Since we want to attribute statements
 in conversations correctly and make them evaluable ... where possible, of course attribute to the
 second!" The question the archive has to answer is theirs too: "Who said what, when and where, and
-what exactly was said (in relation to what)?" Wave 132 applied it to the link of a voice file; this
+what exactly was said (in relation to what)?" Wave 136 applied it to the link of a voice file; this
 wave applies it to the answer.
 
 ## What changed
@@ -102,7 +103,7 @@ the gate archive (10,251 units, none with `line_seconds`) gave identical `passag
 `record_roles`, `passage_roles`, `units` and `events`, the same size (54,808,576 bytes) and a build
 time of 22.49 s at HEAD against 22.56 s (median of three alternating runs). A bound's meaning differs
 for one family of queries even with no `line_seconds`: see the first item under "What it deliberately
-left alone". Seconds appear in an archive only after `import-chat --refresh --from EXPORT` (wave 132),
+left alone". Seconds appear in an archive only after `import-chat --refresh --from EXPORT` (wave 136),
 which the owner runs.
 
 ## What the review found
@@ -149,7 +150,7 @@ string, huge and unhashable ordinals, duplicates, wrong minute or date, second 6
 a 100,000-character time, a 200,000-entry list): 0 crashes, and the index carried exactly the
 seconds the validated reader believed; the reader judges entry by entry, so good entries in a list
 with a bad one are believed, and a well-formed but false list (swapped seconds) is believed too, the
-limit wave 132 already recorded. A version 17 index is refused with the rebuild message and `index`
+limit wave 136 already recorded. A version 17 index is refused with the rebuild message and `index`
 rebuilds it; HEAD on a version 18 index refuses with the mirror message. With a fabricated `:17`
 second on 31,136 lines of the gate archive (cost, not correctness) the build took 21.68 s at HEAD and
 23.13 s (+6.7%), and the index grew by 81,920 bytes. These figures are of the build before the review
@@ -212,7 +213,7 @@ The main session ran `make test` with `pipefail` on the final tree: 5738 passed,
   look alike in JSON. `said_at` stays NULL for a forward, so `--said-since` / `--said-until` never
   match one, as at HEAD. A precision column would be a schema change.
 - **The body, the conversation fingerprint and the message identity.** Still minute-precise, for the
-  reason wave 132 gives; the second lives only in `line_seconds`.
+  reason wave 136 gives; the second lives only in `line_seconds`.
 - **Two lines in one second.** Ordered by file order only.
 - **A zone or offset suffix on a bound** is not read: bounds are on the declared zone's wall clock,
   as `--since` always was.

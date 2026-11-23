@@ -1,21 +1,22 @@
 # A synonym is listed apart and names the word it stands for
 
-Wave 134: module 4 of [feature 43](../features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md),
-`query --text --synonyms`, read from the same word list as [wave 133](133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md).
+Wave 138: module 4 of [feature 43](../features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md),
+`query --text --synonyms`, read from the same word list as [wave 137](137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md).
 Built under the page's recommendation for decision 11 (the owner supplies the file), which **the
 owner has not decided**. Part of the development log split described in
 [`docs/waves/README.md`](README.md).
+Numbered 134 on its branch `feature-42-audio-converter`; renumbered when it was merged after main's waves 121–124 (23 November).
 
 ---
 
 ## What was true before
 
-`query --text` found the typed word as a word or a prefix, and, since wave 133, inside longer words
+`query --text` found the typed word as a word or a prefix, and, since wave 137, inside longer words
 (compound parts and letters-only coincidences). It found no other word that means the same. The owner
 asked for synonyms among the things a dictionary should give
 ([feature 43, section 2.3](../features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md#23-synonyms)),
 with the rule that governs search here: nothing is hidden, and every hit says why it is a hit. The
-OpenThesaurus text file the owner supplies for wave 133 already holds the sets (one set of synonyms per
+OpenThesaurus text file the owner supplies for wave 137 already holds the sets (one set of synonyms per
 line, terms divided by `;`), so no new source and no network were needed.
 
 ## What this built

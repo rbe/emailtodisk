@@ -1,8 +1,9 @@
 # A voice file is no longer linked to a line from another minute
 
-Wave 131: the filename-stamp check that [wave 123](123-a-lone-voice-note-is-found-again-without-its-export.md)
+Wave 135: the filename-stamp check that [wave 127](127-a-lone-voice-note-is-found-again-without-its-export.md)
 left as a seam (`stamp_contradicts`), now read, and a second refusal beside it. Part of the development
 log split described in [`docs/waves/README.md`](README.md).
+Numbered 131 on its branch `feature-42-audio-converter`; renumbered when it was merged after main's waves 121–124 (23 November).
 
 ---
 
@@ -11,7 +12,7 @@ log split described in [`docs/waves/README.md`](README.md).
 `stamp_contradicts` returned `False` and nothing read it, because the clock of the stamp in
 `audio_N@DD-MM-YYYY_HH-MM-SS.ogg` was unknown. A captioned Telegram voice note beside another
 speaker's `<voice message>` line whose file the unit lacks was linked to that other speaker's line
-(`how: reconstructed`): the known wrong link wave 123 named, which only the stamp could refuse.
+(`how: reconstructed`): the known wrong link wave 127 named, which only the stamp could refuse.
 
 ## The owner's confirmation and ranking
 
@@ -69,7 +70,7 @@ the code after the fixes for each claim and ran only `tests/test_bugs_tally.py`;
 `make test` ended `5368 passed, 31 skipped, 4 xfailed`, exit 0. The reviewer's own run of the tree
 before the fixes: `5347 passed, 31 skipped, 4 xfailed`.
 
-- **F1. Wave 123's wrong speaker was still linked whenever the other speaker's `<voice message>`
+- **F1. Wave 127's wrong speaker was still linked whenever the other speaker's `<voice message>`
   line was within about two minutes of the captioned voice note.** Important, reproduced. A real
   import: Anna's captioned voice note at 14:41:20 with stamp 14-41-20, Bob's voice note a few
   seconds later whose file the export lost; the map was stripped and `run_media_lines_backfill`
@@ -90,10 +91,10 @@ before the fixes: `5347 passed, 31 skipped, 4 xfailed`.
   fix agent added a test that a stamp exactly one hour off is refused and counted, as a recorded
   cost. This is the second-worst outcome by the owner's ranking and was accepted: see "What it
   still does not solve".
-- **F3. The docs said the wave 123 wrong link was gone for good.** Important, reproduced: README.md,
+- **F3. The docs said the wave 127 wrong link was gone for good.** Important, reproduced: README.md,
   UPDATING_ARCHIVE.md, feature 42 and the first text of this wave's timeline entry said a
   captioned voice note beside another speaker's `<voice message>` line "is no longer linked to
-  it", and this page dropped wave 123's warning, while F1 showed the link still made. **Fixed in
+  it", and this page dropped wave 127's warning, while F1 showed the link still made. **Fixed in
   this pass:** each statement now says what the code does, including what it still gets wrong.
 - **F4. The stamp was read from names outside the voice form.** Nit, reproduced. `_STAMP` was used
   with `search()` and a `$` anchor, so a path prefix, junk before `audio_`, `../` or a trailing
@@ -146,7 +147,7 @@ runs.
 - **No correct lone link is lost on matching clocks:** 241 of 241 links, each equal to the export's
   own link, under machine zones UTC, America/Los_Angeles and Asia/Tokyo, for declared zones
   Europe/Berlin and America/New_York; the maps are byte-identical across machine zones.
-- **Wave 123's wrong link, through a real import in a temporary directory:** at gaps of 0, 10, 20,
+- **Wave 127's wrong link, through a real import in a temporary directory:** at gaps of 0, 10, 20,
   39, 40, 60, 100, 120, 160 and 300 seconds no link is made and the file is counted.
 - **A random search of 3,000 generated one-unit exports:** 0 links to the wrong speaker (the commit
   before this change made 261 in the same 3,000, all refused now), 509 correct links, 2,443
@@ -193,7 +194,7 @@ change, and it is what can tell two lines of one minute apart.
   left alone). A wrong link made before this wave stays until a refresh that reaches
   `carried_forward`, or `import-chat --refresh --from EXPORT`, which restates it from the export.
   Both are commands for the owner to run.
-- **Tolerance, any amount.** Considered in the first version and removed: it let wave 123's wrong
+- **Tolerance, any amount.** Considered in the first version and removed: it let wave 127's wrong
   link through exactly where a reply is likeliest. The cost is F2.
 - No change to the index: it reads the stored map through `archive/carrying_line.py` and a changed
   map is not a changed row layout (`INDEX_VERSION` 17 stays). No prompt, schema or model change.

@@ -831,31 +831,31 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     so the IMAP test double reads its wire through `read`/`readline`; APFS folds case, so three
     tests ask the volume and assert what a folding one must do; and bug 141, `--cookies` dropping
     the session cookie on Python 3.14.6, fixed in `load_cookies`.
-122. [`121-a-voice-message-is-heard-on-this-machine.md`](121-a-voice-message-is-heard-on-this-machine.md) — Wave 121,
+126. [`125-a-voice-message-is-heard-on-this-machine.md`](125-a-voice-message-is-heard-on-this-machine.md) — Wave 125,
     feature 42's audio converter (modules 1 and 2): `convert` transcribes audio attachments on
     this machine through ffmpeg and whisper.cpp behind an engine boundary that refuses a
     non-local engine, writes the words alone as a sidecar and the engine and model into
     `.sidecars.json`, and keeps a successful row when a later attempt fails. Decisions 5 to 7
     built as recommended. No real transcription was run where it was built.
-123. [`122-a-voice-note-belongs-to-the-line-that-carried-it.md`](122-a-voice-note-belongs-to-the-line-that-carried-it.md) — Wave 122,
+127. [`126-a-voice-note-belongs-to-the-line-that-carried-it.md`](126-a-voice-note-belongs-to-the-line-that-carried-it.md) — Wave 126,
     feature 42's module 3: `import-chat` records `media_lines` in `unit_metadata.json`, the line
     that carried each file, on both import paths and on `--refresh`; two different files sharing a
     basename are now two files; `--backfill-media-lines` fills it from a WhatsApp body. A Telegram
     unit without its export stays unlinked: decision 4 is open and the reconstruction is a named
     seam that returns nothing.
-124. [`123-a-lone-voice-note-is-found-again-without-its-export.md`](123-a-lone-voice-note-is-found-again-without-its-export.md) — Wave 123,
+128. [`127-a-lone-voice-note-is-found-again-without-its-export.md`](127-a-lone-voice-note-is-found-again-without-its-export.md) — Wave 127,
     feature 42's Telegram reconstruction (decision 4a): `import-chat --backfill-media-lines` links
     a Telegram voice note, `how: reconstructed`, when the burst has one `<voice message>` line and
     one listed audio file in Telegram's voice name and nothing contradicts it; a refresh keeps such
     a link the export no longer restates, counted apart. The review's five findings: four fixed,
     one stated, a captioned voice note beside another speaker's line, which only the unread
     filename stamp could refuse.
-125. [`124-a-transcript-belongs-to-whoever-spoke-the-line.md`](124-a-transcript-belongs-to-whoever-spoke-the-line.md) — Wave 124,
+129. [`128-a-transcript-belongs-to-whoever-spoke-the-line.md`](128-a-transcript-belongs-to-whoever-spoke-the-line.md) — Wave 128,
     feature 42's module 4 (decision 1a): `index` reads `media_lines` through `carrying_line`, so
     a chat voice note's transcript is a `voice` span with the envelope of the line that carried it,
     a chat attachment has a passer, and the coverage block counts voice notes by `how`. Passages
     and search (modules 5 to 8) are not built.
-126. [`125-a-sentence-in-a-source-file-is-found-where-it-was-written.md`](125-a-sentence-in-a-source-file-is-found-where-it-was-written.md) — Wave 125,
+130. [`129-a-sentence-in-a-source-file-is-found-where-it-was-written.md`](129-a-sentence-in-a-source-file-is-found-where-it-was-written.md) — Wave 129,
     feature 42's module 5: `index` cuts every file of every unit, analysed or not, into passages
     (a chat message, a group of paragraphs, a page, a transcript part) with the envelope of the
     span each lies in, and writes `passages`, `passage_roles` and a folded `passages_fts`;
@@ -864,13 +864,13 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     knowledge path's 80,000-character cap is gone. A stale index is now called out of date rather
     than missing. Prefix matching, the new query syntax, marks and the trigram table (modules 6 to
     8) are not built, and the build-time gate was not run.
-127. [`126-a-rebuild-compared-every-obligation-with-every-unit.md`](126-a-rebuild-compared-every-obligation-with-every-unit.md) — Wave 126,
-    after wave 125's build-time gate tripped: tier 2 of `derive_relations` picks its candidates
+131. [`130-a-rebuild-compared-every-obligation-with-every-unit.md`](130-a-rebuild-compared-every-obligation-with-every-unit.md) — Wave 130,
+    after wave 129's build-time gate tripped: tier 2 of `derive_relations` picks its candidates
     from a date-sorted map instead of walking every unit, `_cut_unit` reads a unit's texts once,
     and quote normalisation waits for the first lookup. Every index row is the same, checked
     table by table by two agents. On the gate's archive a rebuild is back to 1.09 times what it
     was before module 5; the bound of 10 s per 10,000 units is still broken, as it was before.
-128. [`127-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md`](127-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md) — Wave 127,
+132. [`131-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md`](131-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md) — Wave 131,
     feature 42's module 6 (decision 3a): `query --text` reads bare words as ANDed prefixes within
     one row (`Zahlung` finds "Zahlungen"), quoted words as a phrase, and `AND`, `OR`, `NOT` as
     words. With `--said-by`, `--said-to`, `--said-since` or `--said-until` the record or passage
@@ -879,7 +879,7 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     change (`INDEX_VERSION` 16). A saved `text` is read by the new rules and can find more units or
     fewer. Stemming, the marks and the player (module 7) and compounds (module 8) are not built;
     not committed when written.
-129. [`128-a-record-read-from-a-transcript-did-not-say-so.md`](128-a-record-read-from-a-transcript-did-not-say-so.md) — Wave 128,
+133. [`132-a-record-read-from-a-transcript-did-not-say-so.md`](132-a-record-read-from-a-transcript-did-not-say-so.md) — Wave 132,
     feature 42's module 7: where a sentence came from is now said. `report` counts records from a
     transcript apart from the text layer (a ZIP sidecar holding machine-heard members stays text
     layer, and the report says so only when there is one); `unit_summary.md` and the timeline shards,
@@ -892,7 +892,7 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     told a source is a transcript (that would change the prompt); no schema change
     (`INDEX_VERSION` 16; `documents.transcribed` gains the value 2). Headless Chromium was used by a
     reviewer only; whether Safari plays Ogg Opus was not checked; not committed when written.
-130. [`129-a-word-inside-a-compound-was-never-found.md`](129-a-word-inside-a-compound-was-never-found.md) — Wave 129,
+134. [`133-a-word-inside-a-compound-was-never-found.md`](133-a-word-inside-a-compound-was-never-found.md) — Wave 133,
     feature 42's module 8: `query --text` has a second pass. `index` builds `passages_trigram`, a
     contentless trigram FTS5 table (`remove_diacritics 1` where SQLite accepts it, Python folding
     where not), and a bare word that is three characters or more once folded is also looked for
@@ -909,11 +909,11 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     surrogate (pre-existing); all four were fixed. The German dictionary question, a stop list, a
     longer minimum and the folding of diacritics inside words were left to the owner when this
     wave was written; the owner chose the stop list the next day, built in
-    [wave 130](130-a-common-word-no-longer-searches-inside-other-words.md), and a dictionary, a
+    [wave 134](134-a-common-word-no-longer-searches-inside-other-words.md), and a dictionary, a
     longer minimum and the folding of diacritics are not built. Stemming,
     records and subjects inside words, and module 9 are left alone; an old SQLite and a browser were
     not tried; not committed when written.
-131. [`130-a-common-word-no-longer-searches-inside-other-words.md`](130-a-common-word-no-longer-searches-inside-other-words.md) — Wave 130,
+135. [`134-a-common-word-no-longer-searches-inside-other-words.md`](134-a-common-word-no-longer-searches-inside-other-words.md) — Wave 134,
     a follow-up to feature 42's module 8, by the owner's decision of 22 November 2026: a stop list.
     `index/stop_words.py` holds 408 hand-written German and English function words (278 and 138
     forms, folded); a bare `--text` word in it is no longer searched inside longer words, still has
@@ -932,20 +932,20 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     no-VAD notice and phantom list that assume Whisper. Nothing was re-measured after the list grew.
     No configuration key, no `INDEX_VERSION` change, no step for an existing archive. Module 9 is
     closed by the owner with whisper.cpp only; not committed when written.
-132. [`131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md`](131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md) — Wave 131,
-    wave 123's seam `stamp_contradicts` is read, after the owner confirmed on 22 November 2026 that
+136. [`135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md`](135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md) — Wave 135,
+    wave 127's seam `stamp_contradicts` is read, after the owner confirmed on 22 November 2026 that
     the stamp is the local time of sending: a lone voice file is not linked to a line unless the
     stamp has the line's minute (no tolerance: the line is the send time floored to the minute), nor
     where another speaker has a line in that minute, and a refresh drops a stored reconstructed
-    link that now contradicts. This closes wave 123's wrong link (a captioned voice note beside
+    link that now contradicts. This closes wave 127's wrong link (a captioned voice note beside
     another speaker's `<voice message>` line) at every gap the review tried, at the cost of a
     refused correct link where someone replies in the same minute. Not solved: an export made on
     another zone's clock loses its reconstructed links (whose clock a real export uses is
     unverified), and no real export was read. An adversarial review (F1 to F5) is recorded on the
     page; no `INDEX_VERSION` change; not committed when written.
-133. [`132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md`](132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md) — Wave 132,
+137. [`136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md`](136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md) — Wave 136,
     the owner's decision of 22 November 2026 ("where possible, of course attribute to the second"):
-    wave 131's minute rule becomes a second rule where the export gave a second. The parser says so
+    wave 135's minute rule becomes a second rule where the export gave a second. The parser says so
     (`ChatMessage.second_stated`: Telegram always, WhatsApp iOS yes, Android and the twelve-hour forms
     no), and `unit_metadata.json` stores `line_seconds` (`ordinal` and the declared zone's time to the
     second), read back only if it still matches the body (`carrying_line.line_seconds`) and carried
@@ -961,11 +961,11 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     captioned voice note opening a Telegram page reads `(system): <caption>`, and narrowing `(system)`
     lines away could link its file to another speaker's line (F1); and without stored seconds, every
     unit imported before this wave, the narrowing raised wrong-line links from 48 to 61 (F2), so it
-    now applies only where both seconds are stored and such a unit refuses as wave 131 did (argued,
+    now applies only where both seconds are stored and such a unit refuses as wave 135 did (argued,
     not yet re-measured). A stamp one second off the title is refused, a recorded cost (F3). Not
     built: the second in the index and `--said-since` (`INDEX_VERSION` 17 to 18); no real export
     read; no `INDEX_VERSION` change; not committed when written.
-134. [`133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md`](133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md) — Wave 133,
+138. [`137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md`](137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md) — Wave 137,
     module 1 of [feature 43](../features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md),
     built under the page's recommendations for decisions 8, 9 and 11, none of which the owner has
     decided. With `search.word_list` set to a file the owner supplies (the OpenThesaurus text file or
@@ -993,7 +993,7 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     refused), the suffix refusals (Weinbar), prefix compounds
     (Ausland). The workshop uses the configured list. Not built: any external lookup (module 6), typed
     inflected words, synonyms and other forms.
-135. [`134-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md`](134-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md) —
+139. [`138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md`](138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md) —
     module 4 of [feature 43](../features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md):
     `query --text --synonyms` reads each typed word's synonyms from the sets of the same word list and
     shows the passages holding one in a list of their own, naming the synonym and the word it stands
@@ -1007,10 +1007,10 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     (Date finds Dateinamen), and an apt share of 35 % on 102 hits that one agent labelled on the
     template-generated archive; no real archive was read. The page's acceptance example (Abrechnung)
     lands in the compound list on a normal index, not the synonym list. The re-check found both important findings fixed and the output without the flag byte-identical to `9bd9e1a` on 315 queries; 16,050 of 96,275 list terms are left out as synonyms because they carry an umlaut or accent.
-136. [`135-a-chat-line-is-said-at-the-second-the-export-stated.md`](135-a-chat-line-is-said-at-the-second-the-export-stated.md) —
-    Wave 135, the owner's decision of 22 November 2026 ("where possible, of course attribute to the
+140. [`139-a-chat-line-is-said-at-the-second-the-export-stated.md`](139-a-chat-line-is-said-at-the-second-the-export-stated.md) —
+    Wave 139, the owner's decision of 22 November 2026 ("where possible, of course attribute to the
     second") applied to the index: where a unit has a valid `line_seconds` entry
-    ([wave 132](132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)), a chat
+    ([wave 136](136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)), a chat
     line's passages, the records quoted from it and a linked voice note's transcript get `said_at` to
     the second, precision `second`; a line without one stays at its minute. `archive/chat_seconds.with_seconds`
     asks the validated reader and nothing else, at the one body cut in `analysis/attribution`; body,
@@ -1026,10 +1026,10 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     lost its time when two same-minute lines carried different seconds (now the shared minute). Named
     limits: a context-only line shows the minute, a forward's second has no precision column. No real
     export or archive read; the fixed state was not re-measured by the page's writer.
-137. [`136-a-synonym-is-left-out-only-when-its-spelling-really-collides.md`](136-a-synonym-is-left-out-only-when-its-spelling-really-collides.md) —
+141. [`140-a-synonym-is-left-out-only-when-its-spelling-really-collides.md`](140-a-synonym-is-left-out-only-when-its-spelling-really-collides.md) —
     the owner's decision of 23 November 2026, "Synonyme mit Umlaut enger filtern", applied to
     `query --synonyms` ([feature 43](../features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md),
-    module 4). Wave 134 left out every synonym spelled with an umlaut or accent (16,050 of 96,275 list
+    module 4). Wave 138 left out every synonym spelled with an umlaut or accent (16,050 of 96,275 list
     terms, of which only 334 fold onto another list term); now a synonym is left out only when its fold
     is also the fold of another list term spelled differently (Zählung, Zahlung) or of a word this
     archive holds whose spelling does not start with it (Kalkül, Kalkulationsblatt). The archive is read

@@ -1,6 +1,6 @@
 """The second a chat line was sent, carried into the index and the query.
 
-Wave 132 stored it (``unit_metadata.json`` ``line_seconds``, read back checked
+Wave 136 stored it (``unit_metadata.json`` ``line_seconds``, read back checked
 by ``archive/carrying_line.line_seconds``) and left the index at the line's
 minute. The owner's standing question is "who said what, when and where": where
 the export stated the second, a chat line's passages, the records quoted from

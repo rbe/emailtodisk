@@ -8,7 +8,7 @@ the second is stored in ``unit_metadata.json`` under ``line_seconds``: a list of
 being the declared zone's wall clock to the second. It is read back checked
 (``archive/carrying_line.line_seconds``), and the reconstruction of a lone
 Telegram voice note decides by it where it is stored
-(``acquire/chat/media_lines``). Wave 131 is the minute rule this refines.
+(``acquire/chat/media_lines``). Wave 135 is the minute rule this refines.
 """
 
 from __future__ import annotations
@@ -437,8 +437,8 @@ def test_a_captioned_line_in_the_stamps_own_second_refuses_the_link(tmp_path):
     assert reconstructed_telegram_lines(unit_dir, body, metadata) == []
 
 
-def test_without_stored_seconds_the_captioned_pair_is_linked_as_wave_131_did(tmp_path):
-    """The known wrong link of wave 131, kept where no second is stored."""
+def test_without_stored_seconds_the_captioned_pair_is_linked_as_wave_135_did(tmp_path):
+    """The known wrong link of wave 135, kept where no second is stored."""
     lines = [HELLO, CAPTION, ANNA_VOICE]
     unit_dir, body, metadata = _unit(tmp_path, lines, [VOICE_20])
 

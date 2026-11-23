@@ -1,8 +1,9 @@
 # A voice message is heard on this machine
 
-Wave 121: the audio converter of
+Wave 125: the audio converter of
 [feature 42](../features/42-voice-messages-and-every-sentence-findable.md), its modules 1 and 2 in
 one change. Part of the development log split described in [`docs/waves/README.md`](README.md).
+Numbered 121 on its branch `feature-42-audio-converter`; renumbered when it was merged after main's waves 121–124 (21 November).
 
 ---
 

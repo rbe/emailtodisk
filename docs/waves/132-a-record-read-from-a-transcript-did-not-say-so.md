@@ -1,13 +1,14 @@
 # A record read from a transcript did not say so
 
-Wave 128: module 7 of [feature 42](../features/42-voice-messages-and-every-sentence-findable.md),
+Wave 132: module 7 of [feature 42](../features/42-voice-messages-and-every-sentence-findable.md),
 "Saying where a sentence came from". Part of the development log split described in
 [`docs/waves/README.md`](README.md).
+Numbered 128 on its branch `feature-42-audio-converter`; renumbered when it was merged after main's waves 121–124 (23 November).
 
 ---
 
-After [wave 124](124-a-transcript-belongs-to-whoever-spoke-the-line.md) and
-[wave 127](127-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md) a voice
+After [wave 128](128-a-transcript-belongs-to-whoever-spoke-the-line.md) and
+[wave 131](131-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md) a voice
 note's words were attributed and found, and the index knew they were a machine's hearing: a
 passage carried `from_transcript` and `suspect`, and a record's document carried `transcribed`.
 Nothing a person reads said so. `report` counted a record citing a transcript as *text layer*, the
@@ -300,7 +301,7 @@ until `index` runs again), Safari or Firefox, or the look of the new badges.
   `source_file`; the report's count, the unit view and the index do, through `source_of`.
 - **Trigram table (module 8)** and other engines (module 9) are not built. Module 9 waits for the
   owner to name an engine.
-- **Stemming.** Unchanged; see wave 127.
+- **Stemming.** Unchanged; see wave 131.
 
 **Not verified.** Nothing was seen in a browser: not the player, seeking, the codec-failure
 fallback (and whether it also covers a codec the browser rejects only after the metadata has

@@ -1,13 +1,14 @@
 # A rebuild compared every obligation with every unit
 
-Wave 126: the index build made faster without a cache and without changing a row, after
-[wave 125](125-a-sentence-in-a-source-file-is-found-where-it-was-written.md)'s build-time gate
+Wave 130: the index build made faster without a cache and without changing a row, after
+[wave 129](129-a-sentence-in-a-source-file-is-found-where-it-was-written.md)'s build-time gate
 tripped. Part of the development log split described in [`docs/waves/README.md`](README.md).
+Numbered 126 on its branch `feature-42-audio-converter`; renumbered when it was merged after main's waves 121–124 (21 November).
 
 ---
 
 [Feature 42](../features/42-voice-messages-and-every-sentence-findable.md) §4 makes build time a
-gate, because the workshop rebuilds the whole index after every annotation. Wave 125 measured it
+gate, because the workshop rebuilds the whole index after every annotation. Wave 129 measured it
 on the gate's own archive (`tests/fixtures/gate_archive.py`, 10,251 units, every second chat unit
 analysed): 29 to 31 s after module 5, against 21 to 22 s before it and a bound of 10 s per 10,000
 units. The largest single cost was not module 5's. Tier 2 of `relations.derive_relations` tested
@@ -65,7 +66,7 @@ Full `build_index_for` on the gate's archive, three alternating runs per arm, by
 
 - **The doubling bound holds on this archive:** 1.09 times the build before module 5.
 - **The 10-second bound does not,** and did not before module 5.
-- **Not measured again:** the archive with no chat unit analysed, where wave 125 measured 2.3
+- **Not measured again:** the archive with no chat unit analysed, where wave 129 measured 2.3
   times. `derive_relations` does no work there, so only `_cut_unit`'s gain applies.
 
 `make test`, run by the main session: 5,099 passed, 31 skipped, 4 xfailed.

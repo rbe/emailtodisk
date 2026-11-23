@@ -311,7 +311,7 @@ def _moment_key(moment: Moment | None) -> tuple[str, ...] | None:
 def _agreed_moment(own: Moment | None, moments: Sequence[Moment | None]) -> Moment | None:
     """``own`` when every span states that moment; else the minute they all share, else None.
 
-    Lines of one minute carry different seconds (wave 132), so lines that said
+    Lines of one minute carry different seconds (wave 136), so lines that said
     the same minute no longer agree on the stamp. What they agree on is still
     known: the minute, at precision ``minute``. Different minutes, an offset, a
     day-only or an unparsed time agree on nothing.

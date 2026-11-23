@@ -4,8 +4,8 @@ One design idea proposed by the project owner, part of the set indexed in
 [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each
 other.
 
-**Status: PARTLY BUILT.** Modules 1 and 4 are built ([wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md),
-[wave 134](../waves/134-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)),
+**Status: PARTLY BUILT.** Modules 1 and 4 are built ([wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md),
+[wave 138](../waves/138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)),
 under decisions 8, 9 and 11, which **the owner confirmed as built on 23 November 2026** ("Ja, so
 lassen"; the **Decided:** paragraph under each). Module 2 exists only as the reviewers' fixtures,
 outside the repository; module 3 is this record; module 5 needs a source of word forms the owner
@@ -26,7 +26,7 @@ every figure is labelled with whose run it is:
   the OpenThesaurus text file the probe downloaded.
 - **The code map** (a third agent): read the rule, the code and the tests this touches.
 
-The gate archive is template-generated (wave 129), not real mail, and the owner's own archive was
+The gate archive is template-generated (wave 133), not real mail, and the owner's own archive was
 measured by nobody. Code references are by name; line numbers drift.
 
 ---
@@ -67,10 +67,10 @@ here only for `query --text`. Every use below is a use of that command. Whether 
 ## The problem
 
 `query --text` has two passes ([feature 42](42-voice-messages-and-every-sentence-findable.md),
-module 8, [wave 129](../waves/129-a-word-inside-a-compound-was-never-found.md)). The word table
+module 8, [wave 133](../waves/133-a-word-inside-a-compound-was-never-found.md)). The word table
 finds a word and its prefixes. The trigram table finds the word anywhere inside a longer one and
 lists those hits apart as "inside a longer word". The stop list
-([wave 130](../waves/130-a-common-word-no-longer-searches-inside-other-words.md)) removed the noise
+([wave 134](../waves/134-a-common-word-no-longer-searches-inside-other-words.md)) removed the noise
 of function words from the second pass, 15,363 passages to 0, and deliberately left content words
 alone, because a wrong entry hides a compound. That wave's finding STOP-F4 recorded what is left.
 These counts are the wave's and the architect's, on the gate archive:
@@ -378,7 +378,7 @@ answer is the owner's to say.
 
 **Decided:** a, confirmed as built, 23 November 2026. Asked in a question dialog whether Freitag
 should stay a part of `tag`, the owner answered "Ja, so lassen". `tag` finds Freitag in the compound
-list; there is no fixed-word list ([wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)).
+list; there is no fixed-word list ([wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)).
 
 ### 9. The letters-only list by default (module 1)
 
@@ -389,7 +389,7 @@ list; there is no fixed-word list ([wave 133](../waves/133-a-word-list-can-say-a
 
 **Decided:** b, confirmed as built, 23 November 2026: "Ja, so lassen". The letters-only passages are
 a count that names the words, and `query --letters-only` lists them
-([wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)).
+([wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)).
 
 ### 10. The workshop (module 6)
 
@@ -413,8 +413,8 @@ downloads the file himself. No alternative was offered.
 
 **Decided:** a, confirmed as built, 23 November 2026: "Ja, so lassen". The word list is a file the
 owner supplies by path in `search.word_list`; nothing is bundled or fetched, and the project ships no
-data file ([wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md),
-[wave 134](../waves/134-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)). Modules 1 to
+data file ([wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md),
+[wave 138](../waves/138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)). Modules 1 to
 5 no longer wait on this decision.
 
 ## Modules, in build order
@@ -424,20 +424,20 @@ data file ([wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coi
 | 1 | Part test at query time: `search.word_list` path setting (mirrors `extraction.asr_model`), new `index/word_list.py` and `index/compound.py`, the vocabulary read, the three lists, notes, JSON keys | pipeline-agent | A new test file with a `tmp_path` list. Confirmed: frist in Kündigungsfrist and Kündigungsfristen, zahlung in Mietzahlung. Not confirmed: ende in übersendet, amt in gesamten, laut in erläutert. Deny list: Legende, Dividende, Spende, Etage, insgesamt. Part plus letters-only equals the old inside total. No file gives today's output plus one note. A `://` value is refused. `test_every_command_dest_is_read` passes. | forms, synonyms, network, index change, first-list prefix noise, a fixed-word list |
 | 2 | Gate measurement and a labelled pair fixture ([below](#measuring-it)) | verify-agent | The numbers of that section, re-run independently | any real archive |
 | 3 | Record: this page, `docs/artifacts.md` (a file the pipeline reads), README query section, the feature index, a wave page | docs-agent | The review skill's docs-against-code pass | the rule text |
-| 4 | `--synonyms` from the same file (**built**, [wave 134](../waves/134-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)) | pipeline-agent | Rechnung finds a passage holding only "Abrechnung", in its own list with the word named. Without the flag the output is byte-identical. *As built, the check is restated with Faktura, because on a normal index Abrechnung is already in the compound list ([What shipped](#what-shipped), module 4).* | sense choice, multi-word terms |
+| 4 | `--synonyms` from the same file (**built**, [wave 138](../waves/138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)) | pipeline-agent | Rechnung finds a passage holding only "Abrechnung", in its own list with the word named. Without the flag the output is byte-identical. *As built, the check is restated with Faktura, because on a normal index Abrechnung is already in the compound list ([What shipped](#what-shipped), module 4).* | sense choice, multi-word terms |
 | 5 | Other forms, from a local full-form file; begins with an inspection of that file, which needs a source the owner accepts | pipeline-agent, verify-agent measures | zahlen finds zahlte and gezahlt, listed apart. Build time and size stay within the bound if a table is added. | derivation (Zahlung from zahlen) |
 | 6 | Rule amendment (main session), then `query --expand` through the provider gate (pipeline-agent) | main session, pipeline-agent | Without the flag no socket is opened. Config and environment cannot open it. The banner names host and words. A time-out stops the run. The module joins the two gate tests named above. | dictionary services, archive words, caching |
 | 7 | Cross-language by a local file, only if module 6 measures poorly | pipeline-agent | An English word finds its German passage, listed apart | none beyond the above |
 
 Module 1 alone removes the measured residue from the passage lists, not from the unit listing: a
 unit that matched only by letters-only passages stays in the answer, and since the review (F6 of
-[wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)) it is shown
+[wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)) it is shown
 with a line naming the words it was found in, never bare. Whether to drop such units is the owner's
 call ([What shipped](#what-shipped), difference 4).
 
 ## Measuring it
 
-**Before** (wave 130 and the architect's run; inside totals): ende 2,556, laut 2,457, tag 2,224, amt
+**Before** (wave 134 and the architect's run; inside totals): ende 2,556, laut 2,457, tag 2,224, amt
 1, frist 2,509, verwaltung 2,888, zahlung 2,444, plan 2,425, kosten 2,533. These are on the
 template-generated gate archive.
 
@@ -448,7 +448,7 @@ template-generated gate archive.
 - The part list for frist, verwaltung, zahlung, plan and kosten loses at most the passages whose word
   the list cannot cover (3 in the prototype, all "ae" and "ue" spellings).
 - tag: 2,224 in the part list, stated and not hidden.
-- For the 40 content-word queries of wave 130: first lists byte-identical, and part plus letters-only
+- For the 40 content-word queries of wave 134: first lists byte-identical, and part plus letters-only
   equals the old inside total for every query.
 - Time added per query with inside hits: median at most 0.3 s; without inside hits, 0. The prototype
   loaded the list in 0.49 s unoptimised. If the bound fails, the list moves into the index
@@ -518,7 +518,7 @@ him and download the files; decide what contact, if any, goes to a service; sett
 
 ## What shipped
 
-**Module 1**, in [wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md).
+**Module 1**, in [wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md).
 It was built under the recommendations for decisions 8, 9 and 11; **the owner confirmed all three as
 built on 23 November 2026** ("Ja, so lassen", the **Decided:** paragraphs above). Each could still be
 changed without touching the index.
@@ -587,7 +587,7 @@ and the pair fixture failing the page's criteria as measured, a reader that coul
 an exponential split, false notes), fixed, and reviewed again on a held-out fixture (V1 to V8, chiefly
 the prefix rule over-accepting: Aufwand, Beispiel, Anzug), fixed again, and checked a third time on a
 third fixture (I1 to I3, N1 to N3). The details and every number are in
-[wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md). The third
+[wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md). The third
 round was the last rule round; what remains is a limit, not a fix.
 
 **Measured, in the final state** (OpenThesaurus, 95,022 words; the third reviewer's figures; three
@@ -642,10 +642,10 @@ without `fts5vocab` or without the trigram tokenizer beyond a simulation and a p
 workshop over HTTP (tested through `dispatch`); Windows. The 120-letter word cap is the
 pipeline-agent's choice; the 8 MiB file cap is justified by the memory measured in the wave.
 
-### Module 4, `--synonyms`, in [wave 134](../waves/134-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)
+### Module 4, `--synonyms`, in [wave 138](../waves/138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)
 
 Built under the recommendation for decision 11 (the file by path), which the owner confirmed on 23 November 2026.
-The accented-synonym rule below was narrowed afterwards on his decision of the same day ([wave 136](../waves/136-a-synonym-is-left-out-only-when-its-spelling-really-collides.md)).
+The accented-synonym rule below was narrowed afterwards on his decision of the same day ([wave 140](../waves/140-a-synonym-is-left-out-only-when-its-spelling-really-collides.md)).
 
 - **What it does.** `query --text --synonyms` reads each typed word's synonyms from the sets of the
   same `search.word_list` file (an OpenThesaurus line is one set, terms divided by `;`) and shows the
@@ -682,7 +682,7 @@ The accented-synonym rule below was narrowed afterwards on his decision of the s
   hidden quoted copies still takes one of the 25 places. `passages_speaker_unknown` and
   `passages_suspect` include synonym passages. Not read by anyone: a real archive.
 
-**The accented-synonym rule, narrowed (owner, 23 November 2026; [wave 136](../waves/136-a-synonym-is-left-out-only-when-its-spelling-really-collides.md)).**
+**The accented-synonym rule, narrowed (owner, 23 November 2026; [wave 140](../waves/140-a-synonym-is-left-out-only-when-its-spelling-really-collides.md)).**
 Asked about the 16,050 accented terms left out, the owner chose "Synonyme mit Umlaut enger filtern":
 leave a synonym out only when it really collides, not every accented one. A synonym whose spelling
 differs from its index fold is now left out in two cases only: the list holds another single-word term
@@ -691,7 +691,7 @@ that fold whose spelling does not start with the synonym's (Kalkül when the arc
 Kalkulationsblatt). The archive is read through the passages that hold the word, bounded per word and
 per run; a word not read to the end is left out and named, never guessed. Each note says why. A typed
 word spelled with an accent is warned about under the same two rules, never left out (the V2 nit of
-wave 134). Measured by an independent re-check (wave 136): 337 terms left out against 16,050 before; 0 of 9,445 synonym passages under a wrong heading; a synonym with more than 2,000 passages is still left out as "not checked to the end". Not verified by the page's writer: that FTS matches only
+wave 138). Measured by an independent re-check (wave 140): 337 terms left out against 16,050 before; 0 of 9,445 synonym passages under a wrong heading; a synonym with more than 2,000 passages is still left out as "not checked to the end". Not verified by the page's writer: that FTS matches only
 tokens the reading regex also finds, and that `match_fold` equals the tokenizer's fold in every case
 (the existing prefilter assumes the second too).
 
@@ -734,7 +734,7 @@ Häuser, erläutert, größeren, gesamten, übersendet, Mietzahlungen, Kündigun
 | **IWNLP, GermaLemma, UD German-HDT, HanTa, IDS DeReWo, Leipzig Wortschatz, Morphy** | IWNLP data licence not stated; GermaLemma "non-commercial", unmaintained; HDT text "for academic use"; HanTa LGPL-3.0-or-later; DeReWo reported as non-commercial [M, search snippets]; Leipzig and Morphy unverified | IWNLP a JSON dump (not downloaded); GermaLemma needs the TIGER corpus; HDT is a treebank; HanTa a trained model; DeReWo and Leipzig frequency lists | READMEs or snippets only; none downloaded or measured |
 
 Coverage of the 96,323 letters-only single-word OpenThesaurus terms as lemmas, by the agent's own
-filter (wave 134 counts 96,275 single-word terms by another count) [R]: DEMorphy 73.4 % (70,733),
+filter (wave 138 counts 96,275 single-word terms by another count) [R]: DEMorphy 73.4 % (70,733),
 UniMorph 23.8 % (22,892), lemmatization-lists 22.1 % (21,297); simplemma not measured.
 
 ### The recommendation (the research agent's)
@@ -764,7 +764,7 @@ are the agent's summary, not advice.
 5. A form with several lemmas (`gezahlt` as verb form and adjective): expand to all, or only when
    unambiguous?
 6. The umlaut fold applies here too (`zahlte` and `zählte` fold together): the same narrow collision
-   rule as the synonyms ([wave 136](../waves/136-a-synonym-is-left-out-only-when-its-spelling-really-collides.md))?
+   rule as the synonyms ([wave 140](../waves/140-a-synonym-is-left-out-only-when-its-spelling-really-collides.md))?
 
 ### Not verified
 

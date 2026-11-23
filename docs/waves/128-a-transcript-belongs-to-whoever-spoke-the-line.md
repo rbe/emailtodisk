@@ -1,13 +1,14 @@
 # A transcript belongs to whoever spoke the line
 
-Wave 124: module 4 of [feature 42](../features/42-voice-messages-and-every-sentence-findable.md),
+Wave 128: module 4 of [feature 42](../features/42-voice-messages-and-every-sentence-findable.md),
 attribution. The owner chose decision 1a on 21 November 2026: a chat voice note is the speaker's own
 words. Part of the development log split described in [`docs/waves/README.md`](README.md).
+Numbered 124 on its branch `feature-42-audio-converter`; renumbered when it was merged after main's waves 121–124 (21 November).
 
 ---
 
-[Wave 122](122-a-voice-note-belongs-to-the-line-that-carried-it.md) recorded which line carried each
-chat file and nothing read it; [wave 123](123-a-lone-voice-note-is-found-again-without-its-export.md)
+[Wave 126](126-a-voice-note-belongs-to-the-line-that-carried-it.md) recorded which line carried each
+chat file and nothing read it; [wave 127](127-a-lone-voice-note-is-found-again-without-its-export.md)
 filled the Telegram gap. A transcript in a chat unit still went through the whole-file cutter, which
 gave it letter cues and no speaker, so a record quoted from a voice note had no author. Now `index`
 reads the map.
@@ -76,7 +77,7 @@ so it is never a `voice` span.
 ## What reads `media_lines` now
 
 At index time, one reader: `carrying_line`, called from `unit_spans`. The writers are the import,
-`--refresh` and the backfill (waves 122 and 123), and `carried_forward` reads a stored map to keep
+`--refresh` and the backfill (waves 126 and 127), and `carried_forward` reads a stored map to keep
 a reconstructed link on a refresh.
 
 ## What it deliberately left alone
@@ -95,7 +96,7 @@ a reconstructed link on a refresh.
   another container would be read as a file sent (passed on, speaker unknown), never the reverse.
 - **A recording sent as a file has source `document`,** not `voice`, in the coverage block.
 - **No real transcript, no real export.** The tests use a fake transcript beside modelled exports.
-- **Wave 123's open wrong link** (a captioned voice note beside another speaker's `<voice message>`
+- **Wave 127's open wrong link** (a captioned voice note beside another speaker's `<voice message>`
   line) carries through: a `reconstructed` link is counted as such in the block.
 
 `make test`: 5,062 passed, 31 skipped, 4 xfailed.

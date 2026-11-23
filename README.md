@@ -541,7 +541,7 @@ on by the line's speaker, not said by them. The
 stamp in the file name (the local time of sending, read on the declared zone's clock) must have
 the line's own minute, with no tolerance, and no other speaker may have a line in that minute, or
 the file stays unlinked and is counted as awaiting the export
-([wave 131](docs/waves/131-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md)).
+([wave 135](docs/waves/135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md)).
 A `--refresh` drops a stored reconstructed link that now fails either test. Two costs: a reply by
 another speaker in the same minute as a voice note costs that note's link, and an export made on
 another zone's clock than `time_zone` has every reconstructed link refused; the file is found
@@ -549,7 +549,7 @@ again with `import-chat --refresh --from EXPORT`. Whose clock a real export writ
 carried stays unlinked.
 Where the export gives the second (Telegram always, WhatsApp's iOS form), an import stores each
 line's second as `line_seconds` in `unit_metadata.json`, and the reconstruction then decides by the
-second ([wave 132](docs/waves/132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)):
+second ([wave 136](docs/waves/136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)):
 the file name's stamp must equal the line's second, and another line refuses only if its own stored
 second is that very second, so a reply in the same minute no longer costs the link (a line that is
 only a photo, video, animation or sticker placeholder never refuses; a `(system)` line always can). A
@@ -901,7 +901,7 @@ the record under the stretch its quote lies in. No model is called and nothing i
 - `--said-since` and `--said-until` filter on when the record was said, in `time_zone`: by its
   day, or to the second where the source stated one (a chat line whose export gives seconds, after
   `import-chat --refresh --from EXPORT`; `index` version 18,
-  [wave 135](docs/waves/135-a-chat-line-is-said-at-the-second-the-export-stated.md)). A bound may be a
+  [wave 139](docs/waves/139-a-chat-line-is-said-at-the-second-the-export-stated.md)). A bound may be a
   year, a month, a day or a time (`2024-03-12T14:41:30`, `T` or a space, seconds and minutes
   optional). A time that states only its minute or day is kept by any bound that falls in that
   minute or day, so a bound finer than a time's precision never drops it. `query` prints the second
