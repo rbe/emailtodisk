@@ -269,7 +269,10 @@ uv run corpus index
 - a `said:` line under each record of every `unit_summary.md` and timeline shard;
 - an event whose quote contradicts its date moves to `timeline/undated.md`.
 
-**What `index` changes.** The index rebuilds at version 18; `query` refuses an older one. Version 18
+**What `index` changes.** The index rebuilds at version 19; `query` refuses an older one. Version 19
+([wave 141](docs/waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md), *After wave
+141* below) changes nothing stored (it separates an index built on this branch before the merge with
+main from one built after). Version 18
 ([wave 139](docs/waves/139-a-chat-line-is-said-at-the-second-the-export-stated.md), *After wave 139*
 below) changes no table: it writes a chat line's second where the unit stores one. Version 17
 adds the trigram table ([wave 133](docs/waves/133-a-word-inside-a-compound-was-never-found.md),
@@ -640,7 +643,8 @@ What changes:
 `query` and the workshop now carry the second a chat line was sent at, where the unit stores one
 (`line_seconds`, [wave 136](docs/waves/136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md);
 [wave 139](docs/waves/139-a-chat-line-is-said-at-the-second-the-export-stated.md)). The index is at
-version 18, so `query` and the workshop refuse the index you have (version 17) until it is rebuilt;
+version 18 from this wave (19 from wave 141, *After wave 141* below), so `query` and the workshop
+refuse the index you have (version 17 or lower) until it is rebuilt;
 nothing is re-analysed and no model is called, so **no `convert`, `summarize` or `render` is
 needed**:
 
@@ -650,14 +654,7 @@ uv run corpus index
 
 The workshop's Rebuild button does the same.
 
-**If your index already says version 18, rebuild it once all the same.** Version 18 was first
-written on the branch `feature-42-audio-converter` before it took in main's waves 122 and 123. Those
-two waves changed what `index` stores (the payment direction's values `sender_receives` and
-`sender_pays`, and the reply that reports a request done as a candidate for `relate`) without a
-version of their own. An index built at version 18 before that merge therefore reads as current and
-is not: nothing refuses it. Only someone who ran `index` from that branch between 22 and 23 November
-2026 has such an index; an index at version 17 or lower is rebuilt by the refusal above. Whether the
-version should go to 19 to make this impossible is the owner's decision, not taken here.
+**An index at version 18 needs the rebuild too: see *After wave 141* below.**
 
 In run order:
 
@@ -691,3 +688,28 @@ What changes:
   `meta.index_version`; its size and build time are measured unchanged on the gate archive. With seconds
   the index grows slightly (81,920 bytes with a second on every line of a 54.8 MB index, in a
   fabricated test; the build 6.7% slower).
+
+## After wave 141: rebuild the index once more (version 19)
+
+[Wave 141](docs/waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md) raised the
+index from version 18 to 19. **Version 19 stores nothing new.** Its only job is to tell two indexes
+apart that both said 18: one built on the branch `feature-42-audio-converter` before it took in main's
+waves 122 and 123, and one built after. Those two waves changed what `index` stores (the payment
+direction's values `sender_receives` and `sender_pays`, and the reply that reports a request done as a
+candidate for `relate`) without a version of their own, so the earlier index read as current and was
+not. With 19 the program asks for the rebuild itself: `query` and the workshop refuse an index at
+version 18 or lower with "Rebuild it:  corpus index".
+
+If `query` says the index is out of date, run it; nothing is re-analysed and no model is called, so
+**no `convert`, `summarize` or `render` is needed**:
+
+```bash
+uv run corpus index
+```
+
+The workshop's Rebuild button does the same. If you already rebuilt at version 19, there is nothing to
+do.
+
+**The new `query --forms` needs no step.** It reads a file you supply, named by `search.word_forms` in
+`config.json` (one `lemma<TAB>form` pair per line; the project ships none and fetches none), at query
+time. Nothing stored depends on it, so setting, changing or removing it never makes the index stale.

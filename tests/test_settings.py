@@ -810,6 +810,7 @@ NON_DEFAULT_VALUES = {
     "analysis.response_reserve_tokens": 2048,
     "analysis.chunk_overlap_tokens": 64,
     "search.word_list": "/words/openthesaurus.txt",
+    "search.word_forms": "/words/unimorph-deu.tsv",
 }
 
 

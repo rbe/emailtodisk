@@ -4,17 +4,19 @@ One design idea proposed by the project owner, part of the set indexed in
 [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each
 other.
 
-**Status: PARTLY BUILT.** Modules 1 and 4 are built ([wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md),
-[wave 138](../waves/138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)),
-under decisions 8, 9 and 11, which **the owner confirmed as built on 23 November 2026** ("Ja, so
+**Status: PARTLY BUILT.** Modules 1, 4 and 5 are built ([wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md),
+[wave 138](../waves/138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md),
+[wave 141](../waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md)),
+modules 1 and 4 under decisions 8, 9 and 11, which **the owner confirmed as built on 23 November 2026** ("Ja, so
 lassen"; the **Decided:** paragraph under each). Module 2 exists only as the reviewers' fixtures,
-outside the repository; module 3 is this record; module 5 needs a source of word forms the owner
-accepts (a proposal to him is [below](#sources-for-word-forms-a-proposal-for-the-owner); nothing is
-built); module 6 needs decisions 1 to 4, 6 and 7 and the rule amendment; module 7 depends on module 6.
+outside the repository; module 3 is this record; module 5 is built as a reader of a file the operator
+supplies, and **which file stays the owner's choice** (a proposal to him is [below](#sources-for-word-forms-a-proposal-for-the-owner);
+two of its defaults are built provisionally, see [Module 5](#module-5---forms-in-wave-141));
+module 6 needs decisions 1 to 4, 6 and 7 and the rule amendment; module 7 depends on module 6.
 Eight decisions are still the owner's ([below](#decisions-for-the-owner)): 1 to 7 and 10; the six that
 govern module 6 (1 to 4, 6 and 7) are untouched. The recommended design (modules 1 to 5) needs **no change
 to the local-only rule**. Only module 6, a lookup at an external interface, does, and it comes last.
-Modules 1 and 4 added no network code and left `CLAUDE.md` and `.claude/memory/` as they were.
+Modules 1, 4 and 5 added no network code and left `CLAUDE.md` and `.claude/memory/` as they were.
 
 Where the numbers come from. Three pieces of research feed this page, each by a different hand, and
 every figure is labelled with whose run it is:
@@ -425,7 +427,7 @@ data file ([wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coi
 | 2 | Gate measurement and a labelled pair fixture ([below](#measuring-it)) | verify-agent | The numbers of that section, re-run independently | any real archive |
 | 3 | Record: this page, `docs/artifacts.md` (a file the pipeline reads), README query section, the feature index, a wave page | docs-agent | The review skill's docs-against-code pass | the rule text |
 | 4 | `--synonyms` from the same file (**built**, [wave 138](../waves/138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)) | pipeline-agent | Rechnung finds a passage holding only "Abrechnung", in its own list with the word named. Without the flag the output is byte-identical. *As built, the check is restated with Faktura, because on a normal index Abrechnung is already in the compound list ([What shipped](#what-shipped), module 4).* | sense choice, multi-word terms |
-| 5 | Other forms, from a local full-form file; begins with an inspection of that file, which needs a source the owner accepts | pipeline-agent, verify-agent measures | zahlen finds zahlte and gezahlt, listed apart. Build time and size stay within the bound if a table is added. | derivation (Zahlung from zahlen) |
+| 5 | Other forms, from a local full-form file; begins with an inspection of that file, which needs a source the owner accepts (**built** as a reader of `lemma<TAB>form` pairs, [wave 141](../waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md); the file is still the owner's to choose, nothing was measured on a real one) | pipeline-agent, verify-agent measures | zahlen finds zahlte and gezahlt, listed apart. Build time and size stay within the bound if a table is added. *As built: no table, so no build time; the bound is the file cap of 64 MiB.* | derivation (Zahlung from zahlen) |
 | 6 | Rule amendment (main session), then `query --expand` through the provider gate (pipeline-agent) | main session, pipeline-agent | Without the flag no socket is opened. Config and environment cannot open it. The banner names host and words. A time-out stops the run. The module joins the two gate tests named above. | dictionary services, archive words, caching |
 | 7 | Cross-language by a local file, only if module 6 measures poorly | pipeline-agent | An English word finds its German passage, listed apart | none beyond the above |
 
@@ -631,10 +633,11 @@ xfailed`.
 - A Latin-1 or UTF-16 list is refused as a whole ("is not UTF-8 text").
 - A typed inflected word (`zahlungen`) is not confirmed, because the typed word must itself be a
   list word. A spelling the list lacks stays letters-only.
-- **Modules 5 to 7 are not built** (module 4 is, below); module 2 (the fixture as a standing instrument) exists only as
+- **Modules 6 and 7 are not built** (modules 4 and 5 are, below); module 2 (the fixture as a standing instrument) exists only as
   the three review fixtures, kept in the reviewers' scratch folders, not in the repository. Module
-  5 needs a source of word forms the owner accepts: on 23 November 2026 he asked for sources to be
-  looked for and proposed, and nothing to be built ([the proposal](#sources-for-word-forms-a-proposal-for-the-owner)). Module 6 needs decisions 1 to 4, 6 and 7 and
+  5 needed a source of word forms the owner accepts: on 23 November 2026 he asked for sources to be
+  looked for and proposed ([the proposal](#sources-for-word-forms-a-proposal-for-the-owner)); the
+  reader of the format was built afterwards, the file is still his to choose. Module 6 needs decisions 1 to 4, 6 and 7 and
   the amendment to the local-only rule.
 
 **Not confirmed:** any real archive, and the real list on any machine but the reviewers'; a SQLite
@@ -695,6 +698,64 @@ wave 138). Measured by an independent re-check (wave 140): 337 terms left out ag
 tokens the reading regex also finds, and that `match_fold` equals the tokenizer's fold in every case
 (the existing prefilter assumes the second too).
 
+### Module 5, `--forms`, in [wave 141](../waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md)
+
+Built on 23 November 2026, on the pattern of module 4. **Reviewed three times and measured by the
+verify-agent on the real UniMorph German file and a copy of the gate archive, not on real mail**: the
+first `make test` ended `5830 passed`; after the third re-check the suite ended `5849 passed, 31
+skipped, 4 xfailed`, and the verify-agent's own run ended the same. Its three low findings (N1 to
+N3 in the wave) were then fixed, each with a test seen failing first; the suite ended `5855 passed,
+31 skipped, 4 xfailed`.
+
+- **What it does.** `search.word_forms` in `config.json` names a local file the operator supplies, one
+  `lemma<TAB>form` pair per line, further columns ignored (the UniMorph shape; a BOM and CRLF are
+  tolerated; lines without a tab, with an empty field or with a space or hyphen in one are skipped).
+  Nothing is bundled or fetched; a `://` value, a non-UTF-8 file and a file over 64 MiB (the note names
+  the cap) are refused; a missing file is a note and the output stays what it was. `query --text WORD
+  --forms` looks the typed word up, folded as the index folds it, as a lemma and as a form; each other
+  member of its family is searched as a **whole word**, and passages found only that way are a list of
+  their own, apart from the first list, headed "by another form: zahlte (zahlen)". Never mixed into
+  the first list, never a hit for the typed word. Without the flag the output is meant to be
+  byte-identical to before. At most 40 forms per typed word, a cut said; it works beside `--synonyms`
+  and `--letters-only` without changing their lists; per run, not saved, not in the workshop
+  (decision 10).
+- **Decided in the build, provisionally (the owner has not seen these; questions 5 and 6 of
+  [the proposal](#questions-only-the-owner-can-answer)).** A form with several lemmas expands to all of
+  them, each named. The umlaut fold collides here too (zahlte, zählte): the narrow rule of wave 140
+  applies, a form is left out, counted and named, only where its spelling really collides in this
+  archive.
+- **Collisions, as the re-checks left them.** A form is left out and named where its spelling collides:
+  an accented form the file also spells as another term with that fold; a form the file also spells with
+  another case in either column (`stand` beside the noun `Stand`: the index folds case); a form with an
+  accent or holding `a`, `o`, `u` or `ss` (`form_hits.TWIN_LETTERS`) when this archive holds another
+  spelling under its fold. A form whose archive spelling cannot be read to the end (more than 2000
+  passages, or the 20000-passage budget spent) is a separate group with that reason. A form is named by
+  the spelling its own line writes, with the lemmas that line gives it; a unit found by a synonym and a
+  form says so in one line.
+- **No index change for the forms**; the same change raises `INDEX_VERSION` from 18 to 19 for a reason
+  of its own (an index built on this branch before the merge with main could not be told from one built
+  after; [`UPDATING_ARCHIVE.md`](../../UPDATING_ARCHIVE.md), *After wave 141*).
+- **Where it differs from this page.** The acceptance said "build time and size stay within the bound
+  if a table is added"; no table was added. The inspection of the file that the module table said it
+  would begin with was not done as a decision: no file has been chosen, and the reader was built from
+  the format; the real UniMorph German file was read by it afterwards, for the measurements.
+- **Measured by the verify-agent (wave 141):** loading the real 18.9 MB file takes a median 1.1 s and
+  about 256 MiB; a file at the 64 MiB cap about 4.5 s and 852 MiB; a flagged query on the gate archive
+  adds a median 1.47 s (worst 1.56 s); without the flag 0 differences of 230 comparisons against
+  `HEAD`; 48 of 53 hand-labelled form passages right by meaning, on a generated archive. **Not
+  measured:** precision on real mail, how many real forms the case-twin rule leaves out, and whether
+  `match_fold` equals the tokenizer's fold in every case.
+- **Closed, low (wave 141, N1 to N3):** a ß/ss collision only the archive holds is now left out and
+  named (the form scan keeps ß; synonyms still read ß and ss as one word); the note counts the forms
+  the archive holds ("N of them in this archive, S searched"); a plain typed word's own lemmas are the
+  ones whose lines spell it exactly (case aside), and ß/ss is treated like the diacritic fold.
+- **Closed, low (wave 141, V1):** a word typed with ß is held to its own spelling as an accent is
+  (typed `Straße` no longer gets the family of the lemma `Strass`) and a note says it is searched as
+  its fold. Three docs findings (V2 to V4) were corrected on the wave page. The suite then ended
+  `5856 passed, 31 skipped, 4 xfailed`.
+- **Left out:** derivation (Zahlung from zahlen), bundling, the choice of file and licence, an index
+  table, a workshop flag.
+
 ## Sources for word forms: a proposal for the owner
 
 **One agent's research, not reviewed by a second hand, not adjudicated.** Module 5 (other forms of a
@@ -746,6 +807,13 @@ UniMorph 23.8 % (22,892), lemmatization-lists 22.1 % (21,297); simplemma not mea
    every check, but a contradictory licence, an unknown origin and 22 % of forms with several lemmas.
 3. **Not recommended:** lemmatization-lists, spaCy lookups and simplemma, because they lead back to the
    source the owner excluded; Hunspell, because its stems are not lemmas.
+
+**Since [wave 141](../waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md)** the
+reader of the format is built (`search.word_forms`, `lemma<TAB>form` per line, further columns
+ignored, so both the UniMorph and the lemmatization-lists shapes read); **the choice of file stays
+open** and the six questions below are still the owner's. The UniMorph German file was run through the
+reader by the verify-agent; DEMorphy and the lemmatization lists were not.
+The two defaults built for questions 5 and 6 are provisional (see the page's Module 5 part).
 
 Either fits the shape of decision 11: a file the operator downloads and names by path, nothing bundled.
 The recommendation rests on one agent's measurement of downloaded files and on licence readings that

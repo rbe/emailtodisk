@@ -67,6 +67,10 @@ class PassageHit:
     #: ``synonyms`` names each ``(typed word, synonym)`` the passage holds.
     by_synonym: bool = False
     synonyms: list[tuple[str, str]] = field(default_factory=list)
+    #: With ``--forms`` (feature 43, module 5): found by another form of a typed word, not by the word.
+    #: ``forms`` names each ``(form, its lemmas, whether it is a lemma itself)`` the passage holds.
+    by_form: bool = False
+    forms: list[tuple[str, tuple[str, ...], bool]] = field(default_factory=list)
 
     def party(self, role: str) -> list[PartyHit]:
         return self.roles.get(role, [])
@@ -85,6 +89,7 @@ def shown_passages(
     inside: bool = False,
     inside_kind: str = "",
     named: Callable[[str], list[tuple[str, str]]] | None = None,
+    named_forms: Callable[[str], list[tuple[str, tuple[str, ...], bool]]] | None = None,
 ) -> dict[int, list[PassageHit]]:
     """Up to ``most`` passages ``where`` keeps in each unit, in file order.
 
@@ -93,7 +98,8 @@ def shown_passages(
     inside words (the others as in the first pass).
 
     ``named``: they are the synonym list's. It reads a passage's whole text and
-    answers the ``(typed word, synonym)`` pairs the passage holds.
+    answers the ``(typed word, synonym)`` pairs the passage holds. ``named_forms``: they are
+    the other-forms list's, and it answers the forms (with their lemmas) the passage holds.
     """
     from email_to_disk.index.query import said_at_shown
 
@@ -151,6 +157,8 @@ def shown_passages(
             inside_kind=inside_kind,
             by_synonym=named is not None,
             synonyms=named(row["text"] or "") if named is not None else [],
+            by_form=named_forms is not None,
+            forms=named_forms(row["text"] or "") if named_forms is not None else [],
         )
         hits[int(row["id"])] = hit
         by_unit.setdefault(int(row["unit_id"]), []).append(hit)
@@ -276,6 +284,10 @@ def passage_json(hit: PassageHit) -> dict:
         shape["inside_kind"] = hit.inside_kind
     if hit.by_synonym:
         shape["synonyms"] = [{"of": of, "synonym": written} for of, written in hit.synonyms]
+    if hit.by_form:
+        shape["forms"] = [
+            {"form": written, "lemmas": list(lemmas), "is_lemma": is_lemma} for written, lemmas, is_lemma in hit.forms
+        ]
     return shape
 
 

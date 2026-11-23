@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import unicodedata
 from dataclasses import dataclass
 
 from email_to_disk.index import synonym_sets, trigram
@@ -193,22 +194,33 @@ class _Budget:
         self.left = passages
 
 
-def _archive_other(conn: sqlite3.Connection, written: str, budget: _Budget) -> tuple[str, bool]:
+def _strict(text: str) -> str:
+    """``text`` compared with case folded but ß kept (`synonym_sets.spelled` folds ß to ss)."""
+    return unicodedata.normalize("NFC", text).lower()
+
+
+def _archive_other(
+    conn: sqlite3.Connection, written: str, budget: _Budget, *, whole: bool = False, keep_eszett: bool = False
+) -> tuple[str, bool]:
     """Another word the archive holds under ``written``'s fold, as a passage writes it; whether the search was complete.
 
     ``written`` is searched as the first list searches it (a whole word or a prefix). The passages
     that hold it are read, at most `SPELLING_SCAN` of them and what ``budget`` allows, looking for a
     word whose fold starts with the fold of ``written`` but whose spelling does not start with its
     spelling: that word is what a hit under this name might really be. ``("", False)`` means no such
-    word in the passages read, and passages were left unread.
+    word in the passages read, and passages were left unread. With ``whole`` the word is searched as
+    a whole word (another form, `form_hits`): only a token with exactly that fold and another spelling
+    is another word. With ``keep_eszett`` spellings are compared with ß kept (case aside), so Straße
+    is another word than Strasse; synonyms leave it off and read ß and ss as one word (wave 140).
     """
-    fold, mine = match_fold(written), synonym_sets.spelled(written)
+    spell = _strict if keep_eszett else synonym_sets.spelled
+    fold, mine = match_fold(written), spell(written)
     wanted = min(SPELLING_SCAN, budget.left)
     ids = [
         int(row[0])
         for row in conn.execute(
             "SELECT rowid FROM passages_fts WHERE passages_fts MATCH ? LIMIT ?",
-            (Term(written, prefix=True).fts(), wanted + 1),
+            (Term(written, prefix=not whole).fts(), wanted + 1),
         )
     ]
     complete = len(ids) <= wanted
@@ -220,7 +232,11 @@ def _archive_other(conn: sqlite3.Connection, written: str, budget: _Budget) -> t
             (json.dumps(ids[start : start + 200]),),
         ):
             for token in _TOKEN.findall(text or ""):
-                if match_fold(token).startswith(fold) and not synonym_sets.spelled(token).startswith(mine):
+                token_fold, token_spelled = match_fold(token), spell(token)
+                if whole:
+                    if token_fold == fold and token_spelled != mine:
+                        return token, True
+                elif token_fold.startswith(fold) and not token_spelled.startswith(mine):
                     return token, True
     return "", complete
 
@@ -382,15 +398,15 @@ def notes(expansion: Expansion) -> list[str]:
     return lines
 
 
-def _ambiguous(word: Word) -> str:
-    """The synonyms left out because the index cannot tell them from another word."""
+def _ambiguous(word: Word, noun: str = "synonym", folds: str = "accents and umlauts") -> str:
+    """The synonyms (or ``noun``) left out because the index cannot tell them from another word."""
     named = ", ".join(
         f"{written} (searched as {match_fold(written)}; {why})"
         for written, why in zip(word.ambiguous[:NAMED], word.ambiguous_why[:NAMED])
     )
     more = f" and {len(word.ambiguous) - NAMED} more" if len(word.ambiguous) > NAMED else ""
     return (
-        f"{_plural(len(word.ambiguous), 'synonym')} left out, because the index folds accents and umlauts "
+        f"{_plural(len(word.ambiguous), noun)} left out, because the index folds {folds} "
         f"and a search for them would find another word: {named}{more}."
     )
 
@@ -452,6 +468,22 @@ def search(
     expansion = resolve(conn, query, loaded.text)
     out.extend(notes(expansion))
     identity = {"path": shown, "digest": loaded.digest, "words": loaded.count}
+    return rows_for(conn, expansion, query, identity, scope, second)
+
+
+def rows_for(
+    conn: sqlite3.Connection,
+    expansion,
+    query: TextQuery,
+    identity: dict,
+    scope: tuple[list[str], list],
+    second: tuple[str, list] | None,
+) -> Rows:
+    """The list over ``passages p`` for an expansion (this module's, or `form_hits`'): its clauses, units and copies.
+
+    ``expansion`` needs ``used`` (the searched members) and ``expression()``, the FTS5 query
+    that holds each typed word or any of its members.
+    """
     if not expansion.used:
         return Rows(expansion=expansion, word_list=identity)
     clauses, params = scope

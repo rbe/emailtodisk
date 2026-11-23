@@ -839,6 +839,55 @@ uv run corpus query --text Kündigung --passages 5 --by-relevance
     `same_fold_where`, plus `passage_copies_hidden` and the pairs),
     `found_only_by_synonym` on each unit and `synonyms` on each synonym passage. A synonym that is
     no synonym of the sense you meant is still listed, with its name: read the heading.
+  - **`--forms` lists other forms of the same word, apart.** With `--text` and a word forms file
+    (`search.word_forms`, below), `query --forms` also searches the other forms of each typed word
+    (`zahlen` finds a passage holding only "zahlte" and one holding only "gezahlt") and its lemma
+    (typed `gezahlt` finds "zahlen" and "zahlte"). The file has one `lemma<TAB>form` pair per line,
+    further columns ignored (the UniMorph shape `lemma form features`; a BOM and CRLF are fine; a
+    line without a tab, with an empty field or with a space or hyphen in a field is skipped, and
+    the skips are counted in a note only if nothing usable remains). The typed word is folded as
+    the index folds it and looked up both as a lemma and as a form; every form of every lemma it
+    belongs to is searched **as a whole word**, never inside a longer one ("bezahlte" does not hold
+    "zahlte"). Those passages are a list of their own, after the others: "by another form: zahlte
+    (zahlen)" ("by another form: zahlen (the lemma)" for a lemma), the form highlighted, and under
+    a unit found only that way "found only by another form: zahlte (zahlen)". They are **never in
+    the first list and never counted as a hit for the typed word**; a passage already in the list of
+    words found inside longer words is counted there, not repeated. **A form with several lemmas expands to all of them** and each
+    is named ("leitet (leiten, geleiten)"); no lemma is chosen. A form that starts with the typed
+    word, or a function word, is not searched again; at most 40 forms per typed word are searched,
+    in the file's order, and a cut says "the bound of 40 forms per word left out N". **A form is
+    left out and named only when its spelling really collides**, as for synonyms: the index folds
+    umlauts, so a form with an accent is left out when the file also spells a term with that fold
+    ("zählte (searched as zahlte; the file also spells zahlte)"), and any form with an accent or a
+    twin in the file, or none, is left out when this archive holds another spelling under that fold ("trägt
+    (searched as tragt; this archive holds tragt)"; the archive is read only for a form another spelling
+    could fold onto, that is one with an accent or holding a, o, u or ss, since the file may not know the
+    twin; a form like "gingen" is searched without a scan and spends no reading budget); a typed word with
+    an accent, or with `ß`, is that spelling only (`zählte` is a form of `zählen`; `Straße` is not given the
+    family of the lemma `Strass`, whose form is `Strasse`) and a note says it is searched as its fold; a plain typed word stands for its fold, and a lemma reached only through that fold is named as
+    such ("the index's fold of zahlen also reaches the lemma zählen"), never as one the word is listed
+    under (ß and ss are treated like the diacritic fold here: `strasse` is not said to be a lemma of
+    `Straße`, nor a form of a lemma the file lists only under its ß twin). Each form is named by the spelling its own line writes, with the lemma spelling written on that
+    line, so `Zahlen` (the noun) and `zahlen` (the verb) are named apart and looked up as one. The index also
+    folds case, so a form the file also spells with another case (`stand`, a form of `stehen`, beside the
+    noun `Stand`) is left out and named ("stand (searched as stand; the file also spells Stand)"): it would
+    find the noun. A unit found by both a synonym and another form says "found only by a synonym and by
+    another form" once. A form whose spelling in the archive could not be read
+    to the end (held in more than 2000 passages, or the run's reading budget of 20000 passages spent) is
+    left out in a group of its own with that reason, never guessed. It
+    works beside `--synonyms` and `--letters-only` without either changing the other's list (a
+    passage holding a synonym and a form is in both lists; the summary says how many are in both and
+    the honesty counts count it once). The flag is per run, not saved by
+    `--save`, and not taken by the workshop. `--json` adds, only with the flag,
+    `matched_passages_by_form`, `matched_passages_by_form_listed_above`,
+    `matched_passages_in_synonym_and_form_lists` (with `--synonyms` too, and only when it is not zero), a `forms` object
+    (`searched`, `word_forms` with path, digest, pairs and lemmas, `bound`, per word the lemmas,
+    `lemmas_by_fold`, the forms used with passage counts, those left out by the bound, `ambiguous` with
+    `ambiguous_why`, `unchecked` with `unchecked_why`, `in_archive` (the number of other forms of the file
+    the archive holds, whether they were searched or left out: a collision, an unchecked form) and `searched`
+    (how many of them were searched), and for an accented typed word `searched_as`,
+    `same_fold_as` and `same_fold_where`, plus `passage_copies_hidden` and the pairs), `found_only_by_form` on each unit and `forms` on each
+    form passage. Derivation (Zahlung from zahlen) is not done.
   - **Where to get a list.** The project ships none and fetches none. The OpenThesaurus download
     (openthesaurus.de, "about/download") is the format it was written for, and a plain text file with
     one word per line works as well. **Its licence is yours to read for your use**: the file's own
@@ -1304,6 +1353,17 @@ The word list for `query --text` is a setting of its own, a path to a local file
 
 It is empty by default, has no command-line option or environment variable, and a value containing
 `://` is refused.
+
+`query --forms` reads the forms of a word from a second file you supply, a setting of its own:
+
+```json
+"search": { "word_forms": "~/lists/unimorph-deu.tsv" }
+```
+
+One `lemma<TAB>form` pair per line (UniMorph German is 19 MB; the cap is 64 MiB, a larger file is
+refused with a note naming the cap). The project ships none and fetches none; what licence the file
+carries is yours to read. Empty by default, no command-line option or environment variable, and a
+value containing `://` is refused.
 
 The programs are found on `PATH`; no setting names one. A transcript is a machine's hearing, as
 OCR is a machine's reading: a record "verified" against it says what the transcript says. Which

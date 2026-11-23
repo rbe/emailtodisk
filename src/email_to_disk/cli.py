@@ -7,6 +7,7 @@ from typing import Callable
 
 from email_to_disk.analysis.report import run_report
 from email_to_disk.index.build import run_index
+from email_to_disk.index import form_hits
 from email_to_disk.index.adjudicate import run_relate
 from email_to_disk.index.query import run_query
 from email_to_disk.index.people_draft import run_people
@@ -1396,6 +1397,22 @@ def build_parser() -> argparse.ArgumentParser:
             "with the synonym named (Abrechnung for Rechnung). No sense is chosen: the "
             "synonyms of every set holding the word are used, at most 25 per word, "
             "and a note says what was cut. Nothing leaves this machine. Not saved with --save"
+        ),
+    )
+    sub["query"].add_argument(
+        "--forms",
+        dest="forms",
+        action="store_true",
+        default=False,
+        help=(
+            "With --text and a word forms file (search.word_forms: one lemma<TAB>form pair "
+            "per line, the UniMorph shape), also search the other forms of each typed word "
+            "(zahlen: zahlte, gezahlt) and its lemma, as whole words, and list those "
+            "passages apart with the form and its lemma named. A form with several lemmas "
+            "expands to all of them. A form the index cannot tell from another word "
+            "(zählte beside zahlte) is left out and named; "
+            f"at most {form_hits.MAXIMUM_FORMS} per word, and a note "
+            "says what was cut. Nothing leaves this machine. Not saved with --save"
         ),
     )
     sub["query"].add_argument(

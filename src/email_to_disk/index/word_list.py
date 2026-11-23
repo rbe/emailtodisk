@@ -130,37 +130,70 @@ def _refused(value: str, reason: str) -> WordList:
     return WordList(path=value, configured=True, reason=reason)
 
 
+@dataclass(frozen=True)
+class Read:
+    """What `read_text` found: the file's text and bytes, or why it was not read.
+
+    ``key`` names the file as it stood (path, time, size) for a caller that keeps
+    what it made of it; ``reason`` is a phrase after the path, or empty.
+    """
+
+    reason: str = ""
+    raw: bytes = b""
+    text: str = ""
+    key: tuple[str, int, int] = ("", 0, 0)
+
+
+def read_text(value: str, limit: int, too_big: str, *, cached=None) -> Read:
+    """The text of the local file ``value`` names, read at most ``limit`` bytes of.
+
+    A value holding ``://`` is refused before anything is opened; only a regular
+    file is opened (a fifo would block, a device never end); the bytes must be
+    UTF-8 text, a BOM tolerated by the callers. ``too_big`` is the phrase for a file over
+    ``limit``. ``cached``, when given, is asked first, by the file's key, and a
+    hit is returned as a `Read` with only the key set, so the file is not read twice.
+    """
+    if "://" in value:
+        return Read(reason=_URL)
+    try:
+        path = Path(value).expanduser()
+        info = path.stat()
+        if not stat_module.S_ISREG(info.st_mode):
+            return Read(reason="is not a regular file")
+        if info.st_size > limit:
+            return Read(reason=too_big)
+        key = (str(path), info.st_mtime_ns, info.st_size)
+        if cached is not None and cached(key) is not None:
+            return Read(key=key)
+        with path.open("rb") as handle:
+            raw = handle.read(limit + 1)
+    except (OSError, ValueError, RuntimeError):
+        return Read(reason="is not a readable file")
+    if len(raw) > limit:
+        return Read(reason=too_big)
+    if b"\x00" in raw:
+        return Read(reason="is not text")
+    try:
+        # UTF-8 only: Latin-1 would accept any bytes, so a binary file would read as a list of noise.
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return Read(reason="is not UTF-8 text")
+    return Read(raw=raw, text=text, key=key)
+
+
 def load(value: str) -> WordList:
     """The list ``value`` names; an empty, unusable or refused one carries a note, never an exception."""
     value = (value or "").strip()
     if not value:
         return WordList()
-    if "://" in value:
-        return _refused(value, _URL)
-    too_big = f"is larger than {MAXIMUM_BYTES} bytes"
-    try:
-        path = Path(value).expanduser()
-        info = path.stat()
-        if not stat_module.S_ISREG(info.st_mode):
-            return _refused(value, "is not a regular file")
-        if info.st_size > MAXIMUM_BYTES:
-            return _refused(value, too_big)
-        key = (str(path), info.st_mtime_ns, info.st_size)
-        if key in _cache:
-            return _cache[key]
-        with path.open("rb") as handle:
-            raw = handle.read(MAXIMUM_BYTES + 1)
-    except (OSError, ValueError, RuntimeError):
-        return _refused(value, "is not a readable file")
-    if len(raw) > MAXIMUM_BYTES:
-        return _refused(value, too_big)
-    if b"\x00" in raw:
-        return _refused(value, "is not text")
-    try:
-        # UTF-8 only: Latin-1 would accept any bytes, so a binary file would read as a list of noise.
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        return _refused(value, "is not UTF-8 text")
+    read = read_text(
+        value, MAXIMUM_BYTES, f"is larger than {MAXIMUM_BYTES} bytes", cached=_cache.get
+    )
+    if read.reason:
+        return _refused(value, read.reason)
+    if read.key in _cache and not read.raw:
+        return _cache[read.key]
+    key, raw, text = read.key, read.raw, read.text
     words = parse(text)
     loaded = WordList(
         path=value,

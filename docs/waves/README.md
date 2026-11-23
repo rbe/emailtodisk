@@ -1059,6 +1059,28 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     matches only tokens the reading regex finds, and byte identity without the flag. The same dialog
     confirmed decisions 8, 9 and 11 of the feature as built, and asked for sources of word forms to be
     proposed (a section of the feature page; module 5 is not built).
+142. [`141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md`](141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md) —
+    module 5 of [feature 43](../features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md),
+    `query --text WORD --forms`, on the pattern of waves 138 and 140. A new setting `search.word_forms`
+    names a local file the operator supplies (nothing bundled or fetched; `://` refused, UTF-8 only,
+    64 MiB cap named in the note): one `lemma<TAB>form` pair per line, further columns ignored (the
+    UniMorph shape). The typed word, folded as the index folds it, is looked up as a lemma and as a form;
+    each member of its family is searched as a whole word, and the passages found only that way are a
+    list of their own ("by another form: zahlte (zahlen)"), never in the first list and never a hit for
+    the typed word. At most 40 forms per word, a cut said. Works beside `--synonyms` and
+    `--letters-only` without changing their lists; per run, not saved, not in the workshop. Two
+    **provisional defaults the owner has not confirmed**: a form with several lemmas expands to all and
+    names each, and the umlaut collision follows wave 140's narrow rule (zählte beside zahlte). Derivation
+    (Zahlung from zahlen) is left out, and the choice of file and licence stays the owner's. The same
+    change raises `INDEX_VERSION` from 18 to 19 (nothing new stored; it separates an index built on the
+    branch before the merge with main from one built after, so `query` asks for the rebuild). Reviewed
+    three times; after the third re-check `5849 passed, 31 skipped, 4 xfailed` (the verify-agent's own
+    run the same). Measured by the verify-agent on the real UniMorph German file and a copy of the gate
+    archive: load 1.1 s and about 256 MiB (a file at the 64 MiB cap 4.5 s and 852 MiB), a flagged
+    query adds a median 1.47 s, 0 differences of 230 without the flag, 48 of 53 labelled form passages
+    right by meaning (a generated archive, not real mail). Three low findings of the last check, N1 to N3, are
+    fixed (a ß/ss twin only the archive holds, the note's "in this archive" count, ß/ss in the
+    naming of a lemma); the suite ended `5855 passed, 31 skipped, 4 xfailed`.
 
 ## See also
 

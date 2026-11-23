@@ -49,8 +49,12 @@ from email_to_disk.index import trigram
 #: rebuilt rather than migrated: it is derived, so migration would be work done
 #: to preserve something that costs seconds to recreate. 18: a chat line's
 #: passages, and the records and voice notes read from it, carry the second the
-#: export stated (`archive/chat_seconds.py`); the DDL did not change.
-INDEX_VERSION = 18
+#: export stated (`archive/chat_seconds.py`); the DDL did not change. 19: no change
+#: to what is stored; the number only separates an index built on the feature-42 branch
+#: before it took in main's waves 122 and 123 (which changed what `index` writes
+#: without a version of their own) from one built after, so `query` asks for the rebuild
+#: itself. The forms of feature 43 (module 5) are read at query time and add nothing.
+INDEX_VERSION = 19
 
 #: ``documents.transcribed`` for a ZIP's sidecar that mixes machine-heard
 #: members with written text (1 = a transcript, 0 = not, NULL = no source). A

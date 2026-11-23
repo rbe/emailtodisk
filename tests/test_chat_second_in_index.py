@@ -453,20 +453,20 @@ def test_a_passage_nothing_dated_matches_no_bound():
 # ---------------------------------------------------------------------------
 
 
-def test_the_index_is_version_eighteen_and_an_older_one_is_named_as_one_to_rebuild(tmp_path, settings_for, capsys):
+def test_the_index_is_version_nineteen_and_an_older_one_is_named_as_one_to_rebuild(tmp_path, settings_for, capsys):
     settings, _ = imported(tmp_path, settings_for)
     build_index(ArchiveStorage(settings.output_dir))
     conn = sqlite3.connect(index_path(settings.output_dir))
-    assert INDEX_VERSION == 18
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 18
-    conn.execute("PRAGMA user_version = 17")
+    assert INDEX_VERSION == 19
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 19
+    conn.execute("PRAGMA user_version = 18")
     conn.commit()
     conn.close()
 
     assert open_index(settings.output_dir) is None
 
     out = capsys.readouterr().out
-    assert "built by index version 17, this is version 18" in out and "Rebuild it:  corpus index" in out
+    assert "built by index version 18, this is version 19" in out and "Rebuild it:  corpus index" in out
 
 
 # ---------------------------------------------------------------------------

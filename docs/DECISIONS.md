@@ -195,7 +195,7 @@ What is left once the above is done is the feature list.
 ## Open
 
 - **[Feature 43](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md#decisions-for-the-owner)**
-  (modules 1 and 4 built; 2 exists only as reviewers' fixtures, 3 is the record, 5 to 7 are not built): eight decisions await the owner (1 to 7 and 10), with their options and
+  (modules 1, 4 and 5 built; 2 exists only as reviewers' fixtures, 3 is the record, 6 and 7 are not built): eight decisions await the owner (1 to 7 and 10), with their options and
   recommendations on the page. They are numbered there, not here; six of them (1 to 4, 6 and 7)
   govern a softening of the local-only rule that only its last module needs. Module 1
   ([wave 137](waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)) was built
@@ -205,7 +205,7 @@ What is left once the above is done is the feature list.
   round; the remaining false and missed parts are named limits in the wave); two things are left for
   the owner: the cold-load time of a list-sorted `query` is, by the third review's measurement, a
   median 0.307 s added, narrowly over the page's proposed 0.3 s and within its noise (the page's
-  remedy is the list in the index, `INDEX_VERSION` 19, since [wave 139](waves/139-a-chat-line-is-said-at-the-second-the-export-stated.md) took 18), and whether a unit found only by letters-only passages should stay in the
+  remedy is the list in the index, `INDEX_VERSION` 20, since [wave 139](waves/139-a-chat-line-is-said-at-the-second-the-export-stated.md) took 18 and [wave 141](waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md) took 19), and whether a unit found only by letters-only passages should stay in the
   answer (it does, with a line naming the words). The page's precision and recall thresholds
   (0.95, 0.90) are the architect's proposal, not the owner's; measured on three fixtures, each one
   agent's labels, precision is 0.980, 0.912 and 0.922 and recall 0.914, 0.853 and 0.900. Module 4
@@ -215,8 +215,13 @@ What is left once the above is done is the feature list.
   acceptance example, Abrechnung for Rechnung, is a compound part and is counted as listed above).
   The accented-synonym rule was narrowed on the owner's decision of 23 November 2026
   ([wave 140](waves/140-a-synonym-is-left-out-only-when-its-spelling-really-collides.md)).
-  Modules 5 to 7 are not built: 5 needs a source of word forms the owner accepts (he asked on 23
-  November for sources to be proposed; the proposal is on the feature page and waits for his answers), 6 needs decisions 1
+  Module 5, `query --forms` ([wave 141](waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md)),
+  is built as a reader of a `lemma<TAB>form` file the operator supplies; it leaves the owner four
+  things: **which file** (the proposal is on the feature page and waits for his six answers), and
+  two provisional defaults he has not seen, namely that a form with several lemmas expands to all of
+  them (question 5) and that the umlaut collision follows wave 140's narrow rule (question 6), and
+  what the verify-agent could not measure (real mail: precision and the cost of the case-twin rule;
+  it measured the real UniMorph file and a generated archive) and three low findings of its last check, fixed (wave 141, N1 to N3). Modules 6 and 7 are not built: 6 needs decisions 1
   to 4, 6 and 7 and the amendment to the local-only rule, and 7 depends on 6.
 
 The two before it are settled: #11 on [feature 14](features/14-scale-sqlite-state-and-sharding.md),
