@@ -351,9 +351,12 @@ Against that commit, on a synthetic archive with ß and ss words, 210 plain and 
 differ in none; of 210 with `--forms`, 70 differ, each by the wording or the rule these findings ask
 for, and no unit list or passage changed. `make test` ended `5862 passed, 31 skipped, 4 xfailed`.
 
-One nit of that check is **open**: the left-out sentence takes its reason from the typed word, so a
-word typed without ß whose form collides only through ß/ss still reads "because the index folds case,
-accents and umlauts". Nothing is searched wrongly; the stated reason is incomplete.
+One nit of that check was closed by the main session afterwards: the left-out sentence took its
+reason from the typed word alone, so a word typed without ß whose form collides only through ß/ss
+read "because the index folds case, accents and umlauts". It now names ß when the typed word, a form
+left out or the spelling it collides with is written with one
+(`test_a_plain_typed_word_whose_form_collides_only_through_sz_is_given_that_reason`, seen failing
+first). No agent re-checked this one-line change; `make test` ended `5863 passed, 31 skipped, 4 xfailed`.
 
 Timing and memory were not re-measured after the last rounds.
 

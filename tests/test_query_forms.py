@@ -1225,3 +1225,15 @@ def test_a_form_of_a_typed_sz_word_is_named_by_the_spelling_its_own_line_writes(
     note = next(n for n in payload["notes"] if n.startswith("--forms: abbeißen is"))
     assert "abzubeißen (searched as abzubeissen" in note
     assert "the index folds case, accents, umlauts and ß" in note
+
+
+def test_a_plain_typed_word_whose_form_collides_only_through_sz_is_given_that_reason(tmp_path):
+    path = tmp_path / "forms.tsv"
+    path.write_text("misshandeln\tmisshandelte\nmißhandeln\tmißhandelt\n", encoding="utf-8")
+    corpus(tmp_path, {"a": "Er misshandelte niemanden.\n", "b": "Sie wurde mißhandelt.\n"})
+
+    _, payload = answer(tmp_path, text="misshandelte", word_forms=str(path), forms=True)
+
+    note = next(n for n in payload["notes"] if "left out" in n)
+    assert "the file also spells mißhandeln" in note
+    assert "the index folds case, accents, umlauts and ß" in note

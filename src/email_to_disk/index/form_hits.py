@@ -351,7 +351,9 @@ def notes(expansion: Expansion) -> list[str]:
         if extra:
             text += f" Not searched: {', '.join(extra)}."
         if word.ambiguous:
-            folds = "case, accents, umlauts and ß" if "ß" in synonym_hits._strict(word.word) else "case, accents and umlauts"
+            # The reason names ß when the typed word or any collision left out is spelled with one.
+            spelled = (synonym_hits._strict(word.word), *word.ambiguous, *word.ambiguous_why)
+            folds = "case, accents, umlauts and ß" if any("ß" in text_ for text_ in spelled) else "case, accents and umlauts"
             text += " " + synonym_hits._ambiguous(word, "form", folds)
         if word.unchecked:
             shown = ", ".join(
