@@ -362,6 +362,11 @@ DATE_CHECK_VALUES = (
     DATE_CHECK_UNCHECKED,
 )
 
+#: ``Event.added_from`` on a `request` the analyzer added for an action item
+#: the model wrote without one (wave 123). "" is a record the model wrote.
+ADDED_FROM_ACTION_ITEM = "action_item"
+ADDED_FROM_VALUES = ("", ADDED_FROM_ACTION_ITEM)
+
 
 def filed_date(event: "Event") -> str | None:
     """The date an event is filed under: its own, unless its quote contradicts it.
@@ -450,10 +455,15 @@ class _Outcome(str, Enum):
 
 
 class PaymentDirection(_Outcome):
-    """Whether a payment's money goes to whoever the text is from, or comes from them (bug 119)."""
+    """Whether whoever the text is from receives the money, or pays it (bug 119).
 
-    TO_SENDER = "to_sender"
-    FROM_SENDER = "from_sender"
+    Named for what the sender does, not where the money goes: as
+    ``to_sender``/``from_sender`` the model read the direction backwards on
+    two of four fixtures (wave 122).
+    """
+
+    SENDER_RECEIVES = "sender_receives"
+    SENDER_PAYS = "sender_pays"
     UNSTATED = UNSTATED
 
 
@@ -573,6 +583,10 @@ class Event:
     # DATE_CHECK_* below. A contradicted date stays here, and stays verified:
     # it is filed as undated and shown marked.
     date_check: str = ""
+    # Who wrote the record: "" for the model, ADDED_FROM_ACTION_ITEM for a
+    # `request` the analyzer added because the model wrote the request only as
+    # an action item (wave 123). Never read from a model's answer.
+    added_from: str = ""
     # Set only by `review.apply`, never stored: "" | amended | added | hidden,
     # the replaced values as JSON, and who a human said said it, to whom, as
     # JSON. `store.save` refuses a record carrying any, so a correction can

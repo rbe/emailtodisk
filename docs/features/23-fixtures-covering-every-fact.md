@@ -136,15 +136,19 @@ the model something to get right that no older group could show:
 
 | group | what it is for |
 |---|---|
-| `fee_received` | a payment the sender reports as received: `from_sender`, `paid` (bug 119: it must not be listed as unanswered) |
-| `invoice_due` | the ordinary obligation, as the control for the one above: `to_sender`, `due` |
-| `deposit_refund_promised` | money the sender will return: `from_sender`, `due` |
-| `refund_sent` | money the sender reports returned: `from_sender`, `paid`; together the four cover every pairing of direction and state |
+| `fee_received` | a payment the sender reports as received: `sender_receives`, `paid` (bug 119: it must not be listed as unanswered) |
+| `invoice_due` | the ordinary obligation, as the control for the one above: `sender_receives`, `due` |
+| `deposit_refund_promised` | money the sender will return: `sender_pays`, `due` |
+| `refund_sent` | money the sender reports returned: `sender_pays`, `paid`; together the four cover every pairing of direction and state |
 | `decision_refused` | a `decision` that refuses (RQ2's third source) |
 | `decision_accepted` | its twin that accepts: a model that says `refused` to every decision would pass the first alone |
 | `quoted_original_in_archive` | a reply quoting a message that is in the corpus: nothing may be extracted from the quote (bug 106). Two messages |
 | `quoted_original_absent` | its twin, quoting a message the corpus lacks: the quote is the only copy and must still be extracted |
 | `document_mentioned_person` | a letter from one person about another: the mentioned person is `mentioned`, never `sender` |
+
+The direction values were `to_sender` and `from_sender` until
+[wave 122](../waves/122-the-model-read-the-direction-backwards.md). Until then this table also
+gave `fee_received` the wrong direction; the fixture itself was right.
 
 **One rule, written once.** `expectations.observe` reads an analysis into what the rule judges and
 `expectations.problems` judges it. The fact tests and the prompt bench both call them; before, each

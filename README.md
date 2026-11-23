@@ -1026,8 +1026,10 @@ undecided, a structural heuristic (a shared resolved person, complementary
 kinds, a bounded window opening when the obligation was written). The second
 tier *generates candidates and does not decide them*: a candidate closes
 nothing, and `query --unanswered` lists its obligation as *possibly answered*
-with the candidate beside it. Neither tier pairs a record with one its own
-speaker said. On mail every message shares one person, the archive's owner, so
+with the candidate beside it. A reply that only reports something done
+("haben wir Ihnen heute zugesandt", an `other` or a `statement`) is also a
+candidate for the request it replies to, never an answer by itself. Neither tier
+pairs a record with one its own speaker said. On mail every message shares one person, the archive's owner, so
 tier 2 does not count the owner as a shared person: every IMAP account username
 that is an address, plus any listed in `config.json`:
 

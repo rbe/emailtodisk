@@ -248,7 +248,8 @@ escapes every value, since every name in it came from a stranger's file. The
 timeline still orders by event date, and the workshop shows no action items.
 
 **What a record states about itself (module 9, wave 117).** An `Event` carries
-`payment_direction` (`to_sender`, `from_sender`, `unstated`: relative to the message's sender),
+`payment_direction` (`sender_receives`, `sender_pays`, `unstated`: what the message's sender does
+with the money; `to_sender`/`from_sender` until wave 122, which a stored record reads as `unstated`),
 `payment_state` (`due`, `paid`, `unstated`) and `decision_outcome` (`accepted`, `refused`,
 `unstated`). `Event.__post_init__` makes each `unstated` off its kind, so a correction that
 changes the kind drops them; a file stored before them reads as `unstated` with no migration, which
@@ -258,6 +259,14 @@ itself paid is closed by itself (derivation `reported-paid`, outcome `fulfilled`
 and a refusing `decision` is `relation_outcome`'s third source (note, `relate`'s verdict, this
 field, then the kind). A new field the model fills joins `TOKENS_PER_EVENT` in `analysis/schema.py`
 (`113 + TOKENS_PER_EVENT_OUTCOMES`, 137), which `budget` reads.
+
+**Records the model did not write (wave 123).** `Event.added_from` is `""` for the model's record
+and `action_item` for a `request` that `structured.requests_for_action_items` added, after the
+merge, for an action item no event's quote covers (an event of any kind on the sentence stops it).
+`parse_extraction` clears the field on every model record. In `index/relations.py`,
+`REPLY_REPORTING_KINDS` lets an `other` or `statement` in a reply pair with a `request` as a
+`heuristic` candidate (`possibly answered`, put to `relate`) when nothing in the reply answers it
+by kind; it closes nothing on its own. `RelationStats.reported_in_reply` counts them.
 
 What the model is asked about is decided in one place: `pipeline.model_input(ctx, analyzer, originals)`
 (structured analyzer only). It moves a reply's quoted block whose original is in the archive into

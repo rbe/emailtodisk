@@ -171,10 +171,10 @@ def test_the_four_payment_fixtures_cover_every_pairing():
         if e.payment_direction and e.payment_state
     }
     assert pairings == {
-        ("to_sender", "paid"),
-        ("to_sender", "due"),
-        ("from_sender", "due"),
-        ("from_sender", "paid"),
+        ("sender_receives", "paid"),
+        ("sender_receives", "due"),
+        ("sender_pays", "due"),
+        ("sender_pays", "paid"),
     }
     assert {e.decision_outcome for e in EXPECTATIONS if e.decision_outcome} == {"accepted", "refused"}
 
@@ -240,7 +240,7 @@ def test_the_right_direction_and_state_pass():
         kinds=frozenset({"payment"}),
         amounts=frozenset({120.0}),
         currencies=frozenset({"EUR"}),
-        payment_directions=("to_sender",),
+        payment_directions=("sender_receives",),
         payment_states=("paid",),
     )
     assert problems(expected, seen) == []
@@ -252,10 +252,10 @@ def test_a_wrong_direction_fails_and_names_both_values():
         kinds=frozenset({"payment"}),
         amounts=frozenset({120.0}),
         currencies=frozenset({"EUR"}),
-        payment_directions=("from_sender",),
+        payment_directions=("sender_pays",),
         payment_states=("paid",),
     )
-    assert problems(expected, seen) == ["payment_direction ['from_sender'], wanted 'to_sender'"]
+    assert problems(expected, seen) == ["payment_direction ['sender_pays'], wanted 'sender_receives'"]
 
 
 def test_a_second_payment_with_the_opposite_value_fails():
@@ -265,7 +265,7 @@ def test_a_second_payment_with_the_opposite_value_fails():
         kinds=frozenset({"payment"}),
         amounts=frozenset({120.0}),
         currencies=frozenset({"EUR"}),
-        payment_directions=("to_sender", "from_sender"),
+        payment_directions=("sender_receives", "sender_pays"),
         payment_states=("paid", "paid"),
     )
     assert any("payment_direction" in p for p in problems(expected, seen))
@@ -622,13 +622,13 @@ def test_a_package_without_the_fix_is_asked_as_it_was(monkeypatch, corpus):
 #: minutes of inference.
 _RIGHT_ANSWERS = {
     "Ihre Zahlung von 120,00 EUR": dict(kind="payment", amount=120.0, currency="EUR",
-                                        payment_direction="to_sender", payment_state="paid"),
+                                        payment_direction="sender_receives", payment_state="paid"),
     "The amount of 480.00 EUR is due": dict(kind="payment", amount=480.0, currency="EUR",
-                                           payment_direction="to_sender", payment_state="due"),
+                                           payment_direction="sender_receives", payment_state="due"),
     "1.500,00 EUR ueberweisen wir Ihnen": dict(kind="payment", amount=1500.0, currency="EUR",
-                                              payment_direction="from_sender", payment_state="due"),
+                                              payment_direction="sender_pays", payment_state="due"),
     "we have refunded 75.50 EUR": dict(kind="payment", amount=75.5, currency="EUR",
-                                       payment_direction="from_sender", payment_state="paid"),
+                                       payment_direction="sender_pays", payment_state="paid"),
     "lehnen wir Ihren Antrag vom": dict(kind="decision", decision_outcome="refused"),
     "we have approved your request": dict(kind="decision", decision_outcome="accepted"),
 }
@@ -725,3 +725,81 @@ def test_a_second_bench_run_of_one_label_starts_from_a_fresh_corpus(
         p.name for p in ArchiveStorage(tmp_path / ".bench" / "corpus-again").list_unit_dirs()
     ) == units
     assert set(first["groups"]) == set(second["groups"]) == set(SUBJECT_FOR)
+
+
+def test_an_empty_archive_path_for_the_dump_is_refused_and_measures_nothing(tmp_path, monkeypatch):
+    """`--dump-reply-edges "$ARCHIVE"` in a shell where ARCHIVE is unset passes "".
+
+    A truth test read that as "not given" and ran an extraction bench under the
+    label instead, writing no dump; the next step then found no file (found on
+    the owner's machine, 21 November).
+    """
+    monkeypatch.setattr(bench, "BENCH_DIR", tmp_path / ".bench")
+    monkeypatch.setattr(bench, "measure", lambda *a, **k: pytest.fail("measured"))
+
+    with pytest.raises(SystemExit, match="empty one"):
+        bench.main(["--dump-reply-edges", "", "--limit", "100", "--label", "archive"])
+
+    assert not (tmp_path / ".bench").exists()
+
+
+def test_a_missing_pairs_file_says_how_to_write_it():
+    with pytest.raises(SystemExit, match="--dump-reply-edges ARCHIVE --label NAME"):
+        bench.relation_pairs("/nonexistent/reply-edges-archive.json")
+
+
+def test_a_failing_group_shows_what_the_model_wrote(tmp_path, monkeypatch, settings_for):
+    """The kinds alone did not say why a fixture failed; the record now keeps each record's line.
+
+    Fixture text only: the bench never reads an archive's content into a record.
+    """
+
+    class Backwards(_Counting):
+        def generate_structured(self, prompt, system_prompt="", schema=None):
+            self.last_completion_tokens = 10
+            answer = _right_answer(prompt)
+            for event in answer["events"]:
+                if event.get("payment_direction") == "sender_receives":
+                    event["payment_direction"] = "sender_pays"
+            return answer
+
+    monkeypatch.setattr(bench, "BENCH_DIR", tmp_path / ".bench")
+    monkeypatch.setattr(bench, "create_provider", lambda _llm: Backwards([]))
+    record = bench.measure(settings_for(tmp_path / "unused"), "backwards")
+
+    lines = record["groups"]["invoice_due"]["records"]
+    assert any(line.startswith("event payment (sender_pays, due)") for line in lines), lines
+    printed = bench.summary(record)
+    assert "FAIL invoice_due" in printed
+    assert "event payment (sender_pays, due): d" in printed
+
+
+def test_a_request_the_analyzer_added_is_counted_and_shown(tmp_path, monkeypatch, settings_for):
+    """Wave 123: a group can pass on an added request, so the record says it was added.
+
+    The count is what still measures how often the model itself skipped rule 5.
+    """
+    ask = "bitte senden Sie mir bis zum 12.02.2024"
+
+    class ActionItemOnly(_Counting):
+        def generate_structured(self, prompt, system_prompt="", schema=None):
+            self.last_completion_tokens = 10
+            answer = _right_answer(prompt)
+            if ask in prompt:
+                answer["action_items"] = [
+                    {"description": "zuruecksenden", "owner": "", "due": "2024-02-12",
+                     "source": {"file": "message_body.txt", "quote": ask}}
+                ]
+            return answer
+
+    monkeypatch.setattr(bench, "BENCH_DIR", tmp_path / ".bench")
+    monkeypatch.setattr(bench, "create_provider", lambda _llm: ActionItemOnly([]))
+    record = bench.measure(settings_for(tmp_path / "unused"), "added")
+
+    group = record["groups"]["explicit_request"]
+    assert group["added_requests"] == 1
+    assert group["kinds"].get("request") == 1
+    assert record["groups"]["invoice_due"]["added_requests"] == 0
+    printed = bench.summary(record)
+    assert "1 request(s) added from action items, not written by the model" in printed
+    assert "action item: zuruecksenden" in printed

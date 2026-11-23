@@ -42,6 +42,7 @@ from email_to_disk.analysis.attribution import (
 )
 from email_to_disk.analysis.links import UnitLinks, encode_path as _encode_path
 from email_to_disk.analysis.schema import (
+    ADDED_FROM_ACTION_ITEM,
     NEAR_MISS_REASON,
     ActionItem,
     EmailAnalysis,
@@ -545,6 +546,9 @@ def format_event(
     line = f"- {' '.join(bits)}"
     if event.actors:
         line += f" — {', '.join(_escaped(actor) for actor in event.actors)}"
+    if event.added_from == ADDED_FROM_ACTION_ITEM:
+        # The model wrote this request only as an action item (wave 123).
+        line += "  _(added from an action item)_"
     line += _grade_caveat(
         event.verified, event.overlap, near_miss_threshold, event.verification_reason
     )
@@ -562,15 +566,15 @@ def format_event(
 _OUTCOME_WORDS = {
     "due": "due",
     "paid": "paid",
-    "to_sender": "to sender",
-    "from_sender": "from sender",
+    "sender_receives": "sender receives",
+    "sender_pays": "sender pays",
     "accepted": "accepted",
     "refused": "refused",
 }
 
 
 def _outcome_words(event: Event) -> str:
-    """"paid, to sender" on a payment, "refused" on a decision; "" when nothing is stated.
+    """"paid, sender receives" on a payment, "refused" on a decision; "" when nothing is stated.
 
     ``Event`` already holds these to their kind, so reading all three is safe.
     """

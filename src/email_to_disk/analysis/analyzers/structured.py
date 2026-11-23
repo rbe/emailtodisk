@@ -47,6 +47,7 @@ from email_to_disk.analysis.prompts import (
 )
 from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
 from email_to_disk.analysis.schema import (
+    ADDED_FROM_ACTION_ITEM,
     MAX_ACTION_ITEMS,
     MAX_EVENTS,
     SCHEMA_VERSION,
@@ -269,8 +270,12 @@ def parse_extraction(payload: dict, filename: str) -> ChunkRecords:
             return record
         return {**record, "due": record["due_date"]}
 
+    # `added_from` is cleared: only the analyzer may say it added a record, and
+    # a model answering outside the grammar could otherwise claim it.
     events = tuple(
-        _enforce_other_contract(replace(event, source=replace(event.source, file=filename)))
+        _enforce_other_contract(
+            replace(event, source=replace(event.source, file=filename), added_from="")
+        )
         for event in (event_from_dict(sourced(e)) for e in listed("events"))
     )
     action_items = tuple(
@@ -322,6 +327,57 @@ def _enforce_other_contract(event: Event) -> Event:
     if event.kind is EventKind.OTHER and not subtype:
         subtype = UNSPECIFIED_SUBTYPE
     return event if subtype == event.subtype else replace(event, subtype=subtype)
+
+
+def _same_sentence(first: str, second: str) -> bool:
+    """Whether two quotes point at the same text: one contains the other, normalised.
+
+    The model quotes one sentence with different spans for an event and for an
+    action item, so equality would miss most real pairs.
+    """
+    a, b = normalise_for_matching(first), normalise_for_matching(second)
+    return bool(a and b) and (a in b or b in a)
+
+
+def requests_for_action_items(
+    events: tuple[Event, ...], action_items: tuple[ActionItem, ...]
+) -> tuple[Event, ...]:
+    """The events, plus a `request` for each action item no event covers (wave 123).
+
+    Rule 5 of the prompt says a request that becomes an action item is still a
+    `request` event, and on the owner's runs the model often wrote only the
+    action item. An action item takes no part in obligations, so the request
+    never reached `--unanswered`. Decided 21 November: the analyzer adds it.
+
+    An event of *any* kind on the same sentence stops it: a payment or a
+    deadline asked for by a command is already an obligation, and a second
+    record of the sentence as a request would count it twice. The added event
+    keeps the action item's quote, so verification checks it like any other;
+    ``confidence`` is 1.0 because the action item it stands for has none and is
+    never held to ``min_confidence``. Appended after the model's own events, so
+    their positions - which corrections and verdicts are keyed on - stay put.
+    """
+    added: list[Event] = []
+    for item in action_items:
+        quote = item.source.quote
+        if not quote.strip():
+            continue
+        if any(_same_sentence(quote, e.source.quote) for e in (*events, *added)):
+            continue
+        added.append(
+            Event(
+                date=item.due or None,
+                precision=precision_for(item.due or None),
+                kind=EventKind.REQUEST,
+                subtype="",
+                description=item.description,
+                actors=(item.owner,) if item.owner.strip() else (),
+                source=item.source,
+                confidence=1.0,
+                added_from=ADDED_FROM_ACTION_ITEM,
+            )
+        )
+    return (*events, *added)
 
 
 def count_unspecified_other(events: tuple[Event, ...]) -> int:
@@ -576,6 +632,17 @@ class StructuredAnalyzer:
         raw_events, raw_items = len(merged.events), len(merged.action_items)
         merged = merge_results([merged])
         _report_repetition(raw_events, raw_items, merged)
+
+        # After the dedupe, so a request is added once however many chunks
+        # repeated its action item. Printed for the reason `kind:` below is:
+        # how often the model skips rule 5 is the user's to see.
+        events = requests_for_action_items(merged.events, merged.action_items)
+        if len(events) > len(merged.events):
+            print(
+                f"   request: {len(events) - len(merged.events)} request event(s) added"
+                " from action items the model wrote without one"
+            )
+            merged = replace(merged, events=events)
 
         # Counted after the merge so duplicates recovered from overlapping chunks
         # are not reported twice. Printed for the same reason verify.py prints its

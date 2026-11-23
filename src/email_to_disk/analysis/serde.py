@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from email_to_disk.analysis.schema import (
+    ADDED_FROM_VALUES,
     DATE_CHECK_UNCHECKED,
     DATE_CHECK_VALUES,
     SCHEMA_VERSION,
@@ -57,6 +58,7 @@ def event_to_dict(event: Event) -> dict[str, Any]:
         "verification_reason": str(event.verification_reason),
         "overlap": float(event.overlap),
         "date_check": str(event.date_check),
+        "added_from": str(event.added_from),
     }
 
 
@@ -99,7 +101,15 @@ def event_from_dict(data: Any) -> Event:
         verification_reason=str(data.get("verification_reason", "") or ""),
         overlap=_as_float(data.get("overlap", UNMEASURED_OVERLAP), UNMEASURED_OVERLAP),
         date_check=_date_check(data.get("date_check")),
+        # Missing on a file written before wave 123: written by the model.
+        added_from=_added_from(data.get("added_from")),
     )
+
+
+def _added_from(value: Any) -> str:
+    """A stored ``added_from``; anything unrecognised, or missing, is "" - the model's."""
+    text = str(value or "").strip().lower()
+    return text if text in ADDED_FROM_VALUES else ""
 
 
 def _date_check(value: Any) -> str:

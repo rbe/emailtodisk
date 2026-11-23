@@ -6,39 +6,11 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Partially fixed: 2 · Fixed: 27 · Closed: 2 · **Total: 31**
+**In this file:** Partially fixed: 1 · Fixed: 29 · Closed: 2 · **Total: 32**
 
 ---
 
 ## Partially fixed
-
-### High
-
-#### 106. A mail reply's quoted history is inside the extraction region
-
-**Severity:** High · **Status:** Partially fixed — built in [wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md), the model run is pending · **Location:** `src/email_to_disk/analysis/quoted_readings.py`; `src/email_to_disk/analysis/pipeline.py` (`model_input`); `src/email_to_disk/analysis/context_block.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv4) (RV4)
-
-The other party's quoted sentence can be extracted from a reply, passes verification, and is filed
-under the replier's unit and date, then again under every later reply that quotes it. A chat
-carries the previous burst as a context block; mail had no equivalent. The review confirmed the
-boundary admits it; whether a given model takes the bait was not run.
-
-**Fixed so far.** The index attributes a record read from quoted history to its own author, and
-hides a copy whose original is in the archive
-([feature 40](../features/40-who-said-it-and-when.md)). Since wave 117 the model is not asked
-about that history either: `pipeline.model_input` moves a quoted block whose original is in the
-archive into the reference-only context block a chat's previous burst uses
-(`quoted_readings.archived_quotes_as_context`, feature 40's decision 2). A block whose original is
-absent stays extractable, a forward is never lifted, and `message_body.txt` and verification are
-untouched. Pinned by `tests/test_m9b_quoted_history_as_context.py`.
-
-**Still open.** Whether a model leaves the context block alone is not measured. No model has run
-on any of this. The two fixture groups `quoted_original_in_archive` and
-`quoted_original_absent` are the check (`pytest -m extraction_facts --run-model`, after the owner's
-run in [wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md#the-measurement)).
-Fixed when the first never quotes from history and the second still does.
-
-**Fixed first.** [Bug 91](analysis.md), the verifier reading `>` markers (wave 111).
 
 ### Medium
 
@@ -142,6 +114,32 @@ three outcome fields, and a test compares the example's keys with the grammar's
 roles mean. The defect was in the prompt text and is gone from it. How a model behaves under the
 corrected prompt is [bug 106](analysis.md)'s and the fact tests' measurement, not this entry's.
 
+#### 106. A mail reply's quoted history is inside the extraction region
+
+**Severity:** High · **Status:** Fixed — built in [wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md), measured in [wave 122](../waves/122-the-model-read-the-direction-backwards.md) · **Location:** `src/email_to_disk/analysis/quoted_readings.py`; `src/email_to_disk/analysis/pipeline.py` (`model_input`); `src/email_to_disk/analysis/context_block.py` — filed from the [28 September review](../AUDIT-2026-09-28.md#rv4) (RV4)
+
+The other party's quoted sentence can be extracted from a reply, passes verification, and is filed
+under the replier's unit and date, then again under every later reply that quotes it. A chat
+carries the previous burst as a context block; mail had no equivalent. The review confirmed the
+boundary admits it; whether a given model takes the bait was not run.
+
+**Fixed.** The index attributes a record read from quoted history to its own author, and
+hides a copy whose original is in the archive
+([feature 40](../features/40-who-said-it-and-when.md)). Since wave 117 the model is not asked
+about that history either: `pipeline.model_input` moves a quoted block whose original is in the
+archive into the reference-only context block a chat's previous burst uses
+(`quoted_readings.archived_quotes_as_context`, feature 40's decision 2). A block whose original is
+absent stays extractable, a forward is never lifted, and `message_body.txt` and verification are
+untouched. Pinned by `tests/test_m9b_quoted_history_as_context.py`.
+
+**Measured (wave 122).** The acceptance check was the two fixture groups: fixed when
+`quoted_original_in_archive` never quotes from history and `quoted_original_absent` still does. On
+the owner's run (local model, 21 November) the first failed before module 9 and passed after it,
+and the second passed in both arms. That is one run of one model; a model or prompt change
+measures it again through the same two groups.
+
+**Fixed first.** [Bug 91](analysis.md), the verifier reading `>` markers (wave 111).
+
 ### Medium
 
 #### 107. An event's date is never checked against its quote
@@ -194,6 +192,33 @@ contradicted date ([bug 107](analysis.md)) is never overdue. Pinned in
 `tests/test_conversations.py::test_a_date_is_overdue_only_after_the_period_it_names` and
 `tests/test_index_dates.py::test_unanswered_marks_a_period_overdue_only_after_it_ends`, whose
 four mid-period cases fail on the old code.
+
+#### 142. A request the model wrote only as an action item never became an obligation
+
+**Severity:** Medium · **Status:** Fixed ([wave 123](../waves/123-a-request-lived-only-as-a-to-do.md)) · **Location:** `src/email_to_disk/analysis/analyzers/structured.py` — `requests_for_action_items`, called in `StructuredAnalyzer.analyze`; `src/email_to_disk/analysis/schema.py` — `Event.added_from` — found on 21 November in the owner's measurement of module 9 ([wave 122](../waves/122-the-model-read-the-direction-backwards.md))
+
+Rule 5 of the prompt says a request that becomes an action item is still a `request` event. The
+fixture sentence "bitte senden Sie mir bis zum 12.02.2024 die unterschriebene
+Einverständniserklärung" lost its `request` event on the owner's runs: the mail group in 3 of 3
+runs at `d0fa110` and 1 of 2 at `8d6e18a`, the WhatsApp group in 0 of 3 and 2 of 2. Before module
+9 neither lost it, in one run each. The one run whose records were printed shows the model wrote
+the sentence as an action item and nothing else. The
+only prompt change between `d0fa110` and `8d6e18a` was a payment sentence, and it moved the
+WhatsApp group from always kept to always lost. An action item takes no part in obligations, so
+such a request was never listed by `--unanswered` and never paired with its answer.
+
+**Fix (decided 21 November).** After the merge, the analyzer adds a `request` event for each
+action item whose quote no event's quote contains or is contained in. It takes the action item's
+quote, due date, description and owner, and `added_from = "action_item"`. An event of any kind on
+the sentence stops it: a payment asked for by a command is already an obligation. Verification
+checks the added quote like any other. `parse_extraction` clears `added_from` on the model's
+records, the summary marks an added one `_(added from an action item)_`, `summarize` prints how
+many it added, and the bench counts them per group. Pinned by
+`tests/test_requests_from_action_items.py` and
+`tests/test_m9d_fixtures.py::test_a_request_the_analyzer_added_is_counted_and_shown`.
+
+**Not fixed:** the model's own rate. A group can now pass on an added request, so the bench's
+`added from action items` line, not the verdict, says how often the model skipped the rule.
 
 ### Low
 

@@ -23,7 +23,7 @@ Analyze the input text and generate a single JSON object adhering strictly to <o
       "confidence": 0.9,
       "amount": 1250.00,
       "currency": "EUR",
-      "payment_direction": "to_sender | from_sender | unstated",
+      "payment_direction": "sender_receives | sender_pays | unstated",
       "payment_state": "due | paid | unstated",
       "decision_outcome": "accepted | refused | unstated"
     }
@@ -47,7 +47,7 @@ ${kind_vocabulary}
    // Reason: Reserve 'other' (with 'subtype') strictly as a last resort - an unfamiliar label is not a reason to use it. Put specific context into 'description'.
    // 'subtype' belongs to 'other' alone. Every other kind leaves it empty - never the word "null".
 3. Data Normalization:
-  - Payments: Format 'amount' as numeric digits only (e.g., 1250.00) and 'currency' as standard codes (e.g., EUR). Leave 'amount' null if unstated. 'payment_direction' is 'to_sender' when the money goes to the sender - whom the document is from - and 'from_sender' when it comes from them. 'payment_state' is 'due' when the money is still owed, requested or falling due, and 'paid' when the text reports it already moved.
+  - Payments: Format 'amount' as numeric digits only (e.g., 1250.00) and 'currency' as standard codes (e.g., EUR). Leave 'amount' null if unstated. 'payment_direction' is about whoever the document is from: 'sender_receives' when they get the money (they bill it, are owed it, or report it arrived), 'sender_pays' when they pay it (they owe it, promise it, or report sending or refunding it). 'payment_state' is 'due' when the money is still owed, requested or falling due, and 'paid' when the text reports it already moved.
   - Decisions: 'decision_outcome' is 'accepted' or 'refused' - whether the decision accepts or refuses what it decides on.
   - Each of these three is 'unstated' when the text does not say, and on every event of another kind.
   - Actors: 'actors' are the people the record is about, not who said or wrote it - that is recorded without you. Name the writer only when the record is about them too.

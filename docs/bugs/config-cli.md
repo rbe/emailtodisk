@@ -50,9 +50,13 @@ and p95), and the defaults are decided from that and from `corpus budget`'s chec
 bench. Wave 117 also raised `budget`'s per-event estimate for the three new fields
 (`TOKENS_PER_EVENT` 113 to 137), so the first check above reads a little worse than before.
 
-**Queued:** the owner's measurement in
-[wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md#the-measurement)
-(`corpus budget`), then the archive run; the defaults are chosen after both.
+**Measured on the owner's config ([wave 122](../waves/122-the-model-read-the-direction-backwards.md)).**
+`num_predict` and `response_reserve_tokens` both 6144, `num_ctx` 16384, timeout 600 s: all five
+checks pass, at about 27.8 tokens per second. The bench's responses peaked at 812 tokens (p95
+723), a floor from short synthetic mail. The built-in defaults are unchanged and still fail the two
+checks above.
+
+**Queued:** the archive run; the defaults are chosen from its `summarize` log and these checks.
 
 ---
 

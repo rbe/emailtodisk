@@ -39,16 +39,17 @@ from email_to_disk.index.schema import index_path
 from email_to_disk.llm import create_provider
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.archive.storage import ArchiveStorage
-from tests.fixtures import MailboxSpec, build_mailbox
+from tests.fixtures.mailbox import build_answered_thread
 
 
 @pytest.fixture(scope="module")
 def answered_thread(tmp_path_factory):
     """The fixture pair, analysed by the real model and indexed."""
-    root = build_mailbox(
-        tmp_path_factory.mktemp("relations") / "mailbox",
-        MailboxSpec(groups=frozenset({"answered_request"})),
-    )
+    # Between two people, each unit with its export metadata (wave 124): the
+    # pinned `answered_request` group shares one sender and has no unit date,
+    # so the index rightly paired nothing in it. `tests/test_answered_thread.py`
+    # pins both without a model.
+    root = build_answered_thread(tmp_path_factory.mktemp("relations") / "mailbox")
     settings = PipelineSettings.resolve(
         config_file="config.json", env={}, overrides={"output_dir": str(root)}
     )
@@ -78,7 +79,13 @@ def test_the_request_and_its_answer_are_both_extracted(answered_thread):
     # senden Sie ... bis zum 20.03." is honestly both a request and a deadline,
     # and both create the expectation an answer would discharge.
     assert kinds & {"request", "deadline"}
-    assert kinds & {"commitment", "decision", "payment"}
+    # The reply reports the document sent. By the vocabulary that is an
+    # occurrence reported for the record, `other`, or a `statement`; this test
+    # wanted a commitment, decision or payment until wave 123, which the
+    # vocabulary never prescribed for such a sentence, and failed on both arms
+    # of module 9's measurement for that reason. Since wave 123 an `other` or
+    # `statement` in a reply is put to `relate` as the request's candidate.
+    assert kinds & {"commitment", "decision", "payment", "other", "statement"}
 
 
 @pytest.mark.relation_facts

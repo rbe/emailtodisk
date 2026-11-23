@@ -9,7 +9,7 @@ The workshop (`serve/`, and the `annotations.json` it writes) has no file of its
 here, beside the index it reads. Bugs 113–135 were folded in from the dated registers in
 [wave 110](../waves/110-the-tracker-said-open-and-meant-filed-here.md).
 
-**In this file:** Partially fixed: 2 · Fixed: 29 · **Total: 31**
+**In this file:** Partially fixed: 2 · Fixed: 30 · **Total: 32**
 
 ---
 
@@ -36,7 +36,7 @@ as this is written.
 
 #### 119. A payment received is listed as unanswered
 
-**Severity:** Medium · **Status:** Partially fixed — built in [wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md), the model run is pending · **Location:** `src/email_to_disk/index/relations.py` (which kinds are obligations); `src/email_to_disk/index/stated.py`; `src/email_to_disk/analysis/schema.py` (`payment`) — filed from the [28 September review](../AUDIT-2026-09-28.md#rq6) (RQ6)
+**Severity:** Medium · **Status:** Partially fixed — built in [wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md), measured in [wave 122](../waves/122-the-model-read-the-direction-backwards.md) and again in [wave 123](../waves/123-a-request-lived-only-as-a-to-do.md): all four fixtures pass, the archive run is pending · **Location:** `src/email_to_disk/index/relations.py` (which kinds are obligations); `src/email_to_disk/index/stated.py`; `src/email_to_disk/analysis/schema.py` (`payment`) — filed from the [28 September review](../AUDIT-2026-09-28.md#rq6) (RQ6)
 
 `payment` covers amounts "owed, paid or falling due", and every payment is an obligation, so "fee
 received" appeared under `--unanswered`.
@@ -45,8 +45,8 @@ received" appeared under `--unanswered`.
 direction and state:** a payment records whether the money goes to or from the message's sender,
 and whether it is still due or already paid; either may be unstated.
 
-**Fixed so far (wave 117).** `Event` carries `payment_direction` (`to_sender`, `from_sender`,
-`unstated`) and `payment_state` (`due`, `paid`, `unstated`), asked of the model and held to
+**Fixed so far (wave 117).** `Event` carries `payment_direction` (`sender_receives`,
+`sender_pays`, `unstated`; `to_sender`/`from_sender` until wave 122) and `payment_state` (`due`, `paid`, `unstated`), asked of the model and held to
 payments. The index files both and reads them: a payment that states itself paid is closed by
 itself, outcome `fulfilled`, derivation `reported-paid`, neither tier looks for its answer and it
 is not listed under `--unanswered`; with the owner's addresses, an open payment is shown as "you
@@ -54,12 +54,17 @@ owe" or "owed to you" (`owner_side`). An analysis stored before the fields reads
 so nothing closes until `summarize --redo-changed-prompt` has re-read it. Pinned by
 `tests/test_m9c_index_reads_stated_fields.py`.
 
-**Still open.** Whether a model states the direction and state right is not measured. The four
-payment fixtures `fee_received`, `invoice_due`, `deposit_refund_promised` and `refund_sent` cover
-every pairing of direction and state, and are the check
-(`pytest -m extraction_facts --run-model`, after the owner's run in
-[wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md#the-measurement)).
-Fixed when they pass and an archive re-run no longer lists a received payment as unanswered.
+**Measured once (wave 122).** The four payment fixtures `fee_received`, `invoice_due`,
+`deposit_refund_promised` and `refund_sent` cover every pairing of direction and state. On the
+owner's run, `payment_state` was right on all four. `payment_direction` was reversed on
+`invoice_due` and `refund_sent`. The values were renamed for what the sender does
+(`sender_receives`, `sender_pays`), with the rule restated in those terms.
+
+**Measured again ([wave 123](../waves/123-a-request-lived-only-as-a-to-do.md)).** At `8d6e18a`
+all four fixtures passed, in the bench and in the fact tests.
+
+**Still open.** Fixed when an archive re-run no longer lists a received payment as unanswered
+([`UPDATING_ARCHIVE.md`](../../UPDATING_ARCHIVE.md) step 7, then `query --unanswered`).
 
 ---
 
@@ -169,6 +174,33 @@ gains Grade and As of for `--unanswered`, sent as the CLI sends them and restore
 query, which dropped both before. `render_json` gains `uses_mentions`. Pinned in
 `tests/test_query_page_statements.py`, which renders one answer through `render_text` and through
 the page and compares the lines, and `tests/test_query_page_unanswered.py`.
+
+#### 143. A reply reporting the asked-for thing done could never close a request
+
+**Severity:** Medium · **Status:** Fixed ([wave 123](../waves/123-a-request-lived-only-as-a-to-do.md)) · **Location:** `src/email_to_disk/index/relations.py` — `REPLY_REPORTING_KINDS` and tier 1 in `derive_relations` — found on 21 November from the relation fact tests in the owner's measurement of module 9 ([wave 122](../waves/122-the-model-read-the-direction-backwards.md))
+
+`answered_request` asks for a signed agreement; the reply says "die unterzeichnete Vereinbarung
+haben wir Ihnen heute, am 14.03.2024, zugesandt". The vocabulary files that sentence as `other`,
+"an occurrence reported for the record", and the model did, on both arms. Only a decision, a
+commitment or a payment answered a request (an appointment too, along a reply edge), so no reply
+reporting the requested action could close it. At `534f9ed` the index paired the request with
+the reply's other sentence, an earlier kickoff appointment, which `relate` rightly rejected; at
+`d0fa110` no pair formed. Wave 123 put that down to the date check; that was wrong. The fixture's
+two mails share one sender, so since wave 114 the speaker check refused every pair, and the
+fixture's units have no date, so the date check never ran
+([wave 124](../waves/124-the-fixture-answered-its-own-request.md)). `relate` itself confirmed this
+exact pair, `de-sent-the-document`, in the fixed-pair bench. Three relation fact tests failed
+for it, one of them on both arms because it expected a commitment, decision or payment.
+
+**Fix (decided 21 November).** Along a reply edge, when nothing in the reply answers a `request`
+by kind, the nearest `other` or `statement` in it that passes the date and speaker checks pairs
+with the request as a `heuristic` candidate: possibly answered, put to `relate`, closed only by a
+confirmed verdict. Tier 2 still runs for that request. `index` prints the count as `reported`.
+Requests only: deadlines and commitments were not part of the decision.
+`test_the_request_and_its_answer_are_both_extracted` accepts `other` and `statement` for the
+reply, and `tests/test_index_relations.py::test_a_statement_answers_nothing` now asserts the
+candidate and that the request stays unanswered. Pinned by
+`tests/test_relations_reported_answer.py`.
 
 ### Low
 

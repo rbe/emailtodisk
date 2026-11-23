@@ -735,8 +735,21 @@ def _b_named_times(seed: int) -> _BuilderResult:
     return [(_dt(2024, 3, 4, 8, 15), raw, "two stated clock times and one bare day")]
 
 
-def _b_answered_request(seed: int) -> _BuilderResult:
+#: The two people of `build_answered_thread` (wave 124).
+REQUESTER = "Ralf Bensmann <ralf@bensmann.test>"
+ANSWERER = "A. Berger <berger@example.test>"
+
+
+def _b_answered_request(
+    seed: int, *, requester: str | None = None, answerer: str | None = None
+) -> _BuilderResult:
     """A request and, in the reply, the thing that discharges it.
+
+    ``requester`` and ``answerer`` default to `build_eml`'s one sender for both
+    mails, which is how the pinned group was built: its bytes are held by
+    ``SHARED_WITH_MAIN``, so they stay. One sender for both makes the reply
+    the requester's own follow-up to the index, so `build_answered_thread`
+    gives the two mails two people.
 
     The corpus had no pair standing in an **answer relation**. That gap is why
     tier 3's behaviour could not be judged: on 260 real candidate pairs it
@@ -752,8 +765,12 @@ def _b_answered_request(seed: int) -> _BuilderResult:
     """
     id_request = "<synth-answered-request@fixtures.email-to-disk.test>"
     id_answer = "<synth-answered-reply@fixtures.email-to-disk.test>"
+    # Passed only when given, so the pinned group's mails are built exactly as before.
+    asking = {"sender": requester, "to": answerer} if requester and answerer else {}
+    answering = {"sender": answerer, "to": requester} if requester and answerer else {}
 
     raw_request = build_eml(
+        **asking,
         subject="Unterzeichnete Vereinbarung",
         message_id=id_request,
         date=_dt_tz(2024, 3, 11, 9, 0),
@@ -765,6 +782,7 @@ def _b_answered_request(seed: int) -> _BuilderResult:
         ),
     )
     raw_answer = build_eml(
+        **answering,
         subject="Re: Unterzeichnete Vereinbarung",
         message_id=id_answer,
         in_reply_to=id_request,
@@ -1212,4 +1230,36 @@ def build_mailbox(root: Path, spec: MailboxSpec | None = None) -> Path:
         (unit_dir / "email.eml").write_bytes(message.raw)
         extract_body_and_attachments(msg, unit_dir)
 
+    return root
+
+
+def build_answered_thread(root: Path, seed: int = 1_700_000_000) -> Path:
+    """`answered_request` between two people, each unit as an IMAP export writes it (wave 124).
+
+    The pinned group differs from a real thread twice, and the relation fact
+    tests failed on both: its two mails share one sender, so the index takes
+    the reply for the requester's own follow-up; and `build_mailbox` writes no
+    ``unit_metadata.json``, so neither unit has a date and the date check lets
+    the earlier kickoff appointment through. Here the request goes from
+    `REQUESTER` to `ANSWERER` and the reply back, and each unit gets the
+    metadata `write_export_metadata` writes, with its Date and threading.
+    """
+    from email_to_disk.acquire.imap import write_export_metadata
+    from email_to_disk.acquire.mime import extract_threading_headers
+    from email.utils import parsedate_to_datetime
+
+    root = Path(root)
+    storage = ArchiveStorage(root)
+    built = _b_answered_request(seed, requester=REQUESTER, answerer=ANSWERER)
+    for uid, (placement_date, raw, _note) in enumerate(built, start=1):
+        msg = message_from_bytes(raw)
+        subject = EmailTools.decode_header_str(msg.get("Subject"))
+        threading = extract_threading_headers(msg)
+        unit_dir = storage.create_unit_dir(placement_date, subject, str(1000 + uid))
+        (unit_dir / "email.eml").write_bytes(raw)
+        body = extract_body_and_attachments(msg, unit_dir)
+        write_export_metadata(
+            unit_dir, uid, None, "INBOX", subject,
+            parsedate_to_datetime(msg["Date"]), False, body, threading=threading,
+        )
     return root

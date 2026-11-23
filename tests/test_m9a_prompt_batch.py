@@ -100,7 +100,7 @@ def test_the_agreement_check_catches_the_old_flat_example():
 
 def test_the_example_names_every_outcome_value():
     event = _output_format_example()["events"][0]
-    assert event["payment_direction"] == "to_sender | from_sender | unstated"
+    assert event["payment_direction"] == "sender_receives | sender_pays | unstated"
     assert event["payment_state"] == "due | paid | unstated"
     assert event["decision_outcome"] == "accepted | refused | unstated"
 
@@ -115,7 +115,7 @@ def test_the_grammar_requires_the_outcome_fields_with_exactly_these_values():
     for name in OUTCOME_FIELDS:
         assert name in event_schema["required"]
     props = event_schema["properties"]
-    assert props["payment_direction"]["enum"] == ["to_sender", "from_sender", "unstated"]
+    assert props["payment_direction"]["enum"] == ["sender_receives", "sender_pays", "unstated"]
     assert props["payment_state"]["enum"] == ["due", "paid", "unstated"]
     assert props["decision_outcome"]["enum"] == ["accepted", "refused", "unstated"]
     order = list(props)
@@ -200,7 +200,7 @@ def test_an_old_file_still_validates_as_stored_and_loads_without_a_rewrite(tmp_p
 
 
 def test_a_payment_and_a_decision_round_trip_through_analysis_json(tmp_path):
-    paid = _event(payment_direction="to_sender", payment_state="paid")
+    paid = _event(payment_direction="sender_receives", payment_state="paid")
     refused = _event(EventKind.DECISION, amount=None, currency="", decision_outcome="refused")
     analysis = _analysis(paid, refused)
 
@@ -209,7 +209,7 @@ def test_a_payment_and_a_decision_round_trip_through_analysis_json(tmp_path):
     loaded = store.load(tmp_path, remind_reverify=False)
 
     assert validate_against_schema(on_disk, ANALYSIS_JSON_SCHEMA) == []
-    assert on_disk["events"][0]["payment_direction"] == "to_sender"
+    assert on_disk["events"][0]["payment_direction"] == "sender_receives"
     assert on_disk["events"][0]["payment_state"] == "paid"
     assert on_disk["events"][1]["decision_outcome"] == "refused"
     assert loaded == analysis
@@ -222,14 +222,14 @@ def test_a_model_payload_carries_the_outcome_fields_into_the_record():
         "gist": "g",
         "participants": [],
         "events": [
-            {**event_to_dict(_event()), "payment_direction": "from_sender", "payment_state": "due"},
+            {**event_to_dict(_event()), "payment_direction": "sender_pays", "payment_state": "due"},
             {**event_to_dict(_event(EventKind.DECISION)), "decision_outcome": "accepted"},
         ],
         "action_items": [],
     }
     records = parse_extraction(payload, "message_body.txt")
     payment, decision = records.events
-    assert (payment.payment_direction, payment.payment_state) == ("from_sender", "due")
+    assert (payment.payment_direction, payment.payment_state) == ("sender_pays", "due")
     assert decision.decision_outcome == "accepted"
 
 
@@ -240,7 +240,7 @@ def test_a_model_payload_carries_the_outcome_fields_into_the_record():
 
 @pytest.mark.parametrize("kind", [k for k in EventKind if k is not EventKind.PAYMENT])
 def test_a_non_payment_cannot_carry_payment_fields(kind):
-    built = _event(kind, payment_direction="to_sender", payment_state="paid")
+    built = _event(kind, payment_direction="sender_receives", payment_state="paid")
     parsed = event_from_dict({**event_to_dict(_event()), "kind": kind.value, "payment_state": "paid"})
     for event in (built, parsed):
         assert (event.payment_direction, event.payment_state) == (UNSTATED, UNSTATED)
@@ -253,7 +253,7 @@ def test_a_non_decision_cannot_carry_an_outcome(kind):
 
 def test_changing_a_payments_kind_drops_its_payment_fields():
     """`dataclasses.replace` is how a correction changes a kind."""
-    paid = _event(payment_direction="to_sender", payment_state="paid")
+    paid = _event(payment_direction="sender_receives", payment_state="paid")
     assert paid.payment_state == "paid"
     restated = replace(paid, kind=EventKind.STATEMENT)
     assert (restated.payment_direction, restated.payment_state) == (UNSTATED, UNSTATED)
@@ -271,12 +271,12 @@ def test_an_unknown_value_is_unstated():
 
 
 def test_render_shows_what_a_payment_and_a_decision_state():
-    paid = format_event(_event(payment_direction="to_sender", payment_state="paid"))
+    paid = format_event(_event(payment_direction="sender_receives", payment_state="paid"))
     due_only = format_event(_event(payment_state="due"))
     refused = format_event(_event(EventKind.DECISION, decision_outcome="refused"))
     silent = format_event(_event())
 
-    assert "`payment` (paid, to sender)" in paid
+    assert "`payment` (paid, sender receives)" in paid
     assert "`payment` (due)" in due_only
     assert "`decision` (refused)" in refused
     assert "(" not in silent.split("`payment`")[1].split("Rechnung")[0]

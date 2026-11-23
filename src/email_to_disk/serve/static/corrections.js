@@ -13,13 +13,13 @@ const PRECISIONS = ["minute", "day", "month", "year", "unknown"];
 // the values analysis/review.py accepts. The form does not change with the
 // event's kind, so all three are offered on every event, with STATED_HINT;
 // the server refuses one set on the wrong kind.
-const PAYMENT_DIRECTIONS = ["to_sender", "from_sender", "unstated"];
+const PAYMENT_DIRECTIONS = ["sender_receives", "sender_pays", "unstated"];
 const PAYMENT_STATES = ["due", "paid", "unstated"];
 const DECISION_OUTCOMES = ["accepted", "refused", "unstated"];
 const STATED_FIELDS = new Set(["payment_direction", "payment_state", "decision_outcome"]);
 const STATED_HINT =
   "Payment direction and state apply to a payment, decision outcome to a decision; " +
-  "direction is from the sender's side (to_sender: the money goes to whoever wrote it).";
+  "direction is from the sender's side (sender_receives: whoever wrote it gets the money).";
 // A correction that is in force: "agrees" and the two that matched nothing are not.
 const APPLYING = new Set(["applied", "changed"]);
 // What needs a look, in the order a reader wants it explained.

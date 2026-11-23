@@ -831,6 +831,25 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     so the IMAP test double reads its wire through `read`/`readline`; APFS folds case, so three
     tests ask the volume and assert what a folding one must do; and bug 141, `--cookies` dropping
     the session cookie on Python 3.14.6, fixed in `load_cookies`.
+122. [`121-an-empty-archive-path-ran-the-wrong-bench.md`](121-an-empty-archive-path-ran-the-wrong-bench.md)
+    — Wave 121, an incident in module 9's measurement: `--dump-reply-edges "$ARCHIVE"` with
+    `ARCHIVE` unset read as "not given" and ran an extraction bench instead of writing the dump;
+    an empty path is now refused, and `--relate FILE` says when the file is missing. Instruments
+    only.
+123. [`122-the-model-read-the-direction-backwards.md`](122-the-model-read-the-direction-backwards.md)
+    — Wave 122, the owner's measurement of module 9: 7 failing groups to 3, bug 106 fixed,
+    `relate` kept its recall under the required outcome; a payment's direction came back reversed
+    on two of four, so the values are renamed `sender_receives` and `sender_pays`, and the bench
+    prints a failing group's records. `explicit_request` and the relation fact tests wait on the
+    re-run.
+124. [`123-a-request-lived-only-as-a-to-do.md`](123-a-request-lived-only-as-a-to-do.md) — Wave
+    123, the re-run at `8d6e18a`: every payment fixture passes; a request the model wrote only as
+    an action item now gets its `request` event, marked `added_from` (bug 142); and a reply
+    reporting the asked-for thing done is put to `relate` as a candidate (bug 143).
+125. [`124-the-fixture-answered-its-own-request.md`](124-the-fixture-answered-its-own-request.md)
+    — Wave 124, the relation fact tests at `a5ce611`: the fixture's two mails shared one sender and
+    had no unit date, so the index rightly paired nothing; a new thread between two people, with
+    export metadata, replaces it in those tests. Tests only.
 126. [`125-a-voice-message-is-heard-on-this-machine.md`](125-a-voice-message-is-heard-on-this-machine.md) — Wave 125,
     feature 42's audio converter (modules 1 and 2): `convert` transcribes audio attachments on
     this machine through ffmpeg and whisper.cpp behind an engine boundary that refuses a
