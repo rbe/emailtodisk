@@ -251,6 +251,20 @@ def test_the_exit_code_reports_whether_anything_is_misaligned(tmp_path, settings
     assert good == 0
 
 
+def test_the_shipped_defaults_pass_the_schema_and_context_checks(tmp_path, settings_for):
+    """With no config.json, `budget --no-measure` must not open with a failure:
+    the answer cap covers the schema and the context reserves room for it."""
+    checks, _ = build_checks(
+        settings_for(tmp_path),
+        event_tokens=TOKENS_PER_EVENT,
+        action_tokens=TOKENS_PER_ACTION_ITEM,
+        tokens_per_second=None,
+    )
+    by_name = {c.name: c for c in checks}
+    assert by_name["schema fits num_predict"].ok
+    assert by_name["context reserves room for the answer"].ok
+
+
 # --------------------------------------------------------------------------
 # The probe must cost less than the run it is planning
 # --------------------------------------------------------------------------

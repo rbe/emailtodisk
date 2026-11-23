@@ -27,7 +27,7 @@ severity govern order, not the number.
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 14 | 0 | **14** |
 | Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 1 | 29 | 2 | **32** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 13 | 1 | **14** |
-| Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 1 | 1 | 18 | 0 | **20** |
+| Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 1 | 19 | 0 | **20** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 5 | 0 | **5** |
 | Index & chat acquisition (the derived index, the workshop, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 1 | 1 | 30 | 0 | **32** |
 
@@ -35,9 +35,9 @@ severity govern order, not the number.
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 0 | 2 | 0 | **2** |
+| **Open** | 0 | 0 | 1 | 0 | **1** |
 | **Partially fixed** | 0 | 0 | 3 | 0 | **3** |
-| **Fixed** | 10 | 39 | 67 | 18 | **134** |
+| **Fixed** | 10 | 39 | 68 | 18 | **135** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 1 | **3** |
 | **Total** | 10 | 39 | 75 | 19 | **143** |
@@ -80,11 +80,11 @@ two-hour stall.
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
 against a table showing 39, which is what hand-counting buys. Current tally: **143** entries,
-**2** Open (bugs [99](config-cli.md) and [122](index-and-chat.md)),
+**1** Open (bug [122](index-and-chat.md)),
 **3** Partially fixed ([39](analysis.md) and 2 of bugs 99–135: [119](index-and-chat.md), whose
 four fixtures pass since wave 123 and whose archive check waits on the archive run, and one in
 [`config-cli.md`](config-cli.md)),
-**134** Fixed, **4** Closed, severity totals 10 Critical / 39 High / 75 Medium / 19 Low.
+**135** Fixed, **4** Closed, severity totals 10 Critical / 39 High / 75 Medium / 19 Low.
 
 ```bash
 grep -h '^\*\*Severity:\*\*' docs/bugs/*.md | sed 's/.*Severity:\*\* \([A-Za-z]*\).*/\1/' | sort | uniq -c

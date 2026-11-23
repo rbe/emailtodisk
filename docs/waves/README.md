@@ -889,6 +889,13 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     and quote normalisation waits for the first lookup. Every index row is the same, checked
     table by table by two agents. On the gate's archive a rebuild is back to 1.09 times what it
     was before module 5; the bound of 10 s per 10,000 units is still broken, as it was before.
+132. [`131-the-default-answer-was-smaller-than-the-longest-real-one.md`](131-the-default-answer-was-smaller-than-the-longest-real-one.md) — Wave 131,
+    [bug 99](../bugs/config-cli.md) fixed from the owner's archive run (3,617 calls, p95 1,509
+    tokens, largest successful answer 5,716, two over 6,144 that completed at about 6,900 once
+    given room): the built-in `llm.num_predict` and `analysis.response_reserve_tokens` are both
+    8192, up from 4096 and 1024. `num_ctx` stays 16384, so a chunk holds less document. An archive
+    that relies on the defaults counts every analysis as changed-prompt; one that sets both
+    explicitly, the owner's, does not.
 
 ## See also
 

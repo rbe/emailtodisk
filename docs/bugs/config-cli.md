@@ -6,57 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Open: 1 · Partially fixed: 1 · Fixed: 18 · **Total: 20**
-
----
-
-## Open
-
-### Medium
-
-#### 99. The built-in defaults fail two of `budget`'s own checks
-
-**Severity:** Medium · **Status:** Open · **Location:** `src/email_to_disk/settings.py` — `LLMSettings.num_predict = 4096` and `AnalysisSettings.response_reserve_tokens = 1024` (and the same two values in the defaults table); the checks are in `src/email_to_disk/llm/budget.py` — found on 15 November while closing the 2 November review's N12 ([wave 108](../waves/108-the-hosted-provider-inherited-a-verdict-about-a-request-it-never-makes.md)), and filed from there
-
-With no `config.json`, `corpus budget --no-measure` against an empty archive (no model call) prints:
-
-```
-  ❌ schema fits num_predict: schema may produce ~5450 tokens, num_predict is 4096
-  ❌ context reserves room for the answer: analysis.response_reserve_tokens is 1024, num_predict is 4096
-```
-
-The first means a message rich enough to fill the schema is cut off at the cap by design, and its
-truncated JSON is thrown away. The comment beside `num_predict` reasons that the schema's 25-event
-bound needs roughly 3000 tokens; `budget`'s own estimate is now about 5450. The second means chunks
-are sized as if an answer fits in 1024 tokens while the model may write 4096: on Ollama a full chunk
-plus a long answer can overrun `num_ctx`.
-[Feature 27](../features/27-budget-do-the-numbers-agree.md) found the same mismatch (1024 against
-8192) when `budget` was first run. The [22 August audit](../AUDIT-2026-08-22.md#b1) worked with
-`num_predict = response_reserve_tokens = 6144`. A configured archive can set both, so this bites a
-fresh install, and anyone who trusts the defaults. Checked only on the default provider, Ollama.
-
-**Not fixed here, because the numbers are a measurement.** Raising `num_predict` costs wall clock
-on every message that uses it (the same comment: 4096 tokens is about 10 minutes on the machine it
-was measured on), and `timeout covers num_predict` then has to hold too. What the defaults should be is a
-`bench-a-change` question, not an edit.
-
-**Wave 117 added the instrument, not the answer.** The prompt bench now records every call's
-response size (`responses`: max, p95, median, whether it was cut off, tokens per second), so a
-`--compare` shows them. On short synthetic mail the max and p95 are a floor: they say what the
-smallest realistic messages need, not what the archive needs. The real distribution comes from the
-archive run's own `summarize` log
-([`UPDATING_ARCHIVE.md`](../../UPDATING_ARCHIVE.md) step 7, which prints the one-line count, max
-and p95), and the defaults are decided from that and from `corpus budget`'s checks, not from the
-bench. Wave 117 also raised `budget`'s per-event estimate for the three new fields
-(`TOKENS_PER_EVENT` 113 to 137), so the first check above reads a little worse than before.
-
-**Measured on the owner's config ([wave 122](../waves/122-the-model-read-the-direction-backwards.md)).**
-`num_predict` and `response_reserve_tokens` both 6144, `num_ctx` 16384, timeout 600 s: all five
-checks pass, at about 27.8 tokens per second. The bench's responses peaked at 812 tokens (p95
-723), a floor from short synthetic mail. The built-in defaults are unchanged and still fail the two
-checks above.
-
-**Queued:** the archive run; the defaults are chosen from its `summarize` log and these checks.
+**In this file:** Partially fixed: 1 · Fixed: 19 · **Total: 20**
 
 ---
 
@@ -385,6 +335,70 @@ Current source is `resolve_or_exit` in `settings.py`. `cli.main` uses it too. Sc
 (`bench_prompt.py`, `restamp_prompt_hash.py`) still call `resolve()` directly. Pinned by
 `test_resolve_or_exit_turns_a_bad_value_into_systemexit`. Closed as
 [wave 47](../waves/47-the-two-spellings-were-two-messages.md).
+
+#### 99. The built-in defaults fail two of `budget`'s own checks
+
+**Severity:** Medium · **Status:** Fixed ([wave 131](../waves/131-the-default-answer-was-smaller-than-the-longest-real-one.md)) · **Location:** `src/email_to_disk/settings.py` — `LLMSettings.num_predict` and `AnalysisSettings.response_reserve_tokens` (and the same two values in the defaults table); the checks are in `src/email_to_disk/llm/budget.py` — found on 15 November while closing the 2 November review's N12 ([wave 108](../waves/108-the-hosted-provider-inherited-a-verdict-about-a-request-it-never-makes.md)), and filed from there
+
+With no `config.json`, `corpus budget --no-measure` against an empty archive (no model call) printed:
+
+```
+  ❌ schema fits num_predict: schema may produce ~5450 tokens, num_predict is 4096
+  ❌ context reserves room for the answer: analysis.response_reserve_tokens is 1024, num_predict is 4096
+```
+
+The first means a message rich enough to fill the schema is cut off at the cap by design, and its
+truncated JSON is thrown away. The comment beside `num_predict` reasons that the schema's 25-event
+bound needs roughly 3000 tokens; `budget`'s own estimate was about 5450. The second means chunks
+are sized as if an answer fits in 1024 tokens while the model may write 4096: on Ollama a full chunk
+plus a long answer can overrun `num_ctx`.
+[Feature 27](../features/27-budget-do-the-numbers-agree.md) found the same mismatch (1024 against
+8192) when `budget` was first run. The [22 August audit](../AUDIT-2026-08-22.md#b1) worked with
+`num_predict = response_reserve_tokens = 6144`. A configured archive can set both, so this bit a
+fresh install, and anyone who trusted the defaults. Checked only on the default provider, Ollama.
+
+**Not fixed at first, because the numbers are a measurement.** Raising `num_predict` costs wall clock
+on every message that uses it (the same comment: 4096 tokens is about 10 minutes on the machine it
+was measured on), and `timeout covers num_predict` then has to hold too. What the defaults should be is a
+`bench-a-change` question, not an edit.
+
+**Wave 117 added the instrument, not the answer.** The prompt bench now records every call's
+response size (`responses`: max, p95, median, whether it was cut off, tokens per second), so a
+`--compare` shows them. On short synthetic mail the max and p95 are a floor: they say what the
+smallest realistic messages need, not what the archive needs. The real distribution comes from the
+archive run's own `summarize` log
+([`UPDATING_ARCHIVE.md`](../../UPDATING_ARCHIVE.md) step 7, which prints the one-line count, max
+and p95), and the defaults are decided from that and from `corpus budget`'s checks, not from the
+bench. Wave 117 also raised `budget`'s per-event estimate for the three new fields
+(`TOKENS_PER_EVENT` 113 to 137), so the first check above read a little worse than before.
+
+**Measured on the owner's config ([wave 122](../waves/122-the-model-read-the-direction-backwards.md)).**
+`num_predict` and `response_reserve_tokens` both 6144, `num_ctx` 16384, timeout 600 s: all five
+checks pass, at about 27.8 tokens per second. The bench's responses peaked at 812 tokens (p95
+723), a floor from short synthetic mail. The built-in defaults were unchanged and still failed the two
+checks above.
+
+**Fixed, 23 November, from the archive run's own log.** Step 7 of `UPDATING_ARCHIVE.md` on the
+owner's archive (model `gemma-4-26b-a4b-it-8bit` on omlx, `num_ctx` 16384, both settings 6144):
+3,617 model calls, p95 1,509 tokens, the largest successful answer 5,716. Answers over 3,072
+tokens: 24; over 4,096: 7; over 5,120: 3; over 6,144: 2, both of which failed with
+`finish_reason='length'`. Those two messages were retried with `--num-ctx 24k --num-predict 12k
+--timeout 900` and `response_reserve_tokens` 12288, and both completed, at 6,995 and 6,899 tokens
+(each the second of two chunks, about 37 tokens per second, about 190 s a chunk). They were real
+long answers, not loops. `corpus budget` on that archive now estimates a full schema at about 6,005
+tokens (an event about 140, an action item about 79, from 918 stored records), still below the real
+6,995. The owner decided to raise the built-in defaults to `llm.num_predict` **8192** and
+`analysis.response_reserve_tokens` **8192**: it covers the largest observed answer with about 17%
+headroom, and both of `budget`'s failing checks pass. `num_ctx` stays 16384 and `timeout` 600. The
+cost is that at `num_ctx` 16384 a chunk holds about 6,000 document tokens instead of about 13,000,
+so a long message takes more calls. Raising `num_ctx` to 24576 as well was rejected as a default
+because of memory on a 16 GB machine.
+
+**Consequence.** `num_predict`, `response_reserve_tokens` and `num_ctx` are digested into
+`prompt_id` (`analysis/prompts.py`, `_QUESTION_SETTINGS`). An archive that relies on the built-in
+defaults will see every analysis count as changed under `summarize --redo-changed-prompt`. An
+archive whose `config.json` sets both explicitly, the owner's, is unaffected, and so is one that
+keeps its own values. Changing either value in one's own config has the same effect.
 
 ### Low
 

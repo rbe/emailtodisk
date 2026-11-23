@@ -127,10 +127,9 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    passed. **Measurement done, 21 November.** What remains comes from the archive run, which the
    owner started the same day:
    - [bug 119](bugs/index-and-chat.md): no received payment listed as unanswered;
-   - [bug 99](bugs/config-cli.md): the built-in `num_predict` and `response_reserve_tokens` fail
-     two of `budget`'s own checks; choose the defaults from the archive run's measured response
-     sizes and `timeout covers num_predict`, not by editing the numbers, and not from the bench's
-     synthetic mail;
+   - [bug 99](bugs/config-cli.md) is done, by the owner's decision of 23 November:
+     the built-in `num_predict` and `response_reserve_tokens` are both 8192,
+     [wave 131](waves/131-the-default-answer-was-smaller-than-the-longest-real-one.md);
    - then [bug 39](bugs/analysis.md) is re-measured, from the archive run.
 
 ### The owner's archive run: once, after module 9's measurement

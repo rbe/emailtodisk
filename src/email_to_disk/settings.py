@@ -303,13 +303,14 @@ class LLMSettings:
     # the output but not its length, so this is the backstop under the schema's
     # own maxItems.
     #
-    # 4096 rather than something larger because at the 6.5 tokens/s measured on
-    # this machine, every token here is wall clock: 4096 is about 10 minutes,
-    # 8192 was 22 - and a run that hits this cap has produced truncated JSON,
-    # so the entire time is spent on output that is thrown away. The schema's
-    # 25-event bound needs roughly 3000 tokens, so this leaves real headroom
-    # above legitimate output while cutting the worst case in half.
-    num_predict: int = 4096
+    # 8192 on measurement: an archive run of 3617 model calls under the
+    # module-9 prompt had p95 1509 tokens and a largest successful answer of
+    # 5716 at a 6144 cap. The two answers cut off at 6144 completed at 6995 and
+    # 6899 under a 12288 cap, and 7 answers exceeded 4096. 8192 covers the
+    # largest with ~17% headroom. The cap only costs time when an answer is
+    # actually long; a typical one stops far below it. A run that hits it has
+    # produced truncated JSON, so keep it a backstop and not a target.
+    num_predict: int = 8192
 
 
 @dataclass(frozen=True)
@@ -411,7 +412,10 @@ class AnalysisSettings:
     # Chunking. Overhead/reserve feed compute_chunk_budget; overlap repeats a
     # tail slice of each chunk so a fact straddling a boundary survives.
     prompt_overhead_tokens: int = 400
-    response_reserve_tokens: int = 1024
+    # Equals llm.num_predict so `budget`'s "context reserves room for the
+    # answer" check holds; at num_ctx 16384 that leaves ~6000 tokens of
+    # document per chunk.
+    response_reserve_tokens: int = 8192
     chunk_overlap_tokens: int = 128
 
 
@@ -751,7 +755,7 @@ def _default_layer() -> dict[str, Any]:
         "llm.top_p": 1.0,
         "llm.top_k": 0,
         "llm.seed": 0,
-        "llm.num_predict": 4096,
+        "llm.num_predict": 8192,
         "extraction.ocr_lang": "deu+eng",
         "extraction.ocr_auto_rotate": True,
         "extraction.workers": 1,
@@ -770,7 +774,7 @@ def _default_layer() -> dict[str, Any]:
         "analysis.fuzzy_threshold": 0.92,
         "analysis.near_miss_threshold": 0.8,
         "analysis.prompt_overhead_tokens": 400,
-        "analysis.response_reserve_tokens": 1024,
+        "analysis.response_reserve_tokens": 8192,
         "analysis.chunk_overlap_tokens": 128,
         "force": False,
         "verbose": False,

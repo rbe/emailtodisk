@@ -254,6 +254,16 @@ Send that line back to the session. It is the real distribution the defaults of 
 `response_reserve_tokens` are chosen from; the bench's figures on short synthetic mail are only a
 floor.
 
+**The built-in defaults are now 8192 for both**
+([wave 131](docs/waves/131-the-default-answer-was-smaller-than-the-longest-real-one.md), bug 99),
+chosen from that distribution (largest answer seen about 6,995 tokens). Both values are part of an
+analysis's prompt fingerprint, together with `num_ctx`. An archive whose `config.json` sets
+`llm.num_predict` and `analysis.response_reserve_tokens` explicitly, as the owner's does at 6144,
+keeps its fingerprints and nothing is marked changed. An archive that relies on the built-in
+defaults sees every analysis count as changed under `--redo-changed-prompt`, and so does one that
+edits either value in its own config. Do not change them mid-run for that reason; if a message
+fails with `finish_reason='length'`, raise both together and retry only that message.
+
 ## 8. Render, then rebuild the index
 
 ```bash
