@@ -57,7 +57,7 @@ it.
 from __future__ import annotations
 
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import tzinfo
 import email.policy
 from email.message import Message
@@ -74,6 +74,7 @@ from email_to_disk.analysis.verify import (
     occurs_normalised,
 )
 from email_to_disk.archive.carrying_line import carrying_line, is_voice_note, passer
+from email_to_disk.archive.chat_seconds import with_seconds
 from email_to_disk.archive.chat_spans import chat_spans
 from email_to_disk.archive.envelope import (
     UNKNOWN_ENVELOPE,
@@ -307,6 +308,28 @@ def _moment_key(moment: Moment | None) -> tuple[str, ...] | None:
     return ("text", text) if text else None
 
 
+def _agreed_moment(own: Moment | None, moments: Sequence[Moment | None]) -> Moment | None:
+    """``own`` when every span states that moment; else the minute they all share, else None.
+
+    Lines of one minute carry different seconds (wave 132), so lines that said
+    the same minute no longer agree on the stamp. What they agree on is still
+    known: the minute, at precision ``minute``. Different minutes, an offset, a
+    day-only or an unparsed time agree on nothing.
+    """
+    if own is None:
+        return None
+    if len({_moment_key(m) for m in moments}) == 1:
+        return own
+    stamps = [m.stamp.strip() if m is not None else "" for m in moments]
+    shared_minute = all(
+        m is not None and m.precision in ("second", "minute") and len(stamp) in (16, 19)
+        for m, stamp in zip(moments, stamps)
+    ) and len({stamp[:16] for stamp in stamps}) == 1
+    if shared_minute:
+        return replace(own, stamp=stamps[0][:16], precision="minute")
+    return None
+
+
 def _merged(chosen: Span, spans: Sequence[Span]) -> Envelope:
     """``chosen``'s envelope, keeping each field all of ``spans`` agree on and no other."""
     own = chosen.envelope
@@ -324,9 +347,9 @@ def _merged(chosen: Span, spans: Sequence[Span]) -> Envelope:
         authors=own.authors,
         addressees=own.addressees if same(lambda e: e.addressees) else (),
         passed_on_by=own.passed_on_by if same(lambda e: _alone(e.passed_on_by)) else None,
-        passed_on_at=own.passed_on_at if agreed(lambda e: _moment_key(e.passed_on_at)) else None,
+        passed_on_at=_agreed_moment(own.passed_on_at, [e.passed_on_at for e in envelopes]),
         signed_by=own.signed_by if same(lambda e: _alone(e.signed_by)) else None,
-        said_at=own.said_at if agreed(lambda e: _moment_key(e.said_at)) else None,
+        said_at=_agreed_moment(own.said_at, [e.said_at for e in envelopes]),
         public=own.public if agreed(lambda e: bool(e.public)) else False,
         disputed=own.disputed if agreed(lambda e: frozenset(e.disputed)) else frozenset(),
     )
@@ -466,8 +489,9 @@ def _cut_files(
         # Cut once, whether the body itself is cited or only a file a line carried.
         nonlocal body
         if body is None:
-            body = chat_spans(
-                sources.get(BODY_FILENAME) or "", members=members_for(members, metadata)
+            body = with_seconds(
+                chat_spans(sources.get(BODY_FILENAME) or "", members=members_for(members, metadata)),
+                metadata,
             )
         return body
 

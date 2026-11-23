@@ -890,8 +890,14 @@ the record under the stretch its quote lies in. No model is called and nothing i
 
 - A reply's quoted history is its original author's, never the replier's. When that original
   message is in the archive, the quoted copy is hidden and counted; `--with-quoted-copies` shows it.
-- `--said-since` and `--said-until` filter on when the record was said, by its day in `time_zone`.
-  A record nothing dates cannot match, and is counted.
+- `--said-since` and `--said-until` filter on when the record was said, in `time_zone`: by its
+  day, or to the second where the source stated one (a chat line whose export gives seconds, after
+  `import-chat --refresh --from EXPORT`; `index` version 18,
+  [wave 135](docs/waves/135-a-chat-line-is-said-at-the-second-the-export-stated.md)). A bound may be a
+  year, a month, a day or a time (`2024-03-12T14:41:30`, `T` or a space, seconds and minutes
+  optional). A time that states only its minute or day is kept by any bound that falls in that
+  minute or day, so a bound finer than a time's precision never drops it. `query` prints the second
+  where it is known. A record nothing dates cannot match, and is counted.
 - Every role filter says how many records in scope it could not judge, and why. Every hit says
   how each party was known: `headers`, `forwarded`, `quoted-header`, `letter`, `page`,
   `named-in-text`, `conversation` or `unknown`.

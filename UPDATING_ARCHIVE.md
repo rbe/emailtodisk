@@ -267,7 +267,9 @@ uv run corpus index
 - a `said:` line under each record of every `unit_summary.md` and timeline shard;
 - an event whose quote contradicts its date moves to `timeline/undated.md`.
 
-**What `index` changes.** The index rebuilds at version 17; `query` refuses an older one. Version 17
+**What `index` changes.** The index rebuilds at version 18; `query` refuses an older one. Version 18
+([wave 135](docs/waves/135-a-chat-line-is-said-at-the-second-the-export-stated.md), *After wave 135*
+below) changes no table: it writes a chat line's second where the unit stores one. Version 17
 adds the trigram table ([wave 129](docs/waves/129-a-word-inside-a-compound-was-never-found.md),
 *After wave 129* below). Version 16 adds the passages ([wave 125](docs/waves/125-a-sentence-in-a-source-file-is-found-where-it-was-written.md),
 *After wave 125* below). Version 15
@@ -426,8 +428,9 @@ Run it per chat:
    It adds `line_seconds` to the metadata without touching the body, re-analysing anything or spending
    inference, and restates or drops reconstructed links by the second; a second refresh changes
    nothing. WhatsApp exports that show only minutes (Android) give no seconds. `import-chat` is on the
-   do-not-run list for agents, so this is yours to run, and only where you still have the export. No
-   re-index is needed (`index` does not read the seconds).
+   do-not-run list for agents, so this is yours to run, and only where you still have the export.
+   Since [wave 135](docs/waves/135-a-chat-line-is-said-at-the-second-the-export-stated.md) `index`
+   reads the seconds too, so run the index rebuild below after this step (*After wave 135*).
 
 Then rebuild the index, so it reads the map
 ([wave 124](docs/waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md)):
@@ -629,3 +632,49 @@ What changes:
   shown under a unit, the "inside a longer word" ones last, while the counts stay complete.
 - An SQLite without the trigram tokenizer builds the index without the table and says once that
   words inside longer words were not searched; `query` still works as it did.
+
+## After wave 135: rebuild the index for the second of a chat line
+
+`query` and the workshop now carry the second a chat line was sent at, where the unit stores one
+(`line_seconds`, [wave 132](docs/waves/132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md);
+[wave 135](docs/waves/135-a-chat-line-is-said-at-the-second-the-export-stated.md)). The index is at
+version 18, so `query` and the workshop refuse the index you have (version 17) until it is rebuilt;
+nothing is re-analysed and no model is called, so **no `convert`, `summarize` or `render` is
+needed**:
+
+```bash
+uv run corpus index
+```
+
+The workshop's Rebuild button does the same. In run order:
+
+1. **Seconds first, where you want them.** A chat unit imported before wave 132 has no
+   `line_seconds`, and `--backfill-media-lines` cannot add them. Only a refresh from the export does,
+   per chat, which you run yourself and only where you still have the export (item 4 of
+   *After wave 122* above is the same command):
+
+   ```bash
+   uv run corpus import-chat --refresh --from ./export
+   ```
+
+   Telegram and WhatsApp iOS exports state seconds; WhatsApp Android and the twelve-hour forms do not,
+   and keep the minute.
+2. **Then the rebuild**, the command above. Running it before the refresh is safe: it is refused-and-
+   rebuilt like any bump, and gives every line its minute; run it again after the refresh to get the
+   seconds.
+
+What changes:
+
+- A chat line with a stored second has `said_at` to the second (`said_at_precision` `second`): in
+  `query` text and JSON, in its passages, in the records quoted from it and in a voice note linked to
+  it. A line with none stays at its minute. `render` re-run also shows the second in a `said:` line
+  (a unit with `line_seconds` only); run it only if you want that, it needs no model.
+- `--said-since` and `--said-until` take a time such as `2024-03-12T14:41:30` (`T` or a space; seconds
+  and minutes optional), and a time that states only its minute or day is kept by any bound that
+  falls inside that minute or day. A bound that is a day or a month behaves as before. A bound finer
+  than a time's precision, and a space-separated since-bound, now keep what the old string comparison
+  dropped; saved questions with such a bound can find more records, never fewer.
+- An archive with no `line_seconds` reads the same after the rebuild, apart from `meta.built_at` and
+  `meta.index_version`; its size and build time are measured unchanged on the gate archive. With seconds
+  the index grows slightly (81,920 bytes with a second on every line of a 54.8 MB index, in a
+  fabricated test; the build 6.7% slower).

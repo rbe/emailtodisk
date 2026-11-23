@@ -68,12 +68,23 @@ const QUERY_DATE = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/;
 // "Since" and "Until" bound the date a record is about: a passage found by its
 // text has none, so they are named for records (feature 42 §5). When it was
 // said, record or passage, is "Said since" and "Said until".
+// The said fields also take a time of day, to the second (a chat line is said
+// at a second): YYYY-MM-DDTHH, THH:MM or THH:MM:SS, a space for the T allowed.
 const DATE_FIELDS = [
   ["since", "q-since", "Records dated since"],
   ["until", "q-until", "Records dated until"],
-  ["said_since", "q-said-since", "Said since"],
-  ["said_until", "q-said-until", "Said until"],
+  ["said_since", "q-said-since", "Said since", true],
+  ["said_until", "q-said-until", "Said until", true],
 ];
+const QUERY_TIME = /^(\d{4}-\d{2}-\d{2})[T ](\d{2})(?::(\d{2})(?::(\d{2}))?)?$/;
+
+function isQueryTime(text) {
+  const match = QUERY_TIME.exec(text);
+  if (!match) return false;
+  const [, day, hour, minute, second] = match;
+  if (!isQueryDate(day)) return false;
+  return Number(hour) <= 23 && Number(minute || 0) <= 59 && Number(second || 0) <= 59;
+}
 
 function isQueryDate(text) {
   const match = QUERY_DATE.exec(text);
@@ -89,9 +100,13 @@ function isQueryDate(text) {
 }
 
 // "" for an empty or readable date; otherwise what to write instead.
-export function badQueryDate(value, label) {
+export function badQueryDate(value, label, withTime = false) {
   const text = String(value || "").trim();
   if (!text || isQueryDate(text)) return "";
+  if (withTime) {
+    if (isQueryTime(text)) return "";
+    return `${label}: “${text}” is not a date or time this archive reads. Write YYYY, YYYY-MM, YYYY-MM-DD or a time such as 2024-03-05T14:41:30 (seconds and minutes optional). Nothing was asked.`;
+  }
   return `${label}: “${text}” is not a date this archive reads. Write YYYY, YYYY-MM or YYYY-MM-DD (for example 2024-03-05). Nothing was asked.`;
 }
 
@@ -99,9 +114,9 @@ export function badQueryDate(value, label) {
 // that cannot be read: an unreadable date is never sent as if it filtered.
 export function checkedDates(values) {
   const dates = {};
-  for (const [key, , label] of DATE_FIELDS) {
+  for (const [key, , label, withTime] of DATE_FIELDS) {
     const text = String((values && values[key]) || "").trim();
-    const problem = badQueryDate(text, label);
+    const problem = badQueryDate(text, label, withTime === true);
     if (problem) {
       const error = new Error(problem);
       error.field = key;

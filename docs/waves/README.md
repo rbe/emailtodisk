@@ -1007,6 +1007,25 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     (Date finds Dateinamen), and an apt share of 35 % on 102 hits that one agent labelled on the
     template-generated archive; no real archive was read. The page's acceptance example (Abrechnung)
     lands in the compound list on a normal index, not the synonym list. The re-check found both important findings fixed and the output without the flag byte-identical to `9bd9e1a` on 315 queries; 16,050 of 96,275 list terms are left out as synonyms because they carry an umlaut or accent.
+136. [`135-a-chat-line-is-said-at-the-second-the-export-stated.md`](135-a-chat-line-is-said-at-the-second-the-export-stated.md) —
+    Wave 135, the owner's decision of 22 November 2026 ("where possible, of course attribute to the
+    second") applied to the index: where a unit has a valid `line_seconds` entry
+    ([wave 132](132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)), a chat
+    line's passages, the records quoted from it and a linked voice note's transcript get `said_at` to
+    the second, precision `second`; a line without one stays at its minute. `archive/chat_seconds.with_seconds`
+    asks the validated reader and nothing else, at the one body cut in `analysis/attribution`; body,
+    fingerprint and identity are untouched. `--said-since` / `--said-until` accept a time with seconds
+    (`date_refusal`, the serve API and the query page too) and compare by the period a time states
+    (`index/said_bounds.py`): a minute-precise passage is kept by `--said-since 14:41:30` and by
+    `--said-until 14:41:30`, dropped outside its minute; nothing is dropped silently. `INDEX_VERSION`
+    17 to 18 with no DDL change (`corpus index` rebuilds; `query` refuses version 17). An archive with
+    no `line_seconds` reads identically but for `built_at` and the version, except that a bound finer
+    than a passage's precision now keeps what HEAD's string comparison dropped (D1, the owner has not
+    decided it). `render` also shows `10:02:00` for such units. The review found two important faults in
+    the first build, both fixed: bounds with seconds were refused on every operator path, and a record
+    lost its time when two same-minute lines carried different seconds (now the shared minute). Named
+    limits: a context-only line shows the minute, a forward's second has no precision column. No real
+    export or archive read; the fixed state was not re-measured by the page's writer.
 
 ## See also
 

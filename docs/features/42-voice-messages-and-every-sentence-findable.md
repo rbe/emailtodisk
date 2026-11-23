@@ -1735,7 +1735,8 @@ Telegram page has no sender and is written `(system): <caption>` (the review's F
 linked a file to another speaker's line), and another speaker's `<voice message, not included in the
 export>` still is. `carried_forward` decides the same way. The body, fingerprint and identity are
 unchanged. **Costs, not solved:** a stamp one second off the title is refused where a second is
-stored; two lines in the same second refuse; a unit not refreshed has no seconds and gains nothing. **Not built:** the second in the index (`said_at`, `INDEX_VERSION` 17 to 18).
+stored; two lines in the same second refuse; a unit not refreshed has no seconds and gains nothing. The second in the index (`said_at`, `INDEX_VERSION` 17 to 18) was left to
+[wave 135](../waves/135-a-chat-line-is-said-at-the-second-the-export-stated.md), below.
 **Not verified:** against a real export, whether the stamp's second equals the title's.
 
 **Module 4**, in [wave 124](../waves/124-a-transcript-belongs-to-whoever-spoke-the-line.md):
@@ -2020,3 +2021,5 @@ line in each transcript's row (now the number only; rows written earlier keep th
 remains** (ENGINE-F2): the no-VAD notice and the Whisper phantom list in `convert/audio.py` apply to
 every engine, and the phantom reason stored in rows says "Whisper"; a new engine is an import and a
 `register()` line, with no discovery. **Not built:** stemming and a decompounding dictionary.
+
+**The second in the index**, in [wave 135](../waves/135-a-chat-line-is-said-at-the-second-the-export-stated.md), the owner's "where possible, of course attribute to the second" of 22 November 2026 applied to `query`. `archive/chat_seconds.with_seconds` puts the second [wave 132](../waves/132-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md) stored (`line_seconds`, believed only through `carrying_line.line_seconds`) on the line's own time at the one body cut in `analysis/attribution`, so a chat passage, a record quoted from the line and a voice transcript linked to the line (this feature's modules 3 and 4) get `said_at` to the second, precision `second`, exactly where they took the minute before; a forward takes it in `passed_on_at`. A line without a believed second stays at its minute, and so does a malformed list. `INDEX_VERSION` 18 (no DDL change; `corpus index` rebuilds, `query` refuses 17). `query` shows the second where the precision is second, and `--said-since` / `--said-until` take a time with seconds and compare by the period a time states (`index/said_bounds.py`): a minute-precise passage is kept by a bound with seconds that falls in its minute and dropped outside it. A record whose same-minute lines carry different seconds keeps the shared minute. Body, `conversation_fingerprint` and message identity are untouched. **Not built, named limits:** a context-only line shows the minute; a forward's second has no precision column; the period rule differs from HEAD for a bound finer than a passage's precision, which the owner has not decided. **Not verified:** a real export or archive; the fixed state was not re-measured.

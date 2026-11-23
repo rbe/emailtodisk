@@ -22,6 +22,8 @@ from tests.test_serve import _req
 from email_to_disk.serve.http import dispatch
 
 BAD = ["05.03.2024", "März 2024", "2024-02-30", "2023-02-29", "2024-13", "2024-3", "24-03-05", "2024-03-05T10:00"]
+TIMES = ["2024-03-05T10", "2024-03-05T10:00", "2024-03-05T10:00:30", "2024-03-05 10:00:30"]
+BAD_TIMES = ["2024-03-05T25:00", "2024-03-05T10:61", "2024-03-05T10:00:61", "2024-03-05T10:00:60", "2024-02-30T10:00", "10:00", "2024-03-05T10:00:30+01:00"]
 GOOD = ["2024", "2024-03", "2024-03-05", "2024-02-29"]
 FIELDS = [
     ("since", "--since"),
@@ -33,7 +35,7 @@ FIELDS = [
 
 
 @pytest.mark.parametrize("value", BAD)
-@pytest.mark.parametrize(("field", "flag"), FIELDS)
+@pytest.mark.parametrize(("field", "flag"), [f for f in FIELDS if not f[0].startswith("said_")])
 def test_the_rule_refuses_what_is_not_a_record_date(field, flag, value):
     message = date_refusal(QuerySpec(**{field: value}))
     assert message == (
@@ -46,6 +48,27 @@ def test_the_rule_refuses_what_is_not_a_record_date(field, flag, value):
 @pytest.mark.parametrize(("field", "flag"), FIELDS)
 def test_the_rule_takes_a_record_date_or_none(field, flag, value):
     assert date_refusal(QuerySpec(**{field: value})) == ""
+
+
+SAID = [f for f in FIELDS if f[0].startswith("said_")]
+
+
+@pytest.mark.parametrize("value", TIMES)
+@pytest.mark.parametrize(("field", "flag"), SAID)
+def test_the_said_flags_take_a_time_to_the_second(field, flag, value):
+    assert date_refusal(QuerySpec(**{field: value})) == ""
+
+
+@pytest.mark.parametrize("value", [*BAD[:-1], *BAD_TIMES])
+@pytest.mark.parametrize(("field", "flag"), SAID)
+def test_the_said_flags_refuse_what_is_neither_a_date_nor_a_time(field, flag, value):
+    assert date_refusal(QuerySpec(**{field: value})).startswith(f"{flag} {value!r} is not a date or time")
+
+
+@pytest.mark.parametrize("value", TIMES)
+@pytest.mark.parametrize(("field", "flag"), [f for f in FIELDS if f not in SAID])
+def test_the_other_date_flags_stay_days(field, flag, value):
+    assert date_refusal(QuerySpec(**{field: value})).startswith(f"{flag} {value!r} is not a date this archive reads")
 
 
 @pytest.mark.parametrize("value", ["05.03.2024", "März 2024", "2024-02-30", "2024-13"])
@@ -61,7 +84,7 @@ def test_the_server_answers_400_and_runs_nothing(tmp_path, monkeypatch, field, v
 
     assert answered.status == 400, answered.body
     assert value in json.loads(answered.body)["error"]
-    assert "YYYY, YYYY-MM or YYYY-MM-DD" in json.loads(answered.body)["error"]
+    assert "YYYY-MM-DD" in json.loads(answered.body)["error"]
     assert ran == []
 
 

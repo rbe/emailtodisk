@@ -47,8 +47,10 @@ from email_to_disk.index import trigram
 
 #: Bumped when the DDL below changes. A database built under an older version is
 #: rebuilt rather than migrated: it is derived, so migration would be work done
-#: to preserve something that costs seconds to recreate.
-INDEX_VERSION = 17
+#: to preserve something that costs seconds to recreate. 18: a chat line's
+#: passages, and the records and voice notes read from it, carry the second the
+#: export stated (`archive/chat_seconds.py`); the DDL did not change.
+INDEX_VERSION = 18
 
 #: ``documents.transcribed`` for a ZIP's sidecar that mixes machine-heard
 #: members with written text (1 = a transcript, 0 = not, NULL = no source). A
@@ -391,7 +393,8 @@ CREATE TABLE statements (
     depth             INTEGER NOT NULL DEFAULT 0,
     reference_only    INTEGER NOT NULL DEFAULT 0,
     -- When it was said, in the three shapes `units` keeps a send time in: the
-    -- declared zone's wall clock (`[:10]` is the day `--said-since` compares),
+    -- declared zone's wall clock (`said_at_precision` says how much of it was
+    -- stated; `--said-since/--said-until` compare by that period),
     -- the UTC key every ordering uses, and the stamp as the source stated it,
     -- or its text when it did not parse - unknown is NULL, never a guess.
     said_at           TEXT,

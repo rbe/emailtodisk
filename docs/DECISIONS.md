@@ -201,7 +201,7 @@ What is left once the above is done is the feature list.
   round; the remaining false and missed parts are named limits in the wave); two things are left for
   the owner: the cold-load time of a list-sorted `query` is, by the third review's measurement, a
   median 0.307 s added, narrowly over the page's proposed 0.3 s and within its noise (the page's
-  remedy is the list in the index, `INDEX_VERSION` 18), and whether a unit found only by letters-only passages should stay in the
+  remedy is the list in the index, `INDEX_VERSION` 19, since [wave 135](waves/135-a-chat-line-is-said-at-the-second-the-export-stated.md) took 18), and whether a unit found only by letters-only passages should stay in the
   answer (it does, with a line naming the words). The page's precision and recall thresholds
   (0.95, 0.90) are the architect's proposal, not the owner's; measured on three fixtures, each one
   agent's labels, precision is 0.980, 0.912 and 0.922 and recall 0.914, 0.853 and 0.900. Module 4

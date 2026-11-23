@@ -82,6 +82,7 @@ from email_to_disk.index.passage_hits import (
     shown_passages,
 )
 from email_to_disk.index.people import normalise
+from email_to_disk.index.said_bounds import said_at_bounds
 from email_to_disk.index import synonym_hits, trigram
 from email_to_disk.index.text_match import TextMatch, ranked, text_match
 from email_to_disk.index.text_query import marked, parse
@@ -818,34 +819,25 @@ def _role_filters(
 
 
 def _said_at_clause(spec: QuerySpec, target: str = "event") -> tuple[str, list]:
-    """``--said-since``/``--said-until`` on the declared zone's wall clock, as ``--since`` compares.
+    """``--said-since``/``--said-until`` on the declared zone's wall clock, by `said_bounds`' rule.
 
-    A record with no statement row, or one whose time nothing stated, has no
+    A time matches a bound when any instant of the period its precision states
+    could (a minute-precise line is not dropped by a bound with seconds). A record with no statement row, or one whose time nothing stated, has no
     `said_at` and so matches neither bound - counted in `search`, not guessed.
     With ``target='passage'`` the bounds apply to the passage ``p``'s own
     `said_at`, the same shape `statements` keeps.
     """
-    column = "p.said_at" if target == "passage" else "s.said_at"
-    bounds: list[str] = []
-    params: list = []
-    if spec.said_since:
-        bounds.append(f"{column} >= ?")
-        params.append(spec.said_since)
-    if spec.said_until:
-        bound = exclusive_after(spec.said_until)
-        if bound is None:
-            bounds.append(f"{column} <= ?")
-            params.append(spec.said_until)
-        else:
-            bounds.append(f"{column} < ?")
-            params.append(bound)
+    alias = "p" if target == "passage" else "s"
+    bounds, params = said_at_bounds(
+        f"{alias}.said_at", f"{alias}.said_at_precision", spec.said_since, spec.said_until
+    )
     if not bounds:
         return "", []
     if target == "passage":
-        return " AND ".join(bounds), params
+        return bounds, params
     return (
         "EXISTS (SELECT 1 FROM statements s WHERE s.record_kind = 'event' "
-        f"AND s.record_id = events.id AND {' AND '.join(bounds)})",
+        f"AND s.record_id = events.id AND {bounds})",
         params,
     )
 
@@ -3468,6 +3460,10 @@ def combination_refusal(spec: QuerySpec) -> str:
 
 
 _QUERY_DATE = re.compile(r"\d{4}(?:-\d{2}(?:-\d{2})?)?")
+#: ``--said-since``/``--said-until`` also take a time of day, to the second
+#: (``said_bounds``): a chat line is said at a second, not only on a day.
+_QUERY_TIME = re.compile(r"\d{4}(?:-\d{2}(?:-\d{2}(?:[T ]\d{2}(?::\d{2}(?::\d{2})?)?)?)?)?")
+_TIME_FLAGS = ("said_since", "said_until")
 _DATE_FLAGS = (
     ("since", "--since"),
     ("until", "--until"),
@@ -3487,6 +3483,16 @@ def date_refusal(spec: QuerySpec) -> str:
     """
     for name, flag in _DATE_FLAGS:
         value = str(getattr(spec, name) or "").strip()
+        # Second 60 (a leap second, which parse_date allows) is no time a bound can be built from.
+        timed = name in _TIME_FLAGS and value and _QUERY_TIME.fullmatch(value) and not value.endswith(":60")
+        if timed and parse_date(value) is not None:
+            continue
+        if name in _TIME_FLAGS and value:
+            return (
+                f"{flag} {value!r} is not a date or time this archive reads. Write YYYY, "
+                "YYYY-MM, YYYY-MM-DD or a time such as 2024-03-05T14:41:30 "
+                "(seconds and minutes optional). Nothing was asked."
+            )
         if value and (_QUERY_DATE.fullmatch(value) is None or parse_date(value) is None):
             return (
                 f"{flag} {value!r} is not a date this archive reads. Write YYYY, "

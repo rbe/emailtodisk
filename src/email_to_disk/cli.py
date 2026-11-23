@@ -1431,8 +1431,9 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="ISO",
         help=(
             "Records said on or after this: when the text holding the quote was "
-            "written or sent, by its day in the declared time zone. A record "
-            "nothing dates cannot match, and is counted"
+            "written or sent, by its day, or its time to the second where the "
+            "source states one (2024-03-12T14:41:30), in the declared time zone. "
+            "A record nothing dates cannot match, and is counted"
         ),
     )
     sub["query"].add_argument(
