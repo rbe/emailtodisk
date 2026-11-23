@@ -162,8 +162,8 @@ What is left once the above is done is the feature list.
   [133](waves/133-a-word-inside-a-compound-was-never-found.md)); module 5
   put the passages in the index, module 6 reads `query --text` as ANDed prefixes within one row
   and, with a person or a said-at bound, row by row, module 7 says where a sentence came from
-  and plays audio in the workshop (committed as `f052b2b` and `eabdb1e`), and module 8 (built, not
-  committed as this is written) also looks for a word inside longer words, at `INDEX_VERSION` 17.
+  and plays audio in the workshop (committed as `f052b2b` and `eabdb1e`), and module 8 (committed
+  as `433d93e`) also looks for a word inside longer words, at `INDEX_VERSION` 17.
   The second list was noisy for common words; the owner decided on 22 November 2026 on a stop list,
   built in [wave 134](waves/134-a-common-word-no-longer-searches-inside-other-words.md). A German
   dictionary for the noise left among content words (`ende`, `tag`) is proposed as

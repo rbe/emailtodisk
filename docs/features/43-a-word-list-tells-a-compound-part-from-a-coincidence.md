@@ -186,7 +186,7 @@ unreadable or `://` list is a note, and everything is labelled letters-only; sil
   - Wörterbuchnetz and the OpenThesaurus download: zahlte, gezahlt and übersendet are absent.
   - The OpenThesaurus API's `baseform=true` (form to base form, "Fahrräder" to "Fahrrad", JSON only):
     one remote call per word, and its terms require the operator's contact in the User-Agent
-    ([decision 6](#6-which-interfaces-may-be-used)). **It was not called.**
+    ([decision 6](#6-which-interfaces-may-be-used-module-6)). **It was not called.**
   - A Snowball stemmer: the architect's view, from knowledge and not run, is that it does not strip
     `ge-`, so the owner's own example fails.
   - FreeDict: its database lists no forms information.
@@ -199,7 +199,7 @@ unreadable or `://` list is a note, and everything is labelled letters-only; sil
   line, terms separated by `;`, parenthesised tags such as `(ugs.)`; no ids, no part of speech.
   Licence, from the file's `LICENSE.txt` as the probe quoted it: you may choose LGPL 2.1 or CC BY-SA
   4.0; the data file's own header states only the LGPL 2.1 notice. Reading that for the owner's use is
-  the owner's ([decision 11](#11-the-word-list-file)).
+  the owner's ([decision 11](#11-the-word-list-file-modules-1-4-and-5)).
 - **Limit:** senses are mixed. Ende sits in 10 sets, one with "Wurstzipfel"; Rechnung in 5; Zahlung
   and Ende are polysemous and nothing disambiguates.
 - **Would show:** only on `--synonyms`, never by default; each added word named and listed apart ("by

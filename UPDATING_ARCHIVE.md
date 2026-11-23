@@ -648,7 +648,18 @@ needed**:
 uv run corpus index
 ```
 
-The workshop's Rebuild button does the same. In run order:
+The workshop's Rebuild button does the same.
+
+**If your index already says version 18, rebuild it once all the same.** Version 18 was first
+written on the branch `feature-42-audio-converter` before it took in main's waves 122 and 123. Those
+two waves changed what `index` stores (the payment direction's values `sender_receives` and
+`sender_pays`, and the reply that reports a request done as a candidate for `relate`) without a
+version of their own. An index built at version 18 before that merge therefore reads as current and
+is not: nothing refuses it. Only someone who ran `index` from that branch between 22 and 23 November
+2026 has such an index; an index at version 17 or lower is rebuilt by the refusal above. Whether the
+version should go to 19 to make this impossible is the owner's decision, not taken here.
+
+In run order:
 
 1. **Seconds first, where you want them.** A chat unit imported before wave 136 has no
    `line_seconds`, and `--backfill-media-lines` cannot add them. Only a refresh from the export does,
