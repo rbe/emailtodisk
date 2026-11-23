@@ -6,12 +6,13 @@ other.
 
 **Status: PARTLY BUILT.** Modules 1 and 4 are built ([wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md),
 [wave 134](../waves/134-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)),
-**under the recommendations for decisions 8, 9 and 11, which the owner has not decided**; each is
-reversible ([What shipped](#what-shipped)). Module 2 exists only as the reviewers' fixtures, outside
-the repository; module 3 is this record; module 5 needs a source of word forms the owner accepts;
-module 6 needs decisions 1 to 4, 6 and 7 and the rule amendment; module 7 depends on module 6. Eleven decisions are the
-owner's ([below](#decisions-for-the-owner)); none is answered on this page, and the six that govern
-module 6 (1 to 4, 6 and 7) are untouched. The recommended design (modules 1 to 5) needs **no change
+under decisions 8, 9 and 11, which **the owner confirmed as built on 23 November 2026** ("Ja, so
+lassen"; the **Decided:** paragraph under each). Module 2 exists only as the reviewers' fixtures,
+outside the repository; module 3 is this record; module 5 needs a source of word forms the owner
+accepts (a proposal to him is [below](#sources-for-word-forms-a-proposal-for-the-owner); nothing is
+built); module 6 needs decisions 1 to 4, 6 and 7 and the rule amendment; module 7 depends on module 6.
+Eight decisions are still the owner's ([below](#decisions-for-the-owner)): 1 to 7 and 10; the six that
+govern module 6 (1 to 4, 6 and 7) are untouched. The recommended design (modules 1 to 5) needs **no change
 to the local-only rule**. Only module 6, a lookup at an external interface, does, and it comes last.
 Modules 1 and 4 added no network code and left `CLAUDE.md` and `.claude/memory/` as they were.
 
@@ -299,9 +300,10 @@ provider path and a catch-and-retry.
 
 ## Decisions for the owner
 
-Each has options and a recommendation (the architect's), and none is decided. A **Decided:**
-paragraph goes below a decision when the owner answers. A module that depends on an undecided one
-asks before it starts: modules 1 to 5 depend on decision 11 only; module 6 depends on 1 to 4, 6 and 7.
+Each has options and a recommendation (the architect's). A **Decided:**
+paragraph goes below a decision when the owner answers: 8, 9 and 11 have one (23 November 2026); 1 to
+7 and 10 are open. A module that depends on an undecided one asks before it starts: modules 1 to 5
+depended on decision 11 only, now decided; module 6 depends on 1 to 4, 6 and 7.
 This is also pointed at from [`DECISIONS.md`](../DECISIONS.md#open).
 
 ### 1. Per-run flag or standing configuration (module 6)
@@ -374,7 +376,9 @@ goes to a service is the owner's alone.
 **Recommendation: a.** No dictionary removes it, and whether Freitag under `tag` is noise or an
 answer is the owner's to say.
 
-*Built under the recommendation (a) in module 1; the owner has not decided.*
+**Decided:** a, confirmed as built, 23 November 2026. Asked in a question dialog whether Freitag
+should stay a part of `tag`, the owner answered "Ja, so lassen". `tag` finds Freitag in the compound
+list; there is no fixed-word list ([wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)).
 
 ### 9. The letters-only list by default (module 1)
 
@@ -383,7 +387,9 @@ answer is the owner's to say.
 
 **Recommendation: b.** Never dropped silently.
 
-*Built under the recommendation (b) in module 1; the owner has not decided.*
+**Decided:** b, confirmed as built, 23 November 2026: "Ja, so lassen". The letters-only passages are
+a count that names the words, and `query --letters-only` lists them
+([wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)).
 
 ### 10. The workshop (module 6)
 
@@ -405,7 +411,11 @@ downloads the file himself. No alternative was offered.
 
 **Recommendation: a.**
 
-*Built under the recommendation (a) in module 1; the owner has not decided.*
+**Decided:** a, confirmed as built, 23 November 2026: "Ja, so lassen". The word list is a file the
+owner supplies by path in `search.word_list`; nothing is bundled or fetched, and the project ships no
+data file ([wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md),
+[wave 134](../waves/134-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)). Modules 1 to
+5 no longer wait on this decision.
 
 ## Modules, in build order
 
@@ -509,15 +519,16 @@ him and download the files; decide what contact, if any, goes to a service; sett
 ## What shipped
 
 **Module 1**, in [wave 133](../waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md).
-It is built under the recommendations for decisions 8, 9 and 11; **the owner has not decided any of
-the three**, and each can be reversed without touching the index.
+It was built under the recommendations for decisions 8, 9 and 11; **the owner confirmed all three as
+built on 23 November 2026** ("Ja, so lassen", the **Decided:** paragraphs above). Each could still be
+changed without touching the index.
 
-- **Decision 8 (Freitag), built as recommendation a:** `tag` finds Freitag in the compound list.
+- **Decision 8 (Freitag), built as recommendation a, confirmed:** `tag` finds Freitag in the compound list.
   There is no fixed-word list.
-- **Decision 9 (the letters-only list), built as recommendation b:** a count that names the words
+- **Decision 9 (the letters-only list), built as recommendation b, confirmed:** a count that names the words
   (at most 10, from at most 1,000 counted; "at least N more" where capped), and
   `query --letters-only` lists the passages.
-- **Decision 11 (the file), built as recommendation a:** `search.word_list` in `config.json` names a
+- **Decision 11 (the file), built as recommendation a, confirmed:** `search.word_list` in `config.json` names a
   file the owner supplies, in the OpenThesaurus text format or one word per line. Nothing is bundled
   or fetched; a value containing `://` is refused before anything is opened; only a regular text
   file of at most 8 MiB (twice the OpenThesaurus file) that is valid UTF-8 is read, with `\r\n`, `\r`
@@ -622,7 +633,8 @@ xfailed`.
   list word. A spelling the list lacks stays letters-only.
 - **Modules 5 to 7 are not built** (module 4 is, below); module 2 (the fixture as a standing instrument) exists only as
   the three review fixtures, kept in the reviewers' scratch folders, not in the repository. Module
-  5 needs a source of word forms the owner accepts. Module 6 needs decisions 1 to 4, 6 and 7 and
+  5 needs a source of word forms the owner accepts: on 23 November 2026 he asked for sources to be
+  looked for and proposed, and nothing to be built ([the proposal](#sources-for-word-forms-a-proposal-for-the-owner)). Module 6 needs decisions 1 to 4, 6 and 7 and
   the amendment to the local-only rule.
 
 **Not confirmed:** any real archive, and the real list on any machine but the reviewers'; a SQLite
@@ -632,7 +644,8 @@ pipeline-agent's choice; the 8 MiB file cap is justified by the memory measured 
 
 ### Module 4, `--synonyms`, in [wave 134](../waves/134-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)
 
-Built under the recommendation for decision 11 (the file by path); **the owner has not decided it**.
+Built under the recommendation for decision 11 (the file by path), which the owner confirmed on 23 November 2026.
+The accented-synonym rule below was narrowed afterwards on his decision of the same day ([wave 136](../waves/136-a-synonym-is-left-out-only-when-its-spelling-really-collides.md)).
 
 - **What it does.** `query --text --synonyms` reads each typed word's synonyms from the sets of the
   same `search.word_list` file (an OpenThesaurus line is one set, terms divided by `;`) and shows the
@@ -647,9 +660,9 @@ Built under the recommendation for decision 11 (the file by path); **the owner h
   letters. At most 25 synonyms per typed word, in file order, among those the archive holds; a cut is
   stated in the output. A synonym is a whole word or a prefix, never inside a longer word.
 - **Decided in the build (the owner has not seen these).** Prefix matching, so Date also finds
-  Dateinamen. Every accented synonym is left out and named, because the index folds umlauts and
+  Dateinamen. At first every accented synonym was left out and named, because the index folds umlauts and
   would search Zählung as Zahlung (review finding F1, which had put a wrong reason on 3,123 of 4,819
-  hits). Units found only by a synonym stay in `matched_units` and `matched_records`, labelled, and are
+  hits); the owner then asked for a narrower filter, below. Units found only by a synonym stay in `matched_units` and `matched_records`, labelled, and are
   ordered after the units the typed word found.
 - **Where it differs from this page.**
   1. **The acceptance example does not hold.** "Rechnung finds a passage holding only Abrechnung, in
@@ -665,7 +678,99 @@ Built under the recommendation for decision 11 (the file by path); **the owner h
   patterns hold 4,807 of 4,819 hits. This is not a quality figure for real mail. After the fixes
   the re-check counted 3,932 synonym passages over 312 queries (10,543 before; the removed ones include the mislabelled Zählung hits) and did not label a new sample.
 - **Named limits.** No sense choice (`ende` is in 10 sets, `amt` in 9). Multi-word and hyphenated
-  terms left out. Prefix matching brings Dateinamen, absichtlich, Damen. Accented synonyms left out
-  (Büro, Prüfung). The "in this archive" check probes the whole index, so a synonym found only in
+  terms left out. Prefix matching brings Dateinamen, absichtlich, Damen. Accented synonyms are left out only where they collide (below). The "in this archive" check probes the whole index, so a synonym found only in
   hidden quoted copies still takes one of the 25 places. `passages_speaker_unknown` and
   `passages_suspect` include synonym passages. Not read by anyone: a real archive.
+
+**The accented-synonym rule, narrowed (owner, 23 November 2026; [wave 136](../waves/136-a-synonym-is-left-out-only-when-its-spelling-really-collides.md)).**
+Asked about the 16,050 accented terms left out, the owner chose "Synonyme mit Umlaut enger filtern":
+leave a synonym out only when it really collides, not every accented one. A synonym whose spelling
+differs from its index fold is now left out in two cases only: the list holds another single-word term
+with that fold and a different spelling (Zählung beside Zahlung), or this archive holds a word under
+that fold whose spelling does not start with the synonym's (Kalkül when the archive has
+Kalkulationsblatt). The archive is read through the passages that hold the word, bounded per word and
+per run; a word not read to the end is left out and named, never guessed. Each note says why. A typed
+word spelled with an accent is warned about under the same two rules, never left out (the V2 nit of
+wave 134). Measured by an independent re-check (wave 136): 337 terms left out against 16,050 before; 0 of 9,445 synonym passages under a wrong heading; a synonym with more than 2,000 passages is still left out as "not checked to the end". Not verified by the page's writer: that FTS matches only
+tokens the reading regex also finds, and that `match_fold` equals the tokenizer's fold in every case
+(the existing prefilter assumes the second too).
+
+## Sources for word forms: a proposal for the owner
+
+**One agent's research, not reviewed by a second hand, not adjudicated.** Module 5 (other forms of a
+word: `zahlen` finds `zahlte` and `gezahlt`) needs a local file of word forms, and none among the three
+sources the owner named has one ([section 2.2](#22-inflected-forms)). On 23 November 2026 the owner
+answered "Quellen suchen und vorschlagen": look for sources and propose. **Nothing is built, nothing
+is downloaded into the repository, and no source is chosen.** The research agent worked in a scratch
+folder outside the repository, sent no archive word and no personal data (generic test words only), and
+did not use the host the owner excluded as a source. Marks: **[R]** the agent opened, read or measured
+it on 23 November 2026; **[M]** from memory or a search snippet, unverified.
+
+### What the network allowed
+
+Reachable [R]: raw.githubusercontent.com, pypi.org and files.pythonhosted.org, registry.npmjs.org,
+huggingface.co, archive.ubuntu.com. Refused by the proxy [R]: github.com pages and archives,
+api.github.com, sourceforge.net, kaikki.org, zenodo.org, dumps.wikimedia.org, www.dwds.de, the
+Leipzig, IDS, Zürich and Munich sites, universaldependencies.org, extensions.libreoffice.org,
+deb.debian.org, arxiv.org. Sources hosted only there were not measured.
+
+### The candidates
+
+Six lists were downloaded and tested on the same checks (zahlte, gezahlt, Fristen, Kündigungen, ging,
+Häuser, erläutert, größeren, gesamten, übersendet, Mietzahlungen, Kündigungsfristen).
+
+| source | licence and obligations | size and format | opened / measured [R] against memory [M] |
+|---|---|---|---|
+| **UniMorph deu** | CC BY-SA 3.0, stated in the README; no LICENSE file [R]. Private use: nothing while the file stays local; attribution and share-alike if passed on [M, the agent's reading, not legal advice] | 18.9 MB, 519,143 lines, TSV `lemma form features`; 206,105 distinct forms, 39,373 lemmas [R]. No build step | Downloaded and tested [R]. zahlte, gezahlt, Fristen, Kündigungen, ging, Häuser, erläutert ok; größeren, gesamten, übersendet, Mietzahlungen, Kündigungsfristen missing. 1,726 forms with more than one lemma (0.8 %). Last commits July 2024 [R] |
+| **DEMorphy dictionary** | **Contradictory** [R]: LICENSE file CC BY-SA 4.0 (changed 29 April 2026), README still says MIT, the analyser code is MIT. Origin of the lexicon not established | 37.8 MB zipped, 356 MB text; 2,092,265 forms, 1,133,857 lemmas; a block per form, then `lemma tags` lines [R]. A filter step advisable | Downloaded and tested [R]: all 14 checks found. 22 % of forms (462,339) have more than one lemma, and plurals appear as lemmas of their own. Data from 2017/2018. Paper not opened (arxiv.org refused) |
+| **simplemma 2.0.0, German data** | Code MIT; the data is a merge of lemmatization-lists (ODbL), Wiktionary via Kaikki, FreeLing, spaCy lookups, UniMorph and Wikinflection (CC BY 4.0); no single licence covers the German file [R] | 1.3 MB inside a 19 MB PyPI wheel; own binary format in lzma, decoded by the agent with about 30 lines [R]; 1,116,464 forms, 334,456 lemmas | Downloaded and tested [R]: all 14 checks found, one lemma per form. Its first-ranked source names the Deutsches Morphologie-Lexikon, hosted on the host the owner excluded [R]. Coverage of the thesaurus terms not measured |
+| **lemmatization-lists (German)** | ODbL 1.0, LICENCE file present [R]. Attribution and share-alike for a database passed on; nothing for private use [M] | 9.2 MB, 358,473 pairs, `lemma<TAB>form`, UTF-8 with BOM, CRLF; 354,969 forms, 90,366 lemmas [R] | Downloaded and tested [R]; Kündigungsfristen missing; the lemma itself is not listed as a form. Its README names the excluded host's lexicon and OpenOffice Hunspell dictionaries as sources, so it is that source at one remove. Last change January 2022 |
+| **spaCy lookups, German** | Package MIT; no German data licence file found in the package or repository [R] | 1.2 MB gzipped JSON, form to one lemma; 355,354 forms, 90,533 lemmas [R] | Downloaded and tested [R]; same gaps as lemmatization-lists. That it derives from it is the agent's inference [M] |
+| **german-nouns** | CC BY-SA 4.0, LICENSE file present [R]; derived from German Wiktionary | 20 MB CSV, one row per noun lemma with case and number columns; 266,774 forms, 92,861 lemmas [R] | Downloaded and tested [R]. Nouns only: zahlte and gezahlt missing |
+| **Wiktionary via kaikki.org / wiktextract** | Extraction code MIT; the data follows Wiktionary, CC BY-SA [M] | JSONL, a conversion step to form/lemma pairs needed; sizes and German form counts not known | **Not downloadable here** (host refused). Hugging Face mirror cstr/de-wiktionary-extracted tagged cc-by-sa-4.0: card read, data not inspected [R] |
+| **Hunspell de_DE (igerman98, frami)** | GPL 2 or 3 [R] | `.dic` 4.4 MB, 258,220 entries, plus `.aff` | Read [R]. **Unsuitable**: stems are not lemmas (`ging`, `gezahlt`, `zahl` and `zahlen` are separate entries), so expansion never links ging to gehen |
+| **DWDSmor Open Edition** | GPL-2.0-only; rests on "a sample selection of DWDS lemmas", the full edition "only upon request for research purposes" [R] | Finite-state automata, needs the SFST bindings; not a list | Package inspected, not run. Coverage not measured |
+| **Zmorge, SMORLemma** | GPL (Zmorge) [R]; the SMOR lexicon's licence not verified | Build needs SFST; precompiled analysers on a refused host | README read only [R] |
+| **IWNLP, GermaLemma, UD German-HDT, HanTa, IDS DeReWo, Leipzig Wortschatz, Morphy** | IWNLP data licence not stated; GermaLemma "non-commercial", unmaintained; HDT text "for academic use"; HanTa LGPL-3.0-or-later; DeReWo reported as non-commercial [M, search snippets]; Leipzig and Morphy unverified | IWNLP a JSON dump (not downloaded); GermaLemma needs the TIGER corpus; HDT is a treebank; HanTa a trained model; DeReWo and Leipzig frequency lists | READMEs or snippets only; none downloaded or measured |
+
+Coverage of the 96,323 letters-only single-word OpenThesaurus terms as lemmas, by the agent's own
+filter (wave 134 counts 96,275 single-word terms by another count) [R]: DEMorphy 73.4 % (70,733),
+UniMorph 23.8 % (22,892), lemmatization-lists 22.1 % (21,297); simplemma not measured.
+
+### The recommendation (the research agent's)
+
+1. **UniMorph deu first.** One licence stated by its maintainer, a plain TSV, no build step, 19 MB,
+   six of the requested checks pass, low ambiguity. Weakness: about a quarter of the thesaurus terms
+   as lemmas, weak on comparatives and on compounds.
+2. **DEMorphy as the larger alternative**, if the owner accepts its open points: 73 % coverage and
+   every check, but a contradictory licence, an unknown origin and 22 % of forms with several lemmas.
+3. **Not recommended:** lemmatization-lists, spaCy lookups and simplemma, because they lead back to the
+   source the owner excluded; Hunspell, because its stems are not lemmas.
+
+Either fits the shape of decision 11: a file the operator downloads and names by path, nothing bundled.
+The recommendation rests on one agent's measurement of downloaded files and on licence readings that
+are the agent's summary, not advice.
+
+### Questions only the owner can answer
+
+1. Is CC BY-SA (share-alike on passing the list on, nothing for private local use) acceptable for a
+   file the operator fetches himself?
+2. Does the exclusion of the host also cover lists derived from it (lemmatization-lists, spaCy lookups,
+   simplemma)?
+3. DEMorphy: accept a source whose README and LICENSE disagree and whose origin is unverified, or ask
+   the maintainer first?
+4. Should kaikki.org be allowed in the network settings so the German Wiktionary extract can be
+   measured? The agent thinks it probably the largest cleanly licensed source.
+5. A form with several lemmas (`gezahlt` as verb form and adjective): expand to all, or only when
+   unambiguous?
+6. The umlaut fold applies here too (`zahlte` and `zählte` fold together): the same narrow collision
+   rule as the synonyms ([wave 136](../waves/136-a-synonym-is-left-out-only-when-its-spelling-really-collides.md))?
+
+### Not verified
+
+Anything on kaikki.org; IDS DeReWo, Leipzig, the Zmorge binaries, the SMOR lexicon licence, Morphy's
+terms; the DEMorphy paper and its lexicon's origin; that spaCy's table derives from lemmatization-lists;
+IWNLP, UD German-HDT, DWDSmor Open Edition coverage and the Hugging Face mirror's content; simplemma's
+coverage of the thesaurus terms and the source of each of its German entries; the legal reading of what
+CC BY-SA and ODbL ask of a private user. No second agent re-ran any measurement. The agent's scratch
+folder holds the files and scripts and is not part of the record.

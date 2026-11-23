@@ -45,6 +45,11 @@ NAMED = 10
 #: How many pairs a unit's "found only by a synonym" line names.
 UNIT_NAMED = 5
 
+#: Reading the archive's spellings (`_archive_other`): passages read per word, and per run, at most.
+#: A word with more passages than that is not read to the end and is left out, never guessed.
+SPELLING_SCAN = 2000
+SPELLING_BUDGET = 20000
+
 _TOKEN = re.compile(r"[^\W_]+")
 
 #: The clause that keeps quoted copies out of every list (`query._text_rows`).
@@ -83,8 +88,15 @@ class Word:
     left_out_terms: int = 0
     function_words: int = 0
     own_forms: int = 0
-    #: Synonyms left out because the index folds them into another word (Zählung is Zahlung there).
+    #: Synonyms left out because searching their fold would find another word (Zählung is Zahlung there),
+    #: and for each, why (the list or the archive holds that other word, or the archive was not read to the end).
     ambiguous: tuple[str, ...] = ()
+    ambiguous_why: tuple[str, ...] = ()
+    #: The typed word, when it is spelled with an accent: what it is searched as, and the other spellings
+    #: of that fold found (`same_fold_where`: "list", "archive" or "unchecked"); empty where nothing collides.
+    searched_as: str = ""
+    same_fold_as: tuple[str, ...] = ()
+    same_fold_where: str = ""
 
 
 @dataclass(frozen=True)
@@ -174,25 +186,84 @@ def _present(conn: sqlite3.Connection, synonym: Synonym) -> bool:
     )
 
 
+class _Budget:
+    """How many passages the spelling checks of one run may still read."""
+
+    def __init__(self, passages: int) -> None:
+        self.left = passages
+
+
+def _archive_other(conn: sqlite3.Connection, written: str, budget: _Budget) -> tuple[str, bool]:
+    """Another word the archive holds under ``written``'s fold, as a passage writes it; whether the search was complete.
+
+    ``written`` is searched as the first list searches it (a whole word or a prefix). The passages
+    that hold it are read, at most `SPELLING_SCAN` of them and what ``budget`` allows, looking for a
+    word whose fold starts with the fold of ``written`` but whose spelling does not start with its
+    spelling: that word is what a hit under this name might really be. ``("", False)`` means no such
+    word in the passages read, and passages were left unread.
+    """
+    fold, mine = match_fold(written), synonym_sets.spelled(written)
+    wanted = min(SPELLING_SCAN, budget.left)
+    ids = [
+        int(row[0])
+        for row in conn.execute(
+            "SELECT rowid FROM passages_fts WHERE passages_fts MATCH ? LIMIT ?",
+            (Term(written, prefix=True).fts(), wanted + 1),
+        )
+    ]
+    complete = len(ids) <= wanted
+    ids = ids[:wanted]
+    budget.left -= len(ids)
+    for start in range(0, len(ids), 200):
+        for (text,) in conn.execute(
+            "SELECT text FROM passages WHERE id IN (SELECT value FROM json_each(?))",
+            (json.dumps(ids[start : start + 200]),),
+        ):
+            for token in _TOKEN.findall(text or ""):
+                if match_fold(token).startswith(fold) and not synonym_sets.spelled(token).startswith(mine):
+                    return token, True
+    return "", complete
+
+
+def _warn_typed(conn: sqlite3.Connection, term: Term, folded: str, text: str, budget: _Budget) -> dict:
+    """What `Word` says of a typed word the index folds: the other spellings of its fold, or nothing."""
+    mine = synonym_sets.spelled(term.text)
+    if term.phrase or mine == folded:
+        return {}
+    others = [other for other in synonym_sets.spellings(text, [folded])[folded] if synonym_sets.spelled(other) != mine]
+    if others:
+        return {"searched_as": folded, "same_fold_as": tuple(others), "same_fold_where": "list"}
+    other, complete = _archive_other(conn, term.text, budget)
+    if other:
+        return {"searched_as": folded, "same_fold_as": (other,), "same_fold_where": "archive"}
+    if not complete:
+        return {"searched_as": folded, "same_fold_where": "unchecked"}
+    return {}
+
+
 def resolve(conn: sqlite3.Connection, query: TextQuery, text: str) -> Expansion:
     """Each typed word of ``query`` with the synonyms ``text`` (a word list's text) gives it."""
     typed: dict[str, Term] = {}
     for term in query.terms:
         typed.setdefault(match_fold(term.text), term)
     reasons = {folded: _eligible(term) for folded, term in typed.items()}
+    budget = _Budget(SPELLING_BUDGET)
+    warnings = {folded: _warn_typed(conn, term, folded, text, budget) for folded, term in typed.items()}
     # A set holds the word as the list spells it: Zahlung is not Zählung, whatever the index folds.
     sets = synonym_sets.lookup(
         text, [synonym_sets.spelled(typed[folded].text) for folded, reason in reasons.items() if not reason]
     )
     words: list[Word] = []
     for folded, term in typed.items():
+        warned = warnings[folded]
         if reasons[folded]:
-            words.append(Word(word=term.text, folded=folded, reason=reasons[folded]))
+            words.append(Word(word=term.text, folded=folded, reason=reasons[folded], **warned))
             continue
         found = sets[synonym_sets.spelled(term.text)]
         if not found.sets:
-            words.append(Word(word=term.text, folded=folded, reason="in no synonym set of the list"))
+            words.append(Word(word=term.text, folded=folded, reason="in no synonym set of the list", **warned))
             continue
+        why = tuple(f"the list also spells {other}" for _, other in found.collides_with)
         if not found.synonyms:
             words.append(
                 Word(
@@ -202,6 +273,8 @@ def resolve(conn: sqlite3.Connection, query: TextQuery, text: str) -> Expansion:
                     sets=found.sets,
                     left_out_terms=found.left_out,
                     ambiguous=found.ambiguous,
+                    ambiguous_why=why,
+                    **warned,
                 )
             )
             continue
@@ -215,7 +288,21 @@ def resolve(conn: sqlite3.Connection, query: TextQuery, text: str) -> Expansion:
                 function_words += 1
             else:
                 candidates.append(Synonym(of=term.text, folded=other, written=written))
-        present = [synonym for synonym in candidates if _present(conn, synonym)]
+        present: list[Synonym] = []
+        ambiguous, ambiguous_why = list(found.ambiguous), list(why)
+        for synonym in candidates:
+            if not _present(conn, synonym):
+                continue
+            if synonym_sets.spelled(synonym.written) != synonym.folded:
+                # Its fold is no other list term; the archive may still hold another word under it.
+                other, complete = _archive_other(conn, synonym.written, budget)
+                if other or not complete:
+                    ambiguous.append(synonym.written)
+                    ambiguous_why.append(
+                        f"this archive holds {other}" if other else "its spelling in this archive was not checked to the end"
+                    )
+                    continue
+            present.append(synonym)
         words.append(
             Word(
                 word=term.text,
@@ -228,7 +315,9 @@ def resolve(conn: sqlite3.Connection, query: TextQuery, text: str) -> Expansion:
                 left_out_terms=found.left_out,
                 function_words=function_words,
                 own_forms=own_forms,
-                ambiguous=found.ambiguous,
+                ambiguous=tuple(ambiguous),
+                ambiguous_why=tuple(ambiguous_why),
+                **warned,
             )
         )
     return Expansion(words=tuple(words), query=query)
@@ -288,18 +377,32 @@ def notes(expansion: Expansion) -> list[str]:
     lines.extend(
         f"--synonyms: {word.word}: {_ambiguous(word)}" for word in expansion.words if word.reason and word.ambiguous
     )
+    lines.extend(_typed_warning(word) for word in expansion.words if word.same_fold_where)
     lines.extend(_mutual(expansion))
     return lines
 
 
 def _ambiguous(word: Word) -> str:
     """The synonyms left out because the index cannot tell them from another word."""
-    named = ", ".join(f"{written} (searched as {match_fold(written)})" for written in word.ambiguous[:NAMED])
+    named = ", ".join(
+        f"{written} (searched as {match_fold(written)}; {why})"
+        for written, why in zip(word.ambiguous[:NAMED], word.ambiguous_why[:NAMED])
+    )
     more = f" and {len(word.ambiguous) - NAMED} more" if len(word.ambiguous) > NAMED else ""
     return (
         f"{_plural(len(word.ambiguous), 'synonym')} left out, because the index folds accents and umlauts "
-        f"and so cannot tell them from another word: {named}{more}."
+        f"and a search for them would find another word: {named}{more}."
     )
+
+
+def _typed_warning(word: Word) -> str:
+    """The note for a typed word with an accent: it is searched as its fold, which may be another word."""
+    head = f"--synonyms: {word.word} is searched as {word.searched_as} (the index folds accents and umlauts)"
+    if word.same_fold_where == "list":
+        return f"{head}; the list also spells {', '.join(word.same_fold_as)}, so a hit may be that word."
+    if word.same_fold_where == "archive":
+        return f"{head}; this archive holds {', '.join(word.same_fold_as)}, so a hit may be that word."
+    return f"{head}; its spelling in this archive was not checked to the end, so a hit may be another word."
 
 
 def _mutual(expansion: Expansion) -> list[str]:
@@ -460,6 +563,10 @@ def report(rows: Rows | None, counts: Counts | None) -> dict:
                 "function_words": word.function_words,
                 "own_forms": word.own_forms,
                 "ambiguous": list(word.ambiguous),
+                "ambiguous_why": list(word.ambiguous_why),
+                "searched_as": word.searched_as,
+                "same_fold_as": list(word.same_fold_as),
+                "same_fold_where": word.same_fold_where,
             }
             for word in rows.expansion.words
         ],

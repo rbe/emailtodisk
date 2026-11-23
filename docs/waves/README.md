@@ -1026,6 +1026,20 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     lost its time when two same-minute lines carried different seconds (now the shared minute). Named
     limits: a context-only line shows the minute, a forward's second has no precision column. No real
     export or archive read; the fixed state was not re-measured by the page's writer.
+137. [`136-a-synonym-is-left-out-only-when-its-spelling-really-collides.md`](136-a-synonym-is-left-out-only-when-its-spelling-really-collides.md) —
+    the owner's decision of 23 November 2026, "Synonyme mit Umlaut enger filtern", applied to
+    `query --synonyms` ([feature 43](../features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md),
+    module 4). Wave 134 left out every synonym spelled with an umlaut or accent (16,050 of 96,275 list
+    terms, of which only 334 fold onto another list term); now a synonym is left out only when its fold
+    is also the fold of another list term spelled differently (Zählung, Zahlung) or of a word this
+    archive holds whose spelling does not start with it (Kalkül, Kalkulationsblatt). The archive is read
+    through the passages that hold the synonym, bounded (2,000 per word, 20,000 per run); a word not read
+    to the end is left out and named, never guessed, and each note gives its reason. A typed word with an
+    accent gets a warning under the same rules, never a removal. No index change, no network, no model;
+    JSON keys only under the flag. Figures of the independent re-check: 337 terms left out against 16,050 before, 0 of 9,445 synonym passages under a wrong heading, and a synonym with more than 2,000 passages still left out as "not checked to the end". Not confirmed by the page's writer: that FTS
+    matches only tokens the reading regex finds, and byte identity without the flag. The same dialog
+    confirmed decisions 8, 9 and 11 of the feature as built, and asked for sources of word forms to be
+    proposed (a section of the feature page; module 5 is not built).
 
 ## See also
 

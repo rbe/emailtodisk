@@ -21,15 +21,19 @@ that holds the word are its synonyms.
 The index folds diacritics, so it cannot tell Zählung from Zahlung. A set is the
 list's own statement, so a typed word belongs to a set only when a term *spells*
 it alike (`spelled`: case and ß/ss folded, diacritics kept). A synonym whose
-spelling differs from its index fold would be searched as another word, so it is
-left out and named (`Sets.ambiguous`), never searched under a name that is not
-what is found.
+spelling differs from its index fold is searched under that fold, which finds
+another word only if the fold is also the fold of another term of the list with
+another spelling (Zählung beside Zahlung): then it is left out and named
+(`Sets.ambiguous`, with the fold in `Sets.collides_with`), never searched under
+a name that is not what is found. A fold that is no other list term can still be
+another word *in the archive*; `synonym_hits` reads that.
 """
 
 from __future__ import annotations
 
 import re
 import unicodedata
+from bisect import bisect_right
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
@@ -53,6 +57,8 @@ class Sets:
     left_out: int = 0
     #: Synonyms the index cannot tell from another word (Zählung is searched as Zahlung): left out.
     ambiguous: tuple[str, ...] = ()
+    #: For each of those, ``(synonym, the other term of the list, as written, that has its fold)``.
+    collides_with: tuple[tuple[str, str], ...] = ()
 
 
 def spelled(text: str) -> str:
@@ -94,6 +100,54 @@ def _prepared(text: str) -> tuple[list[str], list[str]]:
     return lines, folded
 
 
+@lru_cache(maxsize=1)
+def _joined(text: str) -> tuple[str, list[int]] | None:
+    """The folded lines as one string and where each starts, or None where the prefilter is not usable."""
+    folded = _prepared(text)[1]
+    if not folded:
+        return None
+    starts = [0]
+    for line in folded[:-1]:
+        starts.append(starts[-1] + len(line) + 1)
+    return "\n".join(folded), starts
+
+
+def spellings(text: str, folds: Iterable[str]) -> dict[str, tuple[str, ...]]:
+    """For each fold (as `match_fold`), the list's single-word terms that fold to it, as written, one per `spelled` form.
+
+    Any line of the list counts, in a set or alone. The folded text is searched with
+    C-level ``find``, once per fold, not line by line.
+    """
+    wanted = sorted(set(folds))
+    result: dict[str, dict[str, str]] = {fold: {} for fold in wanted}
+    if not wanted:
+        return {}
+    lines = _prepared(text)[0]
+    joined = _joined(text)
+    for fold in wanted:
+        if joined is None:
+            candidates: Iterable[int] = range(len(lines))
+        else:
+            haystack, starts = joined
+            needle = _folded(fold)
+            hit: set[int] = set()
+            at = haystack.find(needle) if needle else -1
+            while at != -1:
+                number = bisect_right(starts, at) - 1
+                hit.add(number)
+                # A line holding the fold a hundred times is read once: go on at the next line.
+                at = haystack.find(needle, starts[number + 1]) if number + 1 < len(starts) else -1
+            candidates = sorted(hit)
+        for index in candidates:
+            line = lines[index]
+            if line.lstrip().startswith("#"):
+                continue
+            for term in _terms(line):
+                if term.isalpha() and len(term) >= MINIMUM_WORD and match_fold(term) == fold:
+                    result[fold].setdefault(spelled(term), term)
+    return {fold: tuple(found.values()) for fold, found in result.items()}
+
+
 def lookup(text: str, words: Iterable[str]) -> dict[str, Sets]:
     """For each word of ``words`` (as `spelled`), the sets of ``text`` that hold it.
 
@@ -102,7 +156,7 @@ def lookup(text: str, words: Iterable[str]) -> dict[str, Sets]:
     """
     needles = sorted(set(words))
     found: dict[str, dict] = {
-        needle: {"sets": 0, "synonyms": {}, "left_out": 0, "ambiguous": {}} for needle in needles
+        needle: {"sets": 0, "members": {}, "left_out": 0} for needle in needles
     }
     if not needles:
         return {}
@@ -136,17 +190,28 @@ def lookup(text: str, words: Iterable[str]) -> dict[str, Sets]:
             entry["sets"] += 1
             entry["left_out"] += left_out
             for folded_term, written in singles:
-                if spelled(written) == needle:
-                    continue
-                # The index would search this under its fold: a spelling it cannot tell apart.
-                bucket = "synonyms" if spelled(written) == folded_term else "ambiguous"
-                entry[bucket].setdefault(folded_term, written)
-    return {
-        needle: Sets(
-            sets=entry["sets"],
-            synonyms=tuple(entry["synonyms"].items()),
-            left_out=entry["left_out"],
-            ambiguous=tuple(entry["ambiguous"].values()),
-        )
-        for needle, entry in found.items()
+                if spelled(written) != needle:
+                    entry["members"].setdefault(spelled(written), (folded_term, written))
+    # A spelling the index folds is left out only if another term of the list has the same fold.
+    accented = {
+        fold for entry in found.values() for spell, (fold, _) in entry["members"].items() if spell != fold
     }
+    others = spellings(text, accented)
+    result: dict[str, Sets] = {}
+    for needle, entry in found.items():
+        synonyms: dict[str, str] = {}
+        ambiguous: dict[str, tuple[str, str]] = {}
+        for spell, (fold, written) in entry["members"].items():
+            other = next((term for term in others.get(fold, ()) if spelled(term) != spell), "") if spell != fold else ""
+            if other:
+                ambiguous[spell] = (other, written)
+            else:
+                synonyms.setdefault(fold, written)
+        result[needle] = Sets(
+            sets=entry["sets"],
+            synonyms=tuple(synonyms.items()),
+            left_out=entry["left_out"],
+            ambiguous=tuple(written for _, written in ambiguous.values()),
+            collides_with=tuple((written, other) for other, written in ambiguous.values()),
+        )
+    return result

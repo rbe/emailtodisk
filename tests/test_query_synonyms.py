@@ -499,7 +499,7 @@ def test_a_synonym_the_index_cannot_tell_apart_is_not_searched_under_a_wrong_nam
     assert "a" not in names(payload)
     assert "Zählung for rechnung" not in text
     note = next(n for n in payload["notes"] if "rechnung is in" in n)
-    assert "left out" in note and "Zählung (searched as zahlung)" in note
+    assert "left out" in note and "Zählung (searched as zahlung; the list also spells Zahlung)" in note
     assert next(w for w in payload["synonyms"]["words"] if w["word"] == "rechnung")["ambiguous"] == ["Zählung"]
     _, other = answer(tmp_path / "box", text="zahlung", word_list=str(path), synonyms=True)
     # Zahlung's own set holds Bezahlung and Entrichtung, not Rechnung's.
@@ -570,3 +570,113 @@ def test_the_note_says_a_synonym_is_also_found_at_the_start_of_a_longer_word(tmp
 
     note = next(n for n in payload["notes"] if "rechnung is in" in n)
     assert "start of a longer word" in note
+
+
+# ---------------------------------------------------------------------------
+# An accented synonym is left out only where it really collides
+# ---------------------------------------------------------------------------
+
+
+def _accents(tmp_path, lines: str, bodies: dict[str, str], **spec):
+    path = tmp_path / "accents.txt"
+    path.write_text(lines, encoding="utf-8")
+    corpus(tmp_path / "box", bodies)
+    return answer(tmp_path / "box", word_list=str(path), synonyms=True, **spec)
+
+
+def test_an_accented_synonym_that_collides_with_nothing_is_searched_and_named_with_its_spelling(tmp_path):
+    text, payload = _accents(
+        tmp_path, "Vertrag;Übereinkunft;Abkommen\n", {"a": "Die Übereinkunft gilt.\n", "b": "Der Vertrag gilt.\n"},
+        text="vertrag",
+    )
+
+    assert "a" in names(payload)
+    assert "by a synonym, Übereinkunft for vertrag" in text
+    word = next(w for w in payload["synonyms"]["words"] if w["word"] == "vertrag")
+    assert word["ambiguous"] == []
+    assert [s["synonym"] for s in word["used"]] == ["Übereinkunft"]
+
+
+def test_a_synonym_is_left_out_when_the_archive_holds_another_word_under_its_fold(tmp_path):
+    text, payload = _accents(
+        tmp_path,
+        "Rechnung;Kalkül;Ansatz\n",
+        {"a": "Das Kalkulationsblatt liegt da.\n", "b": "Das Kalkül gilt.\n", "c": "Die Rechnung ist da.\n"},
+        text="rechnung",
+    )
+
+    assert "a" not in names(payload) and "b" not in names(payload)
+    assert "Kalkül for rechnung" not in text
+    note = next(n for n in payload["notes"] if "rechnung is in" in n)
+    assert "Kalkül (searched as kalkul; this archive holds Kalkulationsblatt)" in note
+    word = next(w for w in payload["synonyms"]["words"] if w["word"] == "rechnung")
+    assert word["ambiguous"] == ["Kalkül"]
+
+
+def test_a_synonym_the_archive_holds_only_in_its_own_spelling_is_kept_whatever_the_case(tmp_path):
+    _, payload = _accents(
+        tmp_path,
+        "Rechnung;Kalkül;Ansatz\n",
+        {"a": "KALKÜL und Kalküle gelten.\n", "b": "Die Rechnung ist da.\n"},
+        text="rechnung",
+    )
+
+    assert "a" in names(payload)
+
+
+def test_a_synonym_whose_passages_cannot_be_read_to_the_bound_is_left_out_and_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr(synonym_hits, "SPELLING_SCAN", 1)
+    text, payload = _accents(
+        tmp_path,
+        "Rechnung;Kalkül;Ansatz\n",
+        {"a": "Das Kalkül gilt.\n", "b": "Auch das Kalkül gilt.\n", "c": "Die Rechnung ist da.\n"},
+        text="rechnung",
+    )
+
+    assert "a" not in names(payload)
+    note = next(n for n in payload["notes"] if "rechnung is in" in n)
+    assert "Kalkül (searched as kalkul; its spelling in this archive was not checked to the end)" in note
+
+
+def test_a_typed_word_the_index_cannot_tell_from_another_list_term_is_warned_about(tmp_path):
+    text, payload = _accents(
+        tmp_path,
+        "Zählung;Rechnung\nZahlung;Bezahlung\n",
+        {"a": "Die Zahlungserinnerung kam.\n", "b": "Die Rechnung ist da.\n"},
+        text="zählung",
+    )
+
+    note = next(n for n in payload["notes"] if "zählung is searched as zahlung" in n)
+    assert "the list also spells Zahlung" in note
+    word = next(w for w in payload["synonyms"]["words"] if w["word"] == "zählung")
+    assert word["searched_as"] == "zahlung" and word["same_fold_as"] == ["Zahlung"]
+
+
+def test_a_typed_word_is_warned_about_when_the_archive_holds_another_word_under_its_fold(tmp_path):
+    _, payload = _accents(
+        tmp_path,
+        "Zählung;Rechnung\n",
+        {"a": "Die Zahlungserinnerung kam.\n", "b": "Die Zählung ist da.\n"},
+        text="zählung",
+    )
+
+    note = next(n for n in payload["notes"] if "zählung is searched as zahlung" in n)
+    assert "this archive holds Zahlungserinnerung" in note
+
+
+def test_a_typed_word_that_collides_with_nothing_gets_no_warning(tmp_path):
+    _, payload = _accents(
+        tmp_path,
+        "Zählung;Rechnung\n",
+        {"a": "Die Zählung ist da.\n", "b": "Die Rechnung ist da.\n"},
+        text="zählung",
+    )
+
+    assert not any("is searched as" in n for n in payload["notes"])
+
+
+def test_a_plain_typed_word_gets_no_spelling_warning(tmp_path, listing):
+    corpus(tmp_path)
+    _, payload = answer(tmp_path, text="rechnung", word_list=listing, synonyms=True)
+
+    assert not any("is searched as" in n for n in payload["notes"])

@@ -819,16 +819,24 @@ uv run corpus query --text Kündigung --passages 5 --by-relevance
     a phrase, a term with a digit or a word of fewer than three letters gets none, each with its
     reason; multi-word and hyphenated terms are left out and counted; at most 25 synonyms per typed
     word are searched, in the file's order, and a cut says "the bound of 25 synonyms per word left out
-    N" and names them; **a synonym with an accent or umlaut is left out and named** ("Zählung
-    (searched as zahlung)"), because the index folds accents and cannot tell it from another word;
-    two typed words that are each other's synonyms are named. Synonyms are found in passages only,
+    N" and names them; **a synonym with an accent or umlaut is left out and named only when
+    searching it would find another word**: the index folds accents, so it is left out when the list
+    also holds a term that folds the same ("Zählung (searched as zahlung; the list also spells
+    Zahlung)") or when this archive holds a word of another spelling under that fold ("this archive
+    holds Kalkulationsblatt" for Kalkül); the archive is read through the passages that hold the word,
+    at most 2,000 per word and 20,000 per run, and a word not read to the end is left out with "its
+    spelling in this archive was not checked to the end", never guessed. Other accented synonyms are
+    searched as any other. A typed word with an accent gets a warning under the same rules
+    ("zählung is searched as zahlung ... the list also spells Zahlung, so a hit may be that word"),
+    never a removal; two typed words that are each other's synonyms are named. Synonyms are found in passages only,
     not in a record's description, subject or gist. A list without sets (one word per line) or none
     at all gives one note and no synonym. The synonyms come only from the local file: no network, no
     model, and without the flag the output is what it was. The flag is a setting of this run and is
     not saved by `--save`; the workshop does not take it. `--json` adds, only with the flag,
     `matched_passages_by_synonym`, `matched_passages_by_synonym_listed_above`, a `synonyms` object
     (`searched`, `word_list`, `bound`, per word the reason, set count, synonyms used with passage
-    counts, those left out, `ambiguous`, plus `passage_copies_hidden` and the pairs),
+    counts, those left out, `ambiguous` with `ambiguous_why`, `searched_as`, `same_fold_as`,
+    `same_fold_where`, plus `passage_copies_hidden` and the pairs),
     `found_only_by_synonym` on each unit and `synonyms` on each synonym passage. A synonym that is
     no synonym of the sense you meant is still listed, with its name: read the heading.
   - **Where to get a list.** The project ships none and fetches none. The OpenThesaurus download

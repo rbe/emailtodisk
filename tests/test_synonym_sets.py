@@ -57,8 +57,9 @@ def test_the_typed_word_is_found_as_the_index_folds_it():
     folded_member = synonym_sets.lookup(TEXT, ["schluss", "musse"])
 
     assert [w for w, _ in folded_member["schluss"].synonyms] == ["ende", "abschluss", "wurstzipfel"]
-    assert [w for w, _ in folded_member["musse"].synonyms] == ["ruhe"]
-    assert folded_member["musse"].ambiguous == ("Schlüssel",)
+    # Schlüssel folds onto no other term of the list, so it is searched (it is no longer left out).
+    assert [w for w, _ in folded_member["musse"].synonyms] == ["ruhe", "schlussel"]
+    assert folded_member["musse"].ambiguous == ()
 
 
 def test_a_word_in_no_set_and_a_word_alone_on_its_line_have_none():
@@ -148,3 +149,40 @@ def test_a_typed_word_is_a_member_of_the_sets_that_spell_it_alike_not_of_those_t
     assert [written for _, written in zahlung.synonyms] == ["Bezahlung", "Entrichtung"]
     assert zaehlung.sets == 1
     assert [written for _, written in zaehlung.synonyms] == ["Ansatz", "Rechnung"]
+
+
+# ---------------------------------------------------------------------------
+# An accented synonym is left out only if its fold is another term of the list
+# ---------------------------------------------------------------------------
+
+
+def test_an_accented_synonym_that_no_other_list_term_folds_onto_is_kept():
+    sets = found("rechnung", "Rechnung;Kalkül;Zählung\nVertrag;Übereinkunft\n")
+
+    assert sets.synonyms == (("kalkul", "Kalkül"), ("zahlung", "Zählung"))
+    assert sets.ambiguous == ()
+
+
+def test_only_the_synonym_whose_fold_is_another_term_of_the_list_is_left_out_and_names_it():
+    sets = found("rechnung", "Rechnung;Kalkül;Zählung\nZahlung;Bezahlung\n")
+
+    assert [written for _, written in sets.synonyms] == ["Kalkül"]
+    assert sets.ambiguous == ("Zählung",)
+    assert sets.collides_with == (("Zählung", "Zahlung"),)
+
+
+def test_a_term_that_only_differs_in_case_or_eszett_is_not_another_spelling():
+    sets = found("rechnung", "Rechnung;Straße;Müll\nStrasse;Mull\n")
+
+    # Straße/Strasse are one word to the index and to the list; Müll/Mull are not.
+    assert [written for _, written in sets.synonyms] == ["Straße"]
+    assert sets.ambiguous == ("Müll",)
+
+
+def test_spellings_of_a_fold_lists_every_single_word_term_that_folds_to_it():
+    text = "Zahlung;Zählung (veraltet)\nBezahlung;zahlung;Zahlung\nauf Zählung;Nord-Zahlung\n"
+
+    assert synonym_sets.spellings(text, ["zahlung", "nope"]) == {
+        "zahlung": ("Zahlung", "Zählung"),
+        "nope": (),
+    }

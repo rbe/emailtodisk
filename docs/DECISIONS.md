@@ -46,7 +46,7 @@ measured with a local model on the owner's machine. The owner's archive run come
 measurement, once, because modules 3 and 9 each make part of that run happen again. A choice the owner made on 9 November is written into
 the module it governs, and moves to the wave that builds it. Details live on the linked pages; this
 list only says what comes next, in order.
-Open: [feature 43's eleven](#open); raised: #31. #35 (feature 42's seven) was settled on 21 November and is recorded on
+Open: [feature 43's eight](#open) (1 to 7 and 10; 8, 9 and 11 were confirmed on 23 November); raised: #31. #35 (feature 42's seven) was settled on 21 November and is recorded on
 [the feature's page](features/42-voice-messages-and-every-sentence-findable.md#decisions-for-the-owner).
 #11 was settled on 9 November and is recorded on
 [feature 14](features/14-scale-sqlite-state-and-sharding.md); #37 on 13 November, and was built
@@ -168,8 +168,8 @@ What is left once the above is done is the feature list.
   with a word list the owner supplies, the second list is split into compound parts and letters-only
   coincidences (reviewed and fixed in the same wave; the workshop uses the configured list), and
   module 4, `query --synonyms`, is built too ([wave 134](waves/134-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)).
-  It is built under the page's recommendations for decisions 8, 9 and 11, which the
-  owner has not decided; the rest of the feature awaits him.
+  It was built under the page's recommendations for decisions 8, 9 and 11, which the
+  owner confirmed as built on 23 November 2026; the rest of the feature awaits him.
   Module 5's
   build-time gate trips on its own archive too (1.4 times the earlier build, but 28 to 30 s per
   10,000 units against a bound of 10, which was already broken before module 5).
@@ -191,13 +191,13 @@ What is left once the above is done is the feature list.
 ## Open
 
 - **[Feature 43](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md#decisions-for-the-owner)**
-  (modules 1 and 4 built; 2 exists only as reviewers' fixtures, 3 is the record, 5 to 7 are not built): eleven decisions await the owner, with their options and
+  (modules 1 and 4 built; 2 exists only as reviewers' fixtures, 3 is the record, 5 to 7 are not built): eight decisions await the owner (1 to 7 and 10), with their options and
   recommendations on the page. They are numbered there, not here; six of them (1 to 4, 6 and 7)
   govern a softening of the local-only rule that only its last module needs. Module 1
   ([wave 133](waves/133-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)) was built
-  under the recommendations for **8, 9 and 11**, so those three are built but still **open**: the
-  owner has not decided them, and answering differently changes the output, not the index. An
-  three independent reviews of that build fixed what the rule could fix (the third was the last rule
+  under the recommendations for 8, 9 and 11, which the owner confirmed as built on 23 November 2026
+  ("Ja, so lassen"); they are settled and recorded on the feature page, not here. Three
+  independent reviews of that build fixed what the rule could fix (the third was the last rule
   round; the remaining false and missed parts are named limits in the wave); two things are left for
   the owner: the cold-load time of a list-sorted `query` is, by the third review's measurement, a
   median 0.307 s added, narrowly over the page's proposed 0.3 s and within its noise (the page's
@@ -209,7 +209,10 @@ What is left once the above is done is the feature list.
   count in `matched_units` and `matched_records` (it does, labelled, after the units the word itself
   found), and whether a synonym that holds the typed word should be listed again (the page's
   acceptance example, Abrechnung for Rechnung, is a compound part and is counted as listed above).
-  Modules 5 to 7 are not built: 5 needs a source of word forms the owner accepts, 6 needs decisions 1
+  The accented-synonym rule was narrowed on the owner's decision of 23 November 2026
+  ([wave 136](waves/136-a-synonym-is-left-out-only-when-its-spelling-really-collides.md)).
+  Modules 5 to 7 are not built: 5 needs a source of word forms the owner accepts (he asked on 23
+  November for sources to be proposed; the proposal is on the feature page and waits for his answers), 6 needs decisions 1
   to 4, 6 and 7 and the amendment to the local-only rule, and 7 depends on 6.
 
 The two before it are settled: #11 on [feature 14](features/14-scale-sqlite-state-and-sharding.md),
