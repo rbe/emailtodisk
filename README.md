@@ -864,7 +864,7 @@ uv run corpus query --text Kündigung --passages 5 --by-relevance
     could fold onto, that is one with an accent or holding a, o, u or ss, since the file may not know the
     twin; a form like "gingen" is searched without a scan and spends no reading budget); a typed word with
     an accent, or with `ß`, is that spelling only (`zählte` is a form of `zählen`; `Straße` is not given the
-    family of the lemma `Strass`, whose form is `Strasse`) and a note says it is searched as its fold; a plain typed word stands for its fold, and a lemma reached only through that fold is named as
+    family of the lemma `Strass`, whose form is `Strasse`) and a note says it is searched as its fold when the file or the archive holds another spelling of that fold, or the scan could not finish (a word typed with `ß` takes forms only from the lines that write its own lemma spelling, not from lines stated only under the `ss` twin, also when the word has an umlaut or accent, as `grüßen` does, and a capital `ẞ` counts as `ß`); a plain typed word stands for its fold, and a lemma reached only through that fold is named as
     such ("the index's fold of zahlen also reaches the lemma zählen"), never as one the word is listed
     under (ß and ss are treated like the diacritic fold here: `strasse` is not said to be a lemma of
     `Straße`, nor a form of a lemma the file lists only under its ß twin). Each form is named by the spelling its own line writes, with the lemma spelling written on that

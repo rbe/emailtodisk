@@ -150,7 +150,8 @@ def _warn_typed(
 
 
 def _typed_warning(word: Word) -> str:
-    head = f"--forms: {word.word} is searched as {word.searched_as} (the index folds accents and umlauts)"
+    folds = "accents, umlauts and ß" if "ß" in synonym_hits._strict(word.word) else "accents and umlauts"
+    head = f"--forms: {word.word} is searched as {word.searched_as} (the index folds {folds})"
     if word.same_fold_where == "list":
         return f"{head}; the file also spells {', '.join(word.same_fold_as)}, so a hit may be that word."
     if word.same_fold_where == "archive":
@@ -198,7 +199,9 @@ def resolve(conn: sqlite3.Connection, query: TextQuery, forms: WordForms) -> Exp
         # An accent typed on purpose is that spelling only; a plain word stands for its fold, as the
         # index searches it (the file's umlaut twins are then named where they collide).
         exact = spelled(term.text) if spelled(term.text) != folded else None
-        look = forms.lookup(folded, exact, None if exact else synonym_hits._strict(term.text))
+        look = forms.lookup(
+            folded, exact, synonym_hits._strict(term.text) if exact is None or _eszett(term) else None
+        )
         if not look.lemmas:
             words.append(Word(word=term.text, folded=folded, reason="in no lemma or form of the file", **warned))
             continue
@@ -206,7 +209,8 @@ def resolve(conn: sqlite3.Connection, query: TextQuery, forms: WordForms) -> Exp
         function_words = own_forms = 0
         candidates: list[tuple[Form, object]] = []
         # A typed ß is held to its own lemmas as an accent is, though `spelled` folds it to ss.
-        own = synonym_hits._strict(term.text) if _eszett(term) and exact is None else None
+        # That holds with an umlaut or accent too: `exact` then names the spelling, `own` keeps the ß.
+        own = synonym_hits._strict(term.text) if _eszett(term) else None
         for member in forms.family(folded, exact, own):
             if member.folded.startswith(folded):
                 # The typed word, a prefix of it, already finds this one in the first list.
@@ -347,7 +351,8 @@ def notes(expansion: Expansion) -> list[str]:
         if extra:
             text += f" Not searched: {', '.join(extra)}."
         if word.ambiguous:
-            text += " " + synonym_hits._ambiguous(word, "form", "case, accents and umlauts")
+            folds = "case, accents, umlauts and ß" if "ß" in synonym_hits._strict(word.word) else "case, accents and umlauts"
+            text += " " + synonym_hits._ambiguous(word, "form", folds)
         if word.unchecked:
             shown = ", ".join(
                 f"{form} ({why})" for form, why in zip(word.unchecked[: synonym_hits.NAMED], word.unchecked_why)

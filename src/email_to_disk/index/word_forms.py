@@ -171,6 +171,17 @@ class WordForms:
         assert index is not None
         return index.pair_forms.get((lemma, form), (form,))
 
+    def _own_form_name(self, lemma: str, form: str, own_names: set[str], typed: str | None) -> str:
+        """How ``form`` is named: as its own line writes it; for a typed ß word, as a line of its own lemma spelling does."""
+        names = self._pair_form_names(lemma, form)
+        if typed is not None:
+            index = self.index
+            assert index is not None
+            lines = index.pair_lines.get((lemma, form), ())
+            mine = [written for lemma_name, written in lines if lemma_name in own_names]
+            return mine[0] if mine else names[0]
+        return names[0]
+
     def case_twins(self, member: Member) -> tuple[str, ...]:
         """The other spellings the file gives ``member``'s term, in either column (Stand beside stand).
 
@@ -271,14 +282,19 @@ class WordForms:
         #: spelled term -> (it is a lemma of the family, how it is named).
         members: dict[str, tuple[bool, str]] = {}
         look = self.lookup(folded, exact, typed)
+        own_names = {name for _, name in look.lemmas if name not in look.by_fold}
         for lemma, name in look.lemmas:
             if typed is not None and name in look.by_fold:
                 continue
             if not members.get(lemma, (False, ""))[0]:
                 members[lemma] = (True, name)
             for form in index.forms_of[lemma]:
+                # A lemma key holds the ß and ss spellings of one lemma: a form the file states only
+                # under the spelling reached through the fold is not the typed word's own.
+                if typed is not None and own_names.isdisjoint(self._pair_lemma_names(lemma, form)):
+                    continue
                 # A form is named as its own line writes it (stand, not the noun Stand).
-                members.setdefault(form, (False, self._pair_form_names(lemma, form)[0]))
+                members.setdefault(form, (False, self._own_form_name(lemma, form, own_names, typed)))
         family = []
         for term, (is_lemma, written) in members.items():
             fold = match_fold(written)

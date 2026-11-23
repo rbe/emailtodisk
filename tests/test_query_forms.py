@@ -1138,3 +1138,90 @@ def test_v1_a_typed_sz_is_held_to_its_own_spelling_and_said_to_be_searched_as_it
     assert "by another form: Strass" not in text and "Strass (the lemma)" not in text
     assert word["searched_as"] == "strasse" and "Strasse" in word["same_fold_as"]
     assert any(n.startswith("--forms: Straße is searched as strasse") for n in payload["notes"])
+
+
+# ---------------------------------------------------------------------------
+# Sixth check: W1, W3
+# ---------------------------------------------------------------------------
+
+
+def _sz_pair_file(tmp_path):
+    path = tmp_path / "forms.tsv"
+    path.write_text("misshandeln\tmisshandelte\nmißhandeln\tmißhandelt\n", encoding="utf-8")
+    corpus(tmp_path, {"a": "Er misshandelte niemanden.\n", "b": "Sie wurde mißhandelt.\n"})
+    return str(path)
+
+
+def test_w1_a_typed_sz_takes_forms_only_from_the_lines_of_its_own_lemma_spelling(tmp_path):
+    path = _sz_pair_file(tmp_path)
+
+    _, payload = answer(tmp_path, text="mißhandeln", word_forms=path, forms=True)
+
+    word = payload["forms"]["words"][0]
+    assert [form["form"] for form in word["used"]] == ["mißhandelt"]
+    assert word["lemmas_by_fold"] == ["misshandeln"]
+    assert "misshandelte" not in json.dumps(payload["units"], ensure_ascii=False)
+
+
+def test_w1_a_plain_typed_word_still_stands_for_its_fold(tmp_path):
+    path = _sz_pair_file(tmp_path)
+
+    _, payload = answer(tmp_path, text="misshandeln", word_forms=path, forms=True)
+
+    word = payload["forms"]["words"][0]
+    assert sorted(form["form"] for form in word["used"]) == ["misshandelte", "mißhandelt"]
+
+
+def test_w3_the_note_for_a_typed_sz_says_the_index_folds_sz_and_synonyms_say_what_they_did(tmp_path):
+    path = _sz_pair_file(tmp_path)
+
+    _, payload = answer(tmp_path, text="mißhandeln", word_forms=path, forms=True)
+
+    note = next(n for n in payload["notes"] if n.startswith("--forms: mißhandeln is searched as"))
+    assert "(the index folds accents, umlauts and ß)" in note
+    assert "(the index folds accents and umlauts)" not in note
+
+
+# ---------------------------------------------------------------------------
+# Seventh check: W1 and W3 residuals, the naming of a ß word's forms
+# ---------------------------------------------------------------------------
+
+
+def test_w1_a_typed_sz_with_an_umlaut_is_held_to_its_own_lemma_spelling_too(tmp_path):
+    path = tmp_path / "forms.tsv"
+    path.write_text("grüßen\tgrüßte\ngrüssen\tgegrüsst\n", encoding="utf-8")
+    corpus(tmp_path, {"a": "Er hat gegrüsst.\n", "b": "Sie grüßte.\n"})
+
+    _, payload = answer(tmp_path, text="grüßen", word_forms=str(path), forms=True)
+
+    word = payload["forms"]["words"][0]
+    assert [form["form"] for form in word["used"]] == ["grüßte"]
+    assert word["lemmas_by_fold"] == ["grüssen"]
+    note = next(n for n in payload["notes"] if n.startswith("--forms: grüßen is"))
+    assert "2 lemmas" not in note
+
+
+def test_w3_a_capital_sz_is_a_sz_word_in_the_note_too(tmp_path):
+    path = tmp_path / "forms.tsv"
+    path.write_text("Straße\tStraßen\nStrass\tStrasse\n", encoding="utf-8")
+    corpus(tmp_path, {"c": "Die Straßen sind leer.\n"})
+
+    _, payload = answer(tmp_path, text="STRAẞE", word_forms=str(path), forms=True)
+
+    note = next(n for n in payload["notes"] if n.startswith("--forms: STRAẞE is searched as"))
+    assert "(the index folds accents, umlauts and ß)" in note
+
+
+def test_a_form_of_a_typed_sz_word_is_named_by_the_spelling_its_own_line_writes(tmp_path):
+    path = tmp_path / "forms.tsv"
+    path.write_text("abbeissen\tabzubeissen\nabbeißen\tabzubeißen\n", encoding="utf-8")
+    corpus(tmp_path, {"a": "Er will abzubeißen.\n"})
+
+    _, payload = answer(tmp_path, text="abbeißen", word_forms=str(path), forms=True)
+
+    word = payload["forms"]["words"][0]
+    assert word["ambiguous"] == ["abzubeißen"]
+    assert word["ambiguous_why"] == ["the file also spells abzubeissen"]
+    note = next(n for n in payload["notes"] if n.startswith("--forms: abbeißen is"))
+    assert "abzubeißen (searched as abzubeissen" in note
+    assert "the index folds case, accents, umlauts and ß" in note

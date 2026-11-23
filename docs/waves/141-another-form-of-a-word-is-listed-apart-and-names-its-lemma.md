@@ -4,7 +4,7 @@ Wave 141: module 5 of [feature 43](../features/43-a-word-list-tells-a-compound-p
 `query --text WORD --forms`, built on the pattern of [wave 138](138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)
 and the collision rule of [wave 140](140-a-synonym-is-left-out-only-when-its-spelling-really-collides.md).
 Part of the development log split described in [`docs/waves/README.md`](README.md).
-Built on 23 November 2026 and reviewed five times by agents that did not write it; two low findings of the last check (W1, W3) are open. The figures of
+Built on 23 November 2026 and reviewed five times by agents that did not write it; the low and nit findings of the last checks (W1, W3, then W4 to W7) were fixed afterwards (below), and the verify-agent then measured that fix on the real file (below). The figures of
 the build are the pipeline-agent's report; the figures under "What was measured" are the verify-agent's,
 on the real UniMorph German file and on a copy of the gate archive, and say so. The three findings of
 the last re-check (N1 to N3) were fixed afterwards by the pipeline-agent (below); that fix is not
@@ -285,26 +285,77 @@ entries below are the round's true findings.
   files outside its scope (the git status holds a wider feature 42 and 43 diff it cannot separate by
   round).
 
-**The last check (fit to be recorded; two findings left open).** After the fixes of N1 to N3 the
+**The last check (fit to be recorded; its two findings are closed below).** After the fixes of N1 to N3 the
 verify-agent re-ran them: all three are closed, the synonym output is byte-identical to the commit
 before this module (184 comparisons on an archive with ß and ss words), and `make test` ended
 `5856 passed, 31 skipped, 4 xfailed`. It raised V1 to V4 (a typed `Straße` reached the family of
 `Strass`; three sentences of this page), which the pipeline-agent fixed, and a further check then
 left these:
 
-- **W1, open (low): a typed ß word still gets the forms of its ss twin when both are one lemma.**
+- **W1, closed (low): a typed ß word still got the forms of its ss twin when both are one lemma.**
   `mißhandeln` and `misshandeln` share one key, so `query --text mißhandeln --forms` searches
   `misshandelte (misshandeln)` while the same note calls that lemma "reached through the index's
   fold". The form found is usually the same word in the other spelling. On the real file a mechanical
-  scan counts at most 150 such members over 67 typed words; nobody labelled them. Where this page or the
-  README says a typed ß word "is that spelling only", read: except for the ss spelling of the same lemma.
+  scan counts at most 150 such members over 67 typed words; nobody labelled them. (This first fix held
+  only a word typed with ß and no other accent; see W4 below, which closed the rest.)
+  **How it ended:** `WordForms.family` takes, for a typed word held to its own spelling, only the forms
+  whose pair lines write the lemma in one of the word's own lemma spellings; a form stated only under
+  the fold-reached lemma is not searched, and the note that names that lemma stays. The repro
+  (`misshandeln<TAB>misshandelte`, `mißhandeln<TAB>mißhandelt`) now searches `mißhandelt` only; typed
+  plain `misshandeln` still stands for its fold and searches both. Tests
+  `test_w1_a_typed_sz_takes_forms_only_from_the_lines_of_its_own_lemma_spelling` (seen failing first:
+  `AssertionError: assert ['misshandelte', 'mißhandelt'] == ['mißhandelt']`) and
+  `test_w1_a_plain_typed_word_still_stands_for_its_fold` (passed before and after, a guard).
 - **W2, closed by this paragraph:** the header said "reviewed three times" and did not record this check.
-- **W3, open (nit):** the note for a typed ß word says "(the index folds accents and umlauts)", and
-  ß is neither; and the note appears only when the file or the archive holds another spelling, not
-  always, as the README's sentence can be read.
+- **W3, closed (nit):** the note for a typed ß word said "(the index folds accents and umlauts)", and
+  ß is neither; and the note appears only when the file or the archive holds another spelling (or the
+  scan could not finish), not always, as the README's sentence could be read.
+  **How it ended:** the `--forms` note says "(the index folds accents, umlauts and ß)" for a word typed
+  with ß and keeps the old wording for an accent-only word; the `--synonyms` note is a separate string
+  in `synonym_hits` and is untouched (byte-identical). The README sentence now states the condition.
+  Test `test_w3_the_note_for_a_typed_sz_says_the_index_folds_sz_and_synonyms_say_what_they_did` (seen
+  failing first: the note read "(the index folds accents and umlauts)").
 
-The fix of V1 was not re-measured on the real file, and timing and memory were not re-measured after
-the last two rounds.
+After W1 and W3 the suite ended `5859 passed, 31 skipped, 4 xfailed` (141 s).
+
+A re-check of that fix left four findings, closed afterwards, and then measured on the real file by the verify-agent (below):
+
+- **W4, closed (low): W1 held only a word typed with ß and no other accent.** `begrüßen`, `grüßen`,
+  `süßen` kept the forms stated only under their ss twin and named the twin as a lemma ("grüßen is 2
+  lemmas (grüßen, grüssen)"), because `exact` was set for them and the ß filter never ran.
+  **How it ended:** `form_hits.resolve` holds any typed ß word to its own lemma spelling, with or
+  without an umlaut; `exact` still names the spelling, the ß is kept by the strict form. Test
+  `test_w1_a_typed_sz_with_an_umlaut_is_held_to_its_own_lemma_spelling_too` (seen failing first:
+  `AssertionError: assert ['grüßte', 'gegrüsst'] == ['grüßte']`). The sentences "a typed ß word takes
+  forms only from the lines of its own lemma spelling" now hold without exception.
+- **W5, closed (nit): a capital ẞ got the old note wording.** The note tested `"ß" in word.word`;
+  it now tests the lowercased word, as the lookup does. Test
+  `test_w3_a_capital_sz_is_a_sz_word_in_the_note_too` (seen failing first: the note read "(the index
+  folds accents and umlauts)").
+- **W6, closed (low, older than this module): a form of a typed ß word was named by its ss spelling.**
+  `_pair_form_names(lemma, form)[0]` on a key that merges both spellings named `misshandelt` where the
+  `mißhandeln` line writes `mißhandelt`. For a typed ß word a form is now named by the spelling of a
+  line whose lemma is one of the word's own spellings. The forms that collide with their ss twin stay
+  left out as twins, now under the right name, and the left-out sentence says "case, accents, umlauts
+  and ß" for a ß word. Test `test_a_form_of_a_typed_sz_word_is_named_by_the_spelling_its_own_line_writes`
+  (seen failing first: `AssertionError: assert ['abzubeissen'] == ['abzubeißen']`).
+- **W7, closed (nit): this page's W1 bullet kept a caveat that no longer holds, and the header called
+  W3 a low finding.** The caveat is replaced by a pointer to W4; the header now says "low and nit".
+
+**Measured afterwards by the verify-agent, on the real UniMorph German file.** Over the 93 typed ß
+lemma names whose ss twin is also a lemma, no form is searched any more that no line pairs with the
+typed spelling (before these fixes: 16 forms over 6 words, and 10 over `begrüßen`). Forms named in ss
+although the word's own line writes ß went from 197 to 4, all four of `Fluß`, whose lines write both
+spellings. The three new tests fail on the commit before the fix, with the outputs given above.
+Against that commit, on a synthetic archive with ß and ss words, 210 plain and 142 synonym comparisons
+differ in none; of 210 with `--forms`, 70 differ, each by the wording or the rule these findings ask
+for, and no unit list or passage changed. `make test` ended `5862 passed, 31 skipped, 4 xfailed`.
+
+One nit of that check is **open**: the left-out sentence takes its reason from the typed word, so a
+word typed without ß whose form collides only through ß/ss still reads "because the index folds case,
+accents and umlauts". Nothing is searched wrongly; the stated reason is incomplete.
+
+Timing and memory were not re-measured after the last rounds.
 
 ## What was measured
 

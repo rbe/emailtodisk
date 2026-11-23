@@ -753,6 +753,11 @@ N3 in the wave) were then fixed, each with a test seen failing first; the suite 
   (typed `Straße` no longer gets the family of the lemma `Strass`) and a note says it is searched as
   its fold. Three docs findings (V2 to V4) were corrected on the wave page. The suite then ended
   `5856 passed, 31 skipped, 4 xfailed`.
+- **Closed, low and nit (wave 141, W1, W3):** a typed ß word takes forms only from the pair lines whose
+  lemma is written in one of its own lemma spellings, not those stated only under its ss twin; the note
+  says the index folds "accents, umlauts and ß". The suite then ended `5859 passed, 31 skipped, 4 xfailed`.
+  A later check made this hold for a ß word that also has an umlaut or accent (`grüßen`) and for a
+  capital ẞ, and names each form of a ß word by the spelling its own line writes (wave 141, W4 to W6).
 - **Left out:** derivation (Zahlung from zahlen), bundling, the choice of file and licence, an index
   table, a workshop flag.
 

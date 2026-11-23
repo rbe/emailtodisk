@@ -1080,7 +1080,11 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     query adds a median 1.47 s, 0 differences of 230 without the flag, 48 of 53 labelled form passages
     right by meaning (a generated archive, not real mail). Three low findings of the last check, N1 to N3, are
     fixed (a ß/ss twin only the archive holds, the note's "in this archive" count, ß/ss in the
-    naming of a lemma); the suite ended `5855 passed, 31 skipped, 4 xfailed`.
+    naming of a lemma); the suite ended `5855 passed, 31 skipped, 4 xfailed`. The last check's low and nit
+    findings are closed too: a typed ß word takes forms only from the lines of its own lemma spelling
+    (W1), and its note says the index folds "accents, umlauts and ß" (W3); a later check
+    extended that to a ß word that also carries an umlaut (W4), a capital ẞ (W5), and the naming of its
+    forms by the spelling their own line writes (W6).
 
 ## See also
 
