@@ -1294,8 +1294,8 @@ second list was noisy for common words.
 
 **Decided:** a stop list (22 November 2026), in the owner's words (translated): "Of course Zahlung
 must also find Mietzahlung. Frequent German words such as articles (der) should not be searched, by
-a list of stop words, as indexing systems like Elasticsearch use." So 2a stands as built in wave
-129 and its second pass skips function words, built in
+a list of stop words, as indexing systems like Elasticsearch use." So 2a stands as built in [wave 133](../waves/133-a-word-inside-a-compound-was-never-found.md)
+and its second pass skips function words, built in
 [wave 134](../waves/134-a-common-word-no-longer-searches-inside-other-words.md): a word in
 `index/stop_words.py` still has to hold as a word and is named in a note. Option c, the
 dictionary, is **not built**, and no minimum length was added. What it would address is measured in

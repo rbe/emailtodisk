@@ -31,8 +31,7 @@ finds "Zahlungen" and `--text "Kosten Schule"` finds "Kosten der Schule". Pinned
 `tests/test_text_query.py` and `tests/test_query_text.py`.
 
 **Still open.** Stemming: a form whose stem changes ("Häuser" for "Haus") is not found. Feature
-42 decided to leave it open; words inside compounds are its module 8. The change is not committed
-as this is written.
+42 decided to leave it open; words inside compounds are its module 8.
 
 #### 119. A payment received is listed as unanswered
 

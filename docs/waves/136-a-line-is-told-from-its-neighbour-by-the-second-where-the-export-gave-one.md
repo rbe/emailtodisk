@@ -70,7 +70,7 @@ form `[d.m.y, HH:MM:SS]`.
 - **`carried_forward` uses the same function**, with the seconds the unit is being written with
   (`carried_forward(..., seconds=)`), so a stored reconstructed link is dropped by the second too.
 - **The candidates are narrowed, where seconds are stored**, which is the avoidable refusals of wave
-  131. A line is not a candidate for having carried a voice file only when its whole text is
+  135. A line is not a candidate for having carried a voice file only when its whole text is
   `<kind>` or `<kind, not included in the export>` with kind one of photo, video, animation, sticker,
   video message (`_could_have_carried_a_voice_file`), and only in the comparison of two lines that
   both have a stored second. Any text line (it may be a caption), a multi-line message, `<file>`,
