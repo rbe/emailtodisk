@@ -1303,7 +1303,8 @@ wave 134: among content words `ende` (2,556 unrelated inside passages) and `tag`
 noisy. Whether that was worth a dictionary the owner then answered on 22 November 2026 ("Ja, als
 Feature 43"): it is proposed as
 [feature 43](43-a-word-list-tells-a-compound-part-from-a-coincidence.md), with eleven decisions for
-the owner, and is not built.
+the owner. Modules 1, 4 and 5 of it are built; modules 6 and 7 are not, by the owner's decision of
+24 November 2026.
 
 ### 3. `--said-by` with `--text` (module 6)
 

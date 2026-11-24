@@ -4,7 +4,7 @@ One design idea proposed by the project owner, part of the set indexed in
 [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each
 other.
 
-**Status: PARTLY BUILT.** Modules 1, 4 and 5 are built ([wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md),
+**Status: BUILT, as far as building goes; closed by owner decision on 24 November 2026.** Modules 1, 4 and 5 are built ([wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md),
 [wave 138](../waves/138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md),
 [wave 141](../waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md)),
 modules 1 and 4 under decisions 8, 9 and 11, which **the owner confirmed as built on 23 November 2026** ("Ja, so
@@ -12,10 +12,15 @@ lassen"; the **Decided:** paragraph under each). Module 2 exists only as the rev
 outside the repository; module 3 is this record; module 5 is built as a reader of a file the operator
 supplies, and **which file stays the owner's choice** (a proposal to him is [below](#sources-for-word-forms-a-proposal-for-the-owner);
 two of its defaults are built provisionally, see [Module 5](#module-5---forms-in-wave-141));
-module 6 needs decisions 1 to 4, 6 and 7 and the rule amendment; module 7 depends on module 6.
-Eight decisions are still the owner's ([below](#decisions-for-the-owner)): 1 to 7 and 10; the six that
-govern module 6 (1 to 4, 6 and 7) are untouched. The recommended design (modules 1 to 5) needs **no change
-to the local-only rule**. Only module 6, a lookup at an external interface, does, and it comes last.
+**module 6 (`query --expand`) is not built, by the owner's decision of 24 November 2026
+("`--expand` nicht bauen")**, and module 7, which depended on it, is not built either. So **no more
+module of this feature is queued to be built**; what stays open are the smaller owner calls named
+below (which word-forms file and licence, the two provisional defaults of `--forms`, the thresholds
+0.95 and 0.90, and what the page lists as not seen by the owner). Of the decisions
+([below](#decisions-for-the-owner)), 1 to 4, 6, 7 and 10 governed module 6 only and now carry a
+**Decided:** paragraph saying they are not needed; decision 5 (tests stay hermetic) has no paragraph yet.
+The recommended design (modules 1 to 5) needed **no change to the local-only rule**, and none was made:
+the proposal in [section 4](#4-the-rule-change-a-proposal-not-applied) stays unapplied.
 Modules 1, 4 and 5 added no network code and left `CLAUDE.md` and `.claude/memory/` as they were.
 
 Where the numbers come from. Three pieces of research feed this page, each by a different hand, and
@@ -249,6 +254,16 @@ stay exact in SQL (2,509 for `frist`) and highlights are whole words. The availa
 
 ## 4. The rule change: a PROPOSAL, not applied
 
+**It stays unapplied (owner, 24 November 2026).** Module 6, the only module that needed it, is not
+built ("`--expand` nicht bauen"; [decision 1](#1-per-run-flag-or-standing-configuration-module-6) and
+the others that governed it). `CLAUDE.md` and `.claude/memory/local-only-processing-constraint.md`
+are unchanged. For context, not as a rule: on 23 November 2026 the owner had said the rule could be
+softened ("Das Abfragen eines Wortes bei einer externen Schnittstelle ist ok. ... entscheidet allein
+der Nutzer. Daten bleiben lokal, aber auf Wunsch ist das ok."). With no external lookup built,
+nothing in the code uses that permission, so the written rule was not changed. A later feature that
+wants an external lookup must bring the rule edit with it; the text below is kept as the proposal it
+was.
+
 Modules 1 to 5 need no change. Only module 6 does. `CLAUDE.md` and
 `.claude/memory/local-only-processing-constraint.md` stay as they are, and the main session makes
 the edit once the owner has settled decisions 1 to 4, 6 and 7.
@@ -303,9 +318,10 @@ provider path and a catch-and-retry.
 ## Decisions for the owner
 
 Each has options and a recommendation (the architect's). A **Decided:**
-paragraph goes below a decision when the owner answers: 8, 9 and 11 have one (23 November 2026); 1 to
-7 and 10 are open. A module that depends on an undecided one asks before it starts: modules 1 to 5
-depended on decision 11 only, now decided; module 6 depends on 1 to 4, 6 and 7.
+paragraph goes below a decision when the owner answers: 8, 9 and 11 have one (23 November 2026), and
+1 to 4, 6, 7 and 10 have one (24 November 2026: module 6 is not built, so they are not needed); 5 has
+none. Modules 1 to 5 depended on decision 11 only, now decided; module 6, which depended on 1 to 4,
+6 and 7, is not built.
 This is also pointed at from [`DECISIONS.md`](../DECISIONS.md#open).
 
 ### 1. Per-run flag or standing configuration (module 6)
@@ -318,6 +334,9 @@ This is also pointed at from [`DECISIONS.md`](../DECISIONS.md#open).
 [feature 35](35-remote-models-on-explicit-request.md)'s first refusal and the gate tests forbid a
 config opener. b is acceptable; c reverses feature 35.
 
+**Decided:** not needed. On 24 November 2026 the owner decided not to build `query --expand`
+("`--expand` nicht bauen"), and this decision governed module 6 only.
+
 ### 2. What may be sent (module 6)
 
 - **a. Typed bare words only.**
@@ -327,6 +346,9 @@ config opener. b is acceptable; c reverses feature 35.
 **Recommendation: a.** "Data stays local", and archive vocabulary includes names and identifiers. No
 recommended design needs b or c.
 
+**Decided:** not needed. On 24 November 2026 the owner decided not to build `query --expand`
+("`--expand` nicht bauen"), and this decision governed module 6 only.
+
 ### 3. Cloud OCR and telemetry (module 6)
 
 - **a. Stay forbidden verbatim; a lookup the operator asked for is not telemetry.**
@@ -334,6 +356,9 @@ recommended design needs b or c.
 
 **Recommendation: a.** The owner's sentence speaks of querying a word. Feature 42 says a hosted
 transcription engine would first need its own amendment.
+
+**Decided:** not needed. On 24 November 2026 the owner decided not to build `query --expand`
+("`--expand` nicht bauen"), and this decision governed module 6 only.
 
 ### 4. Recording each external lookup (module 6)
 
@@ -344,6 +369,9 @@ transcription engine would first need its own amendment.
 
 **Recommendation: a.** Typed words are not archive contents, so the README's claim that the archive
 records every exception holds. A saved query never replays a lookup without the flag.
+
+**Decided:** not needed. On 24 November 2026 the owner decided not to build `query --expand`
+("`--expand` nicht bauen"), and this decision governed module 6 only.
 
 ### 5. Tests stay hermetic and offline
 
@@ -363,12 +391,18 @@ OpenThesaurus API's terms ask for a link, a rate under 60 requests a minute and 
 contact in every User-Agent, and ask that bulk use take the download instead. What contact, if any,
 goes to a service is the owner's alone.
 
+**Decided:** not needed. On 24 November 2026 the owner decided not to build `query --expand`
+("`--expand` nicht bauen"), and this decision governed module 6 only.
+
 ### 7. When the interface fails (module 6)
 
 - **a. The run stops and names the host.**
 - b. Local results with a loud note.
 
 **Recommendation: a.** It matches the gate's fail-closed habit.
+
+**Decided:** not needed. On 24 November 2026 the owner decided not to build `query --expand`
+("`--expand` nicht bauen"), and this decision governed module 6 only.
 
 ### 8. Freitag and its kind (module 1)
 
@@ -401,6 +435,9 @@ a count that names the words, and `query --letters-only` lists them
 **Recommendation: a.** The workshop's `/api/query` runs `query`, so it would otherwise inherit the
 lookup.
 
+**Decided:** not needed. On 24 November 2026 the owner decided not to build `query --expand`
+("`--expand` nicht bauen"), and this decision governed module 6 only.
+
 ### 11. The word-list file (modules 1, 4 and 5)
 
 The architect's proposal: owner-supplied by path (`search.word_list`), not bundled, read in the
@@ -428,8 +465,8 @@ data file ([wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coi
 | 3 | Record: this page, `docs/artifacts.md` (a file the pipeline reads), README query section, the feature index, a wave page | docs-agent | The review skill's docs-against-code pass | the rule text |
 | 4 | `--synonyms` from the same file (**built**, [wave 138](../waves/138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)) | pipeline-agent | Rechnung finds a passage holding only "Abrechnung", in its own list with the word named. Without the flag the output is byte-identical. *As built, the check is restated with Faktura, because on a normal index Abrechnung is already in the compound list ([What shipped](#what-shipped), module 4).* | sense choice, multi-word terms |
 | 5 | Other forms, from a local full-form file; begins with an inspection of that file, which needs a source the owner accepts (**built** as a reader of `lemma<TAB>form` pairs, [wave 141](../waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md); the file is still the owner's to choose, nothing was measured on a real one) | pipeline-agent, verify-agent measures | zahlen finds zahlte and gezahlt, listed apart. Build time and size stay within the bound if a table is added. *As built: no table, so no build time; the bound is the file cap of 64 MiB.* | derivation (Zahlung from zahlen) |
-| 6 | Rule amendment (main session), then `query --expand` through the provider gate (pipeline-agent) | main session, pipeline-agent | Without the flag no socket is opened. Config and environment cannot open it. The banner names host and words. A time-out stops the run. The module joins the two gate tests named above. | dictionary services, archive words, caching |
-| 7 | Cross-language by a local file, only if module 6 measures poorly | pipeline-agent | An English word finds its German passage, listed apart | none beyond the above |
+| 6 | **Not built, by owner decision of 24 November 2026 ("`--expand` nicht bauen").** Was: rule amendment (main session), then `query --expand` through the provider gate (pipeline-agent) | main session, pipeline-agent | Without the flag no socket is opened. Config and environment cannot open it. The banner names host and words. A time-out stops the run. The module joins the two gate tests named above. | dictionary services, archive words, caching |
+| 7 | **Not built.** Its condition cannot occur, because module 6 is not built; it would need a new proposal. Was: cross-language by a local file, only if module 6 measures poorly | pipeline-agent | An English word finds its German passage, listed apart | none beyond the above |
 
 Module 1 alone removes the measured residue from the passage lists, not from the unit listing: a
 unit that matched only by letters-only passages stays in the answer, and since the review (F6 of
@@ -496,7 +533,8 @@ build's figures, on three fixtures, are under [What shipped](#what-shipped).
 - **`danielnaber.de`**, by the owner's wish. No fetch is proposed.
 - **A bundled data file or a dependency.** The list is the owner's to supply (decision 11).
 - **Caching of any lookup result**, since terms are unknown.
-- **Whether `query` stays free.** Only module 6 moves it, and only with the flag.
+- **Whether `query` stays free.** Only module 6 would have moved it, and only with the flag; module 6
+  is not built, so `query` stays free.
 
 ## Not established by anyone
 
@@ -516,7 +554,8 @@ build's figures, on three fixtures, are under [What shipped](#what-shipped).
 - Whether any use outside `query --text` would gain from a dictionary.
 
 **Only the owner can:** run the measurements on a real archive; read the licences as they apply to
-him and download the files; decide what contact, if any, goes to a service; settle decisions 1 to 11.
+him and download the files; decide what contact, if any, goes to a service (moot while no lookup is
+built); settle the decisions that have no **Decided:** paragraph (5) and the smaller calls named above.
 
 ## What shipped
 
@@ -633,12 +672,16 @@ xfailed`.
 - A Latin-1 or UTF-16 list is refused as a whole ("is not UTF-8 text").
 - A typed inflected word (`zahlungen`) is not confirmed, because the typed word must itself be a
   list word. A spelling the list lacks stays letters-only.
-- **Modules 6 and 7 are not built** (modules 4 and 5 are, below); module 2 (the fixture as a standing instrument) exists only as
-  the three review fixtures, kept in the reviewers' scratch folders, not in the repository. Module
-  5 needed a source of word forms the owner accepts: on 23 November 2026 he asked for sources to be
-  looked for and proposed ([the proposal](#sources-for-word-forms-a-proposal-for-the-owner)); the
-  reader of the format was built afterwards, the file is still his to choose. Module 6 needs decisions 1 to 4, 6 and 7 and
-  the amendment to the local-only rule.
+- **Modules 6 and 7 are not built, by owner decision (24 November 2026).** Module 6, `query --expand`,
+  is not built ("`--expand` nicht bauen"); decisions 1 to 4, 6, 7 and 10 are therefore not needed
+  (their **Decided:** paragraphs), and the rule amendment of [section 4](#4-the-rule-change-a-proposal-not-applied)
+  stays unapplied. Module 7's condition ("only if module 6 measures poorly") cannot occur; it would
+  need a new proposal. Modules 4 and 5 are built, below; module 2 (the fixture as a standing
+  instrument) exists only as the three review fixtures, kept in the reviewers' scratch folders, not in
+  the repository. Module 5 needed a source of word forms the owner accepts: on 23 November 2026 he
+  asked for sources to be looked for and proposed
+  ([the proposal](#sources-for-word-forms-a-proposal-for-the-owner)); the reader of the format was
+  built afterwards, the file is still his to choose.
 
 **Not confirmed:** any real archive, and the real list on any machine but the reviewers'; a SQLite
 without `fts5vocab` or without the trigram tokenizer beyond a simulation and a provoked error; the

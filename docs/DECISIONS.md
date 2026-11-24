@@ -46,7 +46,7 @@ measured with a local model on the owner's machine. The owner's archive run come
 measurement, once, because modules 3 and 9 each make part of that run happen again. A choice the owner made on 9 November is written into
 the module it governs, and moves to the wave that builds it. Details live on the linked pages; this
 list only says what comes next, in order.
-Open: [feature 43's eight](#open) (1 to 7 and 10; 8, 9 and 11 were confirmed on 23 November); raised: #31. #35 (feature 42's seven) was settled on 21 November and is recorded on
+Open: [feature 43's smaller calls](#open) (its decision 5 and the named leftovers; 8, 9 and 11 were confirmed as built on 23 November, and 1 to 4, 6, 7 and 10 are not needed since the owner decided on 24 November not to build `query --expand`, both recorded on the feature page); raised: #31. #35 (feature 42's seven) was settled on 21 November and is recorded on
 [the feature's page](features/42-voice-messages-and-every-sentence-findable.md#decisions-for-the-owner).
 #11 was settled on 9 November and is recorded on
 [feature 14](features/14-scale-sqlite-state-and-sharding.md); #37 on 13 November, and was built
@@ -173,7 +173,8 @@ What is left once the above is done is the feature list.
   coincidences (reviewed and fixed in the same wave; the workshop uses the configured list), and
   module 4, `query --synonyms`, is built too ([wave 138](waves/138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)).
   It was built under the page's recommendations for decisions 8, 9 and 11, which the
-  owner confirmed as built on 23 November 2026; the rest of the feature awaits him.
+  owner confirmed as built on 23 November 2026; module 6 (`query --expand`) is not built, by his
+  decision of 24 November 2026, and module 7 with it.
   Module 5's
   build-time gate trips on its own archive too (1.4 times the earlier build, but 28 to 30 s per
   10,000 units against a bound of 10, which was already broken before module 5).
@@ -195,9 +196,12 @@ What is left once the above is done is the feature list.
 ## Open
 
 - **[Feature 43](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md#decisions-for-the-owner)**
-  (modules 1, 4 and 5 built; 2 exists only as reviewers' fixtures, 3 is the record, 6 and 7 are not built): eight decisions await the owner (1 to 7 and 10), with their options and
-  recommendations on the page. They are numbered there, not here; six of them (1 to 4, 6 and 7)
-  govern a softening of the local-only rule that only its last module needs. Module 1
+  (modules 1, 4 and 5 built; 2 exists only as reviewers' fixtures, 3 is the record, 6 and 7 are not
+  built, by the owner's decision of 24 November 2026, "`--expand` nicht bauen"): the decisions are
+  numbered on the page, not here. 1 to 4, 6, 7 and 10 governed module 6 only and are recorded there as
+  not needed; decision 5 (tests stay hermetic and offline) has no **Decided:** paragraph yet. The
+  softening of the local-only rule that module 6 needed stays unapplied (section 4 of the page).
+  Module 1
   ([wave 137](waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)) was built
   under the recommendations for 8, 9 and 11, which the owner confirmed as built on 23 November 2026
   ("Ja, so lassen"); they are settled and recorded on the feature page, not here. Three
@@ -221,8 +225,9 @@ What is left once the above is done is the feature list.
   two provisional defaults he has not seen, namely that a form with several lemmas expands to all of
   them (question 5) and that the umlaut collision follows wave 140's narrow rule (question 6), and
   what the verify-agent could not measure (real mail: precision and the cost of the case-twin rule;
-  it measured the real UniMorph file and a generated archive) and three low findings of its last check, fixed (wave 141, N1 to N3). Modules 6 and 7 are not built: 6 needs decisions 1
-  to 4, 6 and 7 and the amendment to the local-only rule, and 7 depends on 6.
+  it measured the real UniMorph file and a generated archive) and three low findings of its last check, fixed (wave 141, N1 to N3). Modules 6 and 7 are not
+  built and are not queued: the owner decided on 24 November 2026 against `query --expand`, and
+  module 7 depended on it (a cross-language search would need a new proposal).
 
 The two before it are settled: #11 on [feature 14](features/14-scale-sqlite-state-and-sharding.md),
 #37 by [wave 116](waves/116-what-each-module-left-was-still-on-the-list.md). A new open
