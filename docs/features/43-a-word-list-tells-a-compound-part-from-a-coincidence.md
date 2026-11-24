@@ -4,7 +4,7 @@ One design idea proposed by the project owner, part of the set indexed in
 [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each
 other.
 
-**Status: BUILT, as far as building goes; closed by owner decision on 24 November 2026.** Modules 1, 4 and 5 are built ([wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md),
+**Status: PARTLY BUILT.** Modules 1, 4 and 5 are built ([wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md),
 [wave 138](../waves/138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md),
 [wave 141](../waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md)),
 modules 1 and 4 under decisions 8, 9 and 11, which **the owner confirmed as built on 23 November 2026** ("Ja, so
@@ -13,10 +13,15 @@ outside the repository; module 3 is this record; module 5 is built as a reader o
 supplies, and **which file stays the owner's choice** (a proposal to him is [below](#sources-for-word-forms-a-proposal-for-the-owner);
 two of its defaults are built provisionally, see [Module 5](#module-5---forms-in-wave-141));
 **module 6 (`query --expand`) is not built, by the owner's decision of 24 November 2026
-("`--expand` nicht bauen")**, and module 7, which depended on it, is not built either. So **no more
-module of this feature is queued to be built**; what stays open are the smaller owner calls named
-below (which word-forms file and licence, the two provisional defaults of `--forms`, the thresholds
-0.95 and 0.90, and what the page lists as not seen by the owner). Of the decisions
+("`--expand` nicht bauen")**, which is the whole of what he said. Module 7 is not built because its
+condition cannot occur: it depended on module 6. Module 2 (measurement as a standing instrument)
+exists only as the reviewers' fixtures. **The owner did not call the feature complete or closed**;
+whether it counts as complete is his to say. No module is queued to be built. What stays open are the
+smaller owner calls named below (which word-forms file and licence, the two provisional defaults of
+`--forms`, the thresholds 0.95 and 0.90); the full list of what is still left to him is the entry for
+this feature in [`DECISIONS.md`](../DECISIONS.md#open), which also names the cold load (0.307 s against
+0.3 s), whether a unit found only by letters-only passages stays in the answer, and the two
+questions of module 4. Of the decisions
 ([below](#decisions-for-the-owner)), 1 to 4, 6, 7 and 10 governed module 6 only and now carry a
 **Decided:** paragraph saying they are not needed; decision 5 (tests stay hermetic) has no paragraph yet.
 The recommended design (modules 1 to 5) needed **no change to the local-only rule**, and none was made:
@@ -241,7 +246,8 @@ call, so `query` leaves the "free" list for that flag. Expansions are never mixe
 behaviour on German morphology is unmeasured and would need a bench
 ([`bench-a-change`](../../.claude/skills/bench-a-change/SKILL.md)) before it ships.
 
-**Recommendation (the architect's): A now, B as the last module, after the owner's decisions.** A
+**Recommendation (the architect's): A now, B as the last module, after the owner's decisions.** The owner
+decided on 24 November 2026 against B ("`--expand` nicht bauen"). A
 removes the measured residue with nothing leaving the machine. C is slower and, on the probe's own
 pairs, right for the wrong reason. The remote variant of D sends near-content off the machine; the
 local variant stays in reserve if query time fails its bound.
@@ -672,7 +678,7 @@ xfailed`.
 - A Latin-1 or UTF-16 list is refused as a whole ("is not UTF-8 text").
 - A typed inflected word (`zahlungen`) is not confirmed, because the typed word must itself be a
   list word. A spelling the list lacks stays letters-only.
-- **Modules 6 and 7 are not built, by owner decision (24 November 2026).** Module 6, `query --expand`,
+- **Module 6 is not built, by owner decision (24 November 2026), and module 7 is not built with it.** Module 6, `query --expand`,
   is not built ("`--expand` nicht bauen"); decisions 1 to 4, 6, 7 and 10 are therefore not needed
   (their **Decided:** paragraphs), and the rule amendment of [section 4](#4-the-rule-change-a-proposal-not-applied)
   stays unapplied. Module 7's condition ("only if module 6 measures poorly") cannot occur; it would

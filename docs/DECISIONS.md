@@ -196,8 +196,8 @@ What is left once the above is done is the feature list.
 ## Open
 
 - **[Feature 43](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md#decisions-for-the-owner)**
-  (modules 1, 4 and 5 built; 2 exists only as reviewers' fixtures, 3 is the record, 6 and 7 are not
-  built, by the owner's decision of 24 November 2026, "`--expand` nicht bauen"): the decisions are
+  (modules 1, 4 and 5 built; 2 exists only as reviewers' fixtures, 3 is the record, 6 is not
+  built, by the owner's decision of 24 November 2026, "`--expand` nicht bauen", and 7 is not built with it): the decisions are
   numbered on the page, not here. 1 to 4, 6, 7 and 10 governed module 6 only and are recorded there as
   not needed; decision 5 (tests stay hermetic and offline) has no **Decided:** paragraph yet. The
   softening of the local-only rule that module 6 needed stays unapplied (section 4 of the page).

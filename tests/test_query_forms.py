@@ -1237,3 +1237,56 @@ def test_a_plain_typed_word_whose_form_collides_only_through_sz_is_given_that_re
     note = next(n for n in payload["notes"] if "left out" in n)
     assert "the file also spells mißhandeln" in note
     assert "the index folds case, accents, umlauts and ß" in note
+
+
+# ---------------------------------------------------------------------------
+# The fold wording names ß for an upper-case ẞ and for any colliding spelling
+# ---------------------------------------------------------------------------
+
+
+def _left_out_note(payload: dict, typed: str) -> str:
+    return next(n for n in payload["notes"] if n.startswith(f"--forms: {typed} "))
+
+
+def test_a1_an_upper_case_eszett_in_the_archive_is_named_as_the_sz_fold(tmp_path):
+    path = tmp_path / "forms.tsv"
+    path.write_text("misshandeln\tmisshandelte\n", encoding="utf-8")
+    corpus(tmp_path, {"a": "Er misshandelte niemanden.\n", "b": "ER MIẞHANDELTE NIEMANDEN.\n"})
+
+    _, payload = answer(tmp_path, text="misshandeln", word_forms=str(path), forms=True)
+
+    note = _left_out_note(payload, "misshandeln")
+    assert "left out, because the index folds case, accents, umlauts and ß" in note
+
+
+def test_a1_an_upper_case_eszett_in_the_file_is_named_as_the_sz_fold(tmp_path):
+    path = tmp_path / "forms.tsv"
+    path.write_text("misshandeln\tmisshandelte\nMIẞHANDELN\tMIẞHANDELTE\n", encoding="utf-8")
+    corpus(tmp_path, {"a": "Er misshandelte niemanden.\n"})
+
+    _, payload = answer(tmp_path, text="misshandeln", word_forms=str(path), forms=True)
+
+    note = _left_out_note(payload, "misshandeln")
+    assert "left out, because the index folds case, accents, umlauts and ß" in note
+
+
+def test_a2_the_fold_wording_names_sz_when_a_later_colliding_spelling_has_one(tmp_path):
+    path = tmp_path / "forms.tsv"
+    path.write_text("grüssen\tgrüsse\ngrussen\tgrusse\ngrüßen\tgrüße\n", encoding="utf-8")
+    corpus(tmp_path, {"a": "Viele grüsse.\n"})
+
+    _, payload = answer(tmp_path, text="grüssen", word_forms=str(path), forms=True)
+
+    word = payload["forms"]["words"][0]
+    assert "grüsse" in word["ambiguous"]
+    note = _left_out_note(payload, "grüssen")
+    assert "left out, because the index folds case, accents, umlauts and ß" in note
+
+
+def test_a2_a_collision_without_sz_keeps_the_wording_without_it(tmp_path, forms_file):
+    corpus(tmp_path, {"a": "Er zahlte laut.\n", "c": "Wir zahlen.\n"})
+
+    _, payload = answer(tmp_path, text="zahlen", word_forms=forms_file, forms=True)
+
+    note = _left_out_note(payload, "zahlen")
+    assert "because the index folds case, accents and umlauts and a search" in note

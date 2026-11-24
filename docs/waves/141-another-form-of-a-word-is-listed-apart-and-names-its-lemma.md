@@ -356,7 +356,19 @@ reason from the typed word alone, so a word typed without ß whose form collides
 read "because the index folds case, accents and umlauts". It now names ß when the typed word, a form
 left out or the spelling it collides with is written with one
 (`test_a_plain_typed_word_whose_form_collides_only_through_sz_is_given_that_reason`, seen failing
-first). No agent re-checked this one-line change; `make test` ended `5863 passed, 31 skipped, 4 xfailed`.
+first). No agent re-checked this one-line change at the time; `make test` ended `5863 passed, 31 skipped, 4 xfailed`.
+
+**24 November 2026, an independent re-check of that nit's commit (3c7b567).** It confirmed that the
+commit's test fails on the old code, and found two low gaps, both being fixed in the same change as
+this paragraph: (A1) an upper-case ẞ in the archive or in the file did not make the reason name ß;
+(A2) when a form collides through an umlaut and through ß/ss, only the first colliding spelling was
+looked at, so ß could go unnamed. Both are fixed with tests seen failing first; a second agent reproduced both and found A2 closed for
+spellings in the file only (R2-1, low, left as a limit): where the archive itself holds two other spellings of a form, the scan stops at the first it reads, so whether the reason names ß depends on the order of the passages. Which forms are searched or left out is the same either way. What the re-check
+left as is: when the typed word itself holds ß, the reason names ß even if the collision is by umlaut
+only. The sentence states what the index folds, which is true, but a reader may take it as the cause.
+So the earlier sentence is no longer the whole of it: the nit's change had no independent re-check
+when it was made, and has one now, with these two gaps and these two limits. After A1 and A2 the main session ran
+`make test`: `5867 passed, 31 skipped, 4 xfailed`.
 
 Timing and memory were not re-measured after the last rounds.
 

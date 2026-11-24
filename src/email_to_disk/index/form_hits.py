@@ -113,6 +113,8 @@ class Word:
     #: Forms left out because searching their fold would find another word, and for each, why.
     ambiguous: tuple[str, ...] = ()
     ambiguous_why: tuple[str, ...] = ()
+    #: Internal, not reported: a spelling that collided with a left-out form is written with ß.
+    collides_eszett: bool = False
     #: Forms whose spelling in the archive could not be read to the end, and for each, why.
     unchecked: tuple[str, ...] = ()
     unchecked_why: tuple[str, ...] = ()
@@ -227,6 +229,7 @@ def resolve(conn: sqlite3.Connection, query: TextQuery, forms: WordForms) -> Exp
         why: list[str] = []
         unchecked: list[str] = []
         unchecked_why: list[str] = []
+        collides_eszett = False
         held = 0  # forms the archive holds, searched or left out
         for form, member in candidates:
             accented = member.spelled != member.folded
@@ -235,6 +238,7 @@ def resolve(conn: sqlite3.Connection, query: TextQuery, forms: WordForms) -> Exp
             if (accented and others) or twins:
                 # The index folds case: stand the verb form finds Stand the noun.
                 ambiguous.append(form.written)
+                collides_eszett |= any("ß" in synonym_hits._strict(name) for name in (*others, *twins))
                 why.append(f"the file also spells {others[0] if accented and others else twins[0]}")
                 held += synonym_hits._present(conn, form)
                 continue
@@ -279,6 +283,7 @@ def resolve(conn: sqlite3.Connection, query: TextQuery, forms: WordForms) -> Exp
                 own_forms=own_forms,
                 ambiguous=tuple(ambiguous),
                 ambiguous_why=tuple(why),
+                collides_eszett=collides_eszett,
                 unchecked=tuple(unchecked),
                 unchecked_why=tuple(unchecked_why),
                 lemmas_by_fold=look.by_fold,
@@ -353,7 +358,7 @@ def notes(expansion: Expansion) -> list[str]:
         if word.ambiguous:
             # The reason names ß when the typed word or any collision left out is spelled with one.
             spelled = (synonym_hits._strict(word.word), *word.ambiguous, *word.ambiguous_why)
-            folds = "case, accents, umlauts and ß" if any("ß" in text_ for text_ in spelled) else "case, accents and umlauts"
+            folds = "case, accents, umlauts and ß" if word.collides_eszett or any("ß" in synonym_hits._strict(text_) for text_ in spelled) else "case, accents and umlauts"
             text += " " + synonym_hits._ambiguous(word, "form", folds)
         if word.unchecked:
             shown = ", ".join(
