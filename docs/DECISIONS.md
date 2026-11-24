@@ -46,7 +46,7 @@ measured with a local model on the owner's machine. The owner's archive run come
 measurement, once, because modules 3 and 9 each make part of that run happen again. A choice the owner made on 9 November is written into
 the module it governs, and moves to the wave that builds it. Details live on the linked pages; this
 list only says what comes next, in order.
-Open: [feature 43's smaller calls](#open) (the named leftovers only; 8, 9 and 11 were confirmed as built on 23 November, 1 to 4, 6, 7 and 10 are not needed since the owner decided on 24 November not to build `query --expand`, and on 24 November he also confirmed 5, chose the word-forms file and confirmed the two `--forms` defaults, all recorded on the feature page); raised: #31. #35 (feature 42's seven) was settled on 21 November and is recorded on
+Open: [nothing is listed](#open); raised: #31. Feature 43 left the list on 24 November 2026, when the owner closed it ("Ja, dann fertig"); every decision of it is recorded on [its page](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md#decisions-for-the-owner). #35 (feature 42's seven) was settled on 21 November and is recorded on
 [the feature's page](features/42-voice-messages-and-every-sentence-findable.md#decisions-for-the-owner).
 #11 was settled on 9 November and is recorded on
 [feature 14](features/14-scale-sqlite-state-and-sharding.md); #37 on 13 November, and was built
@@ -195,46 +195,16 @@ What is left once the above is done is the feature list.
 
 ## Open
 
-- **[Feature 43](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md#decisions-for-the-owner)**
-  (modules 1, 4 and 5 built; 2 exists only as reviewers' fixtures, 3 is the record, 6 is not
-  built, by the owner's decision of 24 November 2026, "`--expand` nicht bauen", and 7 is not built with it): the decisions are
-  numbered on the page, not here. 1 to 4, 6, 7 and 10 governed module 6 only and are recorded there as
-  not needed; decision 5 (tests stay hermetic and offline) was confirmed on 24 November 2026 and is
-  recorded there. The owner was also asked that day whether the feature counts as finished and
-  answered "Nein, offen lassen": it stays PARTLY BUILT. The
-  softening of the local-only rule that module 6 needed stays unapplied (section 4 of the page).
-  Module 1
-  ([wave 137](waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)) was built
-  under the recommendations for 8, 9 and 11, which the owner confirmed as built on 23 November 2026
-  ("Ja, so lassen"); they are settled and recorded on the feature page, not here. Three
-  independent reviews of that build fixed what the rule could fix (the third was the last rule
-  round; the remaining false and missed parts are named limits in the wave); two things are left for
-  the owner: the cold-load time of a list-sorted `query` is, by the third review's measurement, a
-  median 0.307 s added, narrowly over the page's proposed 0.3 s and within its noise (the page's
-  remedy is the list in the index, `INDEX_VERSION` 20, since [wave 139](waves/139-a-chat-line-is-said-at-the-second-the-export-stated.md) took 18 and [wave 141](waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md) took 19), and whether a unit found only by letters-only passages should stay in the
-  answer (it does, with a line naming the words). The page's precision and recall thresholds
-  (0.95, 0.90) are the architect's proposal, not the owner's; measured on three fixtures, each one
-  agent's labels, precision is 0.980, 0.912 and 0.922 and recall 0.914, 0.853 and 0.900. Module 4
-  (wave 138) leaves two further things to the owner: whether a unit found only by a synonym should
-  count in `matched_units` and `matched_records` (it does, labelled, after the units the word itself
-  found), and whether a synonym that holds the typed word should be listed again (the page's
-  acceptance example, Abrechnung for Rechnung, is a compound part and is counted as listed above).
-  The accented-synonym rule was narrowed on the owner's decision of 23 November 2026
-  ([wave 140](waves/140-a-synonym-is-left-out-only-when-its-spelling-really-collides.md)).
-  Module 5, `query --forms` ([wave 141](waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md)),
-  is built as a reader of a `lemma<TAB>form` file the operator supplies. The owner chose the German
-  UniMorph file on 24 November 2026 and confirmed the two defaults (a form with several lemmas expands
-  to all, the umlaut collision follows wave 140's narrow rule); both are recorded on the feature page.
-  Still open from the proposal there: its questions 2 to 4 (lists derived from the excluded host,
-  DEMorphy's contradictory licence, whether kaikki.org may be allowed). It also leaves
-  what the verify-agent could not measure (real mail: precision and the cost of the case-twin rule;
-  it measured the real UniMorph file and a generated archive) and three low findings of its last check, fixed (wave 141, N1 to N3). Modules 6 and 7 are not
-  built and are not queued: the owner decided on 24 November 2026 against `query --expand`, and
-  module 7 depended on it (a cross-language search would need a new proposal).
+Nothing is open. [Feature 43](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md#decisions-for-the-owner)
+was the last entry; the owner closed it on 24 November 2026 ("Ja, dann fertig"), and each of its
+decisions is on the feature page with its **Decided:** paragraph, not here. What the page does not
+decide, because it is a fact rather than a call, is on the page too (its named limits and
+[Not established by anyone](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md#not-established-by-anyone):
+no real mail was measured, and the cost of the case-twin rule on real forms is unknown).
 
-The two before it are settled: #11 on [feature 14](features/14-scale-sqlite-state-and-sharding.md),
-#37 by [wave 116](waves/116-what-each-module-left-was-still-on-the-list.md). A new open
-question gets a row here with `# | decision | options | recommendation | blocked by`.
+Settled and no longer listed: #11 on [feature 14](features/14-scale-sqlite-state-and-sharding.md), #37
+by [wave 116](waves/116-what-each-module-left-was-still-on-the-list.md), and feature 43's decisions 1
+to 11. A new open question gets a row here with `# | decision | options | recommendation | blocked by`.
 
 ## Batched: a prompt change (next)
 

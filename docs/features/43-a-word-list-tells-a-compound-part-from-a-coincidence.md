@@ -4,7 +4,15 @@ One design idea proposed by the project owner, part of the set indexed in
 [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each
 other.
 
-**Status: PARTLY BUILT.** Modules 1, 4 and 5 are built ([wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md),
+**Status: BUILT, closed by the owner on 24 November 2026.** Asked whether the feature counts as
+finished, with only the questions about further word sources left (which he does not need after
+choosing UniMorph), he answered "Ja, dann fertig" (the **Decided:** paragraph under
+[Modules](#modules-in-build-order)). An earlier answer the same day, "Nein, offen lassen", was
+superseded by it, after he had settled the thresholds, the cold load and the three search behaviours
+below. **"Built" has an exception, stated here and in the index:** modules 6 and 7 are not built, by
+decision, and module 2 exists only as the reviewers' fixtures. Closing is the owner's call on what he
+still wants decided; it is no measurement, and nothing below that says nobody measured on real mail
+stops being true. Modules 1, 4 and 5 are built ([wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md),
 [wave 138](../waves/138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md),
 [wave 141](../waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md)),
 modules 1 and 4 under decisions 8, 9 and 11, which **the owner confirmed as built on 23 November 2026** ("Ja, so
@@ -17,15 +25,13 @@ confirmed as built the same day ("Ja, so lassen"), are under [Module 5](#module-
 **module 6 (`query --expand`) is not built, by the owner's decision of 24 November 2026
 ("`--expand` nicht bauen")**, which is the whole of what he said. Module 7 is not built because its
 condition cannot occur: it depended on module 6. Module 2 (measurement as a standing instrument)
-exists only as the reviewers' fixtures. **The owner did not call the feature complete or closed**:
-asked on 24 November 2026 whether it counts as finished, he answered "Nein, offen lassen", so the
-status stays PARTLY BUILT. No module is queued to be built. What stays open are the
-smaller owner calls named below (the thresholds 0.95 and 0.90, and the questions of the proposal
-that his choice of file did not answer); the full list of what is still left to him is the entry for
-this feature in [`DECISIONS.md`](../DECISIONS.md#open), which also names the cold load (0.307 s against
-0.3 s), whether a unit found only by letters-only passages stays in the answer, and the two
-questions of module 4. Of the decisions
-([below](#decisions-for-the-owner)), 1 to 4, 6, 7 and 10 governed module 6 only and now carry a
+exists only as the reviewers' fixtures. No module is queued to be built, and **no owner decision on
+this feature is open**: `DECISIONS.md` no longer lists it. The thresholds, the cold load and the
+three search behaviours were decided on 24 November 2026 (below, under
+[Measuring it](#measuring-it) and [What shipped](#what-shipped)). What is not a decision and stays
+as it was is measurement: the page's named limits and [Not established by anyone](#not-established-by-anyone).
+Of the decisions
+([below](#decisions-for-the-owner)), 1 to 4, 6, 7 and 10 governed module 6 only and carry a
 **Decided:** paragraph saying they are not needed; decision 5 (tests stay hermetic) was confirmed on 24 November 2026.
 The recommended design (modules 1 to 5) needed **no change to the local-only rule**, and none was made:
 the proposal in [section 4](#4-the-rule-change-a-proposal-not-applied) stays unapplied.
@@ -327,9 +333,9 @@ provider path and a catch-and-retry.
 ## Decisions for the owner
 
 Each has options and a recommendation (the architect's). A **Decided:**
-paragraph goes below a decision when the owner answers: 8, 9 and 11 have one (23 November 2026), and
-1 to 4, 6, 7 and 10 have one (24 November 2026: module 6 is not built, so they are not needed); 5 has
-none. Modules 1 to 5 depended on decision 11 only, now decided; module 6, which depended on 1 to 4,
+paragraph goes below a decision when the owner answers: 8, 9 and 11 have one (23 November 2026),
+1 to 4, 6, 7 and 10 have one (24 November 2026: module 6 is not built, so they are not needed), and 5
+has one (24 November 2026, confirmed). Modules 1 to 5 depended on decision 11 only, now decided; module 6, which depended on 1 to 4,
 6 and 7, is not built.
 This is also pointed at from [`DECISIONS.md`](../DECISIONS.md#open).
 
@@ -483,8 +489,18 @@ data file ([wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coi
 Module 1 alone removes the measured residue from the passage lists, not from the unit listing: a
 unit that matched only by letters-only passages stays in the answer, and since the review (F6 of
 [wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)) it is shown
-with a line naming the words it was found in, never bare. Whether to drop such units is the owner's
-call ([What shipped](#what-shipped), difference 4).
+with a line naming the words it was found in, never bare. **Decided:** such a unit stays in the answer, as built
+(24 November 2026, "Ja, alle drei so lassen"; [What shipped](#what-shipped), difference 4).
+
+**Decided (24 November 2026), the module list's closing question.** Asked whether feature 43 counts
+as finished if he confirms the three search behaviours (under [What shipped](#what-shipped)), with
+only the questions about further word sources (for example kaikki.org) left, which he does not need
+after choosing UniMorph, the owner answered "Ja, dann fertig". The option offered said: feature 43 is
+recorded as closed, and the questions about further word sources are recorded as not needed. They are
+**not needed because he chose UniMorph, not because anyone answered them on their merits**
+([questions 2 to 4](#questions-only-the-owner-can-answer)). Earlier the same day he had answered "Nein,
+offen lassen" to whether the feature is finished; the later answer replaces it. Modules 6 and 7 stay
+unbuilt and module 2 stays fixtures only.
 
 ## Measuring it
 
@@ -508,7 +524,19 @@ template-generated gate archive.
   least 0.95 and recall at least 0.90 by distinct word.
 
 The gate archive is weak for this: 9,363 distinct words, three of them containing "ende". The pair
-fixture is the real instrument. The thresholds are the architect's proposal, not the owner's.
+fixture is the real instrument. The thresholds are the architect's proposal.
+
+**Decided (24 November 2026), the thresholds.** Asked whether he accepts the built compound rule
+(precision 0.980, 0.912, 0.922 and recall 0.914, 0.853, 0.900 on the three fixtures, under
+[What shipped](#what-shipped)) although the architect proposed 0.95 and 0.90 as minimums, the owner
+answered "Ja, so annehmen". Meaning as offered to him: the built state stands; 0.95 and 0.90 remain a
+proposal and are **not required**. **The thresholds were not met** (0.912 and 0.922 precision and
+0.853 recall fall under them on two fixtures); accepting the rule does not say they were.
+
+**Decided (24 November 2026), the cold load.** Asked whether a median 0.307 s added on the first load
+of the word list is enough against the proposed 0.3 s, the owner answered "Ja, reicht". The list does
+not move into the index and `INDEX_VERSION` 20 is not taken for it. The 0.3 s bound stays a proposal,
+narrowly exceeded and within the noise.
 
 **Correction, 22 November 2026 (the review of module 1, finding F10; the text above stands as
 proposed).** Re-counted on the gate archive by the verify agent, the "before" inside totals are:
@@ -518,7 +546,7 @@ Zahlungserinnerung is a first-list prefix hit for `zahlung`, so it is not inside
 to `erinnerung`). The same reason applies to the prototype's "3 missed" passages (Fristverlaengerung,
 Planungsbuero): they are first-list hits, not inside hits, so the criterion "loses at most 3" had no
 ae/ue loss to measure on the gate archive. The corrections are the reviewer's one run. The 0.95 and
-0.90 above are the architect's proposal; the owner has not set them, and the review measured the
+0.90 above are the architect's proposal; the owner did not require them (**Decided** above), and the review measured the
 first build against them (precision 0.786, recall 0.750 on 360 pairs, before the fix); the fixed
 build's figures, on three fixtures, are under [What shipped](#what-shipped).
 
@@ -567,7 +595,8 @@ build's figures, on three fixtures, are under [What shipped](#what-shipped).
 
 **Only the owner can:** run the measurements on a real archive; read the licences as they apply to
 him and download the files; decide what contact, if any, goes to a service (moot while no lookup is
-built); settle the decisions that have no **Decided:** paragraph (5) and the smaller calls named above.
+built); decide anything further about this feature, though none is open: every decision on the page now has
+its **Decided:** paragraph.
 
 ## What shipped
 
@@ -625,7 +654,8 @@ changed without touching the index.
 4. A unit found only by letters-only passages stays in `matched_units`, so unit counts do not move.
    The page said the residue was removed; the review measured it moving to the unit listing (`laut`:
    all 25 shown units without a passage). It is now named on a line under the unit, not left bare.
-   Excluding such units is the owner's call.
+   **Decided:** the unit stays, with that line (24 November 2026, "Ja, alle drei so lassen"; the
+   three behaviours are under Module 4 below).
 5. Letters-only counts print without thousands separators ("2553"), as the existing output prints
    counts; this page's tables write "2,553".
 6. The rule is wider than the page's description: verb stems, three-letter non-function head pieces,
@@ -645,7 +675,8 @@ round was the last rule round; what remains is a limit, not a fix.
 
 **Measured, in the final state** (OpenThesaurus, 95,022 words; the third reviewer's figures; three
 fixtures of hand-labelled generic pairs, **each one agent's own labels, not adjudicated**). Against
-the architect's proposed 0.95 precision and 0.90 recall, which the owner has not set:
+the architect's proposed 0.95 precision and 0.90 recall, which the owner did not require and which
+were not met on two of three fixtures (**Decided** under [Measuring it](#measuring-it)):
 
 | fixture | P | R |
 |---|---|---|
@@ -660,14 +691,14 @@ only (übersendet 2,553), `laut` 0 and 2,457, `amt` 0 and 1; `tag` 2,224, `frist
 2,888, `kosten` 2,533, `erinnerung` 2,444, `plan` 2,423 and `rechnung` 1,741 all parts, none by
 letters only. Without a list the output is HEAD's plus one note. Time: a list-sorted `corpus query`
 cold adds a median 0.307 s (0.243 to 0.406 s) against the proposed 0.3 s, **narrowly over, within the
-noise**; in one process it adds a median 13.7 ms (worst 44.9 ms). Suite `5568 passed, 31 skipped, 4
+noise, and accepted by the owner as enough** (24 November 2026, "Ja, reicht"); in one process it adds a median 13.7 ms (worst 44.9 ms). Suite `5568 passed, 31 skipped, 4
 xfailed`.
 
 **Not built or not fixed, as limits** (examples and the measured fix options are in the wave):
 
 - **The cold-load bound.** The list is read on every process start. No cache file was added and the
-  index was not touched. Moving the list into the index (`INDEX_VERSION` 18) is the page's stated
-  remedy, and the owner's call. The file cap (8 MiB) bounds the worst case at about 290 MB and 1 s.
+  index was not touched. Moving the list into the index (the page's stated remedy, which would now be
+  `INDEX_VERSION` 20) is **not done, by the owner's decision of 24 November 2026** ("Ja, reicht"). The file cap (8 MiB) bounds the worst case at about 290 MB and 1 s.
 - **Rare three-letter heads** (Sektor, Pastor / tor; Karton / ton; Kapelle, Tabelle / elle).
 - **Competing covers** (Arbeitsamt, Bundesamt / samt; Lohnsteuer, Hundesteuer / teuer; Ortsteil /
   steil): a rule against them was built and measured and cost far more recall than it gained
@@ -718,7 +749,7 @@ The accented-synonym rule below was narrowed afterwards on his decision of the s
   chosen. No synonyms for a phrase or a term with a digit, a stop word, or a word folding under three
   letters. At most 25 synonyms per typed word, in file order, among those the archive holds; a cut is
   stated in the output. A synonym is a whole word or a prefix, never inside a longer word.
-- **Decided in the build (the owner has not seen these).** Prefix matching, so Date also finds
+- **Decided in the build (the owner has not seen these, except the unit counts, which he confirmed on 24 November 2026, below).** Prefix matching, so Date also finds
   Dateinamen. At first every accented synonym was left out and named, because the index folds umlauts and
   would search Zählung as Zahlung (review finding F1, which had put a wrong reason on 3,123 of 4,819
   hits); the owner then asked for a narrower filter, below. Units found only by a synonym stay in `matched_units` and `matched_records`, labelled, and are
@@ -728,14 +759,20 @@ The accented-synonym rule below was narrowed afterwards on his decision of the s
      its own list": on a normal index the trigram pass lists such a passage as a compound part (ab and
      rechnung) and it is counted as listed above. It reaches the synonym list only where there is no
      second pass. The list does add synonyms that share no letters with the word (Faktura,
-     Kalkulation, Zeche); the check is restated with Faktura. Whether a synonym that holds the typed
-     word should be listed again is the owner's call.
+     Kalkulation, Zeche); the check is restated with Faktura. **Decided:** a synonym that holds the
+     typed word is not listed again; see the three behaviours below.
   2. A synonym is not searched inside longer words, which section 2.3 did not say.
   3. Only passages are searched, not record descriptions, subjects or gists.
 - **Measured (the reviewer's run, before the fixes; one agent's labels).** On the gate archive with
   the real list, 102 hits labelled by hand: 36 apt (35 %), 66 if related-topic invoices count. Three
   patterns hold 4,807 of 4,819 hits. This is not a quality figure for real mail. After the fixes
   the re-check counted 3,932 synonym passages over 312 queries (10,543 before; the removed ones include the mislabelled Zählung hits) and did not label a new sample.
+- **Decided (24 November 2026): three search behaviours, confirmed as built.** Asked about them
+  together, the owner answered "Ja, alle drei so lassen". (a) A unit found only by letters-only
+  passages stays in the answer, with its line naming the words. (b) A unit found only by a synonym
+  counts in `matched_units` and `matched_records`, labelled, after the units the word itself found.
+  (c) A synonym that holds the typed word (Abrechnung for Rechnung) is listed only among the compound
+  parts, not again among the synonyms. None of the three changes the code.
 - **Named limits.** No sense choice (`ende` is in 10 sets, `amt` in 9). Multi-word and hyphenated
   terms left out. Prefix matching brings Dateinamen, absichtlich, Damen. Accented synonyms are left out only where they collide (below). The "in this archive" check probes the whole index, so a synonym found only in
   hidden quoted copies still takes one of the 25 places. `passages_speaker_unknown` and
@@ -873,7 +910,7 @@ UniMorph 23.8 % (22,892), lemmatization-lists 22.1 % (21,297); simplemma not mea
 **Since [wave 141](../waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md)** the
 reader of the format is built (`search.word_forms`, `lemma<TAB>form` per line, further columns
 ignored, so both the UniMorph and the lemmatization-lists shapes read); **the owner has chosen the
-file** (24 November 2026, below) and questions 2 to 4 below stay open as written. The UniMorph German
+file** (24 November 2026, below) and questions 2 to 4 below are not needed. The UniMorph German
 file was run through the reader by the verify-agent; DEMorphy and the lemmatization lists were not.
 The two defaults built for questions 5 and 6 were confirmed by the owner (see the page's Module 5 part).
 
@@ -881,8 +918,9 @@ The two defaults built for questions 5 and 6 were confirmed by the owner (see th
 licence CC BY-SA as this proposal states it. Nothing is bundled or fetched by the program as a
 result: the operator still downloads the file himself and names it in `search.word_forms`. Choosing it
 also answers question 1 below (the licence, for a file the operator fetches himself). It does not
-answer questions 2 to 4, which concern DEMorphy, lists derived from the excluded host and
-kaikki.org; those stay open as written.
+answer questions 2 to 4 on their merits, which concern DEMorphy, lists derived from the excluded host
+and kaikki.org; the owner then closed the feature ("Ja, dann fertig", 24 November 2026) and they are
+recorded as **not needed**, because he chose UniMorph.
 
 Either fits the shape of decision 11: a file the operator downloads and names by path, nothing bundled.
 The recommendation rests on one agent's measurement of downloaded files and on licence readings that
@@ -894,11 +932,13 @@ are the agent's summary, not advice.
    file the operator fetches himself? *Answered by the choice of UniMorph German, 24 November 2026
    (above).*
 2. Does the exclusion of the host also cover lists derived from it (lemmatization-lists, spaCy lookups,
-   simplemma)?
+   simplemma)? **Decided:** not needed (24 November 2026, "Ja, dann fertig"). He chose UniMorph; nobody
+   answered this on its merits.
 3. DEMorphy: accept a source whose README and LICENSE disagree and whose origin is unverified, or ask
-   the maintainer first?
+   the maintainer first? **Decided:** not needed, same reason and date as 2.
 4. Should kaikki.org be allowed in the network settings so the German Wiktionary extract can be
-   measured? The agent thinks it probably the largest cleanly licensed source.
+   measured? The agent thinks it probably the largest cleanly licensed source. **Decided:** not
+   needed, same reason and date as 2; kaikki.org stays unmeasured.
 5. A form with several lemmas (`gezahlt` as verb form and adjective): expand to all, or only when
    unambiguous?
 

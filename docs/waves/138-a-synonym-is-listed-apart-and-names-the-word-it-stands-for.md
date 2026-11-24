@@ -200,3 +200,5 @@ The main session ran `make test` with `pipefail` on the final tree: 5630 passed,
   HTTP; combining marks outside the Latin blocks in the list prefilter; `--offset` paging with the flag;
   whether the new tests each fail on behaviour against HEAD (the reviewer saw only the collection
   error).
+
+On 24 November 2026 the owner confirmed that a synonym-only unit counts, labelled, after the units the word found, and that a synonym holding the typed word is listed only among the compound parts ("Ja, alle drei so lassen"), and closed feature 43 ("Ja, dann fertig"); see its page.

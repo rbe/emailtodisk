@@ -401,3 +401,5 @@ coincidence; a missed part is a compound listed under "by letters only".
   edits, which reproduced the builders' before-figures exactly; the tests' history was not rebuilt.
 - Existing archives need no step: no file is written, `INDEX_VERSION` is unchanged and the setting is
   optional, so [`UPDATING_ARCHIVE.md`](../../UPDATING_ARCHIVE.md) is not touched.
+
+On 24 November 2026 the owner accepted the thresholds as not required ("Ja, so annehmen"), the cold load as enough ("Ja, reicht") and the three search behaviours as built ("Ja, alle drei so lassen"), and closed feature 43 ("Ja, dann fertig"); see its page.
