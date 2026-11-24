@@ -10,20 +10,23 @@ other.
 modules 1 and 4 under decisions 8, 9 and 11, which **the owner confirmed as built on 23 November 2026** ("Ja, so
 lassen"; the **Decided:** paragraph under each). Module 2 exists only as the reviewers' fixtures,
 outside the repository; module 3 is this record; module 5 is built as a reader of a file the operator
-supplies, and **which file stays the owner's choice** (a proposal to him is [below](#sources-for-word-forms-a-proposal-for-the-owner);
-two of its defaults are built provisionally, see [Module 5](#module-5---forms-in-wave-141));
+supplies, and **the owner chose the UniMorph German file on 24 November 2026**, which the operator
+still supplies and names in `search.word_forms` (the **Decided:** paragraph in
+[the proposal to him](#sources-for-word-forms-a-proposal-for-the-owner)); its two defaults, which he
+confirmed as built the same day ("Ja, so lassen"), are under [Module 5](#module-5---forms-in-wave-141);
 **module 6 (`query --expand`) is not built, by the owner's decision of 24 November 2026
 ("`--expand` nicht bauen")**, which is the whole of what he said. Module 7 is not built because its
 condition cannot occur: it depended on module 6. Module 2 (measurement as a standing instrument)
-exists only as the reviewers' fixtures. **The owner did not call the feature complete or closed**;
-whether it counts as complete is his to say. No module is queued to be built. What stays open are the
-smaller owner calls named below (which word-forms file and licence, the two provisional defaults of
-`--forms`, the thresholds 0.95 and 0.90); the full list of what is still left to him is the entry for
+exists only as the reviewers' fixtures. **The owner did not call the feature complete or closed**:
+asked on 24 November 2026 whether it counts as finished, he answered "Nein, offen lassen", so the
+status stays PARTLY BUILT. No module is queued to be built. What stays open are the
+smaller owner calls named below (the thresholds 0.95 and 0.90, and the questions of the proposal
+that his choice of file did not answer); the full list of what is still left to him is the entry for
 this feature in [`DECISIONS.md`](../DECISIONS.md#open), which also names the cold load (0.307 s against
 0.3 s), whether a unit found only by letters-only passages stays in the answer, and the two
 questions of module 4. Of the decisions
 ([below](#decisions-for-the-owner)), 1 to 4, 6, 7 and 10 governed module 6 only and now carry a
-**Decided:** paragraph saying they are not needed; decision 5 (tests stay hermetic) has no paragraph yet.
+**Decided:** paragraph saying they are not needed; decision 5 (tests stay hermetic) was confirmed on 24 November 2026.
 The recommended design (modules 1 to 5) needed **no change to the local-only rule**, and none was made:
 the proposal in [section 4](#4-the-rule-change-a-proposal-not-applied) stays unapplied.
 Modules 1, 4 and 5 added no network code and left `CLAUDE.md` and `.claude/memory/` as they were.
@@ -383,7 +386,10 @@ records every exception holds. A saved query never replays a lookup without the 
 
 Not an option the architect offers: the suite stays hermetic and offline unconditionally, with a
 fetch injected or a loopback server behind a resolver table and a connection guard. **Recommendation:
-confirm.** The owner confirms or says otherwise.
+confirm.**
+
+**Decided:** confirmed. On 24 November 2026 the owner answered "Ja, bestätigt": the suite stays
+hermetic and offline unconditionally.
 
 ### 6. Which interfaces may be used (module 6)
 
@@ -470,7 +476,7 @@ data file ([wave 137](../waves/137-a-word-list-can-say-a-compound-part-and-a-coi
 | 2 | Gate measurement and a labelled pair fixture ([below](#measuring-it)) | verify-agent | The numbers of that section, re-run independently | any real archive |
 | 3 | Record: this page, `docs/artifacts.md` (a file the pipeline reads), README query section, the feature index, a wave page | docs-agent | The review skill's docs-against-code pass | the rule text |
 | 4 | `--synonyms` from the same file (**built**, [wave 138](../waves/138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)) | pipeline-agent | Rechnung finds a passage holding only "Abrechnung", in its own list with the word named. Without the flag the output is byte-identical. *As built, the check is restated with Faktura, because on a normal index Abrechnung is already in the compound list ([What shipped](#what-shipped), module 4).* | sense choice, multi-word terms |
-| 5 | Other forms, from a local full-form file; begins with an inspection of that file, which needs a source the owner accepts (**built** as a reader of `lemma<TAB>form` pairs, [wave 141](../waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md); the file is still the owner's to choose, nothing was measured on a real one) | pipeline-agent, verify-agent measures | zahlen finds zahlte and gezahlt, listed apart. Build time and size stay within the bound if a table is added. *As built: no table, so no build time; the bound is the file cap of 64 MiB.* | derivation (Zahlung from zahlen) |
+| 5 | Other forms, from a local full-form file; begins with an inspection of that file, which needs a source the owner accepts (**built** as a reader of `lemma<TAB>form` pairs, [wave 141](../waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md); the owner chose the UniMorph German file on 24 November 2026; the verify-agent measured the reader on that real file, not on real mail) | pipeline-agent, verify-agent measures | zahlen finds zahlte and gezahlt, listed apart. Build time and size stay within the bound if a table is added. *As built: no table, so no build time; the bound is the file cap of 64 MiB.* | derivation (Zahlung from zahlen) |
 | 6 | **Not built, by owner decision of 24 November 2026 ("`--expand` nicht bauen").** Was: rule amendment (main session), then `query --expand` through the provider gate (pipeline-agent) | main session, pipeline-agent | Without the flag no socket is opened. Config and environment cannot open it. The banner names host and words. A time-out stops the run. The module joins the two gate tests named above. | dictionary services, archive words, caching |
 | 7 | **Not built.** Its condition cannot occur, because module 6 is not built; it would need a new proposal. Was: cross-language by a local file, only if module 6 measures poorly | pipeline-agent | An English word finds its German passage, listed apart | none beyond the above |
 
@@ -687,7 +693,8 @@ xfailed`.
   the repository. Module 5 needed a source of word forms the owner accepts: on 23 November 2026 he
   asked for sources to be looked for and proposed
   ([the proposal](#sources-for-word-forms-a-proposal-for-the-owner)); the reader of the format was
-  built afterwards, the file is still his to choose.
+  built afterwards; on 24 November 2026 he chose the UniMorph German file (see the proposal's
+  **Decided:** paragraph).
 
 **Not confirmed:** any real archive, and the real list on any machine but the reviewers'; a SQLite
 without `fts5vocab` or without the trigram tokenizer beyond a simulation and a provoked error; the
@@ -768,11 +775,11 @@ N3 in the wave) were then fixed, each with a test seen failing first; the suite 
   byte-identical to before. At most 40 forms per typed word, a cut said; it works beside `--synonyms`
   and `--letters-only` without changing their lists; per run, not saved, not in the workshop
   (decision 10).
-- **Decided in the build, provisionally (the owner has not seen these; questions 5 and 6 of
-  [the proposal](#questions-only-the-owner-can-answer)).** A form with several lemmas expands to all of
-  them, each named. The umlaut fold collides here too (zahlte, zählte): the narrow rule of wave 140
-  applies, a form is left out, counted and named, only where its spelling really collides in this
-  archive.
+- **Decided in the build; confirmed by the owner on 24 November 2026 ("Ja, so lassen"; questions 5
+  and 6 of [the proposal](#questions-only-the-owner-can-answer)).** A form with several lemmas expands
+  to all of them, each named. The umlaut fold collides here too (zahlte, zählte): the narrow rule of
+  wave 140 applies, a form is left out, counted and named, only where its spelling really collides in
+  this archive.
 - **Collisions, as the re-checks left them.** A form is left out and named where its spelling collides:
   an accented form the file also spells as another term with that fold; a form the file also spells with
   another case in either column (`stand` beside the noun `Stand`: the index folds case); a form with an
@@ -807,8 +814,9 @@ N3 in the wave) were then fixed, each with a test seen failing first; the suite 
   says the index folds "accents, umlauts and ß". The suite then ended `5859 passed, 31 skipped, 4 xfailed`.
   A later check made this hold for a ß word that also has an umlaut or accent (`grüßen`) and for a
   capital ẞ, and names each form of a ß word by the spelling its own line writes (wave 141, W4 to W6).
-- **Left out:** derivation (Zahlung from zahlen), bundling, the choice of file and licence, an index
-  table, a workshop flag.
+- **Left out:** derivation (Zahlung from zahlen), bundling, fetching the file, an index
+  table, a workshop flag. The choice of file and licence was made by the owner afterwards (24 November
+  2026, the proposal's **Decided:** paragraph).
 
 ## Sources for word forms: a proposal for the owner
 
@@ -864,10 +872,17 @@ UniMorph 23.8 % (22,892), lemmatization-lists 22.1 % (21,297); simplemma not mea
 
 **Since [wave 141](../waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md)** the
 reader of the format is built (`search.word_forms`, `lemma<TAB>form` per line, further columns
-ignored, so both the UniMorph and the lemmatization-lists shapes read); **the choice of file stays
-open** and the six questions below are still the owner's. The UniMorph German file was run through the
-reader by the verify-agent; DEMorphy and the lemmatization lists were not.
-The two defaults built for questions 5 and 6 are provisional (see the page's Module 5 part).
+ignored, so both the UniMorph and the lemmatization-lists shapes read); **the owner has chosen the
+file** (24 November 2026, below) and questions 2 to 4 below stay open as written. The UniMorph German
+file was run through the reader by the verify-agent; DEMorphy and the lemmatization lists were not.
+The two defaults built for questions 5 and 6 were confirmed by the owner (see the page's Module 5 part).
+
+**Decided:** the owner chose "UniMorph Deutsch" on 24 November 2026: the German UniMorph file, under the
+licence CC BY-SA as this proposal states it. Nothing is bundled or fetched by the program as a
+result: the operator still downloads the file himself and names it in `search.word_forms`. Choosing it
+also answers question 1 below (the licence, for a file the operator fetches himself). It does not
+answer questions 2 to 4, which concern DEMorphy, lists derived from the excluded host and
+kaikki.org; those stay open as written.
 
 Either fits the shape of decision 11: a file the operator downloads and names by path, nothing bundled.
 The recommendation rests on one agent's measurement of downloaded files and on licence readings that
@@ -876,7 +891,8 @@ are the agent's summary, not advice.
 ### Questions only the owner can answer
 
 1. Is CC BY-SA (share-alike on passing the list on, nothing for private local use) acceptable for a
-   file the operator fetches himself?
+   file the operator fetches himself? *Answered by the choice of UniMorph German, 24 November 2026
+   (above).*
 2. Does the exclusion of the host also cover lists derived from it (lemmatization-lists, spaCy lookups,
    simplemma)?
 3. DEMorphy: accept a source whose README and LICENSE disagree and whose origin is unverified, or ask
@@ -885,8 +901,12 @@ are the agent's summary, not advice.
    measured? The agent thinks it probably the largest cleanly licensed source.
 5. A form with several lemmas (`gezahlt` as verb form and adjective): expand to all, or only when
    unambiguous?
+
+   **Decided:** expand to all, as built. On 24 November 2026 the owner answered "Ja, so lassen".
 6. The umlaut fold applies here too (`zahlte` and `zählte` fold together): the same narrow collision
    rule as the synonyms ([wave 140](../waves/140-a-synonym-is-left-out-only-when-its-spelling-really-collides.md))?
+
+   **Decided:** the narrow rule, as built. On 24 November 2026 the owner answered "Ja, so lassen".
 
 ### Not verified
 

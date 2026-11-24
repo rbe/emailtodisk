@@ -145,6 +145,8 @@ Both are answers to questions 5 and 6 of the proposal's "Questions only the owne
 by the main session as **provisional defaults** so the module could be built; **the owner has not
 seen or confirmed either.**
 
+*Added 24 November 2026:* the owner confirmed both defaults as built ("Ja, so lassen"); the record is on [feature 43](../features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md).
+
 1. **A form with several lemmas expands to all of them** (question 5), each named. The alternative is
    to expand only a form with one lemma. The cost of the default is breadth: a form shared by an adjective
    and a verb searches both families (1,726 forms of UniMorph deu, 0.8 %, have more than one lemma;
