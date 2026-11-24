@@ -187,7 +187,7 @@ def test_a_whatsapp_voice_note_is_said_by_the_speaker_of_its_line(tmp_path, sett
     # No reply target: everyone else in the conversation.
     assert roles(conn, SAID, "addressee") == [("Ralf", "conversation")]
     assert roles(conn, SAID, "passed_on_by") == []
-    assert (row["said_at"], row["said_at_precision"]) == ("2024-03-12T14:41:00", "minute")
+    assert (row["said_at"], row["said_at_precision"]) == ("2024-03-12T14:41:00", "second")
     # The line's speaker replaces whatever the model wrote, as for a typed message.
     assert actors(conn, SAID) == ["Anna"]
 

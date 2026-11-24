@@ -10,6 +10,8 @@ language both exit 0 - so success is exit 0 *and* a JSON file holding a
 from __future__ import annotations
 
 import json
+import re
+import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -91,6 +93,15 @@ class WhisperCpp(Transcriber):
             raise SpeechError(failed(done.returncode))
         return read_result(out.with_name("out.json"))
 
+    def facts(
+        self, settings: "PipelineSettings", which: Which, run: Runner
+    ) -> list[tuple[str, str]]:
+        binary = which(BINARY)
+        found = [(BINARY, "found" if binary else "not found")]
+        if binary:
+            found.append((f"{BINARY} version", version_number(binary, run)))
+        return found
+
     def provenance(self, settings: "PipelineSettings", run: Runner) -> TranscriptRecord:
         extraction = settings.extraction
         binary = state.which(BINARY)
@@ -113,20 +124,33 @@ class WhisperCpp(Transcriber):
         )
 
 
-def _version(binary: str | None, run: Runner) -> str:
-    """``whisper.cpp version: 1.9.5``, or "" from a build that does not say."""
-    if binary is None:
-        return ""
+#: A dotted version number standing alone: what both the stored row and ``diag`` keep.
+VERSION_NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)+(?![\w.])")
+
+
+def version_number(binary: str, run: Runner) -> str:
+    """Only the version number ``--version`` prints, never the line.
+
+    The program's own text can carry a build path or a user name; a number
+    cannot. A failure, a time-out or no match is "unknown".
+    """
     try:
         done = run([binary, "--version"])
-    except OSError:
-        return ""
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
     if done.returncode != 0:
-        return ""
+        return "unknown"
     for line in (done.stdout or b"").decode("utf-8", errors="replace").splitlines():
         if "version" in line.lower():
-            return line.strip()
-    return ""
+            found = VERSION_NUMBER.search(line)
+            if found:
+                return found.group(0)
+    return "unknown"
+
+
+def _version(binary: str | None, run: Runner) -> str:
+    """``1.9.5``, "" when there is no program, "unknown" from a build that does not say."""
+    return "" if binary is None else version_number(binary, run)
 
 
 def read_result(path: Path) -> Transcript:

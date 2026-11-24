@@ -270,3 +270,167 @@ def test_a_non_version_answer_is_not_reported_as_a_version(monkeypatch):
     monkeypatch.setattr(machine, "_run", lambda *argv: "Warning: could not connect")
     facts = machine.provider_facts("ollama")
     assert facts and "not answering a version query" in facts[0].value
+
+
+def _asr_settings(settings_for, tmp_path, model="", vad=""):
+    from dataclasses import replace
+
+    base = settings_for(tmp_path / "archive")
+    return replace(
+        base,
+        extraction=replace(base.extraction, asr_model=str(model), asr_vad_model=str(vad)),
+    )
+
+
+def test_speech_facts_name_the_engine_binary_model_and_vad_without_paths(tmp_path, monkeypatch, settings_for):
+    """A transcript is only reproducible against the engine that wrote it; the
+    bundle names the model by file name and size, never by where it lives."""
+    import subprocess
+
+    from email_to_disk.convert.speech import state
+    from email_to_disk.diag import machine
+
+    model = tmp_path / "secret-dir" / "ggml-small.bin"
+    model.parent.mkdir()
+    model.write_bytes(b"x" * 2048)
+    vad = tmp_path / "secret-dir" / "silero.bin"
+    vad.write_bytes(b"v")
+    monkeypatch.setattr(
+        state, "which", lambda name: f"/opt/secret-bin/{name}" if name in {"whisper-cli", "ffmpeg"} else None
+    )
+    monkeypatch.setattr(
+        state,
+        "runner",
+        lambda argv, timeout=None: subprocess.CompletedProcess(argv, 0, b"whisper.cpp version: 1.9.5\n", b""),
+    )
+    facts = machine.speech_facts(_asr_settings(settings_for, tmp_path, model, vad))
+    shown = {f.label: f.value for f in facts}
+    assert shown["Transcription engine"] == "whisper.cpp"
+    assert shown["whisper-cli"].startswith("found")
+    assert shown["ffmpeg"].startswith("found")
+    assert "1.9.5" in shown["whisper-cli version"]
+    assert "ggml-small.bin" in shown["Speech model"] and "2048" in shown["Speech model"]
+    assert shown["Voice activity detection"] == "on"
+    blob = "\n".join(f"{f.label} {f.value}" for f in facts)
+    assert "secret-dir" not in blob and "secret-bin" not in blob and str(tmp_path) not in blob
+
+
+def test_speech_facts_when_nothing_is_installed_or_configured(tmp_path, monkeypatch, settings_for):
+    from email_to_disk.convert.speech import state
+    from email_to_disk.diag import machine
+
+    monkeypatch.setattr(state, "which", lambda name: None)
+    shown = {f.label: f.value for f in machine.speech_facts(_asr_settings(settings_for, tmp_path))}
+    assert shown["whisper-cli"] == "not found"
+    assert shown["ffmpeg"] == "not found"
+    assert shown["Speech model"] == "not configured"
+    assert shown["Voice activity detection"] == "off"
+    assert "whisper-cli version" not in shown
+
+
+def test_the_bundle_carries_the_speech_facts(tmp_path, monkeypatch, settings_for):
+    from email_to_disk.convert.speech import state
+
+    monkeypatch.setattr(state, "which", lambda name: None)
+    text = bundle.build_bundle(settings_for(tmp_path / "archive"))
+    assert "Transcription engine" in text
+
+
+def _fake_whisper(monkeypatch, runner):
+    from email_to_disk.convert.speech import state
+
+    monkeypatch.setattr(state, "which", lambda name: "/opt/x/whisper-cli" if name == "whisper-cli" else None)
+    monkeypatch.setattr(state, "runner", runner)
+
+
+def test_whisper_version_call_has_a_time_out_and_a_hang_is_version_unknown(tmp_path, monkeypatch, settings_for):
+    import subprocess
+
+    from email_to_disk.diag import machine
+
+    seen = {}
+
+    def hang(argv, timeout=None):
+        seen["timeout"] = timeout
+        raise subprocess.TimeoutExpired(argv, timeout)
+
+    _fake_whisper(monkeypatch, hang)
+    shown = {f.label: f.value for f in machine.speech_facts(_asr_settings(settings_for, tmp_path))}
+    assert seen["timeout"] == 5
+    assert shown["whisper-cli version"] == "unknown"
+
+
+def test_whisper_version_fact_is_only_the_matched_number_never_the_line(tmp_path, monkeypatch, settings_for):
+    import subprocess
+
+    from email_to_disk.diag import machine
+
+    out = b"whisper.cpp version: 1.7.5 (built from /opt/builds/alice-private/whisper.cpp)\n"
+    _fake_whisper(monkeypatch, lambda argv, timeout=None: subprocess.CompletedProcess(argv, 0, out, b""))
+    shown = {f.label: f.value for f in machine.speech_facts(_asr_settings(settings_for, tmp_path))}
+    assert shown["whisper-cli version"] == "1.7.5"
+
+    for text in (b"error: unknown argument: --version\n", b"version ~/secret/whisper\n"):
+        _fake_whisper(monkeypatch, lambda argv, timeout=None, t=text: subprocess.CompletedProcess(argv, 0, t, b""))
+        facts = machine.speech_facts(_asr_settings(settings_for, tmp_path))
+        shown = {f.label: f.value for f in facts}
+        assert shown["whisper-cli version"] == "unknown"
+        assert "secret" not in "".join(f.value for f in facts)
+
+
+def test_vad_is_on_only_when_its_model_file_exists(tmp_path, monkeypatch, settings_for):
+    from email_to_disk.convert.speech import state
+    from email_to_disk.diag import machine
+
+    monkeypatch.setattr(state, "which", lambda name: None)
+    missing = tmp_path / "models" / "vad-bob.bin"
+    shown = {f.label: f.value for f in machine.speech_facts(_asr_settings(settings_for, tmp_path, vad=missing))}
+    assert shown["Voice activity detection"] == "model not found"
+    assert "vad-bob" not in shown["Voice activity detection"] and "models" not in shown["Voice activity detection"]
+    missing.parent.mkdir()
+    missing.write_bytes(b"v")
+    shown = {f.label: f.value for f in machine.speech_facts(_asr_settings(settings_for, tmp_path, vad=missing))}
+    assert shown["Voice activity detection"] == "on"
+
+
+def test_diag_prints_the_facts_of_any_registered_engine_without_naming_it(tmp_path, monkeypatch, settings_for):
+    """The engine owns its facts (`Transcriber.facts`): a second one shows up in diag with no edit to diag."""
+    from dataclasses import replace
+
+    from email_to_disk.convert import speech
+    from email_to_disk.convert.speech import state
+    from email_to_disk.convert.speech.base import Transcriber
+    from email_to_disk.diag import machine
+
+    asked = {}
+
+    class FakeEngine(Transcriber):
+        name = "fake.asr"
+
+        def check(self, settings, which):
+            return []
+
+        def transcribe(self, wav, *, language, settings, run):
+            raise NotImplementedError
+
+        def provenance(self, settings, run):
+            raise NotImplementedError
+
+        def facts(self, settings, which, run):
+            asked["which"] = which("fake-asr")
+            return [("fake-asr", "found" if asked["which"] else "not found"), ("fake-asr version", "9.9")]
+
+    speech.register(FakeEngine)
+    try:
+        monkeypatch.setattr(state, "which", lambda name: "/opt/x/fake-asr" if name == "fake-asr" else None)
+        base = settings_for(tmp_path / "archive")
+        settings = replace(base, extraction=replace(base.extraction, asr_engine="fake.asr"))
+        facts = machine.speech_facts(settings)
+    finally:
+        speech._ENGINES.pop("fake.asr", None)
+
+    labels = [f.label for f in facts]
+    assert labels[:4] == ["Transcription engine", "fake-asr", "fake-asr version", "ffmpeg"]
+    assert {f.label: f.value for f in facts}["fake-asr version"] == "9.9"
+    assert "whisper-cli" not in labels
+    assert "fake.asr" not in speech.engine_names()

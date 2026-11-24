@@ -289,12 +289,72 @@ def _review_value(value: object) -> str:
     return _code_span(str(value))
 
 
-def _source_line(ref, link: str | None) -> str:
-    """The citation, as a link when one could be resolved and as code when not."""
+def _source_line(ref, link: str | None, transcript_of: str = "", audio_inside: str = "") -> str:
+    """The citation, as a link when one could be resolved and as code when not.
+
+    ``transcript_of`` is the audio file the cited text is a machine's reading
+    of (feature 42): the line then ends by saying so. ``audio_inside`` is the
+    ZIP whose sidecar mixes machine-heard members with written text: the line
+    then says it *may* be a transcript.
+    """
     shown = _code_span(ref.file)
     if link:
         shown = f"[{shown}]({link})"
-    return f'\n  - source: {shown} — "{_truncate(ref.quote)}"'
+    line = f'\n  - source: {shown} — "{_truncate(ref.quote)}"'
+    if transcript_of:
+        line += f" — machine transcript of {_code_span(transcript_of)}"
+    elif audio_inside:
+        line += f" — may be a machine transcript (audio inside {_code_span(audio_inside)})"
+    return line
+
+
+#: What a file in a ``derived`` mapping is: the text is a machine's reading of another file.
+DERIVED_TRANSCRIPT = "transcript"
+#: ... or a ZIP's sidecar that holds machine-heard members beside written text.
+DERIVED_CONTAINS_TRANSCRIPT = "contains_transcript"
+
+
+def _audio_inside(derived: Mapping[str, str] | None, file: str) -> str:
+    """The ZIP whose sidecar ``file`` is, when it holds audio's transcript among written text, or ""."""
+    if not derived or derived.get(file) != DERIVED_CONTAINS_TRANSCRIPT:
+        return ""
+    return file[: -len(".md")] if file.endswith(".md") and len(file) > 3 else file
+
+
+def _transcript_of(derived: Mapping[str, str] | None, file: str) -> str:
+    """The audio file ``file`` is a transcript of (``audio_1.ogg.md`` -> ``audio_1.ogg``), or "".
+
+    ``derived`` maps a cited file to how its text came to be; only
+    ``transcript`` marks a record. The caller works it out from the folder
+    (`attribution.source_of`): render reads no files.
+    """
+    if not derived or derived.get(file) != DERIVED_TRANSCRIPT:
+        return ""
+    return file[: -len(".md")] if file.endswith(".md") and len(file) > 3 else file
+
+
+class DerivedFiles:
+    """Which cited files are derived, for a document that holds records from many units.
+
+    Kept with the analysis *object*, as `WhoSaid` is, since two units can share
+    a folder name and a file name. A unit not added is rendered unmarked.
+    """
+
+    def __init__(self, units: Iterable[tuple[EmailAnalysis, Mapping[str, str]]] = ()) -> None:
+        self._units: dict[int, tuple[EmailAnalysis, Mapping[str, str]]] = {}
+        for analysis, derived in units:
+            self.add(analysis, derived)
+
+    def add(self, analysis: EmailAnalysis, derived: Mapping[str, str]) -> None:
+        self._units[id(analysis)] = (analysis, derived)
+
+    def transcript_of(self, analysis: EmailAnalysis, file: str) -> str:
+        held = self._units.get(id(analysis))
+        return "" if held is None else _transcript_of(held[1], file)
+
+    def audio_inside(self, analysis: EmailAnalysis, file: str) -> str:
+        held = self._units.get(id(analysis))
+        return "" if held is None else _audio_inside(held[1], file)
 
 
 # ---------------------------------------------------------------------------
@@ -462,6 +522,8 @@ def format_event(
     annotations: Sequence[Annotation] = (),
     said: Attribution | None = None,
     zone: tzinfo | str = DEFAULT_ZONE,
+    transcript_of: str = "",
+    audio_inside: str = "",
 ) -> str:
     """One event as a Markdown bullet.
 
@@ -494,7 +556,7 @@ def format_event(
     for note in annotations:
         if note.matches(event.source):
             line += _annotation_caption(note)
-    line += _source_line(event.source, source_link)
+    line += _source_line(event.source, source_link, transcript_of, audio_inside)
     if said is not None:
         line += _said_line(said, zone)
     return line
@@ -539,6 +601,8 @@ def format_action_item(
     annotations: Sequence[Annotation] = (),
     said: Attribution | None = None,
     zone: tzinfo | str = DEFAULT_ZONE,
+    transcript_of: str = "",
+    audio_inside: str = "",
 ) -> str:
     """One action item as a Markdown bullet.
 
@@ -560,7 +624,7 @@ def format_action_item(
     for note in annotations:
         if note.matches(item.source):
             line += _annotation_caption(note)
-    line += _source_line(item.source, source_link)
+    line += _source_line(item.source, source_link, transcript_of, audio_inside)
     if said is not None:
         line += _said_line(said, zone)
     return line
@@ -616,6 +680,7 @@ def render_email_summary(
     annotations: Sequence[Annotation] = (),
     zone: tzinfo | str = DEFAULT_ZONE,
     said: Mapping[SourceRef, Attribution] | None = None,
+    derived: Mapping[str, str] | None = None,
 ) -> str:
     """The human-readable ``unit_summary.md`` for one unit.
 
@@ -633,7 +698,9 @@ def render_email_summary(
     where it differs (``time_frame.shown``).
 
     ``said`` is this unit's attributions by citation; each record found in it
-    gets its ``said:`` line, and without it no record does.
+    gets its ``said:`` line, and without it no record does. ``derived`` maps
+    a cited file to how its text came to be (``transcript``); a record citing
+    one has its ``source:`` line say so, and without it none does.
     """
     if analysis.strategy == "prose":
         return analysis.gist
@@ -706,6 +773,8 @@ def render_email_summary(
                     annotations=annotations,
                     said=said.get(event.source) if said else None,
                     zone=zone,
+                    transcript_of=_transcript_of(derived, event.source.file),
+                    audio_inside=_audio_inside(derived, event.source.file),
                 )
             )
     else:
@@ -724,6 +793,8 @@ def render_email_summary(
                     annotations=annotations,
                     said=said.get(item.source) if said else None,
                     zone=zone,
+                    transcript_of=_transcript_of(derived, item.source.file),
+                    audio_inside=_audio_inside(derived, item.source.file),
                 )
             )
     else:
@@ -816,6 +887,7 @@ def render_timeline_document(
     links: UnitLinks | None = None,
     zone: tzinfo | str = DEFAULT_ZONE,
     said: WhoSaid | None = None,
+    derived: DerivedFiles | None = None,
 ) -> str:
     """One timeline document over the entries it is handed.
 
@@ -838,7 +910,8 @@ def render_timeline_document(
     the declared ``zone``'s time, with the sender's own where it differs.
     Events keep their own dates, as the text states them.
 
-    ``said`` gives an event of a unit it holds its ``said:`` line.
+    ``said`` gives an event of a unit it holds its ``said:`` line; ``derived``
+    marks a ``source:`` line whose file is a machine transcript.
     """
     wanted = _normalise_kinds(kinds)
     lines: list[str] = [f"# {title}", ""]
@@ -870,6 +943,7 @@ def render_timeline_document(
                     links=links,
                     said=said.of(analysis, event.source) if said is not None else None,
                     zone=zone,
+                    derived=derived,
                 )
             )
         lines.append("")
@@ -891,6 +965,7 @@ def render_timeline_document(
                     links=links,
                     said=said.of(analysis, event.source) if said is not None else None,
                     zone=zone,
+                    derived=derived,
                 )
             )
         lines.append("")
@@ -929,6 +1004,7 @@ def render_master_timeline(
     near_miss_threshold: float = DEFAULT_NEAR_MISS_THRESHOLD,
     zone: tzinfo | str = DEFAULT_ZONE,
     said: WhoSaid | None = None,
+    derived: DerivedFiles | None = None,
 ) -> str:
     """``MASTER_TIMELINE.md`` as one document: every event, date-ordered.
 
@@ -943,7 +1019,8 @@ def render_master_timeline(
     chronology - but an unread date is still printed, so the user can see what
     the model wrote and judge it.
 
-    ``said`` adds each event's ``said:`` line for the units it holds.
+    ``said`` adds each event's ``said:`` line for the units it holds, and
+    ``derived`` marks the ``source:`` line of a transcript.
     """
     dated, undated = collect_timeline_entries(
         analyses,
@@ -959,6 +1036,7 @@ def render_master_timeline(
         near_miss_threshold=near_miss_threshold,
         zone=zone,
         said=said,
+        derived=derived,
     )
 
 
@@ -971,6 +1049,7 @@ def _timeline_entry(
     links: "UnitLinks | None" = None,
     said: Attribution | None = None,
     zone: tzinfo | str = DEFAULT_ZONE,
+    derived: DerivedFiles | None = None,
 ) -> str:
     source_link = (
         links.document(analysis.folder, event.source.file)
@@ -984,6 +1063,8 @@ def _timeline_entry(
         source_link=source_link,
         said=said,
         zone=zone,
+        transcript_of=derived.transcript_of(analysis, event.source.file) if derived else "",
+        audio_inside=derived.audio_inside(analysis, event.source.file) if derived else "",
     )
     location = analysis.folder or analysis.subject or analysis.message_uid
     if location:

@@ -313,17 +313,17 @@ def test_a_chat_record_is_its_speaker_s_to_the_reply_target_or_the_conversation(
     one, two = summary(first), summary(second)
 
     # A reply names its target, at the line's minute.
-    assert said_for(one, "Danke dir") == "by Bob (headers) to Anna (headers) · 2024-03-01 10:02 (headers)"
+    assert said_for(one, "Danke dir") == "by Bob (headers) to Anna (headers) · 2024-03-01 10:02:00 (headers)"
     # No target: everyone else who spoke in the conversation, in either burst.
     assert said_for(one, "Die Miete ist überwiesen") == (
-        "by Anna (headers) to Bob (conversation), Dora (conversation) · 2024-03-01 10:01 (headers)"
+        "by Anna (headers) to Bob (conversation), Dora (conversation) · 2024-03-01 10:01:00 (headers)"
     )
     assert said_for(two, "Wer zahlt die Nebenkosten?") == (
-        "by Dora (headers) to Anna (conversation), Bob (conversation) · 2024-03-02 15:00 (headers)"
+        "by Dora (headers) to Anna (conversation), Bob (conversation) · 2024-03-02 15:00:00 (headers)"
     )
     # A forward is the words of whom it came from, passed on by its poster at that minute.
     assert said_for(one, "Ich zahle ab Mai") == (
-        "by Carol (headers) to unknown · when unknown · passed on by Bob (headers) at 2024-03-01 10:03 (headers)"
+        "by Carol (headers) to unknown · when unknown · passed on by Bob (headers) at 2024-03-01 10:03:00 (headers)"
     )
     # Burst two's record of burst one's message, read from the marked context.
     assert said_for(two, "Danke dir") == (
@@ -617,10 +617,10 @@ def test_summarize_writes_the_line_and_reads_the_conversation_once(tmp_path, set
 
     assert len(calls) == 1
     assert said_for(summary(first), "Die Miete ist überwiesen") == (
-        "by Anna (headers) to Bob (conversation), Dora (conversation) · 2024-03-01 10:01 (headers)"
+        "by Anna (headers) to Bob (conversation), Dora (conversation) · 2024-03-01 10:01:00 (headers)"
     )
     assert said_for(summary(second), "Wer zahlt die Nebenkosten?") == (
-        "by Dora (headers) to Anna (conversation), Bob (conversation) · 2024-03-02 15:00 (headers)"
+        "by Dora (headers) to Anna (conversation), Bob (conversation) · 2024-03-02 15:00:00 (headers)"
     )
 
 

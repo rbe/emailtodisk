@@ -82,6 +82,9 @@ TIMELINE_FIELDS = (
     "review",
     "review_was",
     "from_edited_text",
+    # Feature 42: whether the quote is in a machine transcript.
+    "from_transcript",
+    "may_be_transcript",
     # Bugs 107, 120, 130: what files it in time, and why a date does not.
     "date_filed",
     "known_to",

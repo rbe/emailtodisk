@@ -24,14 +24,16 @@ import threading
 which: Callable[[str], str | None] = shutil.which
 
 
-def run_command(argv: list[str]) -> "subprocess.CompletedProcess[bytes]":
+def run_command(
+    argv: list[str], timeout: float | None = None
+) -> "subprocess.CompletedProcess[bytes]":
     """Run one command to its end, with no terminal and its output captured."""
     return subprocess.run(
-        argv, stdin=subprocess.DEVNULL, capture_output=True, check=False
+        argv, stdin=subprocess.DEVNULL, capture_output=True, check=False, timeout=timeout
     )
 
 
-runner: Callable[[list[str]], "subprocess.CompletedProcess[bytes]"] = run_command
+runner: Callable[..., "subprocess.CompletedProcess[bytes]"] = run_command
 
 #: One transcription at a time: an engine brings its own threads and the GPU.
 #: Other converters still run in parallel beside it.

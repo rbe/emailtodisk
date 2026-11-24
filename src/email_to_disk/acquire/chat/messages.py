@@ -49,6 +49,11 @@ class ChatMessage:
     #: Telegram states it; WhatsApp's `_chat.txt` does not mark a forward at
     #: all, so there it is always empty.
     forwarded_from: str = ""
+    #: Whether the export gave this message's time to the second. Telegram's
+    #: title always does, WhatsApp's iOS form does and its Android forms do not
+    #: (their ``sent_at`` then has second 0, which says nothing). Not part of a
+    #: message's equality: it describes the export's precision, not the message.
+    second_stated: bool = field(default=False, compare=False)
 
     @property
     def is_system_note(self) -> bool:

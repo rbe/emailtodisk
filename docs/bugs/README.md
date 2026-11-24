@@ -29,14 +29,14 @@ severity govern order, not the number.
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 13 | 1 | **14** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 1 | 1 | 18 | 0 | **20** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 5 | 0 | **5** |
-| Index & chat acquisition (the derived index, the workshop, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 1 | 1 | 30 | 0 | **32** |
+| Index & chat acquisition (the derived index, the workshop, the chat importer) | [`index-and-chat.md`](index-and-chat.md) | 0 | 2 | 30 | 0 | **32** |
 
 ## Summary
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 0 | 2 | 0 | **2** |
-| **Partially fixed** | 0 | 0 | 3 | 0 | **3** |
+| **Open** | 0 | 0 | 1 | 0 | **1** |
+| **Partially fixed** | 0 | 0 | 4 | 0 | **4** |
 | **Fixed** | 10 | 39 | 67 | 18 | **134** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 1 | **3** |
@@ -80,10 +80,12 @@ two-hour stall.
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
 against a table showing 39, which is what hand-counting buys. Current tally: **143** entries,
-**2** Open (bugs [99](config-cli.md) and [122](index-and-chat.md)),
-**3** Partially fixed ([39](analysis.md) and 2 of bugs 99–135: [119](index-and-chat.md), whose
-four fixtures pass since wave 123 and whose archive check waits on the archive run, and one in
-[`config-cli.md`](config-cli.md)),
+**1** Open (bug [99](config-cli.md)),
+**4** Partially fixed ([39](analysis.md) and 3 of bugs 99–135: [119](index-and-chat.md), whose
+four fixtures pass since wave 123 and whose archive check waits on the archive run,
+[122](index-and-chat.md) with prefixes and message bodies built and stemming not
+([wave 131](../waves/131-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)),
+and one in [`config-cli.md`](config-cli.md)),
 **134** Fixed, **4** Closed, severity totals 10 Critical / 39 High / 75 Medium / 19 Low.
 
 ```bash

@@ -97,7 +97,7 @@ def test_a_voice_note_becomes_a_sidecar_of_words_and_a_row_of_provenance(
     row = read_manifest(folder)["note.ogg.md"]
     assert (row.source_file, row.extractor, row.status) == ("note.ogg", "audio", "converted")
     assert row.transcribed is True and row.used_ocr is False
-    assert (row.engine, row.engine_version) == ("whisper.cpp", "whisper.cpp version: 1.9.5")
+    assert (row.engine, row.engine_version) == ("whisper.cpp", "1.9.5")
     # The file's name, never its path on this machine.
     assert (row.model, row.vad_model) == ("ggml-test.bin", "")
     assert len(row.model_sha256) == 64 and len(row.engine_sha256) == 64
@@ -876,3 +876,27 @@ def test_process_counts_the_recordings_inside_a_zip(
     process_new_units(settings_for(tmp_path / "archive", **engine.settings()), [folder])
 
     assert "Transcribed 3 audio files of these units, on this machine.\n" in capsys.readouterr().out
+
+
+def test_the_stored_engine_version_is_the_number_never_the_line_with_a_build_path(tmp_path, settings_for):
+    import subprocess
+
+    from email_to_disk.convert.speech.whisper_cpp import WhisperCpp
+
+    def run_with(out: bytes, code: int = 0):
+        return lambda argv: subprocess.CompletedProcess(argv, code, out, b"")
+
+    line = b"whisper.cpp version: 1.7.5 (built from /opt/builds/alice-private/whisper.cpp)\n"
+    settings = settings_for(tmp_path / "archive")
+    state.reset_checks()
+    original = state.which
+    state.which = lambda name: "/opt/x/whisper-cli" if name == "whisper-cli" else None
+    try:
+        record = WhisperCpp().provenance(settings, run_with(line))
+        assert record.engine_version == "1.7.5"
+        for out, code in ((b"version ~/secret/whisper\n", 0), (b"no such flag\n", 0), (line, 1)):
+            state.reset_checks()
+            assert WhisperCpp().provenance(settings, run_with(out, code)).engine_version == "unknown"
+    finally:
+        state.which = original
+        state.reset_checks()

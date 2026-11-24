@@ -479,6 +479,8 @@ def as_messages(spec: ChatExportSpec) -> tuple[ChatMessage, ...]:
             message_id=line.message_id,
             reply_to=line.reply_to,
             forwarded_from=line.forwarded_from,
+            # Telegram's title and WhatsApp's iOS clock state the second; the others do not.
+            second_stated=spec.kind == "telegram" or spec.clock == "ios",
         )
         for line in spec.lines
     )

@@ -126,10 +126,22 @@ def passages_of(file: str, text: str, spans: Sequence[Span]) -> FileCut:
     return FileCut(passages, len(text) > limit)
 
 
-def _chat(span: Span, limit: int) -> tuple[int, int, str, str, Span, tuple[str, ...]] | None:
-    """One chat message: its text after the cue, or None for a placeholder or nothing."""
+def indexed_text(shown: str, span_kind: str) -> str:
+    """What the full-text row holds for a passage shown as ``shown`` (before folding).
+
+    A chat message loses its attachment marker and its line breaks; every
+    other passage is indexed as shown. The LIKE fallback (no FTS5) reads a
+    stored passage through this, so both search the same text.
+    """
+    if span_kind != SpanKind.CHAT.value:
+        return shown
     from email_to_disk.acquire.chat.whatsapp import _ATTACHMENT
 
+    return " ".join(_ATTACHMENT.sub(" ", shown).split())
+
+
+def _chat(span: Span, limit: int) -> tuple[int, int, str, str, Span, tuple[str, ...]] | None:
+    """One chat message: its text after the cue, or None for a placeholder or nothing."""
     first, _, rest = span.text.partition("\n")
     match = CHAT_LINE.match(first.rstrip())
     if match is None:
@@ -138,7 +150,7 @@ def _chat(span: Span, limit: int) -> tuple[int, int, str, str, Span, tuple[str, 
     shown = "\n".join(line.rstrip("\r") for line in lines).strip()
     if not shown or _PLACEHOLDER.fullmatch(shown):
         return None
-    indexed = " ".join(_ATTACHMENT.sub(" ", shown).split())
+    indexed = indexed_text(shown, span.kind)
     if not indexed or _PLACEHOLDER.fullmatch(indexed):
         return None
     end = min(span.start + len(span.text.rstrip("\n")), limit)

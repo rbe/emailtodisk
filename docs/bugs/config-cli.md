@@ -319,7 +319,7 @@ instead of a short, actionable error message.
 
 Current source wraps `resolve()` in `except ValueError` and calls
 `raise SystemExit(f"Error: {e}")` — one line, exit 1. The other callers were a named leftover
-and are closed as [bug 81](#81). Pinned by
+and are closed as [bug 81](#81-per-module-__main__-entry-points-still-dumped-a-traceback-on-a-bad-config-value). Pinned by
 `test_main_turns_a_bad_config_value_into_an_error_exit` in `tests/test_cli.py`. Closed as
 [wave 42](../waves/42-the-unload-returned-before-the-stop.md) (audit C5).
 

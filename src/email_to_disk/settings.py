@@ -415,6 +415,26 @@ class AnalysisSettings:
     chunk_overlap_tokens: int = 128
 
 
+@dataclass(frozen=True)
+class SearchSettings:
+    """Controls ``query --text`` (feature 43).
+
+    ``word_list`` is the path of a word list the owner supplies: the
+    OpenThesaurus text file, or one word per line. Nothing is bundled and
+    nothing is fetched; a value holding ``://`` is refused when the query
+    runs, as a speech model's is. Empty means no list: a word found inside a
+    longer one is then listed by letters only, as before.
+
+    ``word_forms`` is the path of a file of word forms the owner supplies, one
+    ``lemma<TAB>form`` pair per line (the UniMorph shape), read by ``query
+    --forms``. Nothing is bundled or fetched; a value holding ``://`` is
+    refused. Empty means none: ``--forms`` then says so and adds nothing.
+    """
+
+    word_list: str = ""
+    word_forms: str = ""
+
+
 def _named_folders(*parts: object) -> tuple[str, ...]:
     """Mailbox names to export: strings, lists or tuples, blanks and repeats dropped.
 
@@ -582,6 +602,7 @@ class PipelineSettings:
     extraction: ExtractionSettings = field(default_factory=ExtractionSettings)
     translation: TranslationSettings = field(default_factory=TranslationSettings)
     analysis: AnalysisSettings = field(default_factory=AnalysisSettings)
+    search: SearchSettings = field(default_factory=SearchSettings)
     #: The archive owner's addresses beyond the IMAP usernames, for an owner
     #: who also writes from an address no account here logs in as. Top-level in
     #: config.json because it is about the archive, not one account. Read by
@@ -772,6 +793,8 @@ def _default_layer() -> dict[str, Any]:
         "analysis.prompt_overhead_tokens": 400,
         "analysis.response_reserve_tokens": 1024,
         "analysis.chunk_overlap_tokens": 128,
+        "search.word_list": "",
+        "search.word_forms": "",
         "force": False,
         "verbose": False,
         "retry_failed": False,
@@ -983,6 +1006,7 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
     extraction_section = section("extraction")
     translation_section = section("translation")
     analysis_section = section("analysis")
+    search_section = section("search")
 
     # Nested form first, so legacy flat keys below can take precedence.
     if "output_dir" in data:
@@ -1088,6 +1112,10 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
     ):
         if key in analysis_section:
             layer[f"analysis.{key}"] = analysis_section[key]
+    if "word_list" in search_section:
+        layer["search.word_list"] = search_section["word_list"]
+    if "word_forms" in search_section:
+        layer["search.word_forms"] = search_section["word_forms"]
 
     # Legacy flat keys win over the nested form above.
     if data.get("IMAP_SERVER"):
@@ -1294,6 +1322,10 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
             prompt_overhead_tokens=parse_token_count(layer["analysis.prompt_overhead_tokens"], name="analysis.prompt_overhead_tokens"),
             response_reserve_tokens=parse_token_count(layer["analysis.response_reserve_tokens"], name="analysis.response_reserve_tokens"),
             chunk_overlap_tokens=parse_token_count(layer["analysis.chunk_overlap_tokens"], name="analysis.chunk_overlap_tokens"),
+        ),
+        search=SearchSettings(
+            word_list=str(layer["search.word_list"] or ""),
+            word_forms=str(layer["search.word_forms"] or ""),
         ),
         owner_addresses=_owner_addresses(layer["owner_addresses"]),
         force=bool(layer["force"]),

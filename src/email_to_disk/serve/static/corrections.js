@@ -181,7 +181,23 @@ export function reviewBadges(record, { gistWas = "" } = {}) {
     ? `“${clipText(gistWas, 240)}”`
     : wasText(record.review_was);
   if (was && review !== "added") marks.push(`<span class="review-was">was: ${escapeHtml(was)}</span>`);
-  if (record.from_edited_text) marks.push(`<span class="review-badge review-edited">from hand-corrected text</span>`);
+  // A query's JSON says from_hand_corrected_text; the unit view and timeline, from_edited_text.
+  if (record.from_edited_text || record.from_hand_corrected_text) marks.push(`<span class="review-badge review-edited">from hand-corrected text</span>`);
+  if (record.from_transcript) marks.push(`<span class="review-badge review-transcript">from a transcript</span>`);
+  else if (record.may_be_transcript) marks.push(`<span class="review-badge review-transcript">may be from a transcript</span>`);
+  return marks.length ? `<p class="review-line">${marks.join(" ")}</p>` : "";
+}
+
+// The marks of a passage in a query hit list, where reviewBadges does not
+// reach: its text is a machine transcript, and a transcript's passage the
+// manifest flags is probably not speech.
+export function passageBadges(passage) {
+  if (!passage) return "";
+  const marks = [];
+  if (passage.from_hand_corrected_text) marks.push(`<span class="review-badge review-edited">from hand-corrected text</span>`);
+  if (passage.from_transcript) marks.push(`<span class="review-badge review-transcript">from a transcript</span>`);
+  else if (passage.may_be_transcript) marks.push(`<span class="review-badge review-transcript">may be from a transcript</span>`);
+  if (passage.from_transcript && passage.suspect) marks.push(`<span class="review-badge review-suspect">possibly not speech</span>`);
   return marks.length ? `<p class="review-line">${marks.join(" ")}</p>` : "";
 }
 

@@ -889,6 +889,202 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     and quote normalisation waits for the first lookup. Every index row is the same, checked
     table by table by two agents. On the gate's archive a rebuild is back to 1.09 times what it
     was before module 5; the bound of 10 s per 10,000 units is still broken, as it was before.
+132. [`131-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md`](131-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md) — Wave 131,
+    feature 42's module 6 (decision 3a): `query --text` reads bare words as ANDed prefixes within
+    one row (`Zahlung` finds "Zahlungen"), quoted words as a phrase, and `AND`, `OR`, `NOT` as
+    words. With `--said-by`, `--said-to`, `--said-since` or `--said-until` the record or passage
+    holding the words must itself satisfy them. Up to `--passages N` snippets are shown under each
+    unit, `--by-relevance` orders by bm25, and the workshop shows the first passage. No schema
+    change (`INDEX_VERSION` 16). A saved `text` is read by the new rules and can find more units or
+    fewer. Stemming, the marks and the player (module 7) and compounds (module 8) are not built;
+    not committed when written.
+133. [`132-a-record-read-from-a-transcript-did-not-say-so.md`](132-a-record-read-from-a-transcript-did-not-say-so.md) — Wave 132,
+    feature 42's module 7: where a sentence came from is now said. `report` counts records from a
+    transcript apart from the text layer (a ZIP sidecar holding machine-heard members stays text
+    layer, and the report says so only when there is one); `unit_summary.md` and the timeline shards,
+    `summarize`'s included, end such a record's `source:` line with "machine transcript of" the audio
+    file, or "may be a machine transcript" for a ZIP; `query` and the workshop mark a record or
+    passage "from a transcript" (or "may be from a transcript"), and "possibly not speech" where the
+    manifest flagged it. The workshop plays audio from `/api/file`, which now answers one byte range
+    with 206 (or 416), and `diag` has a Transcription block (version number only, time-out, VAD).
+    A review found seven defects and spec gaps and six nits; all are fixed but two nits. The model is not
+    told a source is a transcript (that would change the prompt); no schema change
+    (`INDEX_VERSION` 16; `documents.transcribed` gains the value 2). Headless Chromium was used by a
+    reviewer only; whether Safari plays Ogg Opus was not checked; not committed when written.
+134. [`133-a-word-inside-a-compound-was-never-found.md`](133-a-word-inside-a-compound-was-never-found.md) — Wave 133,
+    feature 42's module 8: `query --text` has a second pass. `index` builds `passages_trigram`, a
+    contentless trigram FTS5 table (`remove_diacritics 1` where SQLite accepts it, Python folding
+    where not), and a bare word that is three characters or more once folded is also looked for
+    inside longer words: `Zahlung` finds "Mietzahlung", listed apart under "inside a longer word"
+    (JSON `inside_a_longer_word`, `matched_passages_inside_a_longer_word`; the workshop captions it),
+    under the same said-by, said-to and said-at rules; `--passages N` caps the two lists together,
+    and only the words searched inside words are highlighted inside words. `INDEX_VERSION` 17, so
+    every index is rebuilt once. On the gate archive the table is 6.1 MB (+12.7%, the verify agent;
+    +13.1%, the reviewer) and the build 22.4 s per 10,000 units against 21.8 s (verify agent); but
+    the second list is noisy for common words: all 12 function words that got any inside hit got only
+    unrelated ones (`der` in "fordert", `und` in "Kündigungsfrist" once `ü` is folded), while `frist`
+    and `plan` found what the feature is for. A review found a word that folds under three
+    characters widening the search, the `--passages` contract and highlights, and a crash on a lone
+    surrogate (pre-existing); all four were fixed. The German dictionary question, a stop list, a
+    longer minimum and the folding of diacritics inside words were left to the owner when this
+    wave was written; the owner chose the stop list the next day, built in
+    [wave 134](134-a-common-word-no-longer-searches-inside-other-words.md), and a dictionary, a
+    longer minimum and the folding of diacritics are not built. Stemming,
+    records and subjects inside words, and module 9 are left alone; an old SQLite and a browser were
+    not tried; not committed when written.
+135. [`134-a-common-word-no-longer-searches-inside-other-words.md`](134-a-common-word-no-longer-searches-inside-other-words.md) — Wave 134,
+    a follow-up to feature 42's module 8, by the owner's decision of 22 November 2026: a stop list.
+    `index/stop_words.py` holds 408 hand-written German and English function words (278 and 138
+    forms, folded); a bare `--text` word in it is no longer searched inside longer words, still has
+    to hold as a word, and `query` says once which words it skipped (each once, not on the
+    records-only path). On the gate archive (the verify agent's runs, on the first list of 381) the
+    inside lists of the 15 stop words that had any hit went from 15,363 passages to 0, with no first
+    list, no content word and no unit count of a content word changed, and the queries on a stop
+    word are faster. Three checks (a noise measurement, an engine extensibility check, an adversarial
+    review) found 14 findings, recorded one by one on the page: the no-trigram note lost for a text
+    of only stop words, the note repeating a word and showing on the records-only path, content
+    words in the list (`waren`, `wohl`, `soll` removed), missing function words (`das`, `dass`,
+    `mal`, `eben`, `halt`, `pro`, `statt` and others added), `diag` hard-coded for whisper.cpp
+    (now `Transcriber.facts()`), `engine_version` storing the whole `--version` line (now the
+    number), and the README and log saying the stop list was open. Left alone: `laut`, `fuer` and
+    `ueber`, content-word noise for a dictionary (`ende` 2,556 passages, `tag` 2,224), and the
+    no-VAD notice and phantom list that assume Whisper. Nothing was re-measured after the list grew.
+    No configuration key, no `INDEX_VERSION` change, no step for an existing archive. Module 9 is
+    closed by the owner with whisper.cpp only; not committed when written.
+136. [`135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md`](135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md) — Wave 135,
+    wave 127's seam `stamp_contradicts` is read, after the owner confirmed on 22 November 2026 that
+    the stamp is the local time of sending: a lone voice file is not linked to a line unless the
+    stamp has the line's minute (no tolerance: the line is the send time floored to the minute), nor
+    where another speaker has a line in that minute, and a refresh drops a stored reconstructed
+    link that now contradicts. This closes wave 127's wrong link (a captioned voice note beside
+    another speaker's `<voice message>` line) at every gap the review tried, at the cost of a
+    refused correct link where someone replies in the same minute. Not solved: an export made on
+    another zone's clock loses its reconstructed links (whose clock a real export uses is
+    unverified), and no real export was read. An adversarial review (F1 to F5) is recorded on the
+    page; no `INDEX_VERSION` change; not committed when written.
+137. [`136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md`](136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md) — Wave 136,
+    the owner's decision of 22 November 2026 ("where possible, of course attribute to the second"):
+    wave 135's minute rule becomes a second rule where the export gave a second. The parser says so
+    (`ChatMessage.second_stated`: Telegram always, WhatsApp iOS yes, Android and the twelve-hour forms
+    no), and `unit_metadata.json` stores `line_seconds` (`ordinal` and the declared zone's time to the
+    second), read back only if it still matches the body (`carrying_line.line_seconds`) and carried
+    across a refresh like `media_lines`. A lone voice file is linked only if the stamp equals the
+    line's second, and another line refuses only if its own stored second is that very second; a
+    captioned carrier and the same speaker's lost `<voice message>` line are told apart; bare photo,
+    video, animation, sticker and video-message lines are no longer candidates, but only where both
+    lines have a stored second, and a `(system)` line always stays one. The body, the fingerprint and
+    the identity stay minute-precise and byte-identical (checked on nine coverage chats and four with
+    seconds). The verify agent's runs over 3,000 generated exports, before the review's fixes: with
+    seconds stored 0 links to a wrong line of the same speaker (48 before) and 13 of 827 correct links
+    refused (318 before). An independent review then found two important faults, both fixed: a
+    captioned voice note opening a Telegram page reads `(system): <caption>`, and narrowing `(system)`
+    lines away could link its file to another speaker's line (F1); and without stored seconds, every
+    unit imported before this wave, the narrowing raised wrong-line links from 48 to 61 (F2), so it
+    now applies only where both seconds are stored and such a unit refuses as wave 135 did (argued,
+    not yet re-measured). A stamp one second off the title is refused, a recorded cost (F3). Not
+    built: the second in the index and `--said-since` (`INDEX_VERSION` 17 to 18); no real export
+    read; no `INDEX_VERSION` change; not committed when written.
+138. [`137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md`](137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md) — Wave 137,
+    module 1 of [feature 43](../features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md),
+    built under the page's recommendations for decisions 8, 9 and 11, none of which the owner has
+    decided. With `search.word_list` set to a file the owner supplies (the OpenThesaurus text file or
+    one word per line; nothing bundled, a `://` value refused), `query --text` sorts the second
+    pass's "inside a longer word" passages into "inside a compound, as a part (by the word list)" and
+    "inside a longer word, by letters only", which add up to the old total; the letters-only words are
+    counted and named, and `--letters-only` lists them; a unit found only by letters says so on a line
+    naming the words. The rule is a full-cover split (head pieces including verb stems, short
+    non-function words and a closed set of prefixes; linking elements; an inflection ending; the
+    "ae/oe/ue" spellings; four refusals by rule; a five-word deny list; a prefix counts only before a
+    typed word of six letters or more), read at query time from a
+    temporary `fts5vocab`: no `INDEX_VERSION` change, no network, no model. Without a usable list the
+    answer is today's plus one note. Three independent reviews: ten findings on the first build (F1 to F10:
+    `plan` lost its Lieferplan passages, precision 0.786 and recall 0.750 on a 360-pair fixture
+    against the architect's 0.95 and 0.90, a reader that could hang, bare units, an exponential split,
+    a false workshop note, wrong before-figures on the page); eight on a held-out fixture (V1 to V8:
+    the prefix rule now needs a typed word of six letters or more, the reader takes CR and CRLF line
+    ends and a BOM, a non-UTF-8 file is "is not UTF-8 text", the file cap is 8 MiB, a timing test that
+    guarded nothing was replaced); and a final check on a third fixture (I1 to I3). A rule against
+    competing covers was built, measured (held-out recall 0.697) and not shipped. Final figures on the
+    three fixtures: precision 0.980, 0.912, 0.922 and recall 0.914, 0.853, 0.900 (the 0.95 and 0.90
+    are the architect's proposal, not the owner's); the cold load adds a median 0.307 s against the
+    proposed 0.3 s, narrowly over. Named limits, not fixed: rare three-letter heads (Sektor),
+    competing covers (Arbeitsamt / samt), the participle rule (Schulende
+    refused), the suffix refusals (Weinbar), prefix compounds
+    (Ausland). The workshop uses the configured list. Not built: any external lookup (module 6), typed
+    inflected words, synonyms and other forms.
+139. [`138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md`](138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md) —
+    module 4 of [feature 43](../features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md):
+    `query --text --synonyms` reads each typed word's synonyms from the sets of the same word list and
+    shows the passages holding one in a list of their own, naming the synonym and the word it stands
+    for. Per run, not saved by `--save`, no index change, no network, no model. Without the flag the
+    output is byte-identical to HEAD (315 queries, the reviewer's run). The review found two
+    important faults in the first build: the index folds umlauts, so Zählung was searched as Zahlung
+    and 3,123 of 4,819 hits on the gate archive carried a wrong reason (fixed: every accented synonym
+    is now left out and named); and units found only by a synonym displaced word-holding units from the
+    first page (fixed: they come after). Also fixed: quoted copies counted, the each-other's-synonyms
+    pair named, the list text cached. Named limits: no sense choice, multi-word terms, prefix matching
+    (Date finds Dateinamen), and an apt share of 35 % on 102 hits that one agent labelled on the
+    template-generated archive; no real archive was read. The page's acceptance example (Abrechnung)
+    lands in the compound list on a normal index, not the synonym list. The re-check found both important findings fixed and the output without the flag byte-identical to `9bd9e1a` on 315 queries; 16,050 of 96,275 list terms are left out as synonyms because they carry an umlaut or accent.
+140. [`139-a-chat-line-is-said-at-the-second-the-export-stated.md`](139-a-chat-line-is-said-at-the-second-the-export-stated.md) —
+    Wave 139, the owner's decision of 22 November 2026 ("where possible, of course attribute to the
+    second") applied to the index: where a unit has a valid `line_seconds` entry
+    ([wave 136](136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)), a chat
+    line's passages, the records quoted from it and a linked voice note's transcript get `said_at` to
+    the second, precision `second`; a line without one stays at its minute. `archive/chat_seconds.with_seconds`
+    asks the validated reader and nothing else, at the one body cut in `analysis/attribution`; body,
+    fingerprint and identity are untouched. `--said-since` / `--said-until` accept a time with seconds
+    (`date_refusal`, the serve API and the query page too) and compare by the period a time states
+    (`index/said_bounds.py`): a minute-precise passage is kept by `--said-since 14:41:30` and by
+    `--said-until 14:41:30`, dropped outside its minute; nothing is dropped silently. `INDEX_VERSION`
+    17 to 18 with no DDL change (`corpus index` rebuilds; `query` refuses version 17). An archive with
+    no `line_seconds` reads identically but for `built_at` and the version, except that a bound finer
+    than a passage's precision now keeps what HEAD's string comparison dropped (D1, the owner has not
+    decided it). `render` also shows `10:02:00` for such units. The review found two important faults in
+    the first build, both fixed: bounds with seconds were refused on every operator path, and a record
+    lost its time when two same-minute lines carried different seconds (now the shared minute). Named
+    limits: a context-only line shows the minute, a forward's second has no precision column. No real
+    export or archive read; the fixed state was not re-measured by the page's writer.
+141. [`140-a-synonym-is-left-out-only-when-its-spelling-really-collides.md`](140-a-synonym-is-left-out-only-when-its-spelling-really-collides.md) —
+    the owner's decision of 23 November 2026, "Synonyme mit Umlaut enger filtern", applied to
+    `query --synonyms` ([feature 43](../features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md),
+    module 4). Wave 138 left out every synonym spelled with an umlaut or accent (16,050 of 96,275 list
+    terms, of which only 334 fold onto another list term); now a synonym is left out only when its fold
+    is also the fold of another list term spelled differently (Zählung, Zahlung) or of a word this
+    archive holds whose spelling does not start with it (Kalkül, Kalkulationsblatt). The archive is read
+    through the passages that hold the synonym, bounded (2,000 per word, 20,000 per run); a word not read
+    to the end is left out and named, never guessed, and each note gives its reason. A typed word with an
+    accent gets a warning under the same rules, never a removal. No index change, no network, no model;
+    JSON keys only under the flag. Figures of the independent re-check: 337 terms left out against 16,050 before, 0 of 9,445 synonym passages under a wrong heading, and a synonym with more than 2,000 passages still left out as "not checked to the end". Not confirmed by the page's writer: that FTS
+    matches only tokens the reading regex finds, and byte identity without the flag. The same dialog
+    confirmed decisions 8, 9 and 11 of the feature as built, and asked for sources of word forms to be
+    proposed (a section of the feature page; module 5 is not built).
+142. [`141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md`](141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md) —
+    module 5 of [feature 43](../features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md),
+    `query --text WORD --forms`, on the pattern of waves 138 and 140. A new setting `search.word_forms`
+    names a local file the operator supplies (nothing bundled or fetched; `://` refused, UTF-8 only,
+    64 MiB cap named in the note): one `lemma<TAB>form` pair per line, further columns ignored (the
+    UniMorph shape). The typed word, folded as the index folds it, is looked up as a lemma and as a form;
+    each member of its family is searched as a whole word, and the passages found only that way are a
+    list of their own ("by another form: zahlte (zahlen)"), never in the first list and never a hit for
+    the typed word. At most 40 forms per word, a cut said. Works beside `--synonyms` and
+    `--letters-only` without changing their lists; per run, not saved, not in the workshop. Two
+    **provisional defaults the owner has not confirmed**: a form with several lemmas expands to all and
+    names each, and the umlaut collision follows wave 140's narrow rule (zählte beside zahlte). Derivation
+    (Zahlung from zahlen) is left out, and the choice of file and licence stays the owner's. The same
+    change raises `INDEX_VERSION` from 18 to 19 (nothing new stored; it separates an index built on the
+    branch before the merge with main from one built after, so `query` asks for the rebuild). Reviewed
+    three times; after the third re-check `5849 passed, 31 skipped, 4 xfailed` (the verify-agent's own
+    run the same). Measured by the verify-agent on the real UniMorph German file and a copy of the gate
+    archive: load 1.1 s and about 256 MiB (a file at the 64 MiB cap 4.5 s and 852 MiB), a flagged
+    query adds a median 1.47 s, 0 differences of 230 without the flag, 48 of 53 labelled form passages
+    right by meaning (a generated archive, not real mail). Three low findings of the last check, N1 to N3, are
+    fixed (a ß/ss twin only the archive holds, the note's "in this archive" count, ß/ss in the
+    naming of a lemma); the suite ended `5855 passed, 31 skipped, 4 xfailed`. The last check's low and nit
+    findings are closed too: a typed ß word takes forms only from the lines of its own lemma spelling
+    (W1), and its note says the index folds "accents, umlauts and ß" (W3); a later check
+    extended that to a ß word that also carries an umlaut (W4), a capital ẞ (W5), and the naming of its
+    forms by the spelling their own line writes (W6).
 
 ## See also
 
