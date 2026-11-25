@@ -1387,6 +1387,144 @@ with a player and a download link, where the browser can decode it; whether a gi
 a given codec (Ogg Opus in Safari, for one) was not checked. `ß` and `ss` are the same. A quoted copy of a mail that is itself in the archive is left out unless you give
 `--with-quoted-copies`.
 
+### Transcribing the voice messages of an archive you already have
+
+Step by step, for an archive whose WhatsApp or Telegram chats were imported before the transcriber
+existed. Run the steps in order; add `--archive-dir PATH` to every `corpus` command if your archive
+is not the one `config.json` names. Steps 1 to 6 and 8 call no model for analysis and no network;
+**step 7 costs inference**. [UPDATING_ARCHIVE.md](UPDATING_ARCHIVE.md) holds every other step an
+older archive may need; this is the path for the audio alone.
+
+**1. Back up, and use the current code.**
+
+```bash
+rsync -a /path/to/archive/ /path/to/archive-backup-YYYY-MM-DD/
+```
+
+```bash
+git pull
+```
+
+```bash
+make setup
+```
+
+**2. Install the engine and download a model.** The pipeline never downloads one.
+
+```bash
+brew install whisper.cpp ffmpeg
+```
+
+Put the speech model file, and the voice-activity model if you want silence filtered, where you
+keep such files (*Transcribing audio* above names both).
+
+**3. Name the model in `config.json`.**
+
+```json
+"extraction": {
+  "asr_model": "~/models/ggml-large-v3-turbo.bin",
+  "asr_vad_model": "~/models/ggml-silero-v6.2.0.bin",
+  "asr_lang": "auto"
+}
+```
+
+**4. Check the install on one synthesised sentence.**
+
+```bash
+make test-asr ASR_MODEL=~/models/ggml-large-v3-turbo.bin
+```
+
+Read the last line. `1 passed` means the engine heard the sentence, twice the same. **`1 skipped`
+means nothing was transcribed**, and the line above it says why: `no model file at PATH`,
+`whisper-cli is not installed`, `ffmpeg is not installed`, or `no speech synthesiser (say or
+espeak-ng)`. Mend that and run it again before going on; a skipped check has checked nothing.
+
+**5. Refresh each chat from its export**, once per export folder, if you still have it:
+
+```bash
+uv run corpus import-chat --from /path/to/export-folder --refresh
+```
+
+This records which chat line carried each file (`media_lines`), which is what later gives a
+transcript its speaker and its time, and adds the second a line was sent at where the export states
+one (Telegram and WhatsApp on iOS do; WhatsApp on Android states the minute). It re-analyses
+nothing. A run over a chat that needs nothing else ends like this:
+
+```
+Finished. Imported 0, refreshed 0 body/bodies and 692 metadata-only, skipped 0 already present, copied 0 media file(s).
+  Recorded the line that carried 870 file(s) (media_lines); 5 reference(s) stay unlinked: not in the export, refused, or named by two lines.
+```
+
+`refreshed 0 body/bodies` means no unit's text moved, so nothing here needs `summarize`. A
+reference counted as unlinked gets no speaker and no line; where its file is in the archive, step 6
+still transcribes it. If
+the run is refused as "a different conversation", see step 6 of
+[UPDATING_ARCHIVE.md](UPDATING_ARCHIVE.md).
+
+For a chat whose export is gone, link what the stored bodies alone allow. Preview, then write:
+
+```bash
+uv run corpus import-chat --backfill-media-lines --dry-run
+```
+
+```bash
+uv run corpus import-chat --backfill-media-lines
+```
+
+`Would link 0 file(s) in 0 unit(s)` with every unit counted as "already had a map" means step 5 has
+done all there is to do, and the second command can be left out.
+
+**6. Transcribe.** On this machine, no network. Try one unit first (the folder name of a chat unit
+that holds a voice message), read its transcript, then run the archive:
+
+```bash
+uv run corpus convert --unit FOLDER-NAME
+```
+
+```bash
+uv run corpus convert
+```
+
+A plain run touches only files that have no sidecar yet, so it can be stopped and started again. The
+transcript is written next to the recording as `NAME.opus.md`: the words, no timestamps. A recording
+longer than `asr_max_minutes` (60) is refused and counted as failed, with the reason; `-v` lists
+each failed file by its path. A voice message **inside a ZIP** converted earlier is not reached by
+the plain run and needs:
+
+```bash
+uv run corpus convert --force --only zip
+```
+
+**7. Re-analyse the units that gained a transcript.** This calls the model, once per such unit:
+
+```bash
+uv run corpus summarize --redo-changed-sources
+```
+
+**8. Render, then rebuild the index.**
+
+```bash
+uv run corpus render
+```
+
+```bash
+uv run corpus index
+```
+
+**9. Look at the result.**
+
+```bash
+uv run corpus query --text WORD
+```
+
+A passage heard in a voice message ends `· from a transcript`, with the speaker and the time of
+the chat line that carried the file where step 5 linked it. `uv run corpus report` counts records
+from a transcript on a line of their own.
+
+What this was checked on: a synthetic voice and generated archives, on Linux. Nobody has run these
+steps on a real export or on a Mac, and the suggested model's accuracy on German voice messages is
+not measured. A transcript is a machine's hearing; read the ones that matter.
+
 ## Development
 
 ```bash

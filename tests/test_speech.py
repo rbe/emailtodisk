@@ -564,8 +564,12 @@ def test_synthesised_german_speech_is_transcribed_the_same_twice(
     tmp_path, settings_for, request
 ):
     model = request.config.getoption("--asr-model")
-    if not model or not Path(model).is_file():
+    if not model:
         pytest.skip("pass --asr-model PATH (make test-asr ASR_MODEL=...)")
+    # make passes the path quoted, so the shell leaves a leading ~ as written.
+    model = str(Path(model).expanduser())
+    if not Path(model).is_file():
+        pytest.skip(f"no model file at {model}")
     for program in ("ffmpeg", "whisper-cli"):
         if shutil.which(program) is None:
             pytest.skip(f"{program} is not installed")
