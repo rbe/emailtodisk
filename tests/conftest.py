@@ -43,12 +43,16 @@ def _no_speech_engine_on_this_machine(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _hub_cache_is_empty(monkeypatch, tmp_path_factory):
+def _hub_cache_is_empty(request, monkeypatch, tmp_path_factory):
     """An ``hf:`` model setting never reads the developer's real Hugging Face cache.
 
     Settings carry no environment, so ``hf:`` values are resolved from
     ``os.environ`` at use time; a test that wants a cache sets its own.
+    The opt-in ``asr`` tests are the exception: they exist to run the real
+    engine with the real model, which an ``hf:`` reference names in the real cache.
     """
+    if "asr" in request.keywords:
+        return
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path_factory.mktemp("empty-hub-cache")))
 
 
