@@ -18,6 +18,7 @@ import pytest
 from email_to_disk.convert import speech
 from email_to_disk.convert.audio import ONLY_PHANTOMS, AudioConverter
 from email_to_disk.convert.driver import run_extraction
+from email_to_disk.convert.speech import base as speech_base
 from email_to_disk.convert.speech import decode, phantoms, state, whisper_cpp
 from email_to_disk.convert.speech.base import (
     NO_MODEL,
@@ -565,11 +566,15 @@ def test_synthesised_german_speech_is_transcribed_the_same_twice(
 ):
     model = request.config.getoption("--asr-model")
     if not model:
-        pytest.skip("pass --asr-model PATH (make test-asr ASR_MODEL=...)")
-    # make passes the path quoted, so the shell leaves a leading ~ as written.
-    model = str(Path(model).expanduser())
-    if not Path(model).is_file():
-        pytest.skip(f"no model file at {model}")
+        pytest.skip("pass --asr-model PATH or hf:ORG/NAME/FILE (make test-asr ASR_MODEL=...)")
+    # make passes the path quoted, so the shell leaves a leading ~ as written;
+    # model_path expands it, and reads an hf:ORG/NAME/FILE reference from the
+    # local hub cache (never downloading it).
+    reference = model
+    resolved = speech_base.model_path(model)
+    if resolved is None or not resolved.is_file():
+        pytest.skip(f"no model file for {reference}")
+    model = reference
     for program in ("ffmpeg", "whisper-cli"):
         if shutil.which(program) is None:
             pytest.skip(f"{program} is not installed")

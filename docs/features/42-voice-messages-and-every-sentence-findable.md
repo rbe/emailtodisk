@@ -1655,6 +1655,16 @@ builds on their recommendations unless the owner has decided otherwise.
 
 ## What shipped
 
+**A model named by repository and file**, in [wave 142](../waves/142-a-speech-model-can-be-named-by-repository-and-file.md)
+(25 November 2026, the owner's "Ja, `hf:...` bauen"): `extraction.asr_model`, `extraction.asr_vad_model`
+and `--asr-model` also take `hf:ORG/NAME/FILE`, the file of that repository in the local Hugging Face
+cache at revision `main`, with no snapshot id in the config. Nothing is downloaded and a file that is
+not cached is a counted failure naming `hf download ORG/NAME FILE`; no fallback to another snapshot,
+no new field in the row. A value that begins with `hf:` is always a hub reference (a plain file named
+`hf:...` needs a `./`), and a part with a control character, or `--` in the organisation or name, is
+refused. The wave records two reviews and two limits left alone. **Not verified:** a real
+`hf download`, the owner's machine, and the real-engine test (`make test-asr`) with an `hf:` value.
+
 **Modules 1 and 2**, in [wave 125](../waves/125-a-voice-message-is-heard-on-this-machine.md)
 (21 November 2026): the engine boundary with whisper.cpp, the `audio` converter, and the record
 in `.sidecars.json`. `convert` transcribes an audio attachment on this machine and writes the

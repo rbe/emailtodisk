@@ -1321,7 +1321,8 @@ brew install whisper.cpp ffmpeg
 ```
 
 Then download a speech model file yourself and name it in `config.json`. The setting is a path
-to a local file; a URL is refused.
+to a local file, or `hf:ORG/NAME/FILE` for a file in your local Hugging Face cache (below); a URL
+is refused.
 
 ```json
 "extraction": {
@@ -1334,6 +1335,21 @@ to a local file; a URL is refused.
 - `asr_model`: the model file. Empty by default, and then nothing is transcribed.
   `ggml-large-v3-turbo.bin` (about 1.5 GiB, from whisper.cpp's model list) is the suggestion;
   its accuracy on German voice notes has not been measured here.
+- Both model settings (and `--asr-model`) also take `hf:ORG/NAME/FILE`, for example
+  `hf:ggerganov/whisper.cpp/ggml-large-v3-turbo.bin` or
+  `hf:ggml-org/whisper-vad/ggml-silero-v6.2.0.bin`: the file `FILE` of the repository `ORG/NAME`
+  as the Hugging Face cache on this machine holds it at revision `main`. No snapshot id is
+  written down, so a newer download is picked up by the name. The cache is found from
+  `HF_HUB_CACHE`, else `HUGGINGFACE_HUB_CACHE`, else `$HF_HOME/hub`, else
+  `$XDG_CACHE_HOME/huggingface/hub`, else `~/.cache/huggingface/hub` (a leading `~` is expanded,
+  `$VAR` inside the value is not, and a blank variable counts as unset). **Nothing is downloaded**:
+  a file that is not in the cache is a counted failure whose reason names the command to run
+  yourself, `hf download ORG/NAME FILE`. If `refs/main` is missing, or its snapshot lacks the file,
+  that fails too (the hub library would look for a folder literally named `main`; this does not);
+  no other snapshot is tried. `FILE` may name a file in a subfolder; `..`, absolute and backslash
+  parts, control characters, and `--` in `ORG` or `NAME` are refused. A value that begins with
+  `hf:` is always read as a hub reference, with surrounding spaces ignored, so a plain file
+  literally named `hf:model.bin` must be written with a directory (`./hf:model.bin`).
 - `asr_vad_model`: optional voice-activity model (`ggml-silero-v6.2.0.bin`). Without it, silence
   can come back as words such as "Untertitel im Auftrag des ZDF". `convert` says so once per
   run, flags the phrases it recognises in `.sidecars.json` (`suspect`), and refuses a recording
@@ -1342,7 +1358,7 @@ to a local file; a URL is refused.
 - `asr_lang`: `auto`, or a code such as `de` to pin the language. Nothing is ever translated.
 - `asr_engine` (`whisper.cpp`, the only engine so far), `asr_threads` (4), and
   `asr_max_minutes` (60): a longer recording is refused, not transcribed.
-- Per run: `--asr-model PATH`, `--asr-lang CODE`, `--asr-engine NAME`.
+- Per run: `--asr-model PATH` (or `hf:ORG/NAME/FILE`), `--asr-lang CODE`, `--asr-engine NAME`.
 
 The word list for `query --text` is a setting of its own, a path to a local file you supply
 (the `query --text` notes under Commands say what it does):
@@ -1435,6 +1451,22 @@ curl -L --fail -o ~/models/ggml-silero-v6.2.0.bin https://huggingface.co/ggml-or
 `ls -l ~/models` should show those two sizes; a file of a few hundred bytes is an error page, not a
 model.
 
+*Or, with the Hugging Face tool instead of `curl`*: the `hf` command comes with the
+`huggingface_hub` package (`uvx --from huggingface_hub hf download ...` runs it without installing
+anything). It keeps the files in its own cache, which the pipeline reads and never fills:
+
+```bash
+uvx --from huggingface_hub hf download ggerganov/whisper.cpp ggml-large-v3-turbo.bin
+```
+
+```bash
+uvx --from huggingface_hub hf download ggml-org/whisper-vad ggml-silero-v6.2.0.bin
+```
+
+These two commands were **not run to completion where this was written**: on 25 November 2026 the
+network there refused the Hub's storage host, and only `hf download --help` (version 2.4.0) was
+run. Check that the command ends without an error before you go on.
+
 **3. Name the model in `config.json`.**
 
 ```json
@@ -1444,6 +1476,20 @@ model.
   "asr_lang": "auto"
 }
 ```
+
+If you used `hf download` in step 2, name the files by repository and file instead, with no
+snapshot id:
+
+```json
+"extraction": {
+  "asr_model": "hf:ggerganov/whisper.cpp/ggml-large-v3-turbo.bin",
+  "asr_vad_model": "hf:ggml-org/whisper-vad/ggml-silero-v6.2.0.bin",
+  "asr_lang": "auto"
+}
+```
+
+A reference the cache cannot answer is counted as failed with a reason that says so and names the
+`hf download` command; the pipeline does not fetch it.
 
 **4. Check the install on one synthesised sentence.**
 

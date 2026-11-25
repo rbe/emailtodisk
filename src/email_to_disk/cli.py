@@ -999,9 +999,10 @@ def _add_extraction_options(parser: argparse.ArgumentParser) -> None:
         "--asr-model",
         type=str,
         default=None,
-        metavar="PATH",
+        metavar="PATH|hf:ORG/NAME/FILE",
         help=(
-            "Speech model file for this run (default: extraction.asr_model in "
+            "Speech model file, or hf:ORG/NAME/FILE from the local Hugging Face "
+            "cache, for this run (default: extraction.asr_model in "
             "config.json; with neither, audio is not transcribed)"
         ),
     )
