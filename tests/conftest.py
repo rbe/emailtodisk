@@ -42,6 +42,16 @@ def _no_speech_engine_on_this_machine(request, monkeypatch):
     state.reset_checks()
 
 
+@pytest.fixture(autouse=True)
+def _hub_cache_is_empty(monkeypatch, tmp_path_factory):
+    """An ``hf:`` model setting never reads the developer's real Hugging Face cache.
+
+    Settings carry no environment, so ``hf:`` values are resolved from
+    ``os.environ`` at use time; a test that wants a cache sets its own.
+    """
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path_factory.mktemp("empty-hub-cache")))
+
+
 @pytest.fixture
 def synthetic_mailbox(tmp_path: Path) -> Path:
     """The default synthetic mailbox corpus, exported into tmp_path."""
@@ -93,7 +103,7 @@ def pytest_addoption(parser):
         "--asr-model",
         action="store",
         default="",
-        help="Path of the speech model file the asr tests use.",
+        help="Path of the speech model file (or hf:ORG/NAME/FILE) the asr tests use.",
     )
 
 
@@ -123,7 +133,7 @@ def pytest_collection_modifyitems(config, items):
     # ffmpeg, a speech synthesiser and a model file nobody downloads for a test.
     if not config.getoption("--run-asr"):
         skip_asr = pytest.mark.skip(
-            reason="needs whisper.cpp, ffmpeg and a model: pass --run-asr --asr-model PATH"
+            reason="needs whisper.cpp, ffmpeg and a model: pass --run-asr --asr-model PATH|hf:ORG/NAME/FILE"
         )
         for item in items:
             if "asr" in item.keywords:

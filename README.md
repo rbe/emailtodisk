@@ -1321,7 +1321,8 @@ brew install whisper.cpp ffmpeg
 ```
 
 Then download a speech model file yourself and name it in `config.json`. The setting is a path
-to a local file; a URL is refused.
+to a local file, or `hf:ORG/NAME/FILE` for a file in your local Hugging Face cache (below); a URL
+is refused.
 
 ```json
 "extraction": {
@@ -1334,6 +1335,21 @@ to a local file; a URL is refused.
 - `asr_model`: the model file. Empty by default, and then nothing is transcribed.
   `ggml-large-v3-turbo.bin` (about 1.5 GiB, from whisper.cpp's model list) is the suggestion;
   its accuracy on German voice notes has not been measured here.
+- Both model settings (and `--asr-model`) also take `hf:ORG/NAME/FILE`, for example
+  `hf:ggerganov/whisper.cpp/ggml-large-v3-turbo.bin` or
+  `hf:ggml-org/whisper-vad/ggml-silero-v6.2.0.bin`: the file `FILE` of the repository `ORG/NAME`
+  as the Hugging Face cache on this machine holds it at revision `main`. No snapshot id is
+  written down, so a newer download is picked up by the name. The cache is found from
+  `HF_HUB_CACHE`, else `HUGGINGFACE_HUB_CACHE`, else `$HF_HOME/hub`, else
+  `$XDG_CACHE_HOME/huggingface/hub`, else `~/.cache/huggingface/hub` (a leading `~` is expanded,
+  `$VAR` inside the value is not, and a blank variable counts as unset). **Nothing is downloaded**:
+  a file that is not in the cache is a counted failure whose reason names the command to run
+  yourself, `hf download ORG/NAME FILE`. If `refs/main` is missing, or its snapshot lacks the file,
+  that fails too (the hub library would look for a folder literally named `main`; this does not);
+  no other snapshot is tried. `FILE` may name a file in a subfolder; `..`, absolute and backslash
+  parts, control characters, and `--` in `ORG` or `NAME` are refused. A value that begins with
+  `hf:` is always read as a hub reference, with surrounding spaces ignored, so a plain file
+  literally named `hf:model.bin` must be written with a directory (`./hf:model.bin`).
 - `asr_vad_model`: optional voice-activity model (`ggml-silero-v6.2.0.bin`). Without it, silence
   can come back as words such as "Untertitel im Auftrag des ZDF". `convert` says so once per
   run, flags the phrases it recognises in `.sidecars.json` (`suspect`), and refuses a recording
@@ -1342,7 +1358,7 @@ to a local file; a URL is refused.
 - `asr_lang`: `auto`, or a code such as `de` to pin the language. Nothing is ever translated.
 - `asr_engine` (`whisper.cpp`, the only engine so far), `asr_threads` (4), and
   `asr_max_minutes` (60): a longer recording is refused, not transcribed.
-- Per run: `--asr-model PATH`, `--asr-lang CODE`, `--asr-engine NAME`.
+- Per run: `--asr-model PATH` (or `hf:ORG/NAME/FILE`), `--asr-lang CODE`, `--asr-engine NAME`.
 
 The word list for `query --text` is a setting of its own, a path to a local file you supply
 (the `query --text` notes under Commands say what it does):
@@ -1386,6 +1402,191 @@ records the text layer holds, only when there are any). The workshop plays an au
 with a player and a download link, where the browser can decode it; whether a given browser plays
 a given codec (Ogg Opus in Safari, for one) was not checked. `ß` and `ss` are the same. A quoted copy of a mail that is itself in the archive is left out unless you give
 `--with-quoted-copies`.
+
+### Transcribing the voice messages of an archive you already have
+
+Step by step, for an archive whose WhatsApp or Telegram chats were imported before the transcriber
+existed. Run the steps in order; add `--archive-dir PATH` to every `corpus` command if your archive
+is not the one `config.json` names. Steps 1 to 6 and 8 call no model for analysis and no network;
+**step 7 costs inference**. [UPDATING_ARCHIVE.md](UPDATING_ARCHIVE.md) holds every other step an
+older archive may need; this is the path for the audio alone.
+
+**1. Back up, and use the current code.**
+
+```bash
+rsync -a /path/to/archive/ /path/to/archive-backup-YYYY-MM-DD/
+```
+
+```bash
+git pull
+```
+
+```bash
+make setup
+```
+
+**2. Install the engine and download a model.** The pipeline never downloads one.
+
+```bash
+brew install whisper.cpp ffmpeg
+```
+
+Download the speech model file, and the voice-activity model if you want silence filtered
+(*Transcribing audio* above says what each does). These are the addresses whisper.cpp's own
+download scripts (`models/download-ggml-model.sh`, `models/download-vad-model.sh`) fetch from; both
+answered on 25 November 2026, with 1,624,555,275 and 885,098 bytes:
+
+```bash
+mkdir -p ~/models
+```
+
+```bash
+curl -L --fail -o ~/models/ggml-large-v3-turbo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
+```
+
+```bash
+curl -L --fail -o ~/models/ggml-silero-v6.2.0.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin
+```
+
+`ls -l ~/models` should show those two sizes; a file of a few hundred bytes is an error page, not a
+model.
+
+*Or, with the Hugging Face tool instead of `curl`*: the `hf` command comes with the
+`huggingface_hub` package (`uvx --from huggingface_hub hf download ...` runs it without installing
+anything). It keeps the files in its own cache, which the pipeline reads and never fills:
+
+```bash
+uvx --from huggingface_hub hf download ggerganov/whisper.cpp ggml-large-v3-turbo.bin
+```
+
+```bash
+uvx --from huggingface_hub hf download ggml-org/whisper-vad ggml-silero-v6.2.0.bin
+```
+
+These two commands were **not run to completion where this was written**: on 25 November 2026 the
+network there refused the Hub's storage host, and only `hf download --help` (version 2.4.0) was
+run. Check that the command ends without an error before you go on.
+
+**3. Name the model in `config.json`.**
+
+```json
+"extraction": {
+  "asr_model": "~/models/ggml-large-v3-turbo.bin",
+  "asr_vad_model": "~/models/ggml-silero-v6.2.0.bin",
+  "asr_lang": "auto"
+}
+```
+
+If you used `hf download` in step 2, name the files by repository and file instead, with no
+snapshot id:
+
+```json
+"extraction": {
+  "asr_model": "hf:ggerganov/whisper.cpp/ggml-large-v3-turbo.bin",
+  "asr_vad_model": "hf:ggml-org/whisper-vad/ggml-silero-v6.2.0.bin",
+  "asr_lang": "auto"
+}
+```
+
+A reference the cache cannot answer is counted as failed with a reason that says so and names the
+`hf download` command; the pipeline does not fetch it.
+
+**4. Check the install on one synthesised sentence.**
+
+```bash
+make test-asr ASR_MODEL=~/models/ggml-large-v3-turbo.bin
+```
+
+Read the last line. `1 passed` means the engine heard the sentence, twice the same. **`1 skipped`
+means nothing was transcribed**, and the line above it says why: `no model file at PATH`,
+`whisper-cli is not installed`, `ffmpeg is not installed`, or `no speech synthesiser (say or
+espeak-ng)`. Mend that and run it again before going on; a skipped check has checked nothing.
+
+**5. Refresh each chat from its export**, once per export folder, if you still have it:
+
+```bash
+uv run corpus import-chat --from /path/to/export-folder --refresh
+```
+
+This records which chat line carried each file (`media_lines`), which is what later gives a
+transcript its speaker and its time, and adds the second a line was sent at where the export states
+one (Telegram and WhatsApp on iOS do; WhatsApp on Android states the minute). It re-analyses
+nothing. A run over a chat that needs nothing else ends like this:
+
+```
+Finished. Imported 0, refreshed 0 body/bodies and 692 metadata-only, skipped 0 already present, copied 0 media file(s).
+  Recorded the line that carried 870 file(s) (media_lines); 5 reference(s) stay unlinked: not in the export, refused, or named by two lines.
+```
+
+`refreshed 0 body/bodies` means no unit's text moved, so nothing here needs `summarize`. A
+reference counted as unlinked gets no speaker and no line; where its file is in the archive, step 6
+still transcribes it. If
+the run is refused as "a different conversation", see step 6 of
+[UPDATING_ARCHIVE.md](UPDATING_ARCHIVE.md).
+
+For a chat whose export is gone, link what the stored bodies alone allow. Preview, then write:
+
+```bash
+uv run corpus import-chat --backfill-media-lines --dry-run
+```
+
+```bash
+uv run corpus import-chat --backfill-media-lines
+```
+
+`Would link 0 file(s) in 0 unit(s)` with every unit counted as "already had a map" means step 5 has
+done all there is to do, and the second command can be left out.
+
+**6. Transcribe.** On this machine, no network. Try one unit first (the folder name of a chat unit
+that holds a voice message), read its transcript, then run the archive:
+
+```bash
+uv run corpus convert --unit FOLDER-NAME
+```
+
+```bash
+uv run corpus convert
+```
+
+A plain run touches only files that have no sidecar yet, so it can be stopped and started again. The
+transcript is written next to the recording as `NAME.opus.md`: the words, no timestamps. A recording
+longer than `asr_max_minutes` (60) is refused and counted as failed, with the reason; `-v` lists
+each failed file by its path. A voice message **inside a ZIP** converted earlier is not reached by
+the plain run and needs:
+
+```bash
+uv run corpus convert --force --only zip
+```
+
+**7. Re-analyse the units that gained a transcript.** This calls the model, once per such unit:
+
+```bash
+uv run corpus summarize --redo-changed-sources
+```
+
+**8. Render, then rebuild the index.**
+
+```bash
+uv run corpus render
+```
+
+```bash
+uv run corpus index
+```
+
+**9. Look at the result.**
+
+```bash
+uv run corpus query --text WORD
+```
+
+A passage heard in a voice message ends `· from a transcript`, with the speaker and the time of
+the chat line that carried the file where step 5 linked it. `uv run corpus report` counts records
+from a transcript on a line of their own.
+
+What this was checked on: a synthetic voice and generated archives, on Linux. Nobody has run these
+steps on a real export or on a Mac, and the suggested model's accuracy on German voice messages is
+not measured. A transcript is a machine's hearing; read the ones that matter.
 
 ## Development
 

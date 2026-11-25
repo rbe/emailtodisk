@@ -1085,6 +1085,25 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     (W1), and its note says the index folds "accents, umlauts and ß" (W3); a later check
     extended that to a ß word that also carries an umlaut (W4), a capital ẞ (W5), and the naming of its
     forms by the spelling their own line writes (W6).
+143. [`142-a-speech-model-can-be-named-by-repository-and-file.md`](142-a-speech-model-can-be-named-by-repository-and-file.md) —
+    the owner's "Ja, `hf:...` bauen" of 25 November 2026, a change to the speech settings of
+    [feature 42](../features/42-voice-messages-and-every-sentence-findable.md).
+    `extraction.asr_model`, `extraction.asr_vad_model` and `--asr-model` take `hf:ORG/NAME/FILE` beside
+    a path: the file of that repository as it lies in the local Hugging Face cache at revision `main`
+    (`refs/main`, then `snapshots/<commit>/FILE`), never a snapshot id in the config. Cache root from
+    `HF_HUB_CACHE`, `HUGGINGFACE_HUB_CACHE`, `HF_HOME`, `XDG_CACHE_HOME`, then `~/.cache`. Nothing is
+    downloaded and `huggingface_hub` is not imported: a reference not in the cache is a counted failure
+    with a fixed reason that names `hf download ORG/NAME FILE` for the operator to run. No fallback to
+    another snapshot, no revision syntax, no new field in the transcript record; every part is checked
+    against `..`, absolute and backslash parts, control characters, `--` in the organisation or name and
+    a symlink out of the cache, and nothing raises. `diag` says so without a path. Reviewed twice (F1 to
+    F9, R1 to R6): the fix round separated "not cached" from "no file at revision main", closed a
+    `--` alias and control characters in a reason, and added a suite-level guard so no test reads the
+    developer's real cache. Two limits are recorded and left alone (Unicode separators and bidi
+    characters still reach a reason; a symlinked repository directory gets the "not in the cache"
+    reason). Not checked: a real `hf download` (the network refused it), the owner's Mac, the real-engine
+    test with an `hf:` value, Windows. Three questions are the owner's (commit in the row, a snapshot
+    fallback, a symlinked repository directory).
 
 ## See also
 

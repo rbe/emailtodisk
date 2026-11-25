@@ -11,7 +11,7 @@ help:
 	@echo "  make quote-stall    - One nested-quote unit into .bench/quote-stall/ (not the testdata corpus)"
 	@echo "  make test           - Hermetic suite (pytest -q; no network, no model, no OCR)"
 	@echo "  make test-ocr       - Real Tesseract over a rendered page (needs tesseract + osd)"
-	@echo "  make test-asr       - Real transcription of synthesised speech (ASR_MODEL=/path/to/ggml-model.bin)"
+	@echo "  make test-asr       - Real transcription of synthesised speech (ASR_MODEL=/path/to/ggml-model.bin or hf:ORG/NAME/FILE)"
 	@echo "  make test-model     - What the local model extracts from the fact fixtures"
 	@echo "  make test-relations - Whether tier 3 confirms a known answer (needs a local model)"
 	@echo "  make clean          - Remove virtual environment and build artifacts"
@@ -83,7 +83,7 @@ test-ocr:
 
 # Local only: synthesises German speech on this machine and transcribes it.
 test-asr:
-	uv run pytest -q -m asr --run-asr --asr-model="$(ASR_MODEL)"
+	uv run pytest -q -rs -m asr --run-asr --asr-model="$(ASR_MODEL)"
 
 test-model:
 	uv run pytest -q -m extraction_facts --run-model

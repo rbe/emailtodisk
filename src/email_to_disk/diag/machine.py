@@ -17,6 +17,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from email_to_disk.convert.speech import hub_cache
+from email_to_disk.convert.speech.base import NOT_A_URL
 from email_to_disk.llm.budget import power_state
 from email_to_disk.settings import PipelineSettings
 
@@ -102,6 +104,19 @@ def _file_fact(value: str) -> str:
     """A configured model file as its name and size; never the path it sits at."""
     if not value.strip():
         return "not configured"
+    if hub_cache.is_reference(value):
+        if "://" in value:
+            return NOT_A_URL
+        located = hub_cache.locate(value)
+        if located.problem == hub_cache.MALFORMED:
+            return "not a hf:ORG/NAME/FILE reference"
+        name = Path(located.file).name
+        try:
+            if located.path is None:
+                return f"{name} (not in the Hugging Face cache)"
+            return f"{name} ({located.path.stat().st_size} bytes, Hugging Face cache)"
+        except OSError:
+            return f"{name} (not in the Hugging Face cache)"
     try:
         path = Path(value).expanduser()
         return f"{path.name} ({path.stat().st_size} bytes)"
@@ -141,6 +156,8 @@ def _vad_fact(value: str) -> str:
     """"on" only when the configured model file exists; a name is never shown."""
     if not value.strip():
         return "off"
+    if hub_cache.is_reference(value):
+        return "on" if hub_cache.locate(value).path is not None else "model not found"
     try:
         return "on" if Path(value).expanduser().is_file() else "model not found"
     except (OSError, RuntimeError):
