@@ -1415,8 +1415,25 @@ make setup
 brew install whisper.cpp ffmpeg
 ```
 
-Put the speech model file, and the voice-activity model if you want silence filtered, where you
-keep such files (*Transcribing audio* above names both).
+Download the speech model file, and the voice-activity model if you want silence filtered
+(*Transcribing audio* above says what each does). These are the addresses whisper.cpp's own
+download scripts (`models/download-ggml-model.sh`, `models/download-vad-model.sh`) fetch from; both
+answered on 25 November 2026, with 1,624,555,275 and 885,098 bytes:
+
+```bash
+mkdir -p ~/models
+```
+
+```bash
+curl -L --fail -o ~/models/ggml-large-v3-turbo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
+```
+
+```bash
+curl -L --fail -o ~/models/ggml-silero-v6.2.0.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin
+```
+
+`ls -l ~/models` should show those two sizes; a file of a few hundred bytes is an error page, not a
+model.
 
 **3. Name the model in `config.json`.**
 
