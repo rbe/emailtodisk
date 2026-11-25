@@ -202,6 +202,25 @@ the new tests fail before the fix; the F3 test was already green, as a test of e
   the repository to another disk to download it again. The refusal itself holds (a test pins it); the
   wording is misleading for that reader. See question 3.
 
+## The first run on the owner's machine (25 November 2026)
+
+The owner ran `hf download` for both files and then
+`make test-asr ASR_MODEL=hf:ggerganov/whisper.cpp/ggml-large-v3-turbo.bin` on his Mac, on main after
+this wave was merged. Two things came of it.
+
+- **The cache layout is confirmed for one real download.** `hf download` printed
+  `~/.cache/huggingface/hub/models--ggerganov--whisper.cpp/snapshots/<40 hex>/ggml-large-v3-turbo.bin`,
+  and the same form for the voice-activity model: the layout this wave took from the library's source.
+- **The opt-in check skipped all the same**, with "no model file for hf:…". The cause was F5's own fix:
+  the autouse fixture `_hub_cache_is_empty` points `HF_HUB_CACHE` at an empty directory for every
+  test, the opt-in `asr` test included, so the one test whose job is to use the real model could
+  never find it. Neither review caught it, because neither could run the real-engine test with an
+  `hf:` value (named under *What was not checked*). The fixture now leaves a test marked `asr`
+  alone. The main session rebuilt the owner's situation with a hand-made cache under a scratch
+  `HOME` and saw the skip reason change from "no model file for hf:…" to "whisper-cli is not
+  installed", which is true of that machine; it could not run the engine itself. `convert` was never
+  affected: the fixture exists only in the test suite.
+
 ## What it deliberately left alone
 
 - **Nothing is downloaded, ever.** The rule "the pipeline never downloads a model" holds for this
