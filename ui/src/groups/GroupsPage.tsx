@@ -106,7 +106,7 @@ function Rename({ group, control, t }: Controlled & { group: Group }) {
   );
 }
 
-// The page asks before it deletes a group (ADR-0015).
+// The page asks before it deletes a group (ADR-0016).
 function Delete({ group, control, t }: Controlled & { group: Group }) {
   const [asking, setAsking] = useState(false);
   const { name } = group;

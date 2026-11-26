@@ -9,7 +9,7 @@ import {
 import { GroupsPage } from "./groups/GroupsPage";
 import { OverviewPage } from "./overview/OverviewPage";
 
-// The server serves this page at each of these paths (ADR-0015).
+// The server serves this page at each of these paths (ADR-0016).
 const GROUPS_PATH = "/groups";
 
 export function App() {

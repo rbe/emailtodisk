@@ -78,12 +78,12 @@ def _indexed(root, **keys):
 
 
 def test_an_archive_with_no_people_json_has_no_group_and_no_person(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     assert _get(tmp_path) == {"has_people_file": False, "people": [], "groups": []}
 
 
 def test_the_groups_route_names_the_people_that_can_be_members(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     root = _write_people(
         tmp_path, groups=[{"name": "Side A", "members": ["anna beispiel", "Dora"]}]
     )
@@ -104,7 +104,7 @@ def test_the_groups_route_names_the_people_that_can_be_members(tmp_path):
 
 
 def test_the_groups_route_refuses_a_people_json_that_is_not_json(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     (tmp_path / "people.json").write_text("{", encoding="utf-8")
 
     response = dispatch(tmp_path, _req("GET", "/api/groups"))
@@ -114,7 +114,7 @@ def test_the_groups_route_refuses_a_people_json_that_is_not_json(tmp_path):
 
 
 def test_the_browser_creates_renames_fills_and_deletes_a_group(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     root = _write_people(tmp_path)
 
     status, body = _post(root, "/api/groups/create", {"name": "Side A"})
@@ -151,7 +151,7 @@ def test_the_browser_creates_renames_fills_and_deletes_a_group(tmp_path):
 
 
 def test_a_refused_group_write_answers_400_and_changes_no_file(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     root = _write_people(tmp_path, groups=[{"name": "Side A", "members": []}])
     before = (root / "people.json").read_text(encoding="utf-8")
 
@@ -173,7 +173,7 @@ def test_a_refused_group_write_answers_400_and_changes_no_file(tmp_path):
 
 
 def test_a_group_action_that_does_not_exist_answers_404(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     status, body = _post(_write_people(tmp_path), "/api/groups/paint", {"name": "A"})
 
     assert status == 404
@@ -181,7 +181,7 @@ def test_a_group_action_that_does_not_exist_answers_404(tmp_path):
 
 
 def test_a_group_write_needs_a_people_json(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     status, body = _post(tmp_path, "/api/groups/create", {"name": "Side A"})
 
     assert status == 404
@@ -190,7 +190,7 @@ def test_a_group_write_needs_a_people_json(tmp_path):
 
 
 def test_the_undo_of_a_group_write_puts_the_file_back(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     root = _write_people(
         tmp_path, groups=[{"name": "Side A", "members": ["Bob Muster"]}]
     )
@@ -208,7 +208,7 @@ def test_the_undo_of_a_group_write_puts_the_file_back(tmp_path):
 
 
 def test_an_undo_that_no_longer_fits_is_refused_and_writes_nothing(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     root = _write_people(tmp_path)
     _, body = _post(root, "/api/groups/create", {"name": "Side A"})
     _post(root, "/api/groups/rename", {"name": "Side A", "new_name": "Family"})
@@ -222,7 +222,7 @@ def test_an_undo_that_no_longer_fits_is_refused_and_writes_nothing(tmp_path):
 
 
 def test_a_rename_of_a_person_in_the_queue_renames_the_member(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     root = _write_people(
         tmp_path, groups=[{"name": "Side A", "members": ["Anna Beispiel"]}]
     )
@@ -244,7 +244,7 @@ def test_a_rename_of_a_person_in_the_queue_renames_the_member(tmp_path):
 
 
 def test_ignoring_people_below_a_threshold_removes_them_from_each_group(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event(actors=("Clara",))])
     build_index(ArchiveStorage(tmp_path))
     root = _write_people(
@@ -261,7 +261,7 @@ def test_ignoring_people_below_a_threshold_removes_them_from_each_group(tmp_path
 
 
 def test_the_react_page_is_served_at_groups(tmp_path, monkeypatch):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     app = tmp_path / "app"
     app.mkdir()
     (app / "index.html").write_text("<!doctype html><title>built</title>", "utf-8")
@@ -274,7 +274,7 @@ def test_the_react_page_is_served_at_groups(tmp_path, monkeypatch):
 
 
 def test_the_overview_has_no_group_when_people_json_has_none(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     body = _get(_indexed(tmp_path), "/api/overview")
 
     assert body["groups"] == []
@@ -283,7 +283,7 @@ def test_the_overview_has_no_group_when_people_json_has_none(tmp_path):
 
 
 def test_a_group_counts_a_record_once_and_each_member_alone(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     root = _indexed(
         tmp_path,
         groups=[
@@ -314,7 +314,7 @@ def test_a_group_counts_a_record_once_and_each_member_alone(tmp_path):
 
 
 def test_the_people_in_no_group_leave_out_each_member(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     root = _indexed(tmp_path, groups=[{"name": "Side A", "members": ["Anna Beispiel"]}])
 
     body = _get(root, "/api/overview")
@@ -327,7 +327,7 @@ def test_the_people_in_no_group_leave_out_each_member(tmp_path):
 
 
 def test_a_member_states_why_it_has_no_count(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     root = _indexed(tmp_path)
     people = [*PEOPLE, {"name": "Dora Neu", "aliases": ["Dora Neu"], "kept": True}]
     (root / "people.json").write_text(
@@ -355,7 +355,7 @@ def test_a_member_states_why_it_has_no_count(tmp_path):
 
 
 def test_the_overview_names_a_people_json_that_is_not_json(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     root = _indexed(tmp_path)
     (root / "people.json").write_text("{", encoding="utf-8")
 
@@ -370,7 +370,7 @@ def _people_changed(root):
 
 
 def test_a_change_of_a_group_does_not_say_that_the_index_is_behind(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     root = _indexed(tmp_path)
     _post(root, "/api/people/status", {"name": "Clara", "status": "kept"})
     build_index(ArchiveStorage(root))
@@ -390,7 +390,7 @@ def test_a_change_of_a_group_does_not_say_that_the_index_is_behind(tmp_path):
 
 
 def test_a_change_of_a_person_still_says_that_the_index_is_behind(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     root = _indexed(tmp_path, groups=[{"name": "Side A", "members": []}])
     assert _people_changed(root) is False
 
@@ -400,7 +400,7 @@ def test_a_change_of_a_person_still_says_that_the_index_is_behind(tmp_path):
 
 
 def test_a_people_json_that_is_not_json_is_compared_by_its_bytes(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     root = _indexed(tmp_path)
     (root / "people.json").write_text("{", encoding="utf-8")
 
@@ -408,7 +408,7 @@ def test_a_people_json_that_is_not_json_is_compared_by_its_bytes(tmp_path):
 
 
 def test_a_group_write_with_a_body_that_is_no_object_answers_400(tmp_path):
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     root = _write_people(tmp_path)
     before = (root / "people.json").read_text(encoding="utf-8")
 

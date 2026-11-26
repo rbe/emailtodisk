@@ -80,7 +80,7 @@ describe("the frame of the page", () => {
     expect(document.documentElement.lang).toBe("de");
   });
 
-  // id: ADR-0015
+  // id: ADR-0016
   it("shows the page Groups at /groups and marks it as the current page", async () => {
     vi.stubGlobal(
       "fetch",

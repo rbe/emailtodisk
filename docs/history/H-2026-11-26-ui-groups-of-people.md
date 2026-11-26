@@ -2,7 +2,7 @@
 id: H-2026-11-26-ui-groups-of-people
 title: Groups of people on the page Groups and the page Overview
 status: closed
-adrs: [ADR-0009, ADR-0014, ADR-0015]
+adrs: [ADR-0009, ADR-0014, ADR-0016]
 skills: [r-plan, r-develop, r-review, r-release, r-python, r-node, r-security, r-privacy, r-ux-ui-design, r-api-design, r-observability, r-performance, emailtodisk-develop]
 roadmap: [W-23]
 proposals: [P-9]
@@ -12,7 +12,7 @@ proposals: [P-9]
 
 ## Plan
 
-The owner chose on 26 November 2026: key `groups` in `people.json`, controls on a React page of their own, several groups for one person, only people of `people.json`. [ADR-0015](../adr/ADR-0015.md) holds the rules.
+The owner chose on 26 November 2026: key `groups` in `people.json`, controls on a React page of their own, several groups for one person, only people of `people.json`. [ADR-0016](../adr/ADR-0016.md) holds the rules.
 
 ## Develop
 

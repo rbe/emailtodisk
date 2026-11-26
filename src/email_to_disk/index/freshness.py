@@ -41,7 +41,7 @@ def people_digest(archive_root: Path | str) -> str:
 def _without_groups(data: bytes) -> bytes:
     """The bytes the digest covers: the file as the workshop writes it, with no groups.
 
-    The index does not read the groups (ADR-0015), so a change of a group must
+    The index does not read the groups (ADR-0016), so a change of a group must
     not say that the index is behind. A file with no key ``groups`` is its own
     bytes, so an index built before the key existed still reads as current.
     """

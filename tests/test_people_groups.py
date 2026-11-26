@@ -33,7 +33,7 @@ def _document() -> dict:
 
 
 def test_a_new_group_goes_to_the_end_with_no_member():
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     document, message = create_group(_document(), " Side B ")
 
     assert message == ""
@@ -44,21 +44,21 @@ def test_a_new_group_goes_to_the_end_with_no_member():
 
 
 def test_a_group_with_an_empty_name_is_refused():
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     before = _document()
 
     assert create_group(before, "   ") == (before, NO_NAME)
 
 
 def test_a_second_group_of_the_same_name_is_refused():
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     before = _document()
 
     assert create_group(before, "side a") == (before, NAME_TAKEN)
 
 
 def test_a_renamed_group_keeps_its_place_and_its_members():
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     document, _ = create_group(_document(), "Side B")
 
     document, message = rename_group(document, "Side A", "Family")
@@ -69,7 +69,7 @@ def test_a_renamed_group_keeps_its_place_and_its_members():
 
 
 def test_a_rename_to_the_name_of_another_group_is_refused():
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     before, _ = create_group(_document(), "Side B")
 
     assert rename_group(before, "Side A", "side b") == (before, NAME_TAKEN)
@@ -78,7 +78,7 @@ def test_a_rename_to_the_name_of_another_group_is_refused():
 
 
 def test_a_group_can_change_the_spelling_of_its_own_name():
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     document, message = rename_group(_document(), "Side A", "SIDE A")
 
     assert message == ""
@@ -86,7 +86,7 @@ def test_a_group_can_change_the_spelling_of_its_own_name():
 
 
 def test_a_deleted_group_leaves_the_people():
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     before = _document()
 
     document, message = delete_group(before, "side a")
@@ -98,7 +98,7 @@ def test_a_deleted_group_leaves_the_people():
 
 
 def test_a_person_can_be_in_several_groups():
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     document, _ = create_group(_document(), "Family")
 
     document, message = set_member(document, "Family", "anna beispiel", True)
@@ -111,14 +111,14 @@ def test_a_person_can_be_in_several_groups():
 
 
 def test_a_person_is_a_member_of_one_group_only_once():
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     document, _ = set_member(_document(), "Side A", "Anna Beispiel", True)
 
     assert group_entries(document)[0]["members"] == ["Anna Beispiel"]
 
 
 def test_a_person_leaves_a_group():
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     document, message = set_member(_document(), "Side A", "Anna Beispiel", False)
 
     assert message == ""
@@ -126,7 +126,7 @@ def test_a_person_leaves_a_group():
 
 
 def test_only_a_person_of_people_json_that_is_no_unedited_stub_joins_a_group():
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     before = _document()
 
     assert eligible_people(before) == ["Anna Beispiel", "Bob Muster"]
@@ -136,7 +136,7 @@ def test_only_a_person_of_people_json_that_is_no_unedited_stub_joins_a_group():
 
 
 def test_a_group_that_is_not_an_object_or_has_no_name_is_not_read():
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     document = {"groups": ["Side A", {"members": ["Anna"]}, {"name": "B"}]}
 
     assert group_entries(document) == [{"name": "B", "members": []}]
@@ -144,7 +144,7 @@ def test_a_group_that_is_not_an_object_or_has_no_name_is_not_read():
 
 
 def test_a_renamed_person_is_renamed_in_each_group():
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     before = _document()
     after, message = save_person(
         before, "Anna Beispiel", aliases=["Anna Beispiel"], display="Anna B."
@@ -157,7 +157,7 @@ def test_a_renamed_person_is_renamed_in_each_group():
 
 
 def test_a_merged_person_is_one_member_under_the_name_that_stays():
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     before, _ = set_member(_document(), "Side A", "Bob Muster", True)
     after, message = merge_names(before, "Anna Beispiel", "Bob Muster")
     assert message == ""
@@ -168,7 +168,7 @@ def test_a_merged_person_is_one_member_under_the_name_that_stays():
 
 
 def test_a_person_removed_from_people_json_leaves_each_group():
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     before = _document()
     after, message = ignore_name(before, "Anna Beispiel")
     assert message == ""
@@ -179,7 +179,7 @@ def test_a_person_removed_from_people_json_leaves_each_group():
 
 
 def test_a_member_that_names_no_person_stays_as_the_operator_wrote_it():
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     before = {**_document(), "groups": [{"name": "Side A", "members": ["Dora"]}]}
     after, _ = ignore_name(before, "Bob Muster")
 
@@ -187,7 +187,7 @@ def test_a_member_that_names_no_person_stays_as_the_operator_wrote_it():
 
 
 def test_a_write_that_touches_no_member_leaves_the_document_as_it_is():
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     before = _document()
     after, _ = ignore_name(before, "Clara")
 
@@ -196,7 +196,7 @@ def test_a_write_that_touches_no_member_leaves_the_document_as_it_is():
 
 
 def test_a_draft_of_people_json_keeps_the_groups():
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     existing = _document()
 
     document, _, _ = build_draft(
@@ -213,7 +213,7 @@ def test_a_draft_of_people_json_keeps_the_groups():
 
 
 def test_an_entry_with_no_name_gives_no_member_its_name():
-    """id: ADR-0015"""
+    """id: ADR-0016"""
     before = _document()
     after = {
         "people": [{"name": "", "aliases": ["Anna Beispiel"]}],

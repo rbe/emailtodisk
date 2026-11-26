@@ -170,7 +170,7 @@ def build_draft(
     ]
     if topics:
         document["topics"] = topics
-    # The groups are the operator's own work (ADR-0015): a draft keeps them.
+    # The groups are the operator's own work (ADR-0016): a draft keeps them.
     if "groups" in existing:
         document["groups"] = existing["groups"]
     return document, added, len(review)
