@@ -589,7 +589,7 @@ def _why_not_in_the_hub_cache(reference: str) -> str:
         file = repo / "snapshots" / commit / located.file
         if not file.is_file():
             return f": {ref} names {commit!r}, and there is no file {file}"
-        return f": {file} is there, and links to {file.resolve()}, outside the repository's folder"
+        return f": {file} is there, and links to {file.resolve()}, which is in no blobs folder of this cache"
     except OSError as error:
         return f": {error}"
 

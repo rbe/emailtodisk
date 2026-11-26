@@ -493,3 +493,49 @@ def test_the_suite_does_not_read_the_developers_hub_cache(tmp_path):
 def test_diag_and_reasons_agree_that_a_scheme_is_a_url(tmp_path, settings_for, monkeypatch, cache):
     shown = facts_for(settings_for, tmp_path, monkeypatch, cache, "hf://o/n/m", "")
     assert shown["Speech model"] == NOT_A_URL
+
+
+# ---------------------------------------------------------------------------
+# The cache-wide blob store (hub 2.x, seen on the owner's machine)
+# ---------------------------------------------------------------------------
+
+
+def shared_blob_repo(cache: Path, target: Path) -> Path:
+    """A repository whose snapshot file links to ``target`` instead of its own ``blobs/``."""
+    repo = cache / "models--ggerganov--whisper.cpp"
+    snapshot = repo / "snapshots" / COMMIT
+    snapshot.mkdir(parents=True)
+    (repo / "refs").mkdir()
+    (repo / "refs" / "main").write_text(COMMIT, encoding="utf-8")
+    (snapshot / "ggml-large-v3-turbo.bin").symlink_to(target)
+    return snapshot / "ggml-large-v3-turbo.bin"
+
+
+def test_a_snapshot_file_may_link_into_the_blob_store_the_whole_cache_shares(cache):
+    """``hf download`` 2.x wrote ``<cache>/blobs/5a/<sha256>``, not ``<repository>/blobs/…``."""
+    blob = cache / "blobs" / "5a" / ("5a" + "0" * 62)
+    blob.parent.mkdir(parents=True)
+    blob.write_bytes(b"weights")
+    file = shared_blob_repo(cache, blob)
+
+    located = hub_cache.locate(MODEL_REF, env_for(cache))
+
+    assert located.problem == ""
+    assert located.path == file
+    assert model_path(MODEL_REF, env_for(cache)).read_bytes() == b"weights"
+
+
+def test_a_snapshot_file_may_not_link_elsewhere_in_the_cache_or_outside_it(cache, tmp_path):
+    other = cache / "models--someone--else" / "blobs" / "b"
+    other.parent.mkdir(parents=True)
+    other.write_bytes(b"other")
+    shared_blob_repo(cache, other)
+
+    assert hub_cache.locate(MODEL_REF, env_for(cache)).problem == hub_cache.NOT_IN_MAIN
+
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"x")
+    (cache / "models--ggerganov--whisper.cpp" / "snapshots" / COMMIT / "ggml-large-v3-turbo.bin").unlink()
+    (cache / "models--ggerganov--whisper.cpp" / "snapshots" / COMMIT / "ggml-large-v3-turbo.bin").symlink_to(outside)
+
+    assert hub_cache.locate(MODEL_REF, env_for(cache)).problem == hub_cache.NOT_IN_MAIN
