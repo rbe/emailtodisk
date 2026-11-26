@@ -55,5 +55,9 @@ lies. This wave is the correction; the sentence there stays as written.
 - **The check has still not been seen to pass.** The main session rebuilt the owner's cache by hand,
   with the shared store, and saw the skip reason move on to "whisper-cli is not installed", true of
   that machine. A real transcription with an `hf:` model is the owner's next run.
+  *Added 26 November 2026, later the same day:* the owner ran
+  `make test-asr ASR_MODEL=hf:ggerganov/whisper.cpp/ggml-large-v3-turbo.bin` on his Mac with this
+  change and reported `1 passed, 5973 deselected in 8.28s`. That is the first time the opt-in check
+  has been seen to pass with an `hf:` model; it is his report, not a run of the main session.
 - **Wave 142's two open limits** (invisible Unicode in a reference; a repository folder that is
   itself a link to another disk) are untouched.
