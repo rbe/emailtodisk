@@ -1,0 +1,80 @@
+// id: ADR-0014
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "./App";
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify({ has_index: false, built_at: "" })),
+    ),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("the frame of the page", () => {
+  it("links to the classic UI and marks the page Overview as the current page", async () => {
+    render(<App />);
+
+    expect(screen.getByRole("link", { name: "Classic UI" })).toHaveAttribute(
+      "href",
+      "/classic",
+    );
+    expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(
+      await screen.findByRole("heading", { name: "The archive has no index" }),
+    ).toBeVisible();
+  });
+
+  it("switches to German, marks the pressed button, and keeps the choice", async () => {
+    render(<App />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Deutsch" }));
+
+    expect(screen.getByRole("link", { name: "Übersicht" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Deutsch" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "English" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(document.documentElement.lang).toBe("de");
+    expect(window.localStorage.getItem("corpus.language")).toBe("de");
+  });
+
+  it("starts in the language that the reader chose before", () => {
+    window.localStorage.setItem("corpus.language", "de");
+
+    render(<App />);
+
+    expect(
+      screen.getByRole("link", { name: "Klassische Oberfläche" }),
+    ).toBeVisible();
+  });
+
+  it("reaches each control with the keyboard", async () => {
+    render(<App />);
+
+    await userEvent.tab();
+    expect(screen.getByRole("link", { name: "Skip to content" })).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByRole("link", { name: "Overview" })).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByRole("link", { name: "Classic UI" })).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Deutsch" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(document.documentElement.lang).toBe("de");
+  });
+});

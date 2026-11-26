@@ -609,7 +609,7 @@ uv run corpus query --unresolved-people      # mention strings that couldn't be 
 uv run corpus people --draft                 # write people.json stubs; revise, then index
 uv run corpus people --counts                # mention buckets over those stubs (including after index)
 uv run corpus people --ignore-below 5        # move unedited low-count stubs to ignore
-uv run corpus serve                          # loopback people queue, list, query, import, redo
+uv run corpus serve                          # loopback: overview at /, and at /classic the people queue, list, query, import, redo
 uv run corpus query --kind payment --save payments
 uv run corpus query --load payments
 uv run corpus query --list
@@ -1595,7 +1595,8 @@ unless its help text starts with "Host:". A host target needs `uv` and a tool of
 ([ADR-0013](docs/adr/ADR-0013.md)).
 
 ```bash
-make setup            # build the image localhost/emailtodisk-dev from the Containerfile
+make setup            # build the image localhost/emailtodisk-dev and install the packages of ui/
+make build            # build the React page of `corpus serve` from ui/ (run it after each git pull)
 make host-setup       # Host: create the virtual environment for the host targets (uv sync)
 make testdata         # build a synthetic mailbox in .bench/mailbox/
 make quote-stall      # one nested-quote unit in .bench/quote-stall/ (not the testdata corpus)
