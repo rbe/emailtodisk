@@ -36,23 +36,12 @@ COVERAGE_CMD = set -eu; \
 	REPORT=build/coverage/coverage.xml $(DIFF_COVER)
 
 include .claude/skills/r-project-setup/project.mk
+# The target python-tooling comes from python.mk of the r-python skill.
+include .claude/skills/r-python/python.mk
 
 # Project targets in Podman.
 
-.PHONY: python-tooling config testdata quote-stall test-ocr clean
-
-# One target for the Python tooling, every step through Podman:
-# .coveragerc and .editorconfig when missing, the ignore lines when
-# missing, then make format-fix.
-python-tooling: ## Set up .coveragerc, EditorConfig, and .gitignore, then format
-	@set -eu; \
-	if [ ! -f .coveragerc ]; then cp .claude/skills/r-python/templates/coveragerc .coveragerc; fi; \
-	if [ ! -f .editorconfig ]; then cp .claude/skills/r-project-setup/templates/editorconfig .editorconfig; fi; \
-	touch .gitignore; \
-	for line in build/ __pycache__/ '*.pyc' .ruff_cache/ .venv/; do \
-	  if ! grep -qx "$$line" .gitignore; then printf '%s\n' "$$line" >> .gitignore; fi; \
-	done; \
-	$(MAKE) --no-print-directory format-fix
+.PHONY: config testdata quote-stall test-ocr clean
 
 # The CLI renders config.json from the settings defaults themselves. A
 # template written out here would be a second copy of those defaults.

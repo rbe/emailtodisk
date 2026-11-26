@@ -8,9 +8,9 @@ Discuss options with me, then implement in small modules.
 
 `CLAUDE.md` is the only entry file. The skills are under `.claude/skills/`. APM installs the `r-` skills from `rbe/ralfskills` (see `apm.yml`; do not edit them).
 
-Stages, in order: `r-plan`, `r-develop`, `r-review`, `r-release`. A new or vague request starts at `r-plan`. A request that names a source file, a failing test, or a roadmap defect starts at `r-develop`. Other skills: `r-record`, `r-project-report`, `r-project-setup`, `r-onboard`, `r-migrate-docs`. Language skills: `r-python`, `r-shell`. Subskills `r-plan` asks and `r-review` checks: `r-security`, `r-privacy`, `r-ux-ui-design`, `r-api-design`, `r-observability`, `r-performance`. A project skill is an extra name listed here. The project skills are [`emailtodisk-develop`](.claude/skills/emailtodisk-develop/SKILL.md), which `r-develop` and `r-review` load for each change, and [`bench-a-change`](.claude/skills/bench-a-change/SKILL.md) for a change to what the model extracts.
+Stages, in order: `r-plan`, `r-develop`, `r-review`, `r-release`. A new or vague request starts at `r-plan`. A request that names a source file, a failing test, or a roadmap defect starts at `r-develop`. Other skills: `r-record`, `r-project-report`, `r-project-setup`, `r-onboard`, `r-migrate-docs`, `r-github-pipeline`. Language skills: `r-python`, `r-shell`. Subskills `r-plan` asks and `r-review` checks: `r-security`, `r-privacy`, `r-ux-ui-design`, `r-api-design`, `r-observability`, `r-performance`. A project skill is an extra name listed here. The project skills are [`emailtodisk-develop`](.claude/skills/emailtodisk-develop/SKILL.md), which `r-develop` and `r-review` load for each change, and [`bench-a-change`](.claude/skills/bench-a-change/SKILL.md) for a change to what the model extracts.
 
-This project ships with the merge only.
+This project ships with the merge only. It has no GitHub workflow. The skill `r-github-pipeline` is installed only because its makefile defines the targets that `make check-docs` looks for.
 
 ## Project
 
@@ -93,6 +93,10 @@ Gates:
 - A method does one thing or only composes other methods. Name each unit, function, method, class, and file from the domain.
 
 </general_rules>
+
+## Agents
+
+A strong model, Fable or Opus, discusses, plans, orchestrates, and reviews. Sonnet implements normal work. Haiku implements mechanical work. Each brief names the files the agent owns and the check that accepts the work. The reviewing model runs the checks itself and re-checks each claim of an agent. If a Sonnet agent fails twice on one step, the orchestrator takes over or asks the owner, and the history file names the escalation. A skill file names no model and has no `model:` field. An agent file in `.claude/agents/` names a model alias.
 
 ## Communication contract
 
