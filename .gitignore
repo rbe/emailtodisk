@@ -62,3 +62,10 @@ __pycache__
 
 # APM dependencies
 apm_modules/
+build/
+__pycache__/
+*.pyc
+.ruff_cache/
+.venv/
+docs/adr/index.toon
+docs/skill-index.toon

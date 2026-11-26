@@ -1,0 +1,41 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+[{Makefile,Makefile.*,*.mk}]
+indent_style = unset
+indent_size = unset
+
+[*.md]
+indent_style = unset
+indent_size = unset
+
+# gofmt owns the layout of a Go file.
+[{*.go,go.mod,go.sum}]
+indent_style = unset
+indent_size = unset
+
+# Ruff owns the layout of a Python file. A docstring aligns its text freely.
+[*.py]
+indent_size = unset
+
+# A prompt file is stored byte for byte. A changed byte changes prompt_id (ADR-0007).
+[src/email_to_disk/prompts/*.md]
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+
+# A fixture keeps the bytes of the format that it tests.
+[tests/fixtures/files/**]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+indent_style = unset
+indent_size = unset

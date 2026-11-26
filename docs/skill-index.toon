@@ -1,9 +1,0 @@
-skill_index[8]{name,kind,order,files,names}:
-  r-security,check,10,,
-  r-privacy,check,20,,
-  r-ux-ui-design,check,30,,
-  r-api-design,check,40,,
-  r-observability,check,50,,
-  r-performance,check,60,,
-  r-python,language,,py,
-  r-shell,language,,sh,Makefile
