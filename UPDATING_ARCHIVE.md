@@ -376,7 +376,9 @@ sqlite3 -readonly "$ARCHIVE/.index.sqlite3" "SELECT u.source_kind, e.kind, count
 
 Only counts come back, never a quote. Send the `report` block and these rows back to the session
 with the number of units and of events they cover. The full re-run is a census, not a sample, so
-that count is the sample size bug 39 asks for.
+that count is the sample size bug 39 asks for. (Bug 39 was measured this way and closed by the
+owner's decision on 26 November, [wave 146](docs/waves/146-other-is-allowed-to-be-common.md); the
+figures are on its page.)
 
 Duplicate groups. Without `--apply` it only reports; it also names groups whose attachments differ:
 

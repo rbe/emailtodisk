@@ -130,7 +130,9 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    - [bug 99](bugs/config-cli.md) is done, by the owner's decision of 23 November:
      the built-in `num_predict` and `response_reserve_tokens` are both 8192,
      [wave 143](waves/143-the-default-answer-was-smaller-than-the-longest-real-one.md);
-   - then [bug 39](bugs/analysis.md) is re-measured, from the archive run.
+   - [bug 39](bugs/analysis.md) is re-measured and closed by the owner's decision of 26 November:
+     [wave 146](waves/146-other-is-allowed-to-be-common.md). The two prompt changes it left open are
+     rows B and C of the batch table below.
 
 ### The owner's archive run: once, after module 9's measurement
 
@@ -212,7 +214,13 @@ to a single table here — one archive re-run, not several.
 
 | item | what it changes |
 |---|---|
-| (none) | |
+| B. A ninth kind for an occurrence (working name `occurrence`) | `other` would hold only real leftovers, and one could filter "what happened" (closures, illness, absences). Evidence: about 356 of the 559 records in the top 25 mail `other` subtypes ([bug 39](bugs/analysis.md)). Changes `prompt_id`. |
+| C. The model no longer records the correspondence itself as an event | "A letter was sent": correspondence, communication, document transmission and receipt. The archive already knows a message was sent, from its headers. Evidence: 119 of the 559. Changes `prompt_id`. |
+
+B and C are from the owner's decision of 26 November ([wave 146](waves/146-other-is-allowed-to-be-common.md)).
+Both change `prompt_id`, so each would mean a full archive re-run (about 16 hours on the owner's
+machine); they ride the next batch together, and each is measured with the bench before it touches
+the archive.
 
 The previous batches landed and are recorded on their pages: features 30 and 13's overlap gap,
 bug 54 and A5/A6; and module 9's

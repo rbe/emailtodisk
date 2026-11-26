@@ -1126,6 +1126,14 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
      the command grew past 25 GB. `_earlier_names` looks only at the folder's own files; results are
      the same for every case the old code could finish. The pattern for a numbered name is
      unchanged.
+147. [`146-other-is-allowed-to-be-common.md`](146-other-is-allowed-to-be-common.md) — Wave 146,
+     [bug 39](../bugs/analysis.md), the owner's decision of 26 November 2026 after the full archive
+     re-run: mail events are 23.6% `other` and 10.3% `statement` (6,295 events; August's partial run
+     had 10.3% and 47%), the designed result of the 17 August definitions. About 9 to 15% of the top
+     25 `other` subtypes are records a listed kind fits; the rest are occurrences and the
+     correspondence itself. The goal becomes "`other` holds no record a listed kind fits", the bug is
+     closed by decision, and no prompt changes. A ninth kind for an occurrence (B) and no event for the
+     correspondence itself (C) are queued in the batch table of `DECISIONS.md`.
 
 ## See also
 

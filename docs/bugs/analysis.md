@@ -6,91 +6,9 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Partially fixed: 1 · Fixed: 30 · Closed: 2 · **Total: 33**
+**In this file:** Fixed: 30 · Closed: 3 · **Total: 33**
 
 ---
-
-## Partially fixed
-
-### Medium
-
-#### 39. The vocabulary's catch-all moved rather than closed: `other` is 4x the experiment's figure, and `subtype` is being used where a real `kind` fits
-
-**Severity:** Medium · **Status:** Partially fixed — mechanism closed and measured, corpus rate not yet re-measured
-
-[Entry 38](analysis.md) fixed the case where `other` was 90% of events and `statement` was never emitted once, and a controlled single-month experiment measured `other` falling to **2.6%**. A partial run over the full corpus (222 of 434 messages, 1305 events) now measures it at **10.3%** — four times the experiment's figure — and `statement` at **609 events, 47% of the total**.
-
-```
-appointment 141   deadline 30   payment 59   decision 198
-request     102   commitment 31 statement 609 other 135
-other_share 0.103   other_subtypes: 72 distinct
-```
-
-**The `subtype` values are the evidence, and they point at a specific confusion.** The most common are labels for things the fixed vocabulary already covers — the top subtype (25 occurrences) names a scheduled consultation, which is precisely what `appointment` is defined as, and several others are institution-and-person labels attached to what are also scheduled meetings. The model is reaching for `other` plus a descriptive `subtype` where a vocabulary value fits, rather than for the value.
-
-**Two things this is not.** It is not the entry-38 failure returning: the definitions do reach the model, and `statement` is now emitted freely rather than never. And it is not a schema problem — `kind` is a constrained enum and the model is choosing a legal value.
-
-**Why the experiment missed it.** The single-month sample that measured 2.6% was 40 messages; this is 222. Either that month's correspondence was unrepresentative of the subtype-heavy material, or 40 messages was too small to see a 10% effect. Both are worth stating, because the experiment was the basis for calling entry 38 fixed and its sample size is the thing that was never justified.
-
-**This is also a throughput problem, which is what makes it worth doing before the next full run.** The corpus now yields 6.6 records per message against 2.4 on the previous complete run. Every extra record is generated tokens, and generation is ~86% of each call's wall clock (measured: 63s of a 74s call, 73s of an 84s call). A vocabulary that emits fewer, better-classified records is directly faster, so the quality fix and the speed fix are the same change.
-
-**Fix:** tighten rule 4 so `other` requires that no listed kind applies, rather than being available alongside them, and consider whether `statement` needs a narrower definition — at 47% it has inherited the catch-all role `other` used to hold. Measure the same way entry 38 was measured, but on a sample large enough to see a 10% effect, and record the sample size this time.
-
----
-
-**What was done (2026-08-17), and what is deliberately not being claimed.**
-
-The entry's prescribed fix was to tighten `other` and consider narrowing `statement`. Both were
-done, and the mechanism it identified is demonstrably gone on the fact corpus:
-
-| | before | after |
-|---|---|---|
-| `statement` share of corpus events | 5 of 18 (28%) | 3 of 17 (18%) |
-| `other` emitted where it belongs (`genuine_other`) | never | yes |
-| `other` emitted where a kind fits (`tempting_other`) | never | never |
-
-The two changes that mattered, both following `payment`'s precedent of naming the confusion
-inside the *winning* kind's definition:
-
-- **`statement` no longer opens with the word "fact".** It read "a position or **fact** put on the
-  record", and an incident report is a fact put on the record — so the exclusion two clauses later
-  was never reached. The position/occurrence distinction now leads.
-- **`other` gained a positive case.** It was defined entirely by discouragement ("last resort",
-  "not a reason to choose it"), so nothing ever reached it. It now names what does belong there —
-  an outage, a disruption, an incident — while keeping the label clause that stops it absorbing
-  `appointment`. `tempting_other` is the guard that this did not go too far, and it holds.
-
-**Why this is not marked Fixed.** The numbers in this entry — `other` at 10.3%, `statement` at 47%
-— were measured over **222 real messages**. The fact corpus is **seven synthetic ones**. Declaring
-the rate fixed on seven would repeat precisely the error this entry was written to record: the
-40-message experiment that called [entry 38](analysis.md) fixed and whose sample size was never
-justified. The mechanism is closed; the rate is a claim only the next full run can settle.
-
-**How to settle it:** after the next run, `uv run email-pipeline report` prints `other_share` and
-the kind distribution. The figures to beat are `other` 10.3% and `statement` 47%, over a sample of
-comparable size — and record the sample size this time.
-
-**How to re-measure it (set down in wave 117, before the run).** Wave 117 edited the prompt, so the
-number comes from the one full re-run in
-[`UPDATING_ARCHIVE.md`](../../UPDATING_ARCHIVE.md) step 7 and from nothing earlier.
-
-- **After the full re-run only.** `report` does not split its counts by prompt, so before every
-  analysis has been redone it mixes the old prompt's events with the new one's.
-- **Mail alone is the comparable figure.** The 10.3% and 47% above were mail only, and the archive
-  is now about 70% chat. `corpus report`'s "Event kinds" block gives the archive-wide shares; the
-  per-source split comes from the index (counts only, no text):
-  `sqlite3 -readonly "$ARCHIVE/.index.sqlite3" "SELECT u.source_kind, e.kind, count(*) FROM events e JOIN units u ON u.id = e.unit_id GROUP BY 1, 2 ORDER BY 1, 3 DESC;"`
-- **How large.** About 865 independent events give ±2 percentage points at 95% confidence around
-  10%. Events cluster by message, so multiply by a design effect of 2 to 3: roughly 1,700 to 2,600
-  events.
-- **A census, not a sample.** The full re-run covers every unit. Record the event count and the
-  unit count beside the share, as this entry asks.
-- **Not the bench.** The bench's 22 synthetic units are a regression signal for a prompt change,
-  never a measurement of this rate.
-
-**Decided:** a `statement` subtype was dropped by the owner. Tried, it regressed `other` on the
-fixture corpus, and [feature 30](../features/30-time-of-day-on-records.md)'s prompt work then took
-`other` from 6.2% to 4.8% with every fixture passing. Revisit only if a measurement says otherwise.
 
 ## Fixed
 
@@ -1113,3 +1031,131 @@ The same comment records why `min_confidence` sits at `0.0` and inert by default
 part that makes the asymmetry cheap: `near_miss_threshold` cuts on measurement and costs one
 `render` to retune, so it is the preferred instrument for both record types. Probe:
 `probe-analysis/p7_merge_verify.py`.
+
+#### 39. The vocabulary's catch-all moved rather than closed: `other` is 4x the experiment's figure, and `subtype` is being used where a real `kind` fits
+
+**Severity:** Medium · **Status:** Closed by decision, 26 November (the goal changed: `other` is allowed to be common; see the end of this entry)
+
+[Entry 38](analysis.md) fixed the case where `other` was 90% of events and `statement` was never emitted once, and a controlled single-month experiment measured `other` falling to **2.6%**. A partial run over the full corpus (222 of 434 messages, 1305 events) now measures it at **10.3%** — four times the experiment's figure — and `statement` at **609 events, 47% of the total**.
+
+```
+appointment 141   deadline 30   payment 59   decision 198
+request     102   commitment 31 statement 609 other 135
+other_share 0.103   other_subtypes: 72 distinct
+```
+
+**The `subtype` values are the evidence, and they point at a specific confusion.** The most common are labels for things the fixed vocabulary already covers — the top subtype (25 occurrences) names a scheduled consultation, which is precisely what `appointment` is defined as, and several others are institution-and-person labels attached to what are also scheduled meetings. The model is reaching for `other` plus a descriptive `subtype` where a vocabulary value fits, rather than for the value.
+
+**Two things this is not.** It is not the entry-38 failure returning: the definitions do reach the model, and `statement` is now emitted freely rather than never. And it is not a schema problem — `kind` is a constrained enum and the model is choosing a legal value.
+
+**Why the experiment missed it.** The single-month sample that measured 2.6% was 40 messages; this is 222. Either that month's correspondence was unrepresentative of the subtype-heavy material, or 40 messages was too small to see a 10% effect. Both are worth stating, because the experiment was the basis for calling entry 38 fixed and its sample size is the thing that was never justified.
+
+**This is also a throughput problem, which is what makes it worth doing before the next full run.** The corpus now yields 6.6 records per message against 2.4 on the previous complete run. Every extra record is generated tokens, and generation is ~86% of each call's wall clock (measured: 63s of a 74s call, 73s of an 84s call). A vocabulary that emits fewer, better-classified records is directly faster, so the quality fix and the speed fix are the same change.
+
+**Fix:** tighten rule 4 so `other` requires that no listed kind applies, rather than being available alongside them, and consider whether `statement` needs a narrower definition — at 47% it has inherited the catch-all role `other` used to hold. Measure the same way entry 38 was measured, but on a sample large enough to see a 10% effect, and record the sample size this time.
+
+---
+
+**What was done (2026-08-17), and what is deliberately not being claimed.**
+
+The entry's prescribed fix was to tighten `other` and consider narrowing `statement`. Both were
+done, and the mechanism it identified is demonstrably gone on the fact corpus:
+
+| | before | after |
+|---|---|---|
+| `statement` share of corpus events | 5 of 18 (28%) | 3 of 17 (18%) |
+| `other` emitted where it belongs (`genuine_other`) | never | yes |
+| `other` emitted where a kind fits (`tempting_other`) | never | never |
+
+The two changes that mattered, both following `payment`'s precedent of naming the confusion
+inside the *winning* kind's definition:
+
+- **`statement` no longer opens with the word "fact".** It read "a position or **fact** put on the
+  record", and an incident report is a fact put on the record — so the exclusion two clauses later
+  was never reached. The position/occurrence distinction now leads.
+- **`other` gained a positive case.** It was defined entirely by discouragement ("last resort",
+  "not a reason to choose it"), so nothing ever reached it. It now names what does belong there —
+  an outage, a disruption, an incident — while keeping the label clause that stops it absorbing
+  `appointment`. `tempting_other` is the guard that this did not go too far, and it holds.
+
+**Why this is not marked Fixed.** The numbers in this entry — `other` at 10.3%, `statement` at 47%
+— were measured over **222 real messages**. The fact corpus is **seven synthetic ones**. Declaring
+the rate fixed on seven would repeat precisely the error this entry was written to record: the
+40-message experiment that called [entry 38](analysis.md) fixed and whose sample size was never
+justified. The mechanism is closed; the rate is a claim only the next full run can settle.
+
+**How to settle it:** after the next run, `uv run email-pipeline report` prints `other_share` and
+the kind distribution. The figures to beat are `other` 10.3% and `statement` 47%, over a sample of
+comparable size — and record the sample size this time.
+
+**How to re-measure it (set down in wave 117, before the run).** Wave 117 edited the prompt, so the
+number comes from the one full re-run in
+[`UPDATING_ARCHIVE.md`](../../UPDATING_ARCHIVE.md) step 7 and from nothing earlier.
+
+- **After the full re-run only.** `report` does not split its counts by prompt, so before every
+  analysis has been redone it mixes the old prompt's events with the new one's.
+- **Mail alone is the comparable figure.** The 10.3% and 47% above were mail only, and the archive
+  is now about 70% chat. `corpus report`'s "Event kinds" block gives the archive-wide shares; the
+  per-source split comes from the index (counts only, no text):
+  `sqlite3 -readonly "$ARCHIVE/.index.sqlite3" "SELECT u.source_kind, e.kind, count(*) FROM events e JOIN units u ON u.id = e.unit_id GROUP BY 1, 2 ORDER BY 1, 3 DESC;"`
+- **How large.** About 865 independent events give ±2 percentage points at 95% confidence around
+  10%. Events cluster by message, so multiply by a design effect of 2 to 3: roughly 1,700 to 2,600
+  events.
+- **A census, not a sample.** The full re-run covers every unit. Record the event count and the
+  unit count beside the share, as this entry asks.
+- **Not the bench.** The bench's 22 synthetic units are a regression signal for a prompt change,
+  never a measurement of this rate.
+
+**Decided:** a `statement` subtype was dropped by the owner. Tried, it regressed `other` on the
+fixture corpus, and [feature 30](../features/30-time-of-day-on-records.md)'s prompt work then took
+`other` from 6.2% to 4.8% with every fixture passing. Revisit only if a measurement says otherwise.
+
+---
+
+**Closed by the owner's decision, 26 November 2026, after the full archive re-run.**
+
+The re-run was the measurement this entry asked for: a census, not a sample. Counts only, from the
+index's `events` view; no message text was read.
+
+| kind | all sources (8,837) | mail (6,295) | chat (2,542) |
+|---|---|---|---|
+| `request` | 2,343 (26.5%) | 24.2% | 32.2% |
+| `appointment` | 1,977 (22.4%) | 23.9% | 18.5% |
+| `other` | 1,938 (21.9%) | **23.6%** (1,484) | 17.9% (454) |
+| `statement` | 1,074 (12.2%) | **10.3%** (649) | 16.7% |
+| `payment` | 545 (6.2%) | 6.7% | 4.9% |
+| `decision` | 471 (5.3%) | 6.3% | 3.0% |
+| `commitment` | 329 (3.7%) | 2.9% | 5.8% |
+| `deadline` | 160 (1.8%) | 2.1% | 1.0% |
+
+Mail is the comparable figure (the August numbers were mail only). Against August's 1,305 events,
+`other` 10.3% and `statement` 47%: `statement` fell to 10.3% and `other` rose to 23.6%. The sample-size
+requirement above (1,700 to 2,600 events) is met by 6,295. The direction is the designed consequence
+of the 17 August change: since then `EVENT_KIND_DEFINITIONS` (`analysis/schema.py`) says an occurrence
+is not a statement and belongs in `other`, so what `statement` used to hold went to `other`. It is not
+the model avoiding the listed kinds.
+
+**What is in `other`.** The 25 most common mail `other` subtypes cover 559 of the 1,484 records.
+Sorted by label alone (the session did not see the messages, and "event" can hide anything):
+
+| group | records | share of the 559 | labels |
+|---|---|---|---|
+| an occurrence no kind fits | about 356 | 64% | Schließung 57, event 46, Speiseplan 38, Urlaub 26, report 22, incident 22, service occurrence 21, Geburt 17, Gesundheitszustand 16, document date 16, Putztag 14, Betreuungszeiten 13, Telefonat 13, Gespräch 13, closure 11, Abwesenheit 11 |
+| the correspondence itself | 119 | 21% | correspondence 57, communication 34, document transmission 16, document receipt 12 |
+| a record a listed kind fits | 53 to 84 | 9 to 15% | Termin 28, consultation 13, meeting 12 (appointments); possibly Absage 15, Umgang 16 |
+
+**Decision (owner, 2026-11-26).** Option A: the goal changes from "`other` share below about 10%"
+to "`other` holds no record a listed kind fits". Measured as above, the records a listed kind fits are
+9 to 15% of the top 25 subtypes. The owner's reason: "this project should be able to process any
+content/communication between humans, so `other` is quite common." So a high `other` share is no
+longer a defect; only a misfiled `appointment`, `request` and so on is, and that is the small group in
+the last row. Bug 39 is closed with that recorded and **no prompt change now**.
+
+The two options not taken now are queued in [`DECISIONS.md`](../DECISIONS.md#batched-a-prompt-change-next):
+B, a ninth kind for an occurrence (about 356 of the top-25 records), and C, the model no longer
+recording the correspondence itself as an event (119 of them). Each changes `prompt_id`, so each means
+a full archive re-run; they ride the next batch together and each is measured with the bench before
+it touches the archive.
+
+This entry's history above is kept as written. Its own *Fix* line (tighten `other`) is what the 17
+August change did, and its target ("`other` below about 10%") is the figure the decision retires.
