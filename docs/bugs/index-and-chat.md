@@ -9,7 +9,172 @@ The workshop (`serve/`, and the `annotations.json` it writes) has no file of its
 here, beside the index it reads. Bugs 113–135 were folded in from the dated registers in
 [wave 110](../waves/110-the-tracker-said-open-and-meant-filed-here.md).
 
-**In this file:** Partially fixed: 2 · Fixed: 30 · **Total: 32**
+**In this file:** Open: 1 · Partially fixed: 1 · Fixed: 31 · **Total: 33**
+
+---
+
+## Open
+
+### Medium
+
+#### 145. A payment quoted in a reply is a separate obligation in every message that quotes it
+
+**Severity:** Medium · **Status:** Open — found 26 November 2026 on the owner's archive; how often it happens is not measured · **Location:** `src/email_to_disk/index/record_roles.py` (`link_quoted_copies`, `_QUOTED_COPIES`, `_OWN_RECORDS`); `src/email_to_disk/index/query.py` (`_IS_A_COPY`, `_event_clauses`, `_obligations_in_scope`); `src/email_to_disk/analysis/quoted_readings.py` (`QuotedOriginals.holds`, `archived_quotes_as_context`) — found while checking [bug 119](#119-a-payment-received-is-listed-as-unanswered) on the owner's re-run
+
+**What was seen.** In the owner's check of bug 119 (counts only, no text) the same payment quote
+appeared in more than one unit: one invoice's quote in 2 units, one sentence in 3 units, another
+sentence in 2. Replies quote the mail they answer, so a payment the first mail stated is stated
+again, as the same words, in each reply. `query --unanswered` lists an obligation per record. The
+owner's goal: a payment or obligation quoted in several messages is listed **once**, as one
+obligation, not once per message.
+
+**What is not known.** Whether `--unanswered` lists such a payment more than once. The check that
+saw the repeats grouped every payment record by its quote. It did not separate the copies the index
+already hides (below), and it did not run `--unanswered`. The repeats may all be hidden already, or
+none of them, or some. The first step is the measurement under *Acceptance*, not a fix.
+
+**What the code does, read and not run.**
+
+1. *The model is told not to extract quoted history it already holds*
+   ([bug 106](analysis.md), [wave 122](../waves/122-the-model-read-the-direction-backwards.md)).
+   `pipeline.model_input` (`analysis/pipeline.py:735-746`) calls
+   `archived_quotes_as_context` (`analysis/quoted_readings.py:152-192`), which moves a quoted span
+   into the reference-only block when `QuotedOriginals.holds` (`:134-149`) finds **all** of the
+   span in one ancestor's own text. That reduces the problem and cannot close it, for reasons in
+   the code itself: a span the original does not hold in full (the replier edited it, or the
+   block runs on past the original) stays extractable (`:138-143`); a reply with nothing of its
+   own left once the block is lifted is sent as it is (`:188-191`); only the structured analyzer
+   gets it (`pipeline.py:744`); and the docstring says outright that a record the model takes from
+   the block anyway still verifies and is kept (`:163-168`). The condition is that the original
+   is in the archive and linked as an ancestor by `In-Reply-To`, then `References`
+   (`:93-95`). It is: the invoice unit exists. So context-only is the first defence, and the
+   unit's own copy of the record may still exist for those reasons. Whether it does for these
+   payments was not looked at.
+2. *The index does know a record is a copy, for events as well as passages.*
+   `link_quoted_copies` (`index/record_roles.py:331-396`) takes each record whose quote is in a
+   quoted span (`_QUOTED_COPIES`, `:483-490`: `span_kind = 'quoted'` and `location = 'quote'`),
+   walks the unit's thread ancestors nearest first, and sets `statements.duplicate_of`
+   (`index/schema.py:413-417`) when an ancestor has a record **of the same kind**, read from its
+   own text (`_OWN_RECORDS`, `:492-499`), whose quote is the same statement
+   (`attribution.same_statement`, `analysis/attribution.py:207-227`: equal once normalised, or one
+   inside the other on word boundaries). `query` hides such a record: `_IS_A_COPY`
+   (`index/query.py:691-695`) is added by `_event_clauses` (`:1390-1391`), and
+   `_obligations_in_scope` (`:1427-1429`) reads it with `shown=True`, so `--unanswered` already
+   leaves a marked copy out, and `count_open` (`index/relations.py:713-755`) counts it the same way
+   (bug 132). `tests/test_query_roles.py::test_a_copy_of_an_obligation_is_the_same_obligation`
+   pins this for a `request`. `index/passage_copies.py` is the same idea for text passages
+   (`passages.copy_of_unit`, `schema.py:481`) and is a separate mechanism: it does not touch
+   records.
+3. *Where a copy escapes that rule*, from the same function, so each is a candidate and none is
+   shown to happen on the archive:
+   - the original has **no record of the same kind from its own text** for that sentence: the
+     model did not record it, or recorded it as another kind, or its quote is worded differently.
+     The record gets `quoted_from_unit` only, "the only copy there is, stays shown"
+     (`record_roles.py:376-387`, docstring `:340-341`);
+   - the quote was not located in a quoted span (`location` other than `quote`), so the record is
+     not considered at all (`:483-490`);
+   - the reply is not linked to its original (no `In-Reply-To` or `References`), so there is no
+     ancestor to look in;
+   - a forward is never deduplicated (`:343`);
+   - two replies quote a mail the archive does not hold: each is the only copy, and replies are
+     never compared with each other (the walk is over ancestors only, `:362-375`);
+   - the same text is the **own** text of two units (a resend, or a pasted original with no
+     quote marker the cutter reads): neither is quoted, so neither is a copy.
+   A payment is more exposed to the first case than a request: its quote may be in an attachment
+   the original's analysis read, while the reply quotes the mail's own sentence, and then the two
+   records quote different text.
+
+**Not a regression, as far as read.** `duplicate_of` was added with the attribution core
+(`e43fec2`, 6 October) and the hiding in `query` with `f9d89ce` (7 October), both before the
+payment fields of [wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md);
+nothing in the rule is specific to payments. Not established: whether any version of the code
+hid these records and stopped, because it was not run at an older commit.
+
+**Contradicts.** [Feature 40](../features/40-who-said-it-and-when.md) decision 2 (a quoted copy of
+a record whose original is in the archive is hidden, one record per statement) and the note in
+`query.py`'s module docstring that "the same sentence filed under every reply that quotes it would
+otherwise be counted once per reply". The decision is kept; this entry is about the cases it does
+not reach. [Decision of 9 November](#119-a-payment-received-is-listed-as-unanswered) (every payment stays an
+obligation) is not touched: one obligation is still one.
+
+**Fix, as options, after the measurement.**
+
+- (a) *Widen the match, no model.* In `link_quoted_copies`, when the original has no same-kind
+  own record, accept a record of another obligation kind with the same statement; or compare
+  against the original's own records of any source file, not only the body. Smallest change, an
+  index change only (`INDEX_VERSION`, then `index`). Risk: two different things said in one
+  sentence read as one.
+- (b) *A group, not a hide.* List one obligation per statement across units (the earliest unit),
+  with the later ones counted under it, also for sentences that are not copies by the ancestor
+  rule (the two-replies and resend cases). Larger: it needs a definition of "the same obligation"
+  that does not rest on the reply graph, and it touches `count_open` and `--unanswered`'s
+  printing.
+- (c) *Stop the model recording it* (`archived_quotes_as_context` leaving a block extractable only
+  when it must). A prompt or input change, so it changes `prompt_id` and rides the batch in
+  [`DECISIONS.md`](../DECISIONS.md#batched-a-prompt-change-next); likely **not** the fix, because
+  the index already holds the copy and is the cheaper place. It becomes the fix only if the
+  measurement shows the repeats are records the model made from lifted context.
+
+Likely (a) first, then (b) only for what (a) leaves. Neither changes a prompt. Do not delete a
+record: copies are kept and marked so a wrong match can be found again (`schema.py:413-416`).
+
+**Acceptance.**
+
+1. *Fixture, named:* `test_a_payment_quoted_in_a_reply_is_listed_once` (in
+   `tests/test_query_roles.py`, beside the `request` case). An invoice mail whose own text states
+   a payment (`payment_state` `due`), and a reply that quotes that sentence, each analysed with a
+   payment record. `query --unanswered` lists **one** obligation, `quoted_copies_hidden == 1`,
+   and `--with-quoted-copies` lists both. Then the same with the original's record in another
+   kind, and with the original's record quoting an attachment line, each a case the fixture states.
+   It must fail without the fix for the cases (a) or (b) are meant to reach.
+2. *On the archive, counts only, read-only* (`index` first, if the index is older than the
+   record): three queries against `.index.sqlite3`. Column names are from
+   `src/email_to_disk/index/schema.py` (`all_events`/`events`, `statements`); the quote is
+   compared as `lower(trim(quote))`, which is ASCII-only in SQLite and misses a capital umlaut,
+   so it undercounts rather than overcounts.
+
+   ```sql
+   -- A. What the owner measured: repeated payment quotes, any record, hidden or not.
+   SELECT count(*) AS quotes, coalesce(sum(n), 0) AS records FROM (
+     SELECT lower(trim(quote)) AS q, count(*) AS n FROM events
+     WHERE kind = 'payment' AND quote <> '' GROUP BY q HAVING count(*) > 1);
+
+   -- B. What `--unanswered` can list: not paid, verified, not already marked a copy.
+   --    `extra` is the number of surplus listings; 0 means the bug does not occur.
+   SELECT count(*) AS quotes, coalesce(sum(n), 0) AS records,
+          coalesce(sum(n) - count(*), 0) AS extra FROM (
+     SELECT lower(trim(e.quote)) AS q, count(*) AS n FROM events e
+     WHERE e.kind = 'payment' AND e.payment_state <> 'paid' AND e.verified = 1 AND e.quote <> ''
+       AND NOT EXISTS (SELECT 1 FROM statements s WHERE s.record_kind = 'event'
+                       AND s.record_id = e.id AND s.duplicate_of IS NOT NULL)
+     GROUP BY q HAVING count(*) > 1);
+
+   -- C. Why each survivor was not marked: where its quote was read from, and whether the
+   --    archive holds the original it quotes.
+   SELECT s.span_kind, s.location, s.quoted_from_unit IS NOT NULL AS original_here, count(*)
+   FROM events e JOIN statements s ON s.record_kind = 'event' AND s.record_id = e.id
+   WHERE e.kind = 'payment' AND e.payment_state <> 'paid' AND e.verified = 1
+     AND s.duplicate_of IS NULL
+     AND lower(trim(e.quote)) IN (SELECT lower(trim(quote)) FROM events
+                                  WHERE kind = 'payment' AND quote <> '' GROUP BY 1 HAVING count(*) > 1)
+   GROUP BY 1, 2, 3;
+   ```
+
+   B counts records a closing relation or the owner's note may still have closed, so it is an upper
+   bound on what `--unanswered` prints; `corpus query --unanswered --kind payment` is the
+   authority. The three queries ran against an empty index of the current schema, where they are
+   valid and return nothing; they were not run on the owner's archive. After the fix, B's `extra`
+   falls, and C shows only the cases the owner chooses to leave.
+
+**Guardrails.** Do not run `all`, `import-imap` (`export`), `import-files` (`import`),
+`import-chat`, `import-url`, `convert`, `summarize`, `translate` or `relate`, nor any import with
+`--process`. Use `make testdata` → `.bench/mailbox/` and `make test`; never point anything at a
+real mailbox. The queries above are free and read-only.
+
+**Pages to update when it closes.** This entry and the counts in [`README.md`](README.md); a wave;
+[`DECISIONS.md`](../DECISIONS.md) item 9's bullet for this bug; feature 40's page only if the
+decision-2 rule itself changes (option b would); `UPDATING_ARCHIVE.md` step 8 only if the fix needs
+`index` re-run (an index change does).
 
 ---
 
@@ -33,9 +198,15 @@ finds "Zahlungen" and `--text "Kosten Schule"` finds "Kosten der Schule". Pinned
 **Still open.** Stemming: a form whose stem changes ("Häuser" for "Haus") is not found. Feature
 42 decided to leave it open; words inside compounds are its module 8.
 
+---
+
+## Fixed
+
+### Medium
+
 #### 119. A payment received is listed as unanswered
 
-**Severity:** Medium · **Status:** Partially fixed — built in [wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md), measured in [wave 122](../waves/122-the-model-read-the-direction-backwards.md) and again in [wave 123](../waves/123-a-request-lived-only-as-a-to-do.md): all four fixtures pass, the archive run is pending · **Location:** `src/email_to_disk/index/relations.py` (which kinds are obligations); `src/email_to_disk/index/stated.py`; `src/email_to_disk/analysis/schema.py` (`payment`) — filed from the [28 September review](../AUDIT-2026-09-28.md#rq6) (RQ6)
+**Severity:** Medium · **Status:** Fixed ([wave 147](../waves/147-the-payment-check-passed-and-found-a-second-question.md)): built in [wave 117](../waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md), measured in [wave 122](../waves/122-the-model-read-the-direction-backwards.md) and [wave 123](../waves/123-a-request-lived-only-as-a-to-do.md), and checked on the owner's archive re-run on 26 November · **Location:** `src/email_to_disk/index/relations.py` (which kinds are obligations); `src/email_to_disk/index/stated.py`; `src/email_to_disk/analysis/schema.py` (`payment`) — filed from the [28 September review](../AUDIT-2026-09-28.md#rq6) (RQ6)
 
 `payment` covers amounts "owed, paid or falling due", and every payment is an obligation, so "fee
 received" appeared under `--unanswered`.
@@ -44,7 +215,7 @@ received" appeared under `--unanswered`.
 direction and state:** a payment records whether the money goes to or from the message's sender,
 and whether it is still due or already paid; either may be unstated.
 
-**Fixed so far (wave 117).** `Event` carries `payment_direction` (`sender_receives`,
+**Fixed (wave 117).** `Event` carries `payment_direction` (`sender_receives`,
 `sender_pays`, `unstated`; `to_sender`/`from_sender` until wave 122) and `payment_state` (`due`, `paid`, `unstated`), asked of the model and held to
 payments. The index files both and reads them: a payment that states itself paid is closed by
 itself, outcome `fulfilled`, derivation `reported-paid`, neither tier looks for its answer and it
@@ -62,14 +233,31 @@ owner's run, `payment_state` was right on all four. `payment_direction` was reve
 **Measured again ([wave 123](../waves/123-a-request-lived-only-as-a-to-do.md)).** At `8d6e18a`
 all four fixtures passed, in the bench and in the fact tests.
 
-**Still open.** Fixed when an archive re-run no longer lists a received payment as unanswered
-([`UPDATING_ARCHIVE.md`](../../UPDATING_ARCHIVE.md) step 7, then `query --unanswered`).
+**Checked on the archive (26 November).** The owner's re-run, counted in the index with read-only
+SQL, no text. The index holds 545 payment records: `payment_state` `due` 377, `paid` 132,
+`unstated` 36; `payment_direction` `sender_receives` 250, `sender_pays` 227, `unstated` 68;
+`owner_side` filled on 82 (payer 54, payee 28) and empty on 463. `query --unanswered` leaves out
+exactly the records with `payment_state = 'paid'` (`closed_by_itself_sql`,
+`index/relations.py:221-223`, read by `_event_clauses` in `index/query.py`), so the 132 paid
+payments are never listed.
 
----
+A search for a payment not marked paid whose quote holds *erhalten*, *eingegangen*,
+*zahlungseingang*, *gutgeschrieben*, *überwiesen*, *bezahlt* or *received* found 13 records, all
+`due`. None says money arrived, as the owner read them: 4 are an invoice
+being sent, 4 say that no payment has arrived, 4 are conditions ("once we have received…", "if you
+pay in advance…") and 1 announces a future transfer. `due` is right on all 13.
 
-## Fixed
+**Limits of that check.** Only those seven words were searched; SQLite's `lower()` is ASCII-only, so
+a quote written with a capital Ü was missed. A payment the model read as `due` or `unstated` that
+says nothing of its payment in the words searched is not covered.
 
-### Medium
+**Not a defect: an invoice with no later message.** The invoices the owner saw listed have no
+message saying they were paid: they were paid by bank transfer, outside the archive. Listing them is
+the decision of 9 November (every payment stays an obligation). The owner's note (`annotate`) closes
+such an obligation when it says how it ended.
+
+The check also found a second question, not part of this bug: the same payment quoted in a reply may
+be listed once per message. It is [bug 145](#145-a-payment-quoted-in-a-reply-is-a-separate-obligation-in-every-message-that-quotes-it).
 
 #### 140. The index declared only `documents` as a unit's inputs, so a mail attachment named like the pipeline's output was left out of search
 

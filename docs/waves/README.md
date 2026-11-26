@@ -1134,6 +1134,15 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
      correspondence itself. The goal becomes "`other` holds no record a listed kind fits", the bug is
      closed by decision, and no prompt changes. A ninth kind for an occurrence (B) and no event for the
      correspondence itself (C) are queued in the batch table of `DECISIONS.md`.
+148. [`147-the-payment-check-passed-and-found-a-second-question.md`](147-the-payment-check-passed-and-found-a-second-question.md)
+     — Wave 147, [bug 119](../bugs/index-and-chat.md) fixed and [bug 145](../bugs/index-and-chat.md)
+     filed, by the owner's decisions of 26 November 2026 after the check on the archive re-run: 132
+     of 545 payments are `paid` and never listed, and 13 candidate "received" quotes among the rest
+     are all rightly `due`; invoices paid outside the archive stay listed by the decision of 9
+     November. The same query showed one payment quote in several units, so a payment quoted in
+     replies may be listed once per message; the index already marks a quoted copy of a record
+     (`duplicate_of`), so bug 145 is about what that rule misses, and it is not yet measured. No code
+     changed.
 
 ## See also
 
