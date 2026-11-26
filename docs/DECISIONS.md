@@ -196,8 +196,20 @@ What is left once the above is done is the feature list.
 
 ## Open
 
-Nothing is open. [Feature 43](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md#decisions-for-the-owner)
-was the last entry; the owner closed it on 24 November 2026 ("Ja, dann fertig"), and each of its
+Three questions are open, all about a speech model named as `hf:ORG/NAME/FILE`. They were asked on
+[wave 142](waves/142-a-speech-model-can-be-named-by-repository-and-file.md#questions-for-the-owner)
+on 25 November 2026 and were listed here on 26 November 2026; until then this section said nothing
+was open, which was wrong for one day. None of them blocks transcription: the opt-in check passed
+on the owner's machine ([wave 144](waves/144-the-blobs-were-not-where-the-source-said.md)).
+
+| # | decision | options | recommendation | blocked by |
+|---|---|---|---|---|
+| 38 | Should a transcript's record keep the commit that `refs/main` named when the model was resolved? | **(a)** No: the record keeps the file name and `model_sha256`, as today. **(b)** Yes: a new field, which is a schema change | **(a).** A changed model already shows as a different `model_sha256`; the commit adds the hub's name for the same fact | nothing |
+| 39 | When `refs/main` is missing, or the snapshot it names lacks the file, should the lookup fall back to the one snapshot that holds the file? | **(a)** No: it stays a failure with its own reason, as built and pinned by a test. **(b)** Yes, when exactly one snapshot holds it | **(a).** A fallback picks a model by guesswork, and the owner asked that a model be named by repository and file only | nothing |
+| 40 | A `models--ORG--NAME` folder that is itself a link leading out of the cache root (a repository moved to another disk) is refused with "not in the local Hugging Face cache". Accept it? | **(a)** Keep the refusal and its wording. **(b)** Keep the refusal, give it its own reason. **(c)** Accept it: the file check would still hold the file inside the linked repository's own `blobs/` or `snapshots/` | **(b)** unless the owner keeps models on another disk, then **(c).** Since wave 144 a file may also lie in `<cache>/blobs/`, so (c) must say which root that store is read from | whether the owner links repositories to another disk |
+
+[Feature 43](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md#decisions-for-the-owner)
+was the last entry before these; the owner closed it on 24 November 2026 ("Ja, dann fertig"), and each of its
 decisions is on the feature page with its **Decided:** paragraph, not here. What the page does not
 decide, because it is a fact rather than a call, is on the page too (its named limits and
 [Not established by anyone](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md#not-established-by-anyone):
