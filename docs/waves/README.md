@@ -1111,6 +1111,14 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
     8192, up from 4096 and 1024. `num_ctx` stays 16384, so a chunk holds less document. An archive
     that relies on the defaults counts every analysis as changed-prompt; one that sets both
     explicitly, the owner's, does not.
+145. [`144-the-blobs-were-not-where-the-source-said.md`](144-the-blobs-were-not-where-the-source-said.md) — Wave 144,
+     found by the owner's first real `hf download` (26 November 2026): the tool wrote the model's
+     blob to `<cache>/blobs/<two hex>/<sha256>`, a store the whole cache shares, where wave 142 had
+     read `<repository>/blobs/` in the library's source, so its path-safety rule refused a file the
+     tool itself had placed. `hub_cache.locate` now accepts the repository's `blobs/` and
+     `snapshots/` and the cache's shared `blobs/`, and nothing else. The opt-in speech check names
+     the failing step of the lookup in its skip line, which is what found this. Not yet seen: the
+     check passing with an `hf:` model.
 
 ## See also
 

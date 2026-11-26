@@ -42,7 +42,7 @@ _REF_LIMIT = 256
 
 @dataclass(frozen=True)
 class Located:
-    """``path`` is the snapshot file (a symlink into ``blobs``, not followed), or None with a ``problem``."""
+    """``path`` is the snapshot file (a symlink into a ``blobs`` folder, not followed), or None with a ``problem``."""
 
     path: Path | None = None
     problem: str = ""
@@ -147,7 +147,10 @@ def locate(value: str, env: Mapping[str, str] | None = None) -> Located:
         if not commit or not candidate.is_file():
             return Located(problem=NOT_IN_MAIN, org=org, name=name, file=file)
         real = candidate.resolve(strict=True)
-        if not (_inside(real, repo_real / "blobs") or _inside(real, repo_real / "snapshots")):
+        # The library keeps blobs in the repository's own folder, or (2.x, as
+        # `hf download` wrote them) in one store the whole cache shares.
+        homes = (repo_real / "blobs", repo_real / "snapshots", root_real / "blobs")
+        if not any(_inside(real, home) for home in homes):
             return Located(problem=NOT_IN_MAIN, org=org, name=name, file=file)
         return Located(path=candidate, org=org, name=name, file=file)
     except (OSError, RuntimeError, ValueError):
