@@ -23,7 +23,45 @@ export interface Overview {
   records?: number;
   records_by_kind?: KindCount[];
   people?: PersonCount[];
+  groups?: GroupCount[];
+  people_in_no_group?: PersonCount[];
+  groups_problem?: string;
 }
+
+// `state` says why a member has no count: `not_indexed` is a person that the
+// index does not hold yet, and `unknown` is a name that `people.json` does not hold.
+export interface MemberCount {
+  name: string;
+  records: number;
+  state: string;
+}
+
+export interface GroupCount {
+  name: string;
+  records: number;
+  members: MemberCount[];
+}
+
+export interface Member {
+  name: string;
+  known: boolean;
+}
+
+export interface Group {
+  name: string;
+  members: Member[];
+}
+
+// What the page Groups shows. `people` holds each name that can be a member.
+// `undo` comes with the answer to a change and takes that change back.
+export interface Groups {
+  has_people_file: boolean;
+  people: string[];
+  groups: Group[];
+  undo?: unknown;
+}
+
+export type GroupAction = "create" | "rename" | "delete" | "member" | "undo";
 
 // A request that the server answered with an error, or did not answer.
 // `status` is 0 when no answer came.
@@ -49,10 +87,10 @@ async function errorMessage(response: Response): Promise<string> {
   return "";
 }
 
-export async function fetchOverview(signal?: AbortSignal): Promise<Overview> {
+async function request<T>(path: string, init: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch("/api/overview", { signal });
+    response = await fetch(path, init);
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === "AbortError")
       throw cause;
@@ -61,11 +99,41 @@ export async function fetchOverview(signal?: AbortSignal): Promise<Overview> {
   if (!response.ok) {
     throw new RequestFailed(response.status, await errorMessage(response));
   }
-  return (await response.json()) as Overview;
+  return (await response.json()) as T;
+}
+
+export function fetchOverview(signal?: AbortSignal): Promise<Overview> {
+  return request<Overview>("/api/overview", { signal });
+}
+
+export function fetchGroups(signal?: AbortSignal): Promise<Groups> {
+  return request<Groups>("/api/groups", { signal });
+}
+
+// One change of the groups. The server answers with the groups after the change.
+export function changeGroups(
+  action: GroupAction,
+  body: Record<string, unknown>,
+): Promise<Groups> {
+  return request<Groups>(`/api/groups/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+// A failure of a request as the pages show it.
+export function asRequestFailed(cause: unknown): RequestFailed {
+  return cause instanceof RequestFailed ? cause : new RequestFailed(0, "");
 }
 
 // The query of the classic UI for one person. An address names one person
 // where two people share a name.
 export function classicPersonQuery(person: PersonCount): string {
   return `/classic/query?person=${encodeURIComponent(person.address || person.name)}`;
+}
+
+// The query of the classic UI for a person that `people.json` names.
+export function classicNameQuery(name: string): string {
+  return `/classic/query?person=${encodeURIComponent(name)}`;
 }

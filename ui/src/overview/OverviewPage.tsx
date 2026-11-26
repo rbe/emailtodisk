@@ -1,7 +1,16 @@
 import { useMemo } from "react";
-import { type Overview, classicPersonQuery } from "../api";
+import {
+  type GroupCount,
+  type MemberCount,
+  type Overview,
+  type PersonCount,
+  classicNameQuery,
+  classicPersonQuery,
+} from "../api";
+import { Failed } from "../Failed";
 import {
   type Language,
+  type TextKey,
   type Translate,
   formatDay,
   formatNumber,
@@ -12,29 +21,6 @@ import { useOverview } from "./useOverview";
 interface Shown {
   language: Language;
   t: Translate;
-}
-
-function Failed({
-  status,
-  message,
-  reload,
-  t,
-}: {
-  status: number;
-  message: string;
-  reload: () => void;
-  t: Translate;
-}) {
-  return (
-    <section className="notice" role="alert">
-      <h1>{t("errorTitle")}</h1>
-      <p>{status ? t("errorStatus", { status }) : t("errorNoAnswer")}</p>
-      {message ? <p>{message}</p> : null}
-      <button type="button" onClick={reload}>
-        {t("reload")}
-      </button>
-    </section>
-  );
 }
 
 function NoIndex({ t }: { t: Translate }) {
@@ -119,11 +105,15 @@ function Kinds({ overview, language, t }: Shown & { overview: Overview }) {
   );
 }
 
-function People({ overview, language, t }: Shown & { overview: Overview }) {
-  const people = overview.people ?? [];
+function People({
+  people,
+  title,
+  language,
+  t,
+}: Shown & { people: PersonCount[]; title: string }) {
   return (
     <section className="card" aria-labelledby="people">
-      <h2 id="people">{t("people")}</h2>
+      <h2 id="people">{title}</h2>
       {people.length === 0 ? (
         <p>{t("noPeople")}</p>
       ) : (
@@ -162,7 +152,94 @@ function People({ overview, language, t }: Shown & { overview: Overview }) {
   );
 }
 
+// Why a member has no count, or null for a member that the server counted.
+function memberNote(state: string): TextKey | null {
+  if (state === "not_indexed") return "memberNotIndexed";
+  if (state === "unknown") return "memberUnknown";
+  return null;
+}
+
+function Member({ member, t }: { member: MemberCount; t: Translate }) {
+  const note = memberNote(member.state);
+  if (note) {
+    return (
+      <>
+        {member.name} <span className="where">{t(note)}</span>
+      </>
+    );
+  }
+  return (
+    <a
+      href={classicNameQuery(member.name)}
+      aria-label={t("openPersonQuery", { name: member.name })}
+    >
+      {member.name}
+    </a>
+  );
+}
+
+function Group({ group, language, t }: Shown & { group: GroupCount }) {
+  return (
+    <section className="group" aria-label={group.name}>
+      <h3>
+        {group.name}{" "}
+        <span className="where">
+          {t("groupRecords", { count: formatNumber(group.records, language) })}
+        </span>
+      </h3>
+      {group.members.length === 0 ? (
+        <p>{t("noMembers")}</p>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{t("person")}</th>
+              <th scope="col" className="number">
+                {t("records")}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {group.members.map((member) => (
+              <tr key={member.name}>
+                <td>
+                  <Member member={member} t={t} />
+                </td>
+                <td className="number">
+                  {formatNumber(member.records, language)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+function Groups({ overview, language, t }: Shown & { overview: Overview }) {
+  const groups = overview.groups ?? [];
+  return (
+    <section className="card groups" aria-labelledby="groups">
+      <h2 id="groups">{t("groups")}</h2>
+      {overview.groups_problem ? (
+        <p role="alert">{overview.groups_problem}</p>
+      ) : null}
+      {groups.length === 0 ? <p>{t("noGroups")}</p> : null}
+      <div className="tables">
+        {groups.map((group) => (
+          <Group key={group.name} group={group} language={language} t={t} />
+        ))}
+      </div>
+      <p>
+        <a href="/groups">{t("manageGroups")}</a>
+      </p>
+    </section>
+  );
+}
+
 function Loaded({ overview, language, t }: Shown & { overview: Overview }) {
+  const grouped = (overview.groups ?? []).length > 0;
   return (
     <>
       <h1>{t("overview")}</h1>
@@ -181,8 +258,23 @@ function Loaded({ overview, language, t }: Shown & { overview: Overview }) {
           language={language}
         />
       </div>
+      <Groups overview={overview} language={language} t={t} />
       <div className="tables">
-        <People overview={overview} language={language} t={t} />
+        {grouped ? (
+          <People
+            people={overview.people_in_no_group ?? []}
+            title={t("peopleInNoGroup")}
+            language={language}
+            t={t}
+          />
+        ) : (
+          <People
+            people={overview.people ?? []}
+            title={t("people")}
+            language={language}
+            t={t}
+          />
+        )}
         <Kinds overview={overview} language={language} t={t} />
       </div>
       {overview.built_at ? (
@@ -204,6 +296,7 @@ export function OverviewPage({ language }: { language: Language }) {
   if (state.phase === "failed") {
     return (
       <Failed
+        title="errorTitle"
         status={state.status}
         message={state.message}
         reload={reload}

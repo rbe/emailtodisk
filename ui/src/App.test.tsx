@@ -71,10 +71,40 @@ describe("the frame of the page", () => {
     await userEvent.tab();
     expect(screen.getByRole("link", { name: "Overview" })).toHaveFocus();
     await userEvent.tab();
+    expect(screen.getByRole("link", { name: "Groups" })).toHaveFocus();
+    await userEvent.tab();
     expect(screen.getByRole("link", { name: "Classic UI" })).toHaveFocus();
     await userEvent.tab();
     expect(screen.getByRole("button", { name: "Deutsch" })).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     expect(document.documentElement.lang).toBe("de");
+  });
+
+  // id: ADR-0015
+  it("shows the page Groups at /groups and marks it as the current page", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(
+        async () =>
+          new Response(
+            JSON.stringify({ has_people_file: true, people: [], groups: [] }),
+          ),
+      ),
+    );
+    window.history.pushState({}, "", "/groups");
+
+    render(<App />);
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Groups" }),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "Groups" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByRole("link", { name: "Overview" })).not.toHaveAttribute(
+      "aria-current",
+    );
+    window.history.pushState({}, "", "/");
   });
 });

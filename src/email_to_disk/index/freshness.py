@@ -15,6 +15,7 @@ the workshop shows nothing; one ``corpus index`` starts the record.
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 import sqlite3
 
@@ -34,7 +35,24 @@ def people_digest(archive_root: Path | str) -> str:
         return ABSENT
     except OSError:
         return UNREADABLE
-    return "sha256:" + hashlib.sha256(data).hexdigest()
+    return "sha256:" + hashlib.sha256(_without_groups(data)).hexdigest()
+
+
+def _without_groups(data: bytes) -> bytes:
+    """The bytes the digest covers: the file as the workshop writes it, with no groups.
+
+    The index does not read the groups (ADR-0015), so a change of a group must
+    not say that the index is behind. A file with no key ``groups`` is its own
+    bytes, so an index built before the key existed still reads as current.
+    """
+    try:
+        document = json.loads(data)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return data
+    if not isinstance(document, dict) or "groups" not in document:
+        return data
+    rest = {key: value for key, value in document.items() if key != "groups"}
+    return (json.dumps(rest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
 def index_freshness(archive_root: Path | str) -> dict:
