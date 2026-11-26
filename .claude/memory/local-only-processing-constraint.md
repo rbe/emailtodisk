@@ -10,9 +10,10 @@ Ollama is the default backend, not a convenience, and why the provider layer's
 local-only gate fails closed unless this run passed `--remote PROVIDER`.
 The check is the hostname *and* the hop: env proxies are ignored, and a
 redirect off the named host is refused
-([wave 36](../../docs/waves/36-the-gate-checked-the-name-not-the-hop.md),
-[wave 50](../../docs/waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md)).
+(old wave 36,
+old wave 50).
 Do not put `urllib.request.urlopen` back on a provider call site.
+The rule is [ADR-0001](../../docs/adr/ADR-0001.md).
 A config.json value or environment variable cannot open the gate. A local
 failure must not retry hosted.
 
@@ -23,12 +24,12 @@ call per run, recorded on every analysis (schema 6), never a sticky default.
 **How to apply:**
 
 - Do not add a config.json or env path that opens the gate. `--remote` is the
-  only opener ([feature 35](../../docs/features/35-remote-models-on-explicit-request.md) /
-  [wave 50](../../docs/waves/50-correspondence-leaves-the-machine-only-when-this-run-asks.md)).
-- Real exports live outside the repo, so the first hard rule in CLAUDE.md
+  only opener (old feature 35 /
+  old wave 50).
+- Real exports live outside the repo, so the rule of ADR-0002
   (never a real mailbox; `.bench/mailbox/` instead) is what keeps them there.
   `.bench/` also holds the prompt-benchmark records.
-- Never run a command on CLAUDE.md's do-not-run list on the user's behalf without being
+- Never run a command on the do-not-run list of ADR-0002 on the user's behalf without being
   asked: those commands hit live IMAP, the network, a local model, or real data. The list
   lives there only.
 - Tests remain hermetic and offline unconditionally. `import-url` is an

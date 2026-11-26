@@ -41,7 +41,7 @@ project five squinting rounds on one prompt fix.
    `--src` the before is the old commit's own script and corpus, and only
    fixtures both have can be compared. A group of two messages is measured on
    its first, as the fact test reads it; a record written before
-   [wave 118](../../../docs/waves/118-the-leftovers-had-answers.md) measured
+   old wave 118 measured
    `answered_request` on its reply, so compare that group only between records
    from the same side of that wave.
 3. **Read `docs/backends.md` first if the change touches decoding.**

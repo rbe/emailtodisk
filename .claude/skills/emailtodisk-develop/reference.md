@@ -41,7 +41,7 @@ commands without `--process`.
 ## Diagnostics
 
 `make diag` writes a redacted bundle describing a run — send that rather than
-a pasted log ([feature 36](../../../docs/features/36-a-diagnostic-bundle-instead-of-a-paste.md)).
+a pasted log (old feature 36).
 `scripts/probe FILE` runs a throwaway script from the repo root whatever your
 current directory is, which is the only reason a scratch probe fails to import
 `email_to_disk` or `tests`. An engine of `convert/speech/` shows its own facts in the bundle through
@@ -70,7 +70,7 @@ reserved (an IMAP account that would take one is refused at config load), and no
 has anything to move, the guard (`refuse_until_nested`) refuses every import, dry runs included, with
 exit 1 (the workshop answers 409). `reorganize` has its own check and refuses only without `--dry-run`
 (its dry run prints the plan and exits 0); `import-chat --backfill-fingerprints` is not refused. A
-platform is never guessed from a conversation's name. [Wave 99](../../../docs/waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md).
+platform is never guessed from a conversation's name. old wave 99.
 
 `budget` is also how you check that constrained decoding is actually on
 ([docs/backends.md](../../../docs/backends.md)). On oMLX, `llm.enable_thinking`
@@ -112,7 +112,7 @@ correspondence or knowledge. `units.date` is the
 declared zone's wall clock, and `units.instant` (UTC) is what orders by send time.
 `serve` takes one process-wide lock for every writing POST.
 
-Who said each record is [feature 40](../../../docs/features/40-who-said-it-and-when.md),
+Who said each record is old feature 40,
 derived at `index` time from the files and never stored in `analysis.json`: every
 cited file is cut into spans with one envelope (author, addressees, passed on by,
 when, each with its evidence) by `archive/{quoted_history,chat_spans,letter_cues,page_cues}.py`,
@@ -124,7 +124,7 @@ party: speaker, addressee, passed_on_by, signer, about). `PersonResolver`
 mentions. `index` prints a coverage block, the owner's first measurement. A
 quote from someone else's text is attributed to its own author or to nobody.
 
-Every sentence of every source file is a *passage* ([feature 42](../../../docs/features/42-voice-messages-and-every-sentence-findable.md)):
+Every sentence of every source file is a *passage* (old feature 42):
 `passages` and `passage_roles`, cut at `index` time and never stored in `analysis.json`, found by
 `query --text` through two contentless FTS5 tables keyed by `passages.id`. `passages_fts`
 (unicode61, `ß` folded to `ss`) is the first pass: ANDed prefixes within one row. `passages_trigram`
@@ -167,7 +167,7 @@ candidate closes nothing; it is shown as *possibly answered*. A refusal closes
 and is reported apart, never as answered. A stale index after `annotate` is
 visible: rebuild with `index`.
 
-`corrections.json` is its sibling for records ([feature 41](../../../docs/features/41-a-correction-a-re-run-cannot-erase.md)):
+`corrections.json` is its sibling for records (old feature 41):
 `corpus correct` and the workshop write it, `analysis/review.py` applies it.
 **What writes `analysis.json` reads it raw; what shows records reads it
 reviewed** — `tests/test_review.py` lists every reader, and `store.save`
@@ -228,7 +228,7 @@ the timeline shards, worked out from the unit's own files by the same
 `unit_spans` and `attribute` (no index, no person model: names are as stated).
 `summarize` writes it into each summary, but its end-of-run timeline lacks it;
 `render` adds it. The same goes for `derived`
-([wave 132](../../../docs/waves/132-a-record-read-from-a-transcript-did-not-say-so.md)): `render` stays
+(old wave 132): `render` stays
 pure and is handed a mapping of cited file to `transcript` (`DERIVED_TRANSCRIPT`; the folder is read
 by `pipeline._derived_in` with `attribution.source_of`, never by `render`), and a `DerivedFiles`,
 keyed by analysis object as `WhoSaid` is, for the timeline; a record citing one ends its `source:`
@@ -290,13 +290,13 @@ overrides them without touching the repo.
 
 A prompt or schema edit changes `prompt_id` and marks **every** stored analysis
 stale. Batch those edits; measure, don't eyeball
-([docs/DECISIONS.md](../../../docs/DECISIONS.md), "Batched: a prompt change").
+(the old `docs/DECISIONS.md`, "Batched: a prompt change").
 Bench first, with [`bench-a-change`](../bench-a-change/SKILL.md).
 
 `prompt_id` covers five ingredients: the extraction JSON schema, the extraction
 template before substitution, the context instruction over a sentinel body
 ([A5](../../../docs/AUDIT-2026-08-22.md#a5) — landed as
-[wave 29](../../../docs/waves/29-the-fingerprint-could-not-see-the-instruction-or-the-re-chunk.md)),
+old wave 29),
 the four chunking inputs and decoding switches
 ([A6](../../../docs/AUDIT-2026-08-22.md#a6) — same wave), and the rendered system
 prompt. Inverting the context rule, changing `num_ctx`, or flipping

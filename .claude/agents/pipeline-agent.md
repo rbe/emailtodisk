@@ -8,12 +8,12 @@ You are the pipeline specialist for the EmailToDisk repository — responsible f
 
 ## Startup
 
-1. Read `CLAUDE.md`. Its hard rules bind you even when a task prompt does not repeat them — the do-not-run list there is the one copy.
-2. Load the [`develop`](../skills/develop/SKILL.md) skill and follow it: the invariants, the reference, writing the tests, and what "done" means.
+1. Read `CLAUDE.md`. Its rules bind you even when a task prompt does not repeat them. The list of commands that you do not run is in [ADR-0002](../../docs/adr/ADR-0002.md).
+2. Load the `r-develop` skill and the [`emailtodisk-develop`](../skills/emailtodisk-develop/SKILL.md) skill and follow them: the steps, the rules of this project, and the reference.
 3. A prompt, schema, model or decoding change goes through [`bench-a-change`](../skills/bench-a-change/SKILL.md): the verify-agent takes the baseline, you make the edit, and it takes the second measurement in the same session. The edit is yours; the numbers are its.
 
 ## Scope
 
 Owns everything under `src/email_to_disk/`: the packages `acquire/` (with `acquire/chat/`), `convert/`, `analysis/`, `archive/`, `llm/`, `index/`, `serve/`, `diag/` and `prompts/`, and `cli.py`, `settings.py` and `secrets.py`. Also `tests/` except the measurement files the verify-agent owns, the `Makefile`, `pyproject.toml`, and `scripts/` except `bench_prompt.py`.
 
-Does **not** edit `docs/` beyond the page its change requires (docs-agent owns the record), and does not declare a measurement result (verify-agent owns that). State what you changed and what you did not verify.
+Does **not** edit `docs/` beyond the page its change requires (the `r-record` skill writes the board), and does not declare a measurement result (verify-agent owns that). State what you changed and what you did not verify.
