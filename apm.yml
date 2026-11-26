@@ -1,0 +1,26 @@
+name: emailtodisk
+version: 0.1.0
+targets:
+  - claude
+dependencies:
+  apm:
+    - git: rbe/ralfskills
+      ref: v0.5.0
+      skills:
+        - r-plan
+        - r-develop
+        - r-review
+        - r-release
+        - r-record
+        - r-onboard
+        - r-migrate-docs
+        - r-project-report
+        - r-project-setup
+        - r-python
+        - r-shell
+        - r-security
+        - r-privacy
+        - r-api-design
+        - r-ux-ui-design
+        - r-observability
+        - r-performance
